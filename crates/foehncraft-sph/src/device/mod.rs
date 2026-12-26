@@ -132,15 +132,18 @@ struct Liquid {
     h: Array<f64>,
     /// Particles of several sizes: `m` and `h` are in use.
     several: bool,
+    /// Several fluids: `m` is in use, and the flags hold the fluids.
+    fluids: bool,
 }
 
 impl Liquid {
-    fn new(e: &mut impl Exec, n: usize, several: bool) -> Result<Self, Error> {
+    fn new(e: &mut impl Exec, n: usize, several: bool, fluids: bool) -> Result<Self, Error> {
         let own = if several { n } else { 0 };
         Ok(Self {
-            m: Array::new(e, own)?,
+            m: Array::new(e, if several || fluids { n } else { 0 })?,
             h: Array::new(e, own)?,
             several,
+            fluids,
             x: Array::new(e, n)?,
             v: Array::new(e, n)?,
             drift: Array::new(e, n)?,
@@ -162,9 +165,14 @@ impl Liquid {
             flags: self.flags.raw(n),
             id: self.id.raw(n),
             cell: self.cell.raw(n),
-            m: self.m.raw(if self.several { n } else { 0 }),
+            m: self.m.raw(self.masses(n)),
             h: self.h.raw(if self.several { n } else { 0 }),
         }
+    }
+
+    /// The number of masses of `n` particles.
+    fn masses(&self, n: usize) -> usize {
+        if self.several || self.fluids { n } else { 0 }
     }
 
     /// Copies the particles of the host.
@@ -195,8 +203,13 @@ impl Liquid {
             surface: is(k::SURFACE),
             alone: is(k::ALONE),
             id: self.id.get(e, n)?,
-            m: self.m.get(e, own)?,
+            m: self.m.get(e, self.masses(n))?,
             h: self.h.get(e, own)?,
+            kind: if self.fluids {
+                flags.iter().map(|f| k::kind_of(*f) as u8).collect()
+            } else {
+                Vec::new()
+            },
             ..Default::default()
         })
     }
@@ -332,6 +345,11 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     /// Smoothing lengths of the liquid and the walls in the precision of the
     /// pair sums, and the largest in every bin (empty with one size).
     ph: Array<R>,
+    /// Reference density and viscosity of the fluid of every particle, with
+    /// several fluids.
+    pf: Array<[R; 2]>,
+    /// The fluids of a run with several, else empty.
+    kinds: Vec<crate::solve::Kind>,
     wh: Array<R>,
     most: Array<R>,
     wall_most: Array<R>,
@@ -391,12 +409,13 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         };
         let cells = h.grid.len() * h.grid.per();
         let several = h.field.is_some();
+        let fluids = !h.kinds.is_empty();
         // (room for particles that split)
         let room = if several { n + n / 4 } else { n };
         let e_ = &mut e;
         let liquid = [
-            Liquid::new(e_, room, several)?,
-            Liquid::new(e_, room, several)?,
+            Liquid::new(e_, room, several, fluids)?,
+            Liquid::new(e_, room, several, fluids)?,
         ];
         liquid[0].set(e_, l)?;
         let mut wall_state = || -> Result<Walls, Error> {
@@ -454,6 +473,8 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             strain: Array::new(e_, if h.stress { 2 * room } else { 0 })?,
             poses: Array::new(e_, h.motions.len())?,
             ph: Array::roomy(e_, &h.pack.h, if several { room } else { 0 })?,
+            pf: Array::roomy(e_, &h.pack.fluid, if fluids { room } else { 0 })?,
+            kinds: h.kinds.clone(),
             wh: Array::new(e_, if several { nw } else { 0 })?,
             most: Array::new(e_, if several { cells } else { 0 })?,
             wall_most: Array::new(e_, if several { cells } else { 0 })?,
@@ -517,7 +538,25 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             rho0: self.rho0,
             mass: self.mass,
             h: self.sized(self.ph, self.n),
+            fluid: self.fluid(),
+            kinds: self.kinds(),
         }
+    }
+
+    /// The fluids of the particles as the pair sums read them.
+    fn fluid(&self) -> Raw<[R; 2]> {
+        self.pf.raw(if self.kinds.is_empty() { 0 } else { self.n })
+    }
+
+    /// The fluids as the kernels read them.
+    fn kinds(&self) -> k::Kinds {
+        let mut out = k::Kinds::default();
+        for (i, kind) in self.kinds.iter().enumerate() {
+            out.rho0[i] = kind.rho0;
+            out.viscosity[i] = kind.viscosity;
+            out.least[i] = kind.least;
+        }
+        out
     }
 
     /// The first `n` entries of an array that only particles of several
@@ -544,6 +583,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             riemann: u64::from(self.riemann),
             h: self.sized(self.ph, self.n),
             wh: self.sized(self.wh, self.nw),
+            fluid: self.fluid(),
         }
     }
 
@@ -727,6 +767,12 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
                 .map(|(x, c)| [r(x[0] - c[0]), r(x[1] - c[1]), r(x[2] - c[2]), R::ZERO])
                 .collect();
             self.px.set(e, &offsets)?;
+            let fluid = |k: &u8| {
+                let k = &self.kinds[usize::from(*k)];
+                [r(k.rho0), r(k.viscosity)]
+            };
+            let fluid: Vec<[R; 2]> = l.kind.iter().map(fluid).collect();
+            self.pf.set(e, &fluid)?;
         } else {
             self.liquid[0].h.set(&mut self.e, &l.h)?;
         }
@@ -739,7 +785,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         let e = &mut self.e;
         for l in &mut self.liquid {
             l.free(e)?;
-            *l = Liquid::new(e, room, true)?;
+            *l = Liquid::new(e, room, true, l.fluids)?;
         }
         let blocks = (self.cells + 1).div_ceil(BLOCK);
         self.sums.renew(e, blocks.max((2 * room).div_ceil(BLOCK)))?;
@@ -749,6 +795,9 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         self.px.renew(e, room)?;
         self.pv.renew(e, room)?;
         self.ph.renew(e, room)?;
+        if !self.kinds.is_empty() {
+            self.pf.renew(e, room)?;
+        }
         if self.stress {
             self.strain.renew(e, 2 * room)?;
         }
@@ -829,6 +878,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             listed: self.listed.raw(self.n),
             g: self.gravity,
             out: out.raw(len),
+            rho0: self.kinds().rho0,
         }
     }
 
@@ -913,6 +963,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             cap,
             lift: self.lift,
             least: self.least,
+            kinds: self.kinds(),
         };
         self.launch::<R::Continuity>(n, &a)?;
         let [speed, accel, drift, gone] = self.extremes()?;
@@ -980,7 +1031,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
         let blocks = self.n.div_ceil(BLOCK);
         let a = self.reduce_args(self.totals, 8 * blocks);
         self.launch::<k::Totals>(blocks, &a)?;
-        let several = self.field.is_some();
+        let several = self.field.is_some() || !self.kinds.is_empty();
         let mut sums = [0.0; 2];
         let mut lower = [f64::INFINITY; 3];
         let mut upper = [f64::NEG_INFINITY; 3];
@@ -997,7 +1048,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             time: self.time,
             dt,
             particles: self.n,
-            // (with several sizes the sums hold the masses)
+            // (with several sizes or fluids the sums hold the masses)
             kinetic: 0.5 * if several { 1.0 } else { self.mass } * sums[0],
             potential: -if several { 1.0 } else { self.mass } * sums[1],
             max_speed: self.limits.max_speed,
@@ -1013,24 +1064,26 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
         let e = &mut self.e;
         let c2 = self.c0 * self.c0;
         let rho = l.rho.get(e, n)?;
+        let flags = l.flags.get(e, n)?;
+        let rest = |i: usize| {
+            let k = self.kinds.get(k::kind_of(flags[i]));
+            k.map_or(self.rho0, |k| k.rho0)
+        };
+        let m = l.m.get(e, l.masses(n))?;
         let mut f = Frame {
             step: self.step,
             time: self.time,
             x: l.x.get(e, n)?,
             v: l.v.get(e, n)?,
-            p: rho.iter().map(|r| c2 * (r - self.rho0)).collect(),
+            p: (0..n).map(|i| c2 * (rho[i] - rest(i))).collect(),
             rho,
-            surface: l
-                .flags
-                .get(e, n)?
-                .into_iter()
-                .map(|f| f & k::SURFACE != 0)
-                .collect(),
+            surface: flags.iter().map(|f| f & k::SURFACE != 0).collect(),
             id: l.id.get(e, n)?,
             wall: vec![0; n],
             liquid: n,
-            volume: if l.several {
-                l.m.get(e, n)?.iter().map(|m| m / self.rho0).collect()
+            volume: (0..m.len()).map(|i| m[i] / rest(i)).collect(),
+            fluid: if l.fluids {
+                flags.iter().map(|f| k::kind_of(*f) as u8).collect()
             } else {
                 Vec::new()
             },
@@ -1046,6 +1099,9 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             f.surface.resize(n + nw, false);
             if l.several {
                 f.volume.extend(self.walls[0].volume.get(e, nw)?);
+            }
+            if l.fluids {
+                f.fluid.resize(n + nw, self.kinds.len() as u8);
             }
             f.id.extend((0..nw).map(|i| (n + i) as u32));
         }
@@ -1072,6 +1128,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             particles: n,
             wall_particles: nw,
             sizes: self.field.as_ref().map(|_| self.counts.into()),
+            fluids: self.kinds.len(),
             loads: self.mean.clone(),
             level: self.level,
         };
@@ -1091,7 +1148,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             wall_n: w.n0.get(e, nw)?,
             wall_depth: w.depth.get(e, nw)?,
             wall: w.wall.get(e, nw)?,
-            m: l.m.get(e, own(n))?,
+            m: l.m.get(e, l.masses(n))?,
             h: l.h.get(e, own(n))?,
             wall_volume: w.volume.get(e, own(nw))?,
             wall_h: w.h.get(e, own(nw))?,

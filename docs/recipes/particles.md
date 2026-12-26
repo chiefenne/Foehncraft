@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 499a | [Get the churning torque of a gear](#sph-gear) |
 | 499b | [Put particles into a finite-volume flow](#sph-in-a-flow) |
 | 521 | [Get the friction of a turning wall](#sph-disc) |
+| 556 | [Put air or a second liquid into a particle run](#sph-two-fluids) |
 
 ---
 
@@ -237,6 +238,41 @@ target/release/foehn flow examples/cases/flow/sph_drop_into_pool.toml --out outp
 
 ---
 
+<a id="sph-gear-check"></a>
+## 501. Check the torque of a gear against a measured one, on a GPU
+
+The gear case of the catalogue, `examples/cases/sph/gear_in_oil.toml`, is a
+measured rig (Changenet & Velex 2008: housing 380 x 260 x 100 mm, module
+3 mm, 53 teeth, 24 mm wide, oil up to half the pitch radius). One command
+runs it with particles of 2, 1 and 0.5 mm at the teeth, at 1000 rpm for 1 s
+and at 3000 rpm for 0.5 s, and compares the torque with the fit of the
+measured ones:
+
+```sh
+python3 tools/check/sph_gear.py                # NVIDIA GPU; --backend hip for AMD
+python3 tools/check/sph_gear.py --sizes 2,1    # the two coarse sizes only
+```
+
+1. The runs are long: the two with 0.5 mm take hours on a GPU. While a run
+   is at work, a line shows its time and what is left of it.
+2. Stop the command with Ctrl-C when the machine is needed: the run ends its
+   step and writes its restart file. Call the same command again and it goes
+   on from there; finished runs are kept. `--fresh` starts all of them again.
+3. Every run prints its particles, its torque (the mean of the last quarter
+   of the run), how far that is from the quarter before, and its speed. The
+   check passes when the finest size lies within 15 % of the fit at both
+   speeds and the two finest sizes within 10 % of each other.
+4. The pictures are in `target/sph-gear/`: the oil and the teeth of the
+   finest runs, and `torques.png` with the torque of every run over the
+   time. Make them again with `python3 -m tools.plot.sph rig OUT.png RUN`
+   and `python3 -m tools.plot.sph sizes OUT.png target/sph-gear`.
+5. For a gear of your own, copy the case, put in your STL file, housing, oil
+   and speed, and keep `[[refine]] distance` at about half the gap between
+   two teeth, so that the whole gap has the fine size. Ten particles between
+   two teeth is the practice of published work with this method; with two or
+   three the teeth run empty.
+6. Without a GPU, `--backend cpu --sizes 2 --trial 0.01` shows in some
+   minutes that the case runs; it does not judge the torque.
 <a id="sph-disc"></a>
 ## 521. Get the friction of a turning wall
 
@@ -294,3 +330,85 @@ omega = [0.0, 0.0, 100.0]
 target/release/foehn call sph.run --input examples/cases/tools/sph_disc_in_housing.json
 python3 tools/check/sph_disc.py
 ```
+
+---
+
+<a id="sph-two-fluids"></a>
+## 556. Put air or a second liquid into a particle run
+
+Without it, the space around the liquid of a particle run is empty. Name a
+further fluid and fill it in, and the liquid moves under air, or under
+another liquid:
+
+```toml
+[sph]
+dimension = 2
+spacing = 0.01
+gravity = [0.0, -9.81, 0.0]
+
+[fluid]                 # the first fluid, as before
+density = 1000.0
+viscosity = 1.0e-3
+
+[fluids.air]            # a further fluid; any name
+density = 1.2
+viscosity = 1.8e-5
+
+[[fill]]                # the air fills all of the tank
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+fluid = "air"
+
+[[fill]]                # the water takes the lower half out of it
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.25, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+```
+
+1. A `[[fill]]` without `fluid` holds the fluid of `[fluid]`. Where two
+   fills overlap, the later one holds its fluid: fill the whole container
+   with the light fluid first, then the liquid into it.
+2. Close the container: the checks have closed ones, a gas with an open
+   side is not tried.
+3. All fluids have the speed of sound of the run, ten times `max_speed`, so
+   air costs no smaller time step, only its particles: 219 000 instead of
+   72 000 in the gear case.
+4. Keep a gas on top. Its pressure must stay below about a tenth of its
+   density times the square of the speed of sound, which is 10 times its
+   own density times `max_speed`²: air under 0.5 m of water needs
+   `max_speed = 20` instead of 4.4. A start pressure (`fluid.pressure`) is
+   not for runs with a gas.
+5. A gas, which is a fluid lighter than a tenth of the heaviest, bears no
+   tension: stretched, it leaves a gap. `tension` under `[fluids.<name>]`
+   gives it one.
+6. The particle files carry the field `fluid` (0 for `[fluid]`, then the
+   further ones by name), and the density of each particle is that of its
+   fluid. The loads of the walls in `sph.csv` are those of all fluids.
+7. Two fluids of similar weight cost the waves between them height (28 % in
+   a period under a gas a fifth as heavy as the water). For water under a
+   heavy gas, take the particles inside a finite-volume flow
+   ([recipe 499b](#sph-in-a-flow)).
+8. Where a body shuts air in against the liquid, as the teeth of a gear do
+   when they enter the oil, the air breaks out at many times the speed of
+   the body. Look at the column `max_speed` of `sph.csv`: a particle that
+   reaches the speed of sound of the run stops it (`SPH003`), and a larger
+   `max_speed` in the case raises the speed of the air with it.
+
+```sh
+target/release/foehn call sph.run --input examples/cases/tools/sph_two_layers.json
+python3 -m tools.plot.sph layers layers.png output/sph_two_layers
+python3 tools/check/sph_fluids.py
+# the gear in oil and air against the gear in oil alone, two turns
+python3 tools/check/sph_fluids.py --gear 0.135
+python3 -m tools.plot.sph air gear.png target/sph-gear/cpu-2mm-1000rpm-0.135s-air target/sph-gear/cpu-2mm-1000rpm-0.135s
+```
+
+([gallery 556](../gallery/particles.md#sph-two-fluids))

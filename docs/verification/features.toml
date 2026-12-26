@@ -4562,7 +4562,32 @@ gaps = [
   "particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet",
   "wall function: a gear in an oil bath has 0.14 N m at 1000 rpm and 0.32 at 3000 rpm (0.09 and 0.19 before the layers of turning walls, D514), against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth where they enter it; finer particles and air not tried",
   "wall function on turning walls (D514): in a closed housing with laminar layers (Re 1e5) the liquid turns at 0.42 of the disc's rate where about 0.36 is measured, so the torque in balance is 8 % low (5 % with 24 particles on the radius): the layer along the shroud is thinner than a particle; whether a layer is turbulent is not modelled, the larger stress counts, which is up to 1.6 times too much on a disc in a liquid at rest between local Reynolds numbers of 3.5e4 and 2.6e5; a wall slower than 0.23 of the liquid above it takes the layer of a liquid only a little faster than the wall; the flow along the walls that the layers drive is not resolved; not run on a GPU yet",
-  "no surface tension; air only in the coupling with the finite volumes",
+  "no surface tension",
+]
+
+[[feature]]
+id = "sph.fluids"
+area = "Particles without a mesh"
+title = "Several fluids as particles, air among them (L56, step 40 stage S8)"
+switch = "[fluids.<name>], fill.fluid"
+decisions = ["D516"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::two_layers_stay_at_rest", what = "water under air and under oil of 900 kg/m3 at rest for 2 s in a closed tank, both stabilisations and both precisions: the pressure within 2 % rms of that at the bottom (0.33 and 0.96 %), no particle faster than 3 % of 2 sqrt(g H), the weight of both on the tank within 3 % (0.12 %), the surface between the two within one spacing" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::sloshing_under_a_gas_keeps_the_period", what = "water sloshes under air and under a gas of 200 kg/m3, all as particles, 100 on 1 m: the period of the first mode within 3 % of the linear theory of two fluids (1.4 and 1.7 % short); under air the wave keeps more than 85 % of its height over a period (88 %)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/sph.rs::a_pair_of_two_fluids_keeps_the_momentum", what = "the forces of a particle of water and one of air on each other are equal and opposite, and each counts the other in its free-surface sum by the rule of the densities" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/checks.rs::a_gas_bears_no_tension", what = "a lid rises over the air of two layers: the pressure of the air stays at 0 or above; with `tension = 1.0` it goes down to -1 Pa" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::gpu_kernels_agree_with_the_cpu_solver", what = "the GPU kernels on the CPU threads against the CPU solver for the sloshing of two fluids: the same order of the particles and the same fluid of each, numbers to rounding" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/checks.rs::a_restart_keeps_the_bits", what = "a run of two fluids continued from its restart file has the bits of the run that never stopped, on the CPU solver and with the GPU kernels" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/sph.rs::refusals", what = "a flow case whose particles have several fluids is refused" },
+  { kind = "consistency", run = "python3 tools/check/sph_fluids.py --gear 0.135 (cloud, CPU, 2026-12-25)", what = "the gear in oil at 1000 rpm, 2 mm at the teeth, two turns, with the housing full of air as particles (219 335 particles) and without (71 929): torque over the second turn 0.171 against 0.152 N m, 12 % more (band 15 %), no particle lost; not in CI", doc = "docs/gallery/particles.md#sph-two-fluids" },
+]
+gaps = [
+  "under a second fluid of similar weight the waves lose height: water under a gas of 200 kg/m3 keeps 72 % of the height of its first mode over one period (88 % under air, 85 % with the gas as finite volumes), more with a higher pressure level; the cure is stage S11",
+  "a gas must not stand under pressure: two layers at rest with a start pressure of 0.1 rho_gas c0^2 are noisy (0.24 m/s against 0.015), with 0.3 the run stops; so the gas lies on top of the liquid, and gas under a column of liquid needs a larger `max_speed`",
+  "all fluids have the speed of sound of the run, so air is softer than real air (7 times at the speed of sound of the gear case), and a gas bears no tension",
+  "air that a body traps against the liquid is squeezed out at many times the speed of the body (in nature up to 27 times for oil and air): in two turns of the gear single particles reach 49 m/s at a speed of sound of 130 m/s (16 m/s without air), on a flat wheel in 2D 74 m/s; a particle that reaches the speed of sound stops the run, and a larger `max_speed` raises the speed with it; the gear with air is compared with the run without only over two turns after the start, not at a steady torque",
+  "no GPU has run several fluids yet (the kernels are the same and agree on the CPU threads); not inside a finite-volume flow; no surface tension between the fluids",
 ]
 
 [[feature]]

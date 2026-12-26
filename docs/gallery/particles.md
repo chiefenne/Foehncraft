@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 499a | [A gear churns in an oil bath](#sph-gear) | S4 | `walls = "wall-function"`, `turbulence`, `ramp` |
 | 499b | [A drop falls into a pool, particles inside a finite-volume flow](#sph-in-a-flow) | S5 | `[sph]` of a flow case, `forcing`, `blend` |
 | 521 | [A disc turns in a housing: the friction of walls that turn](#sph-disc) | S7 | `walls = "wall-function"` on turning walls |
+| 556 | [Two fluids as particles: water under air, and a gear in oil and air](#sph-two-fluids) | S8 | `[fluids.<name>]`, `fill.fluid` |
 
 ---
 
@@ -249,3 +250,106 @@ The law takes the larger of the laminar and the turbulent stress. A disc
 in a liquid at rest stays laminar up to a local Reynolds number of
 2.6 · 10⁵; there the law is turbulent from 3.5 · 10⁴ on and gives up to 1.6
 times the stress.
+
+---
+
+<a id="sph-two-fluids"></a>
+## 556. Two fluids as particles: water under air, and a gear in oil and air
+
+<img src="../figures/gallery/sph_two_layers.png" alt="Left, a closed tank with particles coloured by their pressure: blue in the air of the upper half, then from blue at the surface of the water to red at the bottom, in level bands. Right, the pressure of every particle over the height: the air on a line at zero, the water on the straight line of the hydrostatic pressure up to 2450 Pa." width="1265" height="594">
+
+Until now the particles were one liquid, and where there was none there was
+nothing. Now a case names further fluids, and every particle carries its
+own:
+
+```toml
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+[fluids.air]
+density = 1.2
+viscosity = 1.8e-5
+
+[[fill]]          # the air fills the tank
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+fluid = "air"
+
+[[fill]]          # the water then takes the lower half
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.25, 0.0]
+```
+
+A particle of water and one of air meet with the pressure and the velocity
+that their densities weigh (Rezavand, Zhang & Hu 2020): the air meets the
+water as a wall that moves, the water the air as a free surface under its
+pressure. All fluids have the speed of sound of the run, so the air costs no
+smaller time step. The first picture is water under air after 2 s at rest:
+the pressure is the hydrostatic one within 0.33 % of that at the bottom, the
+fastest particle has 15 mm/s, and the tank carries the weight of both within
+0.06 %. With oil of 900 kg/m³ above the water it is 0.96 %.
+
+<img src="../figures/gallery/sph_sloshing_under_air.png" alt="Left, two pictures of a closed tank 1 m wide, half water and half air, all particles coloured by their speed: at 0.30 s the water flows to the right below the level surface and the air back above it, both red at the surface; at 0.60 s the surface is tilted and nearly all is at rest. Right, the height of the first sloshing mode over 3 s: the particles follow the cosine of the linear theory, a little faster, and reach 27 of 30 mm after one period." width="1320" height="704">
+
+Water sloshes in the same way under air: the tilted surface swings with a
+period of 1.167 s, where the linear theory of two fluids has 1.183 s, and
+after one period the wave has 88 % of its height. The water alone, with
+nothing above it, has 89 %.
+
+<img src="../figures/gallery/sph_gear_in_oil_and_air.png" alt="Left, the gear in its housing after two turns, cut in the middle of its width, all particles coloured by their speed: the oil, drawn with a dark rim, lies in the lower part with a trough under the gear and a sheet that the teeth throw up on the right; the air above goes around with the gear, red at the teeth and blue far from them, with a plume to the upper left. Right, a close view where the teeth enter the oil: brown particles of oil, blue particles of air and grey ones of the teeth, with a film of air between the teeth and the oil. Below, the torque on the gear over 0.135 s for oil and air as particles and for oil alone: both rise to 0.5 N m while the gear comes up to speed and fall to 0.1 to 0.15 N m in the second turn." width="1125" height="846">
+
+The gear of [gallery 499a](#sph-gear), with the rest of its housing full of
+air: 219 000 particles instead of 72 000. The air goes around with the gear,
+the teeth take a film of it down into the oil, and the oil that they throw
+off flies through air. Over the second turn the gear has a torque of
+0.171 N m with the air and of 0.152 N m with the oil alone, 12 % more: two
+turns after the start both still fall, the one with air more evenly. No
+particle is lost; the run takes 107 minutes on four cores, 40 without the
+air.
+
+
+| Check (`tools/check/sph_fluids.py`) | Result | Band |
+|---|---:|---:|
+| two layers at rest, water under air: pressure | 0.33 % | 2 % |
+| two layers at rest, water under oil: pressure | 0.96 % | 2 % |
+| the tank carries the weight of both | within 0.12 % | 3 % |
+| sloshing under air: period | 1.4 % short | 3 % |
+| sloshing under air: height after one period | 88 % | at least 85 % |
+| sloshing under a gas of 200 kg/m³: period | 1.7 % short | 3 % |
+| the gear in oil with air, 2 mm at the teeth: torque of the second turn against the run without air (`--gear 0.135`) | 12 % more | 15 % |
+| the same: particles lost | 0 | 0 |
+
+```sh
+python3 tools/check/sph_fluids.py                 # layers and sloshing, 2 minutes on four cores
+python3 tools/check/sph_fluids.py --gear 0.135    # and two turns of the gear with and without air, 2.5 hours
+python3 tools/check/sph_fluids.py --backend cuda  # on an NVIDIA GPU, and against the CPU
+
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_two_layers.json
+python3 -m tools.plot.sph layers layers.png output/sph_two_layers
+target/release/foehn call sph.run --input examples/cases/tools/sph_sloshing_two_fluids.json
+python3 -m tools.plot.sph wave wave.png output/sph_sloshing_two_fluids
+python3 -m tools.plot.sph air gear.png target/sph-gear/cpu-2mm-1000rpm-0.135s-air target/sph-gear/cpu-2mm-1000rpm-0.135s
+```
+
+**What to know.** A gas lies on top of the liquid. The pressure of a gas
+must stay below about a tenth of its ρ c₀², or its particles are hurled
+about and the run stops (`SPH003`): air under a column of water, or a closed
+container with a start pressure, needs a larger `max_speed`. A gas bears no
+tension: where it is stretched it leaves a gap. With one speed of sound for
+all, the air is softer than real air (7 times in the gear case). Air that a
+body traps against the liquid is squeezed out much faster than the body
+moves, in nature by up to the square root of the ratio of the densities (27
+for oil and air): in the two turns of the gear single particles reach
+49 m/s, six times the speed of the teeth, where the run has a speed of
+sound of 130 m/s. A particle that reaches it stops the run (`SPH003`), and
+a larger `max_speed` raises their speed with it. A second fluid of similar
+weight costs the waves height: under a gas of 200 kg/m³ the
+sloshing wave keeps 72 % over a period, where it keeps 85 % with the gas as
+finite volumes ([gallery 499b](#sph-in-a-flow)); that is the work of a later
+stage ([step 40](../requirements/step40-sph.md#findings-of-s8)). The fluids
+do not mix and have no surface tension yet, and particles inside a
+finite-volume flow stay one fluid. No GPU has run several fluids yet.

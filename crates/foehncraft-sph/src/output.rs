@@ -10,7 +10,10 @@ pub const FORMAT: &str = "foehncraft.particles";
 
 /// Writes a frame as a VTKHDF `PolyData` file of points
 /// (`sph/particles_<step>.vtkhdf`). `volume` is the volume at rest of every
-/// particle when the frame has none of its own.
+/// particle when the frame has none of its own, `densities` the reference
+/// densities of the fluids (see [`crate::case::Case::materials`]). A frame of
+/// several fluids also gets the field `fluid`: the number of the fluid, and
+/// the number of fluids at wall particles.
 #[cfg(feature = "hdf5")]
 pub fn write_particles(
     path: &std::path::Path,
@@ -19,13 +22,18 @@ pub fn write_particles(
     spacing: f64,
     smoothing_length: f64,
     volume: f64,
-    density: f64,
+    densities: &[f64],
 ) -> Result<(), String> {
     use foehncraft_mesh::vtkhdf::{Attr, PointField, write_points};
     let flat: Vec<f64> = f.v.iter().flatten().copied().collect();
+    let rest = |i: usize| {
+        let k = f.fluid.get(i).map_or(0, |k| usize::from(*k));
+        densities.get(k).copied().unwrap_or(densities[0])
+    };
     let vol: Vec<f64> = (f.rho.iter().enumerate())
-        .map(|(i, r)| f.volume.get(i).unwrap_or(&volume) * density / r)
+        .map(|(i, r)| f.volume.get(i).unwrap_or(&volume) * rest(i) / r)
         .collect();
+    let fluid: Vec<f64> = f.fluid.iter().map(|&k| f64::from(k)).collect();
     let kind: Vec<f64> = (0..f.x.len())
         .map(|i| f64::from(u8::from(i >= f.liquid)))
         .collect();
@@ -37,7 +45,7 @@ pub fn write_particles(
         values,
         components: 1,
     };
-    let fields = [
+    let mut fields = vec![
         PointField {
             name: "velocity",
             values: &flat,
@@ -51,6 +59,9 @@ pub fn write_particles(
         one("surface", &surface),
         one("particle_id", &id),
     ];
+    if !fluid.is_empty() {
+        fields.push(one("fluid", &fluid));
+    }
     let attrs = [
         ("format", Attr::Str(FORMAT)),
         ("format_version", Attr::U64(1)),

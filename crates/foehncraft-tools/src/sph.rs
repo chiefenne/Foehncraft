@@ -154,7 +154,8 @@ fn write_frame(
     volume: f64,
 ) -> Result<(), foehncraft_sph::Error> {
     let (dx, h) = (c.sph.spacing, c.sph.smoothing() * c.sph.spacing);
-    output::write_particles(path, name, f, dx, h, volume, c.fluid.density).map_err(io)
+    let densities: Vec<f64> = c.materials().iter().map(|m| m.density).collect();
+    output::write_particles(path, name, f, dx, h, volume, &densities).map_err(io)
 }
 
 #[cfg(not(feature = "hdf5"))]

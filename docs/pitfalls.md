@@ -33,6 +33,7 @@ instead.
 - [Long-lived branches and the one test program per crate](#stale-branches)
 - [Wall functions on cut cells](#cut-wall-functions)
 - [Wall functions of particles on turning walls](#sph-turning-walls)
+- [Two fluids as particles, one of them a gas](#sph-two-fluids)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
@@ -1074,6 +1075,56 @@ A disc in a housing had a third too little torque with the particle solver
   a disc in a liquid at rest is laminar in the experiment and turbulent in
   a law that takes the larger stress: 20 % too much torque that no cure of
   the law removes. The exact laminar check runs at Re = 10⁴.
+
+<a id="sph-two-fluids"></a>
+## Two fluids as particles, one of them a gas
+
+Found with air as particles
+([step 40](requirements/step40-sph.md#findings-of-s8), #556):
+
+- **A weight that is right between two fluids can halve the stable time
+  step.** The pressure difference of a pair evens out in the density rate
+  with 2 ρ_i/(ρ_i + ρ_j): 1 between two particles of one fluid, 2 for water
+  beside air. The top row of the water swung odd against even and blew up
+  after 0.08 s; with a Courant number of 0.35 it did not. Cap the weight at
+  that of one fluid.
+- **The force on a particle is its own pressure over its density times the
+  error of its kernel sum.** For a liquid that is noise. For a gas with a
+  thousandth of the density it is the whole motion as soon as the pressure
+  is of the size of ρ_gas c₀²: at rest under a start pressure of 0.3 of
+  that, the air reached the speed of sound of the run within half a second.
+  Keep the pressure of a gas near zero: on top of the liquid, no start
+  pressure.
+- **A gas under tension is pulled into the next wall.** Behind a tooth the
+  oil is under tension, and the air beside it, soft as it is with the speed
+  of sound of the run, is stretched to its limit and attracted by all its
+  neighbours. Let a gas bear no tension; it leaves a gap, as the liquid
+  alone does at its surface.
+- **Trace one particle before changing the method.** The run stopped with a
+  particle at the speed of sound. A restart from the last file with a
+  particle file every 0.1 ms, and the pressure, density, mass and nearest
+  wall of the fastest particle through the frames before, showed all of the
+  above in ten minutes.
+- **Squeezed air is far faster than what squeezes it.** A tooth that enters
+  the oil shuts air in against it, and the air breaks out at up to
+  √(ρ_liquid/ρ_gas) times the speed of the liquid, 27 times for oil and air.
+  A speed of sound of ten times the speed of the teeth does not hold that:
+  single particles reached 49 m/s in two turns of the gear, 74 m/s on a
+  flat wheel in 2D, where the air cannot leave to the side; with twice the
+  `max_speed` it was 101 m/s. Look at the largest speed in the monitor file
+  of a run with a gas, not only at its particle files, which miss the
+  moments.
+- **A case of seconds shows what a run of hours hides.** The fast particles
+  of the gear came once in a hundred minutes. A flat wheel with teeth in a
+  box of oil and air, 20 000 particles and 2.5 minutes, had them at a fixed
+  time; a particle file every 0.1 ms around it showed the air between tooth
+  and oil at twice its density before it broke out.
+- **Particles lose energy where their lattice is sheared under pressure.**
+  The first sloshing mode under a gas a fifth as heavy as the water lost
+  28 % of its height in a period, 38 % with 1000 Pa more everywhere, and
+  12 % under air, where the pressure at the surface is small. It was not
+  the stabilisation, the shifting or the walls. A check with a light gas
+  alone does not see it.
 
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall
