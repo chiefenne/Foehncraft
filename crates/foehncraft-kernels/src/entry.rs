@@ -6935,7 +6935,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 138);
+        assert_eq!(NAMES.len(), 139);
         // Σ|x − y| and Σ|x| per block (D498 stage D)
         let (mut num, mut den) = ([0.0; 1], [0.0; 1]);
         let a = ChangeArgs {
