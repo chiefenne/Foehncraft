@@ -116,6 +116,7 @@ pub mod residual;
 pub mod restart;
 pub mod rk;
 pub mod rotor;
+pub mod run_timing;
 pub mod scalar;
 pub mod schedule;
 pub mod schema;

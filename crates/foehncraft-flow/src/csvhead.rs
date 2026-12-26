@@ -188,6 +188,52 @@ const RESIDUALS: &[Rule] = &[
     ("volume", "m³", "Volume of the deforming mesh", "balance"),
 ];
 
+const TIMING: &[Rule] = &[
+    INDEX_ITERATION,
+    INDEX_STEP,
+    ("wall", "s", "Wall time", "run time"),
+    ("gradients", "s", "Gradients and limiters", "run time"),
+    ("momentum_assembly", "s", "Momentum assembly", "run time"),
+    ("momentum_solve", "s", "Momentum solver", "run time"),
+    ("pressure_assembly", "s", "Pressure assembly", "run time"),
+    ("pressure_solve", "s", "Pressure solver", "run time"),
+    ("multigrid_setup", "s", "Multigrid setup", "run time"),
+    ("turbulence", "s", "Turbulence model", "run time"),
+    ("scalars", "s", "Scalars and energy", "run time"),
+    ("spray", "s", "Sprays", "run time"),
+    (
+        "other",
+        "s",
+        "Everything else (output, monitors, radiation, chemistry)",
+        "run time",
+    ),
+    (
+        "pressure_iterations",
+        "-",
+        "Iterations of the pressure solver",
+        "linear",
+    ),
+    (
+        "pressure_setups",
+        "-",
+        "Full setups of the pressure multigrid",
+        "linear",
+    ),
+    (
+        "pressure_refreshes",
+        "-",
+        "Refreshes of the pressure multigrid",
+        "linear",
+    ),
+    ("cores_busy", "-", "Busy cores (Linux)", "machine"),
+    (
+        "page_reads",
+        "-",
+        "Memory pages read back from the disk (Linux)",
+        "machine",
+    ),
+];
+
 const BALANCE: &[Rule] = &[
     INDEX_ITERATION,
     INDEX_STEP,
@@ -1796,6 +1842,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
     match kind {
         "residuals" | "history" => vec![RESIDUALS],
         "balance" => vec![BALANCE],
+        "timing" => vec![TIMING],
         "boundaries" => vec![BOUNDARIES],
         "wall" => vec![WALL],
         "line" => vec![LINE],

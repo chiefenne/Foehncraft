@@ -858,7 +858,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   kinetic-energy ledgers (named terms per quantity, ready for further quantities), a divergence report, a log that can be
   circulated, JSON records for scripts and agents; an iteration budget
   shown before the run and a diagnosis of a steady run at 2000 iterations
-  (trend of each residual, verdict, advice, optional stop), budgets
+  (trend of each residual, verdict, advice, optional stop); the seconds per
+  phase of every iteration while the run goes on, a message that names why an
+  iteration was slow, and the settings that make a slow run faster; budgets
   per study (cell-hours, GPU-hours, output volume) beside the estimate, and
   the limitations of every run (LIM001 to LIM006, D199).
 - **Tools for scripts and agents.** One registry of typed tools (D196):

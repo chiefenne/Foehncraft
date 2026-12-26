@@ -54,6 +54,17 @@ pub const MEASURED_FILES: &[&str] = &[
     "result.json",
 ];
 
+/// Whether an output file records wall-clock times: one of
+/// [`MEASURED_FILES`], or a table or analysis of the run time (`timing.csv`,
+/// `timing.json`, with a suffix on each mesh of a sweep).
+fn measured(name: &str) -> bool {
+    MEASURED_FILES.contains(&name)
+        || name.strip_prefix("timing").is_some_and(|r| {
+            (r.starts_with('.') || r.starts_with('_'))
+                && (r.ends_with(".csv") || r.ends_with(".json"))
+        })
+}
+
 // ---------------------------------------------------------------------------
 // interrupts and stops (D64, D83)
 
@@ -837,7 +848,7 @@ pub fn file_hashes(dir: &Path) -> Result<Vec<FileHash>> {
         // (L19) and hold a token: never part of the result
         if name.starts_with('.')
             || name.ends_with(".tmp")
-            || MEASURED_FILES.contains(&name.as_str())
+            || measured(&name)
             || name == crate::live::CONTROL_FILE
             || name == crate::live::TOKEN_FILE
         {

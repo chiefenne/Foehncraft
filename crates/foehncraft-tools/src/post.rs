@@ -1,4 +1,5 @@
-//! `post.derive`: derived fields from a restart file (D72).
+//! `post.derive`: derived fields from a restart file (D72); `post.timing`:
+//! where the wall time of a run goes.
 
 use crate::{Action, Category, Ctx, Tool};
 use anyhow::Result;
@@ -623,5 +624,60 @@ impl Tool for SprayPenetration {
             "injectors": r.injectors,
             "definitions": r.definitions,
         }))
+    }
+}
+
+/// Input of `post.timing`, the argument of `foehn post timing`.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TimingInput {
+    /// Output directory of a running, stopped or finished flow run.
+    pub directory: PathBuf,
+}
+
+/// `post.timing`.
+pub struct Timing;
+
+impl Tool for Timing {
+    const ID: &'static str = "post.timing";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Where the wall time of a flow run goes, also while it runs: seconds per phase, busy cores, slow iterations, and the settings that help.";
+    const CATEGORY: Category = Category::Post;
+    const ACTION: Action = Action::Read;
+    type Input = TimingInput;
+    type Output = foehncraft_flow::run_timing::Analysis;
+
+    fn call(a: TimingInput, ctx: &mut Ctx<'_>) -> Result<Self::Output> {
+        ctx.roots
+            .check_read(&a.directory, "the output directory of the run")?;
+        let t = foehncraft_flow::run_timing::read(&a.directory)?;
+        ctx.line(&format!(
+            "{} {}s up to {} {} in {:.1} s, median {:.2} s, {} cells",
+            t.count, t.unit, t.unit, t.at, t.wall, t.median, t.cells
+        ));
+        for p in &t.phases {
+            ctx.line(&format!(
+                "  {:<18} {:>10.1} s {:>5.1} %",
+                p.phase,
+                p.seconds,
+                100.0 * p.share
+            ));
+        }
+        if let (Some(c), Some(n)) = (t.cores_busy, t.threads) {
+            ctx.line(&format!("  busy cores {c:.1} of {n} threads"));
+        }
+        if t.slow > 0 {
+            ctx.line(&format!(
+                "  {} slow {}s cost {:.1} s more than the median",
+                t.slow, t.unit, t.slow_seconds
+            ));
+        }
+        for l in t.lines() {
+            ctx.line(&l);
+        }
+        if t.findings.is_empty() {
+            ctx.line("no finding: nothing stands out");
+        }
+        Ok(t)
     }
 }

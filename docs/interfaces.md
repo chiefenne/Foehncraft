@@ -28,6 +28,7 @@ code by `foehn schema --markdown`).
 | `foehn run --script FILE` | Replays the tool calls of a journal or a run record in order (`--keep-going` past a call that ends differently from its record); exit 1 when one does; see [Journal and replay](#journal-and-replay-d197). |
 | `foehn mcp --read-root DIR --write-root DIR` | Serves every tool to an assistant as an MCP server on standard input and output (L18); refuses to start without both roots; see [MCP server](#mcp-server-l18) and [agents.md](agents.md). |
 | `foehn post derive CASE` | Writes the fields with derived fields (D72) from a restart file of the case (`--restart`, default `latest`), the file the run writes with `[output] derived` at that iteration or step (byte for byte). `--fields a,b` picks the fields (default `output.derived`, or all), `--file` the output (default `derived.vtkhdf`, `derived_<N>.vtkhdf` for `restart_<N>.h5`, next to the restart file). `--set`, `--out`, `--read-root` and `--write-root` as for `flow`. |
+| `foehn post timing DIR` | Where the wall time of a flow run goes, also while it runs: seconds per phase, busy cores, slow iterations, and the settings that help (tool `post.timing`; reads `timing.json` of the output directory `DIR`). |
 
 ## Exit codes (D64)
 
@@ -71,6 +72,8 @@ The limits may change during a run (a re-read of the case file, D40).
 | `run.jsonl` | `foehncraft.run_record` | The run record (D69), one JSON object per line, flushed at every log line, so it can be followed while the run goes on (`tail -f`). |
 | `flow.log`, `flow.md`, `flow.json` | | The log and the report for people, with timings. |
 | `fields.vtkhdf`, `fields_N.vtkhdf` | VTKHDF 2.x | Fields, with the root attributes `foehncraft_format`, `foehncraft_format_version`, `foehncraft_version`, `case`, `units` and `step`/`time` or `iteration`. The derived fields of `[output] derived` (D72) are cell datasets of the `internal` block, as the passive scalars (`[scalars.<name>]`, one dataset per scalar under its name, and `<name>_error` with an `exact` solution); the wall shear stress and y⁺ are cell datasets of the boundary blocks (one value per boundary face, zero off walls). `units` names every dataset. |
+| `timing.csv` | CSV with the D75 header | One row per outer iteration or time step: wall time, seconds per phase (`other` is what the clocks of the solver do not cover: output, monitors, radiation, chemistry), iterations, full setups and refreshes of the pressure multigrid, and on Linux the busy cores and the memory pages read back from the disk. The numbers depend on the machine, so two runs never have the same file. |
+| `timing.json` | `foehncraft-timing` 1 | The analysis of the last iterations or steps (all of them up to 4000): seconds and share per phase, median, busy cores, slow iterations, and `findings` with `id`, `finding`, `advice` and `fix` (`--set` values). Written with the log, at most every half minute, and at the end. |
 | `derived.vtkhdf`, `derived_N.vtkhdf` | VTKHDF 2.x | Written by `foehn post derive`; the same layout and attributes as `fields.vtkhdf`. |
 | `restart.h5` | Foehncraft restart | With `foehncraft_version` and `units`; transient files carry the attribute `dt_prev2` (the step before the last; read as 0 from older files) and, with the error estimate of the time step (D65), the datasets `u_old2_x`, `u_old2_y`, `u_old2_z`, and with a convective outlet (D29) the old boundary velocity `ub_old_x`, `ub_old_y`, `ub_old_z`; optional datasets `point_id`, `points_x`, `points_y`, `points_z` and `volume_<k>` for meshes that move (D91), left out for fixed meshes; with a motion bundle the attribute `motion_epoch`, the epoch whose mesh the state is on (engine stage EN1); with a variable density (stage 7c) of a time-dependent run the datasets `density`, `density_old_0`, `density_old_1` and the attributes `density_p0`, `density_p0_old`, `density_mass` (units in `density_units`), without which such a run is not continued (ENE006); with the all-speed form (`[energy] density = "compressible"`, step 33 stage AS4c) the attributes `all_speed` (1), `all_speed_mass_start` (the mass of the start state, kg) and `all_speed_multigrid` (1 set up, 0 the last setup failed, −1 none), the datasets `all_speed_p_old` and `all_speed_k_old` per cell (the pressure relative to the operating pressure, Pa, and ½\|u\|², J/kg, at the start of the last time step; none in a steady run), `all_speed_shock_flux` per face (the shock part of the mass flux with `flux = "hybrid"`, kg/s), in a steady run with the hybrid flux `all_speed_shock_kappa` and `all_speed_shock_watched` per face with the attribute `all_speed_shock_hold` (the iteration from which the blending is held, −1 for none, the lowest residual of the watched stretch, the iterations since it fell), `all_speed_inflow_mach` per boundary face (the Mach number of the inflow through total-pressure boundaries) and `all_speed_amg_matrix` (the pressure matrix of the last multigrid setup), units in `all_speed_units`; a file without the attribute `all_speed` is not continued by the all-speed form (CMP001), and a steady file starts a time-dependent run; on several ranks (stage AS4d) the section is gathered into the order of the whole mesh like the fields, so the file is that of one rank and a run on any number of ranks continues it. |
 | `*.csv` | `foehncraft-<kind>` version 2 | Residuals, history, forces, probes, boundaries, wall and line data and every other table, each with a TOML header in comment lines (below). |
@@ -206,7 +209,8 @@ a rule above gets the next number.
 
 Two runs of the same case with the same build give byte-identical files,
 on any thread count and on CPU and GPU (D31), except the measured files
-`flow.log`, `flow.md`, `flow.json` and `run.jsonl`, which hold timings.
+`flow.log`, `flow.md`, `flow.json`, `run.jsonl`, `timing*.csv` and
+`timing*.json`, which hold timings.
 `result.json` holds nothing measured and is identical too; it lists every
 other output file with its size (`bytes`) and BLAKE3 hash (`blake3`;
 `sha256` in results of format 1.x, before 2026-11-24, and from a build
@@ -715,12 +719,15 @@ A code keeps its meaning; a retired code stays in the table.
 | `RUN026` | error | A `rows` request of the live control port names a table the run does not write (`tables` lists them): the name is the file name without `.csv`, such as `residuals` or `monitors` (D425). |
 | `RUN027` | error | `[initial.from]` cannot be used: a file is missing or of another kind, the fields file lacks a field the case needs, the transfer file is for other meshes (cell counts), its overlaps do not close against the two meshes within `closure`, or the case is transient, restarts, runs on ranks or starts from potential flow; the message names which. |
 | `RUN028` | note | The case starts from the fields of a run on another mesh (`[initial.from]`), handed over by the conservative overlap transfer: the closure of the overlaps (the largest share of a cell that the other mesh does not cover) and the cells whose gradient the limiter cut. |
+| `RUN029` | note | An iteration or step took much longer than the ones before: the phase that took the time and the likely reason. |
+| `RUN030` | error | The directory holds no run time analysis (`timing.json`): not the output directory of a flow run, or one of a version before the analysis existed. |
 | `DIV001` | note | Divergence cause: the Courant number near the failing cells is large; reduce the time step. |
 | `DIV002` | note | Divergence cause: under-relaxation factors too large for the case. |
 | `DIV003` | note | Divergence cause: poor cells (skewness, non-orthogonality, volume ratio) at the failing cells. |
 | `DIV004` | note | Divergence cause: a boundary condition next to the failing cells. |
 | `DIV005` | note | Divergence cause: the run failed within its first steps or iterations, from the initial state. |
 | `DIV006` | note | Divergence cause: a linear solve that stopped at its iteration limit. |
+| `DIV007` | note | Divergence cause: SIMPLEC with a pressure equation that the linear solver cannot solve; SIMPLE has the better conditioned equation. |
 | `BAL001` | warning | A relative mass imbalance of a step or iteration above `[balance] tolerance_step` (D89). |
 | `BAL002` | warning | A relative mass imbalance over the run above `[balance] tolerance_run` (D89). |
 | `BAL003` | warning | A numerical dissipation of kinetic energy below `[balance] tolerance_energy`: the discretisation adds energy (D90). |
