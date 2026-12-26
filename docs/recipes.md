@@ -30,8 +30,8 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453, 530, 531, 533 |
 | [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p, 507, 522 |
-| [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u |
-| [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z, 450, 504 |
+| [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u, 540 |
+| [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z, 450, 504, 523 |
 | [Expressions and materials](recipes/properties.md) | values as expressions of x, y, z and t, constants and tables, wall mass flux, the material database, regions | 31, 32, 277 |
 | [Python](recipes/python.md) | the `foehncraft` package: cases, expressions, runs with callbacks, results, materials, studies | 33, 388a, 388c |
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
@@ -369,6 +369,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="ice-water"></a>516 | [Ice and water near 4 °C: tanks, pipes, stores](recipes/melting.md#ice-water) | [Melting and solidification](recipes/melting.md) |
 | <a id="sph-disc"></a>521 | [Get the friction of a turning wall](recipes/particles.md#sph-disc) | [Particles without a mesh](recipes/particles.md) |
 | <a id="les-vof-closures"></a>522 | [Choose the closures of two fluids for your mesh, and prove the choice](recipes/les.md#les-vof-closures) | [Large-eddy simulation](recipes/les.md) |
+| <a id="fog-vapours"></a>523 | [Let another vapour condense, or make fog in a reacting gas](recipes/fog.md#fog-vapours) | [Fog in the gas](recipes/fog.md) |
 | <a id="mach-disk"></a>524 | [Compute an under-expanded jet with its Mach disk: mesh, still air around it, shock sensor](recipes/energy.md#mach-disk) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="gas-benchmarks"></a>525 | [Compare the gas models on an enclosure with prescribed temperature and H₂O/CO₂](recipes/radiation.md#gas-benchmarks) | [Thermal radiation](recipes/radiation.md) |
 | <a id="two-fluid-face-force"></a>526 | [Keep the layers of two phases still (face-based pressure force)](recipes/multiphase.md#two-fluid-face-force) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
@@ -379,6 +380,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="coil-spring"></a>532 | [Get the force curve of a coil spring from its wire](recipes/structure.md#coil-spring) | [Structures](recipes/structure.md) |
 | <a id="relief-valve-3d"></a>533 | [Take a relief valve to three dimensions](recipes/moving-solids.md#relief-valve-3d) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="region-models"></a>534 | [Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number](recipes/energy.md#region-models) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="real-gas-mixture"></a>540 | [Give a species mixture a real-gas equation of state](recipes/species.md#real-gas-mixture) | [Species and reacting flows](recipes/species.md) |
 | <a id="closed-parts"></a>541 | [Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure](recipes/energy.md#closed-parts) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="refine-by-result"></a>557 | [Refine a hexahedral mesh where a finished run asks for it](recipes/meshes.md#refine-by-result) | [Meshes](recipes/meshes.md) |
 | <a id="cavitation-nuclei"></a>558 | [Follow the nuclei of cavitation one by one](recipes/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](recipes/multiphase.md) |

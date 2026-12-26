@@ -3206,6 +3206,26 @@ gaps = [
 ]
 
 [[feature]]
+id = "species.real_gas_mixture"
+area = "Species and reacting flows"
+title = "Real-gas species mixtures in the low-Mach solver: Peng-Robinson density, enthalpy and c_p (Spray A, SA5, D317)"
+switch = "[species] equation_of_state = \"peng-robinson\""
+decisions = ["D317"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/real_gas_mixture.rs::an_evaporating_box_ends_on_the_mixing_line", what = "liquid n-dodecane at 363 K evaporating in a box of nitrogen at 900 K and 6 MPa with an outlet lies on the adiabatic mixing line of the same equation of state at two mixture fractions, 0.047 and 0.18: the temperature within 0.7 K and 2.3 K (ideal 0.5 and 2.2 K, Peng-Robinson 0.2 and 1.4 K), the density within 0.4 %" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/real_gas_mixture.rs::the_keys_are_checked", what = "a constant density, k_ij without the equation of state and a pair that is not in the mixture are refused with the key named" },
+  { kind = "contract", property = "diagnostics", case = "fuel_jet_supercritical", what = "a slot jet of n-dodecane at 700 K into nitrogen at 900 K and 6 MPa with both equations of state: converged to 1e-6 in 1635 iterations; 351 kg/m3 at the inlet against 176 kg/m3 of the ideal gas, the cells on the adiabatic mixing line of their equation of state (mean 0.14 K, 99 % within 1.1 K), 683 K at the coldest", doc = "docs/gallery/species.md#real-gas-mixture" },
+]
+gaps = [
+  "one phase: the mixture does not split into liquid and vapour inside the two-phase region",
+  "the viscosity and the conductivity are those of the dilute gas (the dense-fluid factors are applied in the droplet film only)",
+  "no measured jet of a supercritical fuel compared yet; the Spray A validation case (SA6) is the first",
+  "constant pressure level; not with chemistry, fog, volume sources, the all-speed form",
+  "the sudden start in time of a jet 16 times denser than the gas around it diverges within the outer iterations with second-order species and energy transport; upwind transport converges, a steady run is not concerned",
+]
+
+[[feature]]
 id = "sprays.collision"
 area = "Sprays"
 title = "Drop collisions: no-time-counter sampling with O'Rourke's coalescence and grazing separation (D331), optionally with the bouncing and reflexive separation of Post and Abraham (D378) and collision cells of their own, turned and shifted at random every step (D379)"

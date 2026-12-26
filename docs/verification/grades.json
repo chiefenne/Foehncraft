@@ -2430,6 +2430,23 @@
    "range": {}
   },
   {
+   "id": "species.real_gas_mixture",
+   "title": "Real-gas species mixtures in the low-Mach solver: Peng-Robinson density, enthalpy and c_p (Spray A, SA5, D317)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "one phase: the mixture does not split into liquid and vapour inside the two-phase region",
+    "the viscosity and the conductivity are those of the dilute gas (the dense-fluid factors are applied in the droplet film only)",
+    "no measured jet of a supercritical fuel compared yet; the Spray A validation case (SA6) is the first",
+    "constant pressure level; not with chemistry, fog, volume sources, the all-speed form",
+    "the sudden start in time of a jet 16 times denser than the gas around it diverges within the outer iterations with second-order species and energy transport; upwind transport converges, a steady run is not concerned"
+   ],
+   "range": {}
+  },
+  {
    "id": "sprays.collision",
    "title": "Drop collisions: no-time-counter sampling with O'Rourke's coalescence and grazing separation (D331), optionally with the bouncing and reflexive separation of Post and Abraham (D378) and collision cells of their own, turned and shifted at random every step (D379)",
    "grade": "partial",
