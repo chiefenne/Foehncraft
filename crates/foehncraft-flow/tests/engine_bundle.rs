@@ -1079,6 +1079,86 @@ mod with_meshes {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The square chamber with a gate in its channel (the fixture of the
+    /// validation case V4 of the step 32 page), coarse, with layer events
+    /// between those of the gate.
+    fn gate_chamber() -> ExampleSpec {
+        ExampleSpec {
+            bore: 0.1,
+            stroke: 0.075,
+            rod: 0.3,
+            compression_ratio: 4.0,
+            layers: vec![3, 5, 8],
+            gate: Some(foehncraft_flow::gate_example::GateSpec {
+                cell: 0.02,
+                channel_rows: 1,
+                growth: 2.0,
+                ..Default::default()
+            }),
+            ..ExampleSpec::default()
+        }
+    }
+
+    /// The bundle of the square chamber passes the replay with layer events
+    /// and without them; the gate separates the channel from the cylinder
+    /// between its two angles and nowhere else.
+    #[test]
+    fn the_square_chamber_with_a_gate_is_replayed() {
+        for (label, layers, epochs) in [("layers", vec![3, 5, 8], 11), ("one mesh", vec![], 3)] {
+            let dir = scratch("gate");
+            let spec = ExampleSpec {
+                layers,
+                ..gate_chamber()
+            };
+            write(&dir, &spec).unwrap();
+            let b = Bundle::open(&dir).unwrap();
+            let rep = replayed(&dir, 15.0);
+            passed(&rep, label);
+            assert_eq!(rep.epochs.len(), epochs, "{label}");
+            for e in &b.index.epochs {
+                let shut = e.start >= 180.0 && e.end <= 540.0;
+                assert_eq!(e.closed_seals.len(), usize::from(shut), "{label}: {e:?}");
+            }
+            let at = |f: &dyn Fn(&foehncraft_flow::bundle::Event) -> bool| {
+                (b.index.events.iter().filter(|e| f(e)))
+                    .map(|e| e.theta)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(at(&|e| !e.seals_closed.is_empty()), [180.0], "{label}");
+            assert_eq!(at(&|e| !e.seals_opened.is_empty()), [540.0], "{label}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A chamber that cannot be built is refused with its reason, and no
+    /// file is written.
+    #[test]
+    fn a_gate_that_does_not_fit_is_refused() {
+        type Change = fn(&mut ExampleSpec, &mut foehncraft_flow::gate_example::GateSpec);
+        let wrong: [(&str, Change); 9] = [
+            ("does not fit into", |_, g| g.floor = 0.095),
+            ("does not fit into", |_, g| g.channel_width = 0.11),
+            ("is not a positive length", |_, g| g.stub = f64::NAN),
+            ("leaves no channel", |_, g| g.stub = 0.3),
+            ("channel_rows must be 1 or more", |_, g| g.channel_rows = 0),
+            ("too small for this fixture", |_, g| g.cell = 1e-6),
+            ("in the order of the cycle", |_, g| g.closes = 600.0),
+            ("one moving layer or more", |s, _| s.layers = vec![0]),
+            ("the period of 720 degrees", |s, _| s.period = 360.0),
+        ];
+        let dir = scratch("gate-refused").join("bundle");
+        for (words, change) in wrong {
+            let mut spec = gate_chamber();
+            let mut gate = spec.gate.take().unwrap();
+            change(&mut spec, &mut gate);
+            spec.gate = Some(gate);
+            let e = write(&dir, &spec).unwrap_err();
+            assert_eq!(diag::of_error(&e).code, "MOV005", "{words}");
+            assert!(format!("{e:#}").contains(words), "{words}: {e:#}");
+            assert!(!dir.exists(), "{words}: a bundle was begun");
+        }
+    }
+
     /// Check V5b of the step 32 page: a valve closes in a channel with a
     /// through-flow and opens again (constant density, a pressure
     /// difference from end to end). While it is closed nothing passes, to

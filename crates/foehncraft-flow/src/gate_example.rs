@@ -450,7 +450,7 @@ mod writer {
             }
         }
         cuts.sort_by(f64::total_cmp);
-        if !(g.closes >= 0.0 && g.opens <= s.period)
+        if !(g.closes >= 0.0 && g.closes < g.opens && g.opens <= s.period)
             || cuts.windows(2).any(|w| w[1] - w[0] < 2.0 * overlap)
         {
             return Err(fail(format!(
