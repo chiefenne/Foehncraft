@@ -20,9 +20,9 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Thermal radiation](recipes/radiation.md) | the radiation of a prescribed temperature field by Monte Carlo bundles: walls, noise, threads, ranks and the GPU, the checks against exact solutions | 259, 281, 380, 384, 384a, 383, 385, 386, 387, 387a, 387f, 393c, 406r, 406s, 406t, 525 |
 | [Turbulence models](recipes/turbulence.md) | RANS turbulence models: the model, the wall treatment by the mesh, inlet turbulence, roughness, the near-wall checks, curvature correction and QCR on any mesh, the internal flows of D45 (pipe, diffuser, U-bend) | 68, 71, 73, 74, 88, 89, 90, 113, 115, 141, 140, 194, 193, 199, 197, 388b, 388d, 204 |
 | [Boundary conditions](recipes/boundary-conditions.md) | slip walls, wedges for axisymmetric flow, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute or gauge pressure values (D239) | 29, 67, 425, 426, 220 |
-| [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d, 527 |
+| [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d, 527, 545 |
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
-| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526, 558 |
+| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526, 558, 554 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 521 |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516 |
@@ -37,7 +37,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
 | [Post-processing](recipes/post-processing.md) | derived fields with the output and from restart files (`foehn post derive`) | 30, 108, 110 |
 | [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 203, 396e |
-| [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316, 402 |
+| [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316, 402, 535 |
 
 ## All recipes by number
 
@@ -381,14 +381,17 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="coil-spring"></a>532 | [Get the force curve of a coil spring from its wire](recipes/structure.md#coil-spring) | [Structures](recipes/structure.md) |
 | <a id="relief-valve-3d"></a>533 | [Take a relief valve to three dimensions](recipes/moving-solids.md#relief-valve-3d) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="region-models"></a>534 | [Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number](recipes/energy.md#region-models) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="settings-search"></a>535 | [Search the solver settings of a case](recipes/runs.md#settings-search) | [Run control and health](recipes/runs.md) |
 | <a id="far-field"></a>536 | [Close a box in the open air with a far field](recipes/energy.md#far-field) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="reacting-afterburner"></a>538 | [Burn fuel in a duct with a supersonic nozzle: an afterburner, a ramjet, a burner with a choked exit](recipes/species.md#reacting-afterburner) | [Species and reacting flows](recipes/species.md) |
 | <a id="water-hammer"></a>539 | [Run a water hammer, and put a vessel behind an outlet](recipes/energy.md#water-hammer) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="real-gas-mixture"></a>540 | [Give a species mixture a real-gas equation of state](recipes/species.md#real-gas-mixture) | [Species and reacting flows](recipes/species.md) |
 | <a id="closed-parts"></a>541 | [Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure](recipes/energy.md#closed-parts) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="exchanger"></a>543 | [Part two fluids by a thin wall without cells, and get duty, effectiveness, NTU and UA](recipes/energy.md#exchanger) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="spray-a-validation"></a>545 | [Set up a diesel spray and compare it with measurements](recipes/sprays.md#spray-a-validation) | [Lagrangian sprays](recipes/sprays.md) |
 | <a id="tube-fin-cell"></a>548 | [Model one cell of a tube-and-fin exchanger, and get the fin efficiency](recipes/energy.md#tube-fin-cell) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="exhaust-valve"></a>552 | [Compute the flow through a poppet valve, at a fixed lift and while it opens](recipes/energy.md#exhaust-valve) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="cavitation-erosion"></a>554 | [Where a cavitating flow erodes its walls](recipes/multiphase.md#cavitation-erosion) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="refine-by-result"></a>557 | [Refine a hexahedral mesh where a finished run asks for it](recipes/meshes.md#refine-by-result) | [Meshes](recipes/meshes.md) |
 | <a id="cavitation-nuclei"></a>558 | [Follow the nuclei of cavitation one by one](recipes/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 
