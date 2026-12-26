@@ -9,7 +9,9 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | engine-motion-bundle | [A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed](#engine-motion-bundle) | EN0 (L55, D404, D405) | `[mesh_motion] bundle`, `[engine]`, `foehn motion replay`, `foehn motion example` |
 | engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
 | 593 | [A valve closes, the cylinder is compressed on its own, the valve opens again](#engine-valve-closure) | EN2 (L55, D404) | seals and regions of a motion bundle (format 0.4), `p0_<region>`, `[engine] max_pressure_jump`, `foehn motion example --valve`, MOV015, MOV016 |
-| @@PR@@ | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
+| 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
+| @@PR2@@ | [A cylinder at 5 bar blows down through its opening valve](#engine-blowdown) | engine track (L55, D404, D407) | `density = "compressible"` on a motion bundle with events, `events.csv` `total_energy_before`, `total_energy_after` |
+| 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
 | 421 | [Lean hydrogen burns in a container and blows a spring plate off its roof vent](#relief-valve-deflagration) | RV4, RV5 (L52, D288) | `[chemistry] interaction = "flame-speed"`, `[chemistry.deflagration]`, mechanism `hydrogen-global-1`, `[[bodies.springs]] mass`, `mass_share`, `tools/check/relief_valve_deflagration.py` |
@@ -20,6 +22,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 530 | [A detonation crosses the container before the relief plate has opened](#relief-valve-detonation) | RV6 (L52, D560, D561) | `[compressible] method = "explicit"`, `courant`, `[chemistry.detonation]`, `tools/check/relief_valve_detonation.py` |
 | 531 | [A flame between stacks of cargo turns into a detonation](#relief-valve-flame-to-detonation) | RV7 (L52, D561) | `[chemistry.deflagration] wrinkling`, `[chemistry.detonation]`, `tools/plot/detonation.py ddt` |
 | 533 | [A container in 3D: a detonation under a plate on four coil springs](#relief-valve-3d) | RV8 (L52, D286, D560) | `[mesh_motion] morphing = "column"`, `tools/plot/container_3d.py` |
+| 588 | [The loaded container as a rendered video: flame, detonation and relief plate](#container-hero-video) | RV8 (L52) | `tools/render/container_hero/`, Blender 4.5 LTS |
 
 ---
 
@@ -513,7 +516,7 @@ Recipe: [593](../recipes/moving-solids.md#engine-valve-closure). Case files: `ex
 ---
 
 <a id="engine-crank-angle"></a>
-## @@PR@@. Five cycles of an engine, planned, run and compared in degrees of crank angle
+## 606. Five cycles of an engine, planned, run and compared in degrees of crank angle
 
 <img src="../figures/gallery/engine_crank_tumble.png" alt="Six views of a flat engine chamber 86 mm wide with a port 30 mm wide left of the middle of the head, a grey plate valve below the port and a grey piston. Top row, the speed of the flow averaged over four cycles, with arrows. At 90 degrees, in the intake stroke, two jets of up to 43 m/s enter past the valve, run down along both side walls and turn up again in the middle, a small vortex on the left and a large one on the right. At 270 degrees, in the compression, the right vortex fills most of the chamber at up to 34 m/s. At 360 degrees, the top dead centre, a row of small vortices of unequal strength is left in a slab 16 mm high, the strongest on the right at 23 m/s. Bottom row, the root mean square change of the velocity from cycle to cycle: at 90 degrees up to 8 m/s, only at the lower right; at 270 degrees up to 20 m/s over the whole large vortex; at 360 degrees up to 18 m/s, strongest at the two ends of the slab." width="800" height="486">
 
@@ -586,7 +589,66 @@ target/release/foehn flow examples/cases/flow/engine_crank_cycles.toml
 target/release/foehn engine report output/engine_crank_cycles
 ```
 
-Recipe: [@@PR@@](../recipes/moving-solids.md#engine-crank-angle). Case file: `examples/cases/flow/engine_crank_cycles.toml`; bundle `examples/bundles/piston_valve`.
+Recipe: [606](../recipes/moving-solids.md#engine-crank-angle). Case file: `examples/cases/flow/engine_crank_cycles.toml`; bundle `examples/bundles/piston_valve`.
+
+---
+
+<a id="engine-blowdown"></a>
+## @@PR2@@. A cylinder at 5 bar blows down through its opening valve
+
+<img src="../figures/gallery/engine_blowdown_mach.png" alt="Eight views of the upper part of a flat engine chamber with a port 30 mm wide left of the middle of the head and a grey plate valve just below the port, in pairs of Mach number and temperature. At 545 degrees, 5 degrees after the opening, the gap below the head is 0.5 mm high; two jets of up to Mach 1.29 run from both sides towards the middle of the port, meet and rise as one jet at Mach 0.45; the cylinder is evenly red at 890 K, the port still holds blue gas of 300 K at its walls. At 560 degrees the port is full of hot gas but for two green bubbles beside the jet. At 580 degrees the jet reaches Mach 0.75 between two slow bands. At 600 degrees it leans to the right, the gap is 2 mm high with a supersonic patch on each side, fresh blue gas has come in along the left wall of the port, and the cylinder has cooled to 760 K." width="800" height="384">
+
+An exhaust valve opens while the cylinder is still at several bar. For the
+first part of its lift the gap is choked: the gas leaves at the speed of
+sound or faster, and the pressure of the port does not matter. The low-Mach
+form of the solver cannot compute this ([593](#engine-valve-closure) stops
+there with MOV016). The all-speed form can, and it now runs through the
+events of a motion bundle (L55, D404, D407).
+
+**What the event does.** At 540° the mesh changes from the one with the
+closed seat to the one with the open gap. The gas is handed over with its
+mass, momentum and total energy; nothing is equalised. The cylinder still
+has its 4.96 bar and the port its 1 bar, and the flow starts in the next
+time step.
+
+**The run.** The cylinder of 86 mm by 10 mm starts at 530° with 5 bar and
+900 K, the engine turns at 1200 rev/min, and the valve lifts from 0.5 mm.
+Two supersonic jets enter through the gap from both sides, meet in the
+middle and leave the port as one jet at up to Mach 0.75.
+
+<img src="../figures/gallery/engine_blowdown_curves.png" alt="Four charts. Top left: the pressure of the cylinder over the crank angle falls from 4.96 bar at the opening at 540 degrees to 1.63 bar at 620 degrees, on top of the wide line of the isentrope. Top right: the mass flow out of the cylinder rises from 5.4 g/s to 14 g/s at 605 degrees and falls to 12.3 g/s; the dashed ideal choked flow through the open gap lies above it, from 6.7 to 18.2 g/s. Bottom left: the pressure of a closed cylinder on a logarithmic axis rises from 1 bar at 180 degrees to 25.4 bar at 360 degrees and falls back to 1 bar at 540 degrees, on top of the wide line of the isentrope; five dotted lines at 250, 290, 362, 434 and 474 degrees mark changes of the mesh to 324, 216, 216, 324 and 504 cells. Bottom right: bars of the relative change of mass and total energy at these five events, all between 0 and 9 times 10 to the minus 16." width="800" height="529">
+
+| Check | Exact | Computed |
+|---|---|---|
+| Mass and total energy at the opening | unchanged | to 10⁻¹⁶ |
+| Pressure of the gas that stays in the cylinder, 4.96 to 1.63 bar | isentrope of its density | at most 0.32 % off |
+| Flow through the gap | below the ideal choked flow | 0.72 to 0.83 of it |
+| A closed cylinder, compressed by ten and expanded, five changes of the mesh: mass and total energy at every event | unchanged | to 10⁻¹⁵ |
+| Its pressure, up to 25.43 bar | isentrope of its volume | at most 0.05 % off |
+
+The factor 0.72 to 0.83 is the discharge coefficient of this sharp-edged,
+plane gap in a laminar run on a few cells; it is not a number for a real
+valve.
+
+**Limits.** One ideal gas, laminar, plane, adiabatic walls. Species, real
+gases and the explicit method are refused across an event (MOV007); a
+closed valve still needs one rank (MOV015). The outlet sits 40 mm above the
+head and does not reflect; at 600° the jet draws fresh gas in beside it. To which
+side the jet leans there depends on small differences: a run with a looser
+tolerance leaned to the other side, with the same pressure in the cylinder. The
+views come from a mesh of 2796 cells with steps of 0.05°, the curves from
+the case file with 774 cells and 0.1° (the finer run ends at 1.60 bar in
+place of 1.63, at most 0.21 % off the isentrope). A measured exhaust valve on one mesh
+is in [Energy equation](energy.md#exhaust-valve). The list is in
+[step 32](../requirements/step32-engine-in-cylinder.md), sections 4e and 6.
+
+```sh
+python3 tools/check/engine_blowdown.py     # builds, tests, runs and draws all of this; one PASS or FAIL line per step
+# the case file by hand:
+target/release/foehn flow examples/cases/flow/engine_valve_blowdown.toml
+```
+
+Recipe: [@@PR2@@](../recipes/moving-solids.md#engine-blowdown). Case files: `examples/cases/flow/engine_valve_blowdown.toml`, `examples/cases/flow/engine_piston_layer_events.toml` with `density = "compressible"`; bundles `examples/bundles/piston_valve`, `examples/bundles/piston_box_layers`.
 
 ---
 
@@ -1450,3 +1512,36 @@ python3 tools/check/relief_valve_3d.py --full
 ```
 
 Recipe: [533](../recipes/moving-solids.md#relief-valve-3d).
+
+<a id="container-hero-video"></a>
+
+## 588. The loaded container as a rendered video: flame, detonation and relief plate
+
+<img src="../figures/gallery/container_hero.png" alt="Rendered picture of a blue steel container cut open along its near wall on a dark floor. Inside, crates and cartons stand in four stacks while pale orange burning gas fills most of the container and white curved fronts of the pressure wave run to the right; on the roof a steel plate on four coil springs under two yellow frames has lifted off its seat." width="800" height="450">
+
+<img src="../../assets/readme/hero_container.webp" alt="Video of 18.6 seconds: the closed container, whose near wall fades away; a small flame at the left end grows over the first stack in fast forward; in slow motion it turns into a detonation that runs to the far wall while the plate on the roof lifts; then the same milliseconds again from close to the plate, its four springs pressed flat as pale shells of the pressure wave and reddish gas stream out from under it." width="800" height="450">
+
+[MP4, 1280 x 720](../../assets/readme/hero_container.mp4).
+
+The run of [533](#relief-valve-3d), rendered. **The gas is the result of the
+run and nothing else:** its light grows with its density and temperature
+(dark below 1300 K) and at the flame front, its colour is that of a black body
+at a temperature that follows the gas, and the pale shells are where the
+pressure jumps from cell to cell. A real hydrogen flame is almost invisible:
+the colour shows the temperature. **The rest is drawn:** the steel container,
+the crates and cartons, the plate, the frames and the floor are props of the
+sizes of the case; the four springs have the wire shape that
+`structure.coilcurve` computed, at the lift of the plate in the run.
+
+Time runs at three speeds, and every picture carries the time of the run:
+the flame in fast forward up to 26.2 ms, then 26.2 to 30.8 ms in slow motion,
+and 27.2 to 33 ms once more from close to the plate. Between two snapshots of
+the run the fields are mixed linearly. The camera closes by one stop when the
+detonation starts.
+
+**Limits.** Those of 533: a demonstration, not a validated blast. The
+pictures add no accuracy; cells of 4 cm are drawn smoothed, and the gas
+casts its light on the walls through point lights that stand for it.
+
+Reproduce: recipe [588](../recipes/moving-solids.md#container-hero-video).
+

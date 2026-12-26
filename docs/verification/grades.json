@@ -1005,6 +1005,40 @@
    "range": {}
   },
   {
+   "id": "energy.casting",
+   "title": "Castings: freezing paths of alloys, the gap to the mould, solidification times and feeding (step 41, stage M1)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured casting to compare with yet",
+    "the metal is at rest: neither the filling of the mould nor the flow of the feeder; no pore size, no gas",
+    "the specific heat in the mush goes linearly in the temperature between solid and liquid, not with the liquid fraction",
+    "the gap opens by one length per interface, without the stress of the casting",
+    "not below a free surface, one rank, not run on a GPU",
+    "a restart is the same byte for byte with one region only; where the metal touches a solid region some cells differ by 1e-12 K (melting beside a conjugate region in general, with or without this stage)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.rheology",
+   "title": "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop",
+    "the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case",
+    "laminar single-phase flows without regions, one rank, steady or implicit transient runs",
+    "evaluated on the host in every outer iteration; not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",
@@ -1455,7 +1489,7 @@
    "gaps": [
     "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
     "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-    "laminar: turbulence, gravity, regions, sprays, the fog handover to parcels, immersed bodies, radiation and motion bundles of several epochs are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species), the fog since stage C10 (fog.compressible)",
+    "laminar: turbulence, gravity, regions, sprays, the fog handover to parcels, immersed bodies, and radiation are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species), the fog since stage C10 (fog.compressible)",
     "stage AS5: on a GPU (cuda, hip) on one rank only, with the compressible terms assembled on the host (a download and an upload per pressure matrix): small cases are slower than on the CPU (on a Colab L4 the vessel of 180 cells 720 s against 66 s, the Sod tube 110 s against 29 s); the wedge on 86 400 cells is 3 to 5 times faster (35 s against 106 s, and 47 s against 249 s on another Colab machine)",
     "stage AS5: where the switch of the shock flux flips in some cells, CPU and GPU differ as much as two CPU runs whose inputs differ in the last bit, and such runs are judged by their exact solutions only (tools/check/gpu_same.py counts the cells): the pushed piston 10⁻² of the range in about 10 of 400 cells; the steady wedge, whose blending is held, up to 0.26 of the range in 1000 of 5400 cells near the shock, with p₂/p₁ 1.7066 or 1.7070 and Mach 1.6399 or 1.6394 against the exact 1.7065 and 1.6406: the field of a steady run with a held blending depends on its path",
     "stage AS5: the GPU check ran on Colab, not on the T4: the first run, on an L4 (sm_89), passed 14 of 16 steps, the two others (wedge, piston) failed on the band of the field comparison and on a step mass account at the warning level, both fixed in the check and the case; the second Colab run (2026-12-06) passed all 16 steps (switch flipped in 545 cells of the wedge and 12 of the piston, both in the bands of their exact solutions)",
@@ -1638,7 +1672,6 @@
    "gaps": [
     "the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the cause is not known",
     "a piston whose velocity jumps at the start leaves the cells next to it wrong for the rest of the run: the first three cells of the piston pushed in at 200 m/s stay 13, 11 and 9 K too warm and the first is 8 m/s slower than the piston; a piston pulled away at once leaves its first cell 8 K too warm and 35 m/s too slow (wall heating; the pressure is right). Start a piston smoothly",
-    "a motion bundle of several epochs is refused (CMP001): the hand-over at an event does not carry the pressure and the kinetic energy of the old time level; a bundle of one epoch goes through the same code as a displacement but has no case",
     "no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number",
     "the gas itself stays below Mach 0.52 in the checks (the shock runs at Mach 1.40, and faces move at up to Mach 1.1 through the gas of the swinging mesh): a supersonic stream on a deforming mesh and a stronger shock driven by a piston have no case",
     "one mesh and one time step for the shock and for the simple wave: the observed order in space is not measured",
@@ -3488,11 +3521,42 @@
    ],
    "gaps": [
     "one rank only: the pressure of each closed region is not solved across ranks (MOV015)",
-    "low-Mach form only: an opening valve equalises the pressures within the event; the all-speed form runs on bundles of one epoch, so a blow-down through an opening valve cannot be computed",
+    "low-Mach form only: an opening valve equalises the pressures within the event; a blow-down needs the all-speed form (engine.all-speed-events)",
     "the gap at the smallest lift stays in the mesh and in the volume of the domain; a bundle that takes the gap cells out has not been run",
     "the step after an event with a seal is of first order in time",
     "the committed bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's round valve in a pipe has been run by hand only; no measured valve or engine yet",
     "forces.csv has no columns for the two sides of a seal; no GPU run"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.all-speed-events",
+   "title": "Events of a motion bundle in the all-speed form: layer events and the blow-down through an opening valve",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one ideal gas: species, a cubic equation of state and the explicit method are refused across an event (MOV007)",
+    "a bundle with seals runs on one rank only (MOV015); layer events run on ranks",
+    "the step after the opening of a valve is of first order in time",
+    "the discharge of the gap is held against the ideal choked flow only; no measured blow-down has been run on a motion bundle (the measured valve of check V9 runs on one mesh)",
+    "laminar and plane; no turbulence, no heat transfer and no GPU run across an event"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.crank-angle",
+   "title": "Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "while a valve is open the cylinder is the cells beyond a plane head; a pent roof needs a surface named by the mesher",
+    "the flow through the valves in engine.estimate is quasi-steady without a discharge coefficient or pressure waves: a warning, no prediction",
+    "swirl, tumble and the cycle statistics are checked on made flows; no comparison with a measured engine yet (stages EN4 and EN7)",
+    "phase averages take the field files the run wrote; no running statistics of every step over the cycles"
    ],
    "range": {}
   },

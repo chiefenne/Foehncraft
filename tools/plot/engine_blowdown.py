@@ -2,8 +2,8 @@
 events with the all-speed form (gallery and recipe @@PR2@@).
 
 engine_blowdown_mach.png: the gas of a flat engine after its valve has
-opened at 5 bar, at four crank angles. Top: the Mach number, with the sonic
-line in white. Bottom: the temperature. Valve and piston in grey.
+opened at 5 bar, at four crank angles: the Mach number, with the sonic line in
+white, and beside it the temperature. Valve and piston in grey.
 
 engine_blowdown_curves.png: the pressure of the cylinder over the crank
 angle against the isentrope of the gas that is left in it; the flow through
@@ -74,7 +74,8 @@ def view(ax, quads, value, title, limits, sonic=False):
         tri = np.concatenate([quad[:, [0, 1, 2]], quad[:, [0, 2, 3]]])
         ax.tricontour(xy[:, 0], xy[:, 1], tri, v, levels=[1.0], colors="white", linewidths=1.0)
     ax.set_xlim(quads[:, :, 0].min() - 2, quads[:, :, 0].max() + 2)
-    ax.set_ylim(-60, quads[:, :, 1].max() + 2)
+    # (below, the gas of the cylinder is nearly at rest)
+    ax.set_ylim(-24, quads[:, :, 1].max() + 2)
     ax.set_aspect("equal")
     ax.set_title(title, fontsize=10)
     ax.tick_params(labelsize=8)
@@ -84,7 +85,8 @@ def view(ax, quads, value, title, limits, sonic=False):
 
 
 def fields(out, run):
-    fig, axes = plt.subplots(2, len(SHOTS), figsize=(3.9 * len(SHOTS), 9.0), constrained_layout=True)
+    rows = (len(SHOTS) + 1) // 2
+    fig, axes = plt.subplots(rows, 4, figsize=(15.0, 3.2 * rows + 0.8), constrained_layout=True)
     shots = []
     for angle in SHOTS:
         path = frame(run, angle)
@@ -95,10 +97,10 @@ def fields(out, run):
     low, high = min(s[3].min() for s in shots), max(s[3].max() for s in shots)
     for k, (angle, quads, m, t) in enumerate(shots):
         title = f"{angle:.0f}°, {angle - OPENS:.0f}° after the opening"
-        a = view(axes[0, k], quads, m, f"{title}: Mach {m.max():.2f}", (0.0, mach), sonic=True)
-        b = view(axes[1, k], quads, t, title, (low, high))
-    for row, pc, label in ((0, a, "Mach number (white line: 1)"), (1, b, "temperature (K)")):
-        bar = fig.colorbar(pc, ax=axes[row, :], shrink=0.9, pad=0.01)
+        a = view(axes[k // 2, 2 * (k % 2)], quads, m, f"{title}: Mach {m.max():.2f}", (0.0, mach), sonic=True)
+        b = view(axes[k // 2, 2 * (k % 2) + 1], quads, t, title, (low, high))
+    for col, pc, label in ((0, a, "Mach number (white line: 1)"), (1, b, "temperature (K)")):
+        bar = fig.colorbar(pc, ax=axes[:, 2 * col : 2 * col + 2], shrink=0.6, pad=0.01, location="bottom")
         bar.set_label(label, fontsize=9)
         bar.ax.tick_params(labelsize=8)
     save(fig, out, "engine_blowdown_mach.png")
@@ -149,7 +151,7 @@ def curves(out, run, layers):
         # (the angles of the file are those of the cycle)
         x = angle[int(e["step"])]
         ax.axvline(x, color="0.55", lw=0.8, ls=":", label="change of the mesh" if k == 0 else None)
-        ax.text(x + 2, 20.0, f"{e['cells_to']} cells", rotation=90, fontsize=8, va="center", color="0.35")
+        ax.text(x + 2, 8.0, f"{e['cells_to']} cells", rotation=90, fontsize=8, va="center", color="0.35")
     ax.set_yscale("log")
     ax.set_ylabel("pressure (bar)")
     ax.set_title(f"A closed cylinder through five changes of the mesh: at most "

@@ -3,7 +3,7 @@
 //!
 //! - **Run control in degrees.** `[engine] cycles` or `end_angle` give the
 //!   end of the run, `step_angle` the time step, `fields_angle_interval` and
-//!   `fields_angles` the field files. [`resolve`] turns them into the keys
+//!   `fields_angles` the field files. `resolve` turns them into the keys
 //!   of `[time]` and `[output]` when the case is read, so the solver knows
 //!   one way to say each of them; a case that gives both ways with different
 //!   values is refused (ENG001).

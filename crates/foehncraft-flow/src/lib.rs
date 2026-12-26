@@ -45,6 +45,7 @@ pub mod bundle;
 pub mod bundle_example;
 pub mod buoyancy;
 pub mod case;
+pub mod casting;
 #[cfg(feature = "hdf5")]
 mod chamber_example;
 pub mod checkpoint;
@@ -121,6 +122,7 @@ pub mod real_gas;
 pub mod replay;
 pub mod residual;
 pub mod restart;
+pub mod rheology;
 pub mod rk;
 pub mod rotor;
 pub mod run_timing;

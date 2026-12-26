@@ -363,7 +363,7 @@ Checks (tests `engine_cycle::`, `engine_report::`; case
 
 Evidence and gaps: `engine.crank-angle` in
 [features.toml](../verification/features.toml); gallery and recipe
-@@PR@@.
+606.
 
 ## 4e. Events in the all-speed form: layers and blow-down
 
@@ -378,8 +378,9 @@ events too.
   mean pressure of the overlaps carries the internal energy of a gas with a
   constant specific heat; what a specific heat that depends on the
   temperature adds, and the kinetic energy that the averaging of the
-  momentum takes, go into the temperature. So nothing is lost and a uniform
-  pressure stays uniform: the event makes no sound of its own. Pressure,
+  momentum takes, go into the temperature. So nothing is lost, and with a
+  constant specific heat a uniform pressure stays uniform: the event makes
+  no sound of its own. Pressure,
   density and temperature of a new cell satisfy the equation of state.
 - **Both time levels** go over this way, so a layer event keeps the second
   order in time.

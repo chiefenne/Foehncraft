@@ -9,9 +9,10 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | engine-motion-bundle | [Move the mesh with a motion bundle of the mesher, and replay a bundle without flow](#engine-motion-bundle) |
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
 | 593 | [Close and open a valve during a run](#engine-valve-closure) |
-| @@PR@@ | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
+| 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
 | @@PR2@@ | [Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes](#engine-blowdown) |
 | @@PR3@@ | [Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve](#engine-measurements) |
+| 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
@@ -22,6 +23,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 530 | [Run a detonation or a blast wave on the explicit path](#relief-valve-detonation) |
 | 531 | [Let a flame turn into a detonation](#relief-valve-flame-to-detonation) |
 | 533 | [Take a relief valve to three dimensions](#relief-valve-3d) |
+| 588 | [Render a run of the loaded container as a video](#container-hero-video) |
 
 ---
 
@@ -237,7 +239,7 @@ foehn motion example output/piston_poly --kind poly --cells 8,6,6 --perturb 0.15
 | MOV007 | the run reaches an event that it cannot pass: the case has something the hand-over does not carry ([recipe engine-epoch-handover](#engine-epoch-handover)), or the crank angle leaves the certified range of its epoch |
 | MOV008 | a check of the replay failed |
 | MOV009 | the transfer file of an event is missing, damaged, or does not close against the two meshes |
-| ENG001 | `[engine]` without a bundle, a bundle without `[engine]`, a speed that is not positive, or keys in degrees that contradict those in seconds ([recipe @@PR@@](#engine-crank-angle)) |
+| ENG001 | `[engine]` without a bundle, a bundle without `[engine]`, a speed that is not positive, or keys in degrees that contradict those in seconds ([recipe 606](#engine-crank-angle)) |
 | MOV001 | both or none of `displacement` and `bundle`; a `[mesh]` source next to a bundle; a body patch that is not a wall |
 
 **On a GPU.** The node motion, the geometry and the swept volumes are the
@@ -441,7 +443,7 @@ Gallery: [593](../gallery/moving-solids.md#engine-valve-closure).
 ---
 
 <a id="engine-crank-angle"></a>
-## @@PR@@. Run, estimate and report an engine in degrees of crank angle
+## 606. Run, estimate and report an engine in degrees of crank angle
 
 **Say the run in degrees.** On a motion bundle with `[engine]` the keys in
 degrees stand for those in seconds (L55, stage EN3):
@@ -530,7 +532,7 @@ foehn engine report output/engine_crank_cycles --from-cycle 2 --out report    # 
 python3 tools/check/engine_crank_angle.py
 ```
 
-Gallery: [@@PR@@](../gallery/moving-solids.md#engine-crank-angle).
+Gallery: [606](../gallery/moving-solids.md#engine-crank-angle).
 
 ---
 
@@ -1486,3 +1488,51 @@ python3 tools/check/relief_valve_3d.py --full   # the whole case as well
 ```
 
 Gallery: [533](../gallery/moving-solids.md#relief-valve-3d).
+
+<a id="container-hero-video"></a>
+
+## 588. Render a run of the loaded container as a video
+
+`tools/render/container_hero/` turns the run of
+[533](#relief-valve-3d) into a video. It needs Python 3 with numpy, h5py,
+matplotlib and pillow, `ffmpeg`, and [Blender](https://www.blender.org)
+4.5 LTS (the last release with a build for Intel Macs). Nothing of it is
+needed to compute.
+
+Run the case with more snapshots than it asks for, so that the slow motion is
+smooth, and keep only what the video draws (`--watch --delete` converts and
+removes each snapshot while the run goes on):
+
+```sh
+cargo build --release -p foehncraft-cli
+T=$(python3 -m tools.render.container_hero.fields --times)
+target/release/foehn flow examples/cases/flow/hydrogen_container_3d.toml --out output/hero/run --set "output.fields_times=$T" &
+sleep 30 && python3 -m tools.render.container_hero.fields output/hero/run output/hero/frames --watch --delete
+wait
+target/release/foehn call structure.coilcurve --input examples/cases/tools/relief_valve_coil.json
+```
+
+Then look at a few stills, render the video and encode it. Both renders go on
+where they stopped.
+
+```sh
+export BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
+python3 -m tools.render.container_hero.movie stills output/hero/frames output/relief_valve_coil output/hero
+python3 -m tools.render.container_hero.movie video output/hero/frames output/relief_valve_coil output/hero
+python3 -m tools.render.container_hero.movie encode output/hero/frames output/relief_valve_coil output/hero
+```
+
+The video has 447 pictures of 1280 x 720; on 8 cores (i9-9900K) rendering
+takes about two hours and the run 24 minutes. `--samples`, `--size` and
+`--fps` trade time against quality: the denoiser made 4 samples look like 8.
+The cameras, the parts and their times are at the top of `movie.py`, the look
+of the flame is `LOOK` in `volume.py`.
+
+**Check it with one command** (a short run, the tools, one picture):
+
+```sh
+python3 tools/check/container_hero.py --blender "$BLENDER"
+```
+
+Gallery: [588](../gallery/moving-solids.md#container-hero-video).
+

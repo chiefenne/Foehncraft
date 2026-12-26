@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**296 features: 51 verified, 244 partial, 1 unverified.**
+**298 features: 51 verified, 246 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -108,10 +108,12 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [Wall heat flux, heat transfer coefficient and Nusselt number (derived fields)](#energy-wall-heat) | partial |
 | Energy | [Energy with a turbulence model (thermal wall function, Pr_t)](#energy-turbulent) | partial |
 | Energy | [Melting and solidification with latent heat (step 41, stages C1 to C4 and I1)](#energy-melting) | partial |
+| Energy | [Castings: freezing paths of alloys, the gap to the mould, solidification times and feeding (step 41, stage M1)](#energy-casting) | partial |
 | Energy | [Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)](#energy-volume_sources) | partial |
 | Energy | [Water and steam of IAPWS-IF97: states, saturation, transport properties and the if97 material form (SF7a)](#materials-if97-water-steam) | partial |
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
 | Energy | [Water and steam circuits behind the walls of a steady flow, coupled implicitly by a Robin condition per face (steam furnace SF7c)](#circuits-walls) | partial |
+| Flow | [Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)](#flow-rheology) | partial |
 | Conjugate heat transfer | [Solid regions, steady](#cht-steady) | verified |
 | Conjugate heat transfer | [Transient conjugate heat transfer](#cht-transient) | verified |
 | Conjugate heat transfer | [Thermal acceleration of solids (scaled ρ c_p, restored)](#cht-thermal-acceleration) | partial |
@@ -1626,6 +1628,32 @@ Gaps:
 - the density change only for a phase of [vof], checked in one dimension; the hump of the ice in a mould is not compared with a measurement
 - not run on a GPU yet
 
+<a id="energy-casting"></a>
+
+### Castings: freezing paths of alloys, the gap to the mould, solidification times and feeding (step 41, stage M1)
+
+**partial** (a model without reference data; gaps written) · id `energy.casting` · switch `[materials.<name>.melting] path, [interfaces.<name>] casting_gap, [energy.melting.casting]` · decisions D584
+
+- exact: [`casting_eutectic_front`](../../examples/cases/flow/casting_eutectic_front.toml), [`an_alloy_freezes_with_two_fronts`](../../crates/foehncraft-flow/tests/casting.rs): an alloy that freezes from a cold wall with a tenth of the melt left for the eutectic (Tien & Geiger 1967): L2 error of T 0.115, 0.037, 0.011 K on 100, 400 and 1600 cells; local solidification time and criterion of Niyama within 1.3 and 4.0 % of their closed forms on 1600 cells (6 and 8 % on 400) ([results](../gallery/melting.md#casting))
+- exact: [`a_cell_follows_the_freezing_path`](../../crates/foehncraft-flow/tests/casting.rs): one cell that loses heat at a constant rate follows the lever rule, Scheil's curve and a table to 1e-4 K, on the eutectic and below it too
+- exact: [`the_gap_of_a_casting_opens`](../../crates/foehncraft-flow/tests/casting.rs): a block that shrinks away from its mould cools as the closed formula of its growing resistance says, within 0.001 K after 40 s
+- consistency: [`casting_boss_mould`](../../examples/cases/flow/casting_boss_mould.toml): a boss behind a plate of 10 mm: two pools of melt from 9 to 33 s and a hot spot in its middle; behind one of 34 mm one pool and none (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#casting))
+- exact: [`the_paths_and_their_inverse_agree`](../../crates/foehncraft-flow/src/melting.rs): f(T), T(f) and the slope of the four paths
+- exact: [`a_cell_keeps_its_times_its_rate_and_the_criterion`](../../crates/foehncraft-flow/src/casting.rs): the records of three cells by hand, taking a step back, melting again
+- exact: [`melt_that_is_cut_off_is_a_pool_of_its_own`](../../crates/foehncraft-flow/src/casting.rs): two pools in a row of six cells and the melt of the larger
+- exact: [`a_hot_spot_freezes_after_all_its_neighbours`](../../crates/foehncraft-flow/src/casting.rs): hot spots of one and of several cells, none beside melt
+- contract (bitwise): [`a_restart_keeps_the_solidification_times`](../../crates/foehncraft-flow/tests/casting.rs): the records of a run continued from its restart file are those of an uninterrupted one
+- contract (diagnostics): [`casting_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/casting.rs): paths without their values, tables that do not fit and wrong gaps end in MEL001 or CHT004
+
+Gaps:
+
+- no measured casting to compare with yet
+- the metal is at rest: neither the filling of the mould nor the flow of the feeder; no pore size, no gas
+- the specific heat in the mush goes linearly in the temperature between solid and liquid, not with the liquid fraction
+- the gap opens by one length per interface, without the stress of the casting
+- not below a free surface, one rank, not run on a GPU
+- a restart is the same byte for byte with one region only; where the metal touches a solid region some cells differ by 1e-12 K (melting beside a conjugate region in general, with or without this stage)
+
 <a id="energy-volume_sources"></a>
 
 ### Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)
@@ -1733,6 +1761,29 @@ Gaps:
 - one tube per wall boundary: several tube groups on one wall need the boundary split in the mesh
 - the water side is the steady 1D circuit of SF7b with its gaps (no measured void or wall temperature, Bowring CHF built in)
 - at small heat a natural-circulation loop can also converge to a reversed-flow steady state; the start flows of the circuit file pick the branch
+
+## Flow
+
+<a id="flow-rheology"></a>
+
+### Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)
+
+**partial** (a model without reference data; gaps written) · id `flow.rheology` · switch `[materials.<name>.rheology]` · decisions D550
+
+- exact: [`power_law_slit`](../../examples/cases/flow/power_law_slit.toml), [`a_thinning_fluid_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): a power-law fluid with the index 0.5 between two plates against its exact profile on meshes with randomly moved points: L2 error of the velocity 3.63e-3, 9.53e-4, 2.55e-4 on 512 to 8192 cells, observed orders 1.93 and 1.90 ([results](../gallery/plastics.md#melt-viscosity))
+- exact: [`a_thickening_fluid_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): the index 1.5: observed orders 1.85 and 1.95
+- consistency: [`the_index_one_is_newtonian`](../../crates/foehncraft-flow/tests/rheology.rs): a power law with the index 1 gives the flow of the same constant viscosity
+- exact: [`power_law_slit_heating`](../../examples/cases/flow/power_law_slit_heating.toml), [`friction_heats_a_thinning_fluid_as_the_exact_profile`](../../crates/foehncraft-flow/tests/rheology.rs): the friction heat of the thinning fluid between two cold walls against the exact temperature: L2 error 6.50e-3, 1.46e-3, 3.60e-4 K at a rise of 0.283 K, observed orders 2.15 and 2.02 ([results](../gallery/plastics.md#melt-viscosity))
+- consistency: [`melt_slit_die`](../../examples/cases/flow/melt_slit_die.toml): a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#melt-viscosity))
+- exact: [`a_thick_fluid_runs_in_time`](../../crates/foehncraft-flow/tests/rheology.rs): a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells
+- contract (diagnostics): [`a_law_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/rheology.rs): the settings that do not work with a law yet end in RHE001 or RHE002
+
+Gaps:
+
+- no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop
+- the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case
+- laminar single-phase flows without regions, one rank, steady or implicit transient runs
+- evaluated on the host in every outer iteration; not run on a GPU yet
 
 ## Conjugate heat transfer
 
@@ -4550,7 +4601,7 @@ Gaps:
 - consistency: [`the_dense_duct_closes_its_books`](../../crates/foehncraft-flow/tests/spray_evaporation.rs): an evaporating duct with both terms: pairs of vapour, momentum and heat zero to the bit, the parcel accounts to 1e-12, the gas mass of every step to 1e-5 with twelve outer iterations
 - contract (bitwise): [`the_dense_duct_gives_the_same_bits_on_any_number_of_threads`](../../crates/foehncraft-flow/tests/spray_evaporation.rs): the same spray.csv bitwise on 1 and 4 threads
 - exact: [`both_surface_laws_cool_the_gas_alike`](../../crates/foehncraft-flow/tests/spray_evaporation.rs): a box where all of the liquid evaporates ends at one gas temperature with the Peng-Robinson surface and with Raoult's law (0.2 K); before #527 the Peng-Robinson one ended 19 K too hot
-- contract (diagnostics): [`spray_a_dense`](../../examples/cases/flow/spray_a_dense.toml): ECN Spray A as a dense spray to 0.1 ms on a 0.5 and a 0.25 mm mesh: the liquid length 5 % and the vapour penetration 4 % apart with the exchange over a sphere of 0.5 mm; in the own cell both runs diverge (passes in CI (set long), not yet in the manual) ([results](../gallery/sprays.md#spray-dense))
+- contract (diagnostics): [`spray_a_dense`](../../examples/cases/flow/spray_a_dense.toml): ECN Spray A as a dense spray to 0.1 ms on a 0.5 and a 0.25 mm mesh: the liquid length 6 % and the vapour penetration 9 % apart with the exchange over a sphere of 0.5 mm; in the own cell both runs diverge (passes in CI (set long), not yet in the manual) ([results](../gallery/sprays.md#spray-dense))
 - contract (schema): [`spray_a_dense_injectors`](../../examples/cases/flow/spray_a_dense_injectors.toml): the included injector file of spray_a_dense ([results](../cases/flow.md#lagrangian-sprays)) **missing**
 - reference-data: [`spray_a`](../../examples/cases/flow/spray_a.toml): VA.8, VA.9: ECN Spray A (900 K, 22.8 kg/m3, 1.4 ms): liquid length 10.4 mm against 10.0 mm (Mie) and 11.1 mm (projected liquid volume), c_rt fitted to it; vapour penetration 31.8 mm at 0.5 ms and 54.1 mm at 1.4 ms against 33.6/32.3 and 55.1/53.8 mm (two sets of schlieren images); mixture fraction on the axis 0.135 at 20 mm and 0.061 at 40 mm against 0.144 and 0.080 (Rayleigh); liquid length at 700 and 1200 K 19.3 and 5.6 mm against 16.3 and 7.4 mm (passes in CI (set long), not yet in the manual) ([results](../gallery/sprays.md#spray-a-validation))
 - contract (schema): [`spray_a_injectors`](../../examples/cases/flow/spray_a_injectors.toml): the included injector file of spray_a (ECN nozzle 210677, recommended rate of injection) ([results](../cases/flow.md#lagrangian-sprays)) **missing**

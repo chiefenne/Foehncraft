@@ -2580,6 +2580,33 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    // the pools of melt of a casting (stage M1)
+    let casts = case
+        .energy
+        .as_ref()
+        .and_then(|e| e.melting.as_ref())
+        .is_some_and(|m| m.casting.is_some());
+    let mut casting_csv = if melting_regions.is_empty() || !casts {
+        None
+    } else {
+        let mut head = String::from("step,time");
+        for r in &melting_regions {
+            let _ = write!(head, ",{r}_pools,{r}_largest_pool");
+        }
+        Some(History::new(
+            out,
+            "casting.csv",
+            &crate::case::csv_preamble(
+                "casting",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &head,
+            ),
+            &head,
+            cont,
+        )?)
+    };
     // the thermal stores (D275, porous plan PM3): stored heat, utilisation,
     // thermocline, and the heat transfer of the channels
     let store_regions: Vec<String> = case
@@ -3996,6 +4023,17 @@ fn run_one<F: FnMut(&str)>(
             }
             mc.row(&row);
         }
+        if let Some(mc) = casting_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some((sc, _)) = crate::cht::energy_fields_any(&mut fl)
+            && let Some((pools, _)) = sc.casting_report()
+        {
+            let mut row = format!("{n},{:e}", rp.time);
+            for p in &pools {
+                let _ = write!(row, ",{},{:e}", p.count, p.largest);
+            }
+            mc.row(&row);
+        }
         if let Some(mc) = moisture_csv.as_mut()
             && n.is_multiple_of(case.output.history_every)
             && let Some(sc) = fl.scalars.as_ref()
@@ -4400,12 +4438,25 @@ fn run_one<F: FnMut(&str)>(
                 && fl.density.is_none()
                 && fl.vof.is_none()
                 && case.two_fluid.is_empty()
-                && on.is_none()
                 && let Some(g) = fl.grid.as_deref()
             {
-                let swept = g.rate.iter().skip(mesh.n_interior_faces());
+                // (on ranks the grid is that of the rank's part)
+                let swept = match on.as_ref() {
+                    None => g.rate[mesh.n_interior_faces()..]
+                        .iter()
+                        .copied()
+                        .exact_sum(),
+                    Some(o) => {
+                        let first = o.local.mesh.n_interior_faces();
+                        let mut part = foehncraft_core::exact::ExactSum::new();
+                        for (f, _) in o.boundary_faces() {
+                            part.add(g.rate[first + f]);
+                        }
+                        o.comm.sum_exact(&part)
+                    }
+                };
                 r.mass = Some(case.rho() * total_volume(geo, mesh.n_cells));
-                r.mass_rate = Some(case.rho() * swept.copied().exact_sum());
+                r.mass_rate = Some(case.rho() * swept);
             }
             // the tolerance may change during the run (D40)
             ledger.tolerance = case.balance.tolerance_energy;
@@ -4693,6 +4744,9 @@ fn run_one<F: FnMut(&str)>(
                 f.flush()?;
             }
             if let Some(f) = melting_csv.as_mut() {
+                f.flush()?;
+            }
+            if let Some(f) = casting_csv.as_mut() {
                 f.flush()?;
             }
             if let Some(f) = storage_csv.as_mut() {
@@ -5177,8 +5231,30 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = melting_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = casting_csv.as_mut() {
+        f.flush()?;
+    }
     if let Some(f) = storage_csv.as_mut() {
         f.flush()?;
+    }
+    // the places of a casting that froze last (stage M1)
+    let spots = crate::cht::energy_fields_any(&mut fl)
+        .and_then(|(sc, _)| sc.casting_report())
+        .map(|x| x.1)
+        .unwrap_or_default();
+    if !spots.is_empty() {
+        lg.line("");
+        lg.line(&format!(
+            "Hot spots of the casting: {} place(s) froze later than all around them",
+            spots.len()
+        ));
+        for s in spots.iter().take(5) {
+            let [x, y, z] = s.place;
+            lg.line(&format!(
+                "    at ({x:.4e}, {y:.4e}, {z:.4e}) m after {:.4e} s",
+                s.time
+            ));
+        }
     }
     // energy solves that ended with the liquid fraction still moving
     let melt = crate::cht::energy_fields_any(&mut fl)

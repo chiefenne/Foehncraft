@@ -161,7 +161,7 @@ def main():
     cargo = ["--locked", "--release"] if profile == "release" else ["--locked", "--profile", profile]
     WORK.mkdir(parents=True, exist_ok=True)
     print(f"All-speed form across events check (step 32, section 4e). Logs and results: {shown(WORK)}/. "
-          "About a quarter of an hour after the build.\n")
+          "About 25 minutes after the build.\n")
     unit = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow", "--lib", "--"]
     flow = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow", "--test", "flow", "--"]
 
@@ -180,7 +180,8 @@ def main():
                                          json.dumps(FINE)], bundle_written, fresh=["fine_bundle"])
         step("blow-down on a finer mesh",
              [foehn, "flow", BLOWDOWN, "--out", out("fine"), "--set", f'mesh_motion.bundle="{WORK / "fine_bundle"}"',
-              "--set", "time.time_step=6.944444444444445e-6", "--set", f"engine.fields_angles={SHOTS}"],
+              "--set", "time.time_step=6.944444444444445e-6", "--set", "solver.outer_tolerance=3e-7",
+              "--set", "solver.outer_iterations=60", "--set", f"engine.fields_angles={SHOTS}"],
              blowdown(out("fine")), needs=["fine_bundle"])
         runs = ["fine", "blowdown", "layers"]
         step("pictures", [sys.executable, "-m", "tools.plot.engine_blowdown", out("pictures")] + [out(r) for r in runs],
