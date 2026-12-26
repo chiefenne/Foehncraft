@@ -21,14 +21,14 @@
 case_format = "0.7"
 
 [constants]
-V = 0.1                              # speed of the gas on the axis (m/s)
+V = 0.21                             # speed of the gas on the axis of the pin (m/s)
 
 [mesh.generate]
 type = "hex"
 dimension = 2
 wedge = 4.0                          # degrees, the axis is y = 0
-upper = [0.010, 0.001, 1.0]
-cells = [240, 24, 1]
+upper = [0.012, 0.001, 1.0]
+cells = [288, 24, 1]
 
 [fluid]
 density = 20000.0
@@ -51,19 +51,26 @@ density = 20000.0
 viscosity = 1.0
 [[vof.region]]
 shape = "box"
-lower = [0.0005, -1.0, -1.0]
+lower = [-1.0, -1.0, -1.0]
 upper = [1.0, 1.0, 1.0]
-[[vof.region]]                       # the finger starts as a round nose
+[[vof.region]]                       # the finger that has begun: 1.5 mm
+shape = "cylinder"
+centre = [0.0, 0.0, 0.0]
+axis = [1.0, 0.0, 0.0]
+radius = 0.00072
+length = 0.003
+alpha = 0.0
+[[vof.region]]                       # and its round nose
 shape = "sphere"
-centre = [0.0005, 0.0, 0.0]
-radius = 0.0006
+centre = [0.0015, 0.0, 0.0]
+radius = 0.00072
 alpha = 0.0
 [vof.inflow]
 xmin = 0.0
 
-[boundary.xmin]                      # the gas pin
+[boundary.xmin]                      # the gas pin, open up to 0.72 mm
 type = "velocity-inlet"
-velocity = ["V*(1 - (y/0.001)^2)", 0.0, 0.0]
+velocity = ["V*max(1 - (y/0.00072)^2, 0)", 0.0, 0.0]
 [boundary.xmax]
 type = "static-pressure-outlet"
 pressure = 101325.0
@@ -76,8 +83,8 @@ type = "wedge"
 
 [time]
 scheme = "bdf1"
-time_step = 1.5e-4
-steps = 400
+time_step = 1.0e-4
+steps = 500
 
 [solver]
 algorithm = "piso"
@@ -85,7 +92,7 @@ outer_iterations = 8
 log_every = 50
 
 [output]
-fields_every = 80
+fields_every = 100
 wall_csv = false
 
 [verification]

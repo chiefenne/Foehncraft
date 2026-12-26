@@ -30,15 +30,17 @@ sys.path.insert(0, str(REPO))
 from tools.check import two_fluid_numerics_base as frame
 
 CASES = "examples/cases/flow/"
-# channel, speed on the axis of the inlet (m/s), surface tension (N/m), steps
+# channel, speed on the axis of the gas pin (m/s), surface tension (N/m), time
+# step (s): a third of viscosity times cell over surface tension at the most
 RUNS = {
-    "slit_1": ("slit", 0.1, 200.0, 600),
-    "slit_2": ("slit", 0.075, 50.0, 400),
-    "slit_3": ("slit", 0.075, 16.0, 400),
-    "tube_1": ("tube", 0.1, 250.0, 400),
-    "tube_2": ("tube", 0.1, 80.0, 400),
+    "slit_1": ("slit", 0.15, 200.0, 5e-5),
+    "slit_2": ("slit", 0.11, 50.0, 1e-4),
+    "slit_3": ("slit", 0.11, 16.0, 1e-4),
+    "tube_1": ("tube", 0.21, 250.0, 5e-5),
+    "tube_2": ("tube", 0.21, 80.0, 1e-4),
 }
-STEP, EVERY, VISCOSITY = 1.5e-4, 80, 1000.0
+# the end of a run and the time between its field files (s)
+END, EVERY, VISCOSITY = 0.05, 0.01, 1000.0
 # the skin is read this far behind the tip (m): 2 to 2.5 half gaps
 BEHIND = (2.0e-3, 2.5e-3)
 # set before these runs: the share of the published skin, and of the volume
@@ -81,14 +83,14 @@ def finger(folder, channel):
     import numpy as np
 
     tips = []
-    for path in sorted(Path(folder).glob("fields_*.vtkhdf"))[-2:]:
+    for path in sorted(Path(folder).glob("fields_0*.vtkhdf"))[-2:]:
         x, y, a = section(path)
         i = int(np.argmax(a[:, 0] > 0.5))
         tips.append(x[i - 1] + (0.5 - a[i - 1, 0]) / (a[i, 0] - a[i - 1, 0]) * (x[i] - x[i - 1]))
     w = y if channel == "tube" else np.ones_like(y)
     share = (a * w).sum(axis=1) / w.sum()
     there = (x > tips[1] - BEHIND[1]) & (x < tips[1] - BEHIND[0])
-    return (tips[1] - tips[0]) / (EVERY * STEP), float(share[there].mean())
+    return (tips[1] - tips[0]) / EVERY, float(share[there].mean())
 
 
 def kept(folder):
@@ -120,9 +122,10 @@ def skins(work, channel):
 
 
 def run(foehn, work, name):
-    channel, speed, sigma, steps = RUNS[name]
+    channel, speed, sigma, step = RUNS[name]
     return [foehn, "flow", f"{CASES}gas_assist_{channel}.toml", "--out", str(work / name),
-            "--set", f"constants.V={speed}", "--set", f"vof.surface_tension={sigma}", "--set", f"time.steps={steps}"]
+            "--set", f"constants.V={speed}", "--set", f"vof.surface_tension={sigma}", "--set", f"time.time_step={step}",
+            "--set", f"time.steps={round(END / step)}", "--set", f"output.fields_every={round(EVERY / step)}"]
 
 
 def drawn(picture):
