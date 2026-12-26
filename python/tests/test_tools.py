@@ -116,6 +116,16 @@ def test_every_tool_through_call(tmp_path):
         "mixture_fraction_segregation = [0.0, 1.0]\n"
         "progress_segregation = [0.0, 1.0]\n"
     )
+    # a few steps of an engine run for its report (engine stage EN3)
+    engine_out = tmp_path / "engine"
+    engine_case = tmp_path / "engine.toml"
+    text = (flow / "engine_crank_cycles.toml").read_text()
+    assert text.count("\ncycles = ") == 1
+    text = re.sub(r"\ncycles = [^\n]*", "\nend_angle = 190.0", text)
+    bundles = (ROOT / "examples/bundles").as_posix()
+    engine_case.write_text(text.replace("../../bundles", bundles))
+    r = fc.call("flow.run", case=engine_case, out=engine_out, set=["engine.step_angle=5.0"])
+    assert r["status"] == "finished", r["diagnostics"]
     # water at rest as particles, a few steps
     sph_case = tmp_path / "still_water.toml"
     text = (ROOT / "examples/cases/sph/still_water.toml").read_text()
@@ -322,6 +332,8 @@ def test_every_tool_through_call(tmp_path):
         # moved through its cycle, and an example bundle written
         "motion.replay": {"bundle": ROOT / "examples/bundles/piston_box", "step": 30.0},
         "motion.example": {"out": tmp_path / "bundle"},
+        "engine.estimate": {"case": engine_case},
+        "engine.report": {"dir": engine_out},
         # the call of flow.run in its run record, run again
         "journal.replay": {"script": out / "run.jsonl"},
     }
@@ -377,8 +389,11 @@ def test_every_tool_through_call(tmp_path):
     assert abs(coil["stiffness"] / coil["textbook"] - 1.0) < 0.03
     assert (tmp_path / "coil" / "spring.toml").exists()
     assert results["motion.replay"]["passed"]
-    assert len(results["motion.replay"]["report"]["checks"]) == 13
+    assert len(results["motion.replay"]["report"]["checks"]) == 14
     assert (tmp_path / "bundle" / "motion.json").exists()
+    assert results["engine.estimate"]["passed"]
+    assert results["engine.report"]["report"]["cycles"][0]["complete"] is False
+    assert (engine_out / "engine_report.json").exists()
     assert results["chemistry.reactor"]["failures"] == []
     assert 2690.0 < results["chemistry.equilibrium"]["state"]["temperature"] < 2705.0
     top = results["radiation.enclosure"]["models"][0]["probes"][0]

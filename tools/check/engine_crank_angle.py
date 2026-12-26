@@ -154,7 +154,7 @@ def main():
     cargo = ["--locked", "--release"] if profile == "release" else ["--locked", "--profile", profile]
     WORK.mkdir(parents=True, exist_ok=True)
     print(f"Engine crank angle check (step 32, stage EN3). Logs and results: {shown(WORK)}/. "
-          "About twenty minutes after the build.\n")
+          "About half an hour after the build.\n")
     unit = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow", "--lib", "--"]
     flow = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow", "--test", "flow2", "--"]
 

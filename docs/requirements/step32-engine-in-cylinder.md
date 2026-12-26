@@ -349,7 +349,16 @@ Checks (tests `engine_cycle::`, `engine_report::`; case
 `engine_crank_cycles`; check command
 `python3 tools/check/engine_crank_angle.py`):
 
-@@CHECKS@@
+| Check | Measured |
+|---|---|
+| Solid rotation: swirl and tumble ratio against Ω·e/ω | round-off |
+| Closed revolution on one mesh: exponents of compression and expansion, trapped mass | within 10⁻³ of γ; 10⁻¹³ |
+| Two cycles with a valve (774 cells): exponents of the closed cylinder | 1.3997 and 1.3997, exact 1.3998 |
+| The same: trapped mass; pressure of the two cycles against each other | 4·10⁻¹⁶; 0.01 % of its range |
+| Work of the cycle against the sum over the rows of `engine.csv` | below 10⁻⁶ |
+| Phase averages against means and deviations by hand | equal |
+| Estimate at 600 and 6000 rev/min: Mach number in the valve gap | 0.158, accepted; 1.575, refused |
+| Closed cylinder after a valve closed against a pressure difference of 4 kPa | on p₀, nothing left on top |
 
 Evidence and gaps: `engine.crank-angle` in
 [features.toml](../verification/features.toml); gallery and recipe

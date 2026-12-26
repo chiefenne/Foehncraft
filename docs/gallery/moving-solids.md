@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | engine-motion-bundle | [A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed](#engine-motion-bundle) | EN0 (L55, D404, D405) | `[mesh_motion] bundle`, `[engine]`, `foehn motion replay`, `foehn motion example` |
 | engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
 | 593 | [A valve closes, the cylinder is compressed on its own, the valve opens again](#engine-valve-closure) | EN2 (L55, D404) | seals and regions of a motion bundle (format 0.4), `p0_<region>`, `[engine] max_pressure_jump`, `foehn motion example --valve`, MOV015, MOV016 |
+| @@PR@@ | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
 | 421 | [Lean hydrogen burns in a container and blows a spring plate off its roof vent](#relief-valve-deflagration) | RV4, RV5 (L52, D288) | `[chemistry] interaction = "flame-speed"`, `[chemistry.deflagration]`, mechanism `hydrogen-global-1`, `[[bodies.springs]] mass`, `mass_share`, `tools/check/relief_valve_deflagration.py` |
@@ -508,6 +509,84 @@ target/release/foehn flow examples/cases/flow/engine_valve_channel.toml
 ```
 
 Recipe: [593](../recipes/moving-solids.md#engine-valve-closure). Case files: `examples/cases/flow/engine_valve_cycle.toml`, `examples/cases/flow/engine_valve_channel.toml`; bundles `examples/bundles/piston_valve`, `examples/bundles/channel_valve`.
+
+---
+
+<a id="engine-crank-angle"></a>
+## @@PR@@. Five cycles of an engine, planned, run and compared in degrees of crank angle
+
+<img src="../figures/gallery/engine_crank_tumble.png" alt="Six views of a flat engine chamber 86 mm wide with a port 30 mm wide left of the middle of the head, a grey plate valve below the port and a grey piston. Top row, the speed of the flow averaged over four cycles, with arrows. At 90 degrees, in the intake stroke, two jets of up to 43 m/s enter past the valve, run down along both side walls and turn up again in the middle, a small vortex on the left and a large one on the right. At 270 degrees, in the compression, the right vortex fills most of the chamber at up to 34 m/s. At 360 degrees, the top dead centre, a row of small vortices of unequal strength is left in a slab 16 mm high, the strongest on the right at 23 m/s. Bottom row, the root mean square change of the velocity from cycle to cycle: at 90 degrees up to 8 m/s, only at the lower right; at 270 degrees up to 20 m/s over the whole large vortex; at 360 degrees up to 18 m/s, strongest at the two ends of the slab." width="800" height="486">
+
+An engine run is planned and read in degrees of crank angle. Stage EN3 puts
+the angle into the case file, into the outputs and into two commands
+(L55, D404).
+
+**In the case file** the run is said in degrees: `cycles = 2.0`,
+`step_angle = 1.0`, `fields_angles = [90.0, 270.0, 360.0]`. The solver turns
+them into the end time, the time step and the times of the field files, and
+refuses a case that says one thing in degrees and another in seconds.
+`[engine.cylinder]` names the axis of the cylinder; the run then writes
+`engine.csv` with the volume, pressure, mass, temperature, kinetic energy,
+swirl and tumble ratio of the gas in it.
+
+**Before the run**, `foehn engine estimate` goes through every epoch mesh of
+the bundle: 1440 steps and 4 events for the two cycles of the case file, and
+the wall time once a short run has measured the speed. It also asks whether
+the low-Mach form fits. The piston sweeps a volume, and its gas must pass
+the gap of the valve; at 600 rev/min this flow reaches Mach 0.16. At
+6000 rev/min it would need Mach 1.58, which no gap lets through, and the
+estimate refuses the case (ENG002).
+
+**After the run**, `foehn engine report` gives the numbers per cycle and
+their statistics.
+
+<img src="../figures/gallery/engine_crank_cycles.png" alt="Four charts over the crank angle from 180 to 900 degrees for five cycles; the range from 200 to 540 degrees, in which the valve is closed, is grey. Top left: the pressure of the cylinder rises from 1 bar to 15.43 bar at 360 degrees and falls back; the five curves lie on each other. Top right: the pressure over the volume on logarithmic axes; compression and expansion lie on the dashed isentrope with the exponent 1.400, and the gas exchange is a flat line at 1 bar. Bottom left: the tumble ratio; the first cycle, which starts from rest, stays at zero while the valve is closed; the other four rise to values near 2.5 at 210 degrees, swing between minus 2.5 and 4 from 270 to 350 degrees with a different course in every cycle, and are small after the top dead centre. Bottom right: the kinetic energy of the gas on a logarithmic axis; the first cycle starts a hundred times lower, the others lie close together, with 30 mJ in the compression, 0.2 mJ at 540 degrees, a valley of 0.02 mJ at 720 degrees and 20 mJ in the intake stroke." width="800" height="529">
+
+| Cycles 2 to 5, mesh of 2736 cells | Mean | Standard deviation |
+|---|---|---|
+| Peak pressure (bar) | 15.4261 | 6·10⁻⁷ |
+| Indicated work ∮ p dV (J) | −0.1589 | 0.0002 |
+| Mass at the top dead centre (mg) | 98.85 | 0.08 |
+| Largest tumble ratio | 3.4 | 0.6 |
+| Tumble ratio at the top dead centre | −0.13 | 0.15 |
+| Kinetic energy at the top dead centre (mJ) | 7.4 | 0.6 |
+
+- **The pressure repeats, the flow does not.** From one cycle to the next
+  the pressure differs by 0.03 % of its range, while the tumble ratio at the
+  top dead centre changes its size by more than its mean. The large vortex
+  of the intake breaks into a row of small ones when the piston flattens the
+  chamber, and small differences decide which ones win. A single cycle says
+  little about such a flow; the averages at the same crank angle do.
+- **The first cycle does not count.** It starts from gas at rest at the
+  bottom dead centre and has no intake stroke behind it: `--from-cycle 2`
+  leaves it out.
+- **The closed cylinder is an exact check.** With adiabatic walls the gas
+  follows p V^γ = const. The report fits the exponents 1.3998 to the
+  compression and to the expansion of every cycle; c_p/(c_p − R/M) of the
+  gas is 1.3998. The trapped mass stays to 4·10⁻¹⁶.
+- **The work is negative**: nothing burns here, and the piston spends 0.16 J
+  per cycle to push the gas out and to draw it in.
+
+The averages are exact in every cell: the motion bundle repeats, so the
+field files of one crank angle lie on the same mesh in every cycle.
+
+**Limits.** The flow is plane and laminar, on one coarse mesh, with one gas
+and adiabatic walls. It shows the tools; the differences from cycle to cycle
+are those of this plane flow and not of an engine. The steps are 0.5° for
+the pictures. Swirl and tumble are taken about the centre of mass of the
+gas, the usual definition (Heywood 1988, section 8.3); while a valve is open
+the cylinder ends at the head plane. The list is in
+[step 32](../requirements/step32-engine-in-cylinder.md), sections 4d and 6.
+
+```sh
+python3 tools/check/engine_crank_angle.py     # builds, tests, runs and draws all of this; one PASS or FAIL line per step
+# the case file by hand:
+target/release/foehn engine estimate examples/cases/flow/engine_crank_cycles.toml
+target/release/foehn flow examples/cases/flow/engine_crank_cycles.toml
+target/release/foehn engine report output/engine_crank_cycles
+```
+
+Recipe: [@@PR@@](../recipes/moving-solids.md#engine-crank-angle). Case file: `examples/cases/flow/engine_crank_cycles.toml`; bundle `examples/bundles/piston_valve`.
 
 ---
 
