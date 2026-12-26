@@ -1017,6 +1017,8 @@ impl Transient {
             }
             // the subgrid viscosity of the iterate (step 37, LES1)
             crate::les::update(fl, self.clock.step, dt)?;
+            // the viscosity of a law at these gradients (step 41, P1)
+            crate::rheology::update(fl)?;
             // the drag of the solid of a melting fluid (step 41, C2)
             fl.refresh_melt_drag(dt)?;
             fl.dev.sync()?;
@@ -1170,6 +1172,7 @@ impl Transient {
         };
         fl.dev.sync()?;
         fl.timings.gradients += t.elapsed().as_secs_f64();
+        crate::cht::casting_step(fl, self.clock.time + dt, dt)?;
         self.clock.time += dt;
         self.clock.step += 1;
         self.clock.dt_prev2 = self.clock.dt_prev;
@@ -1424,6 +1427,7 @@ impl Transient {
         let cfl = self.courant(fl, dt)?;
         fl.dev.sync()?;
         fl.timings.gradients += t.elapsed().as_secs_f64();
+        crate::cht::casting_step(fl, self.clock.time + dt, dt)?;
         self.clock.time += dt;
         self.clock.step += 1;
         self.clock.dt_prev2 = self.clock.dt_prev;
@@ -1542,6 +1546,7 @@ impl Transient {
         fl.dev.sync()?;
         fl.timings.scalars += fl.setups_since(setups, t);
         let cfl = self.courant(fl, dt)?;
+        crate::cht::casting_step(fl, self.clock.time + dt, dt)?;
         self.clock.time += dt;
         self.clock.step += 1;
         self.clock.dt_prev2 = self.clock.dt_prev;

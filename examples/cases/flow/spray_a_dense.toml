@@ -128,9 +128,12 @@ drag = "corrected-distortion"
 b0 = 0.61
 b1 = 10.0
 
+# The liquid that enters, the density and the pressure settle together within
+# a step: three outer iterations leave 3.5e-4 of the mass flow open, twelve 1e-8
 [solver]
 tolerance = 1e-6
 max_iterations = 300
+outer_iterations = 12
 
 [solver.scalar]
 limiter = "mlp"

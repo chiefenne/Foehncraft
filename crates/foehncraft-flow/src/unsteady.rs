@@ -2399,6 +2399,19 @@ fn run_one<F: FnMut(&str)>(
         &hhead,
         cont,
     )?;
+    let mut clock = crate::run_timing::RunTiming::new(
+        hist_dir,
+        if last { "" } else { "_run" },
+        name,
+        crate::run_timing::Facts {
+            unit: "step",
+            cells: mesh.n_cells,
+            spread: crate::run_timing::spread(mesh),
+            ..Default::default()
+        },
+        &fl.dev.device(),
+        cont,
+    )?;
     // the heat balance of every step (stage 7d6): what the boundaries and
     // the sources bring in, what each region stores, what goes through
     // the interfaces and the heated or cooled walls of a conjugate case
@@ -2502,6 +2515,33 @@ fn run_one<F: FnMut(&str)>(
             "melting.csv",
             &crate::case::csv_preamble(
                 "melting",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &head,
+            ),
+            &head,
+            cont,
+        )?)
+    };
+    // the pools of melt of a casting (stage M1)
+    let casts = case
+        .energy
+        .as_ref()
+        .and_then(|e| e.melting.as_ref())
+        .is_some_and(|m| m.casting.is_some());
+    let mut casting_csv = if melting_regions.is_empty() || !casts {
+        None
+    } else {
+        let mut head = String::from("step,time");
+        for r in &melting_regions {
+            let _ = write!(head, ",{r}_pools,{r}_largest_pool");
+        }
+        Some(History::new(
+            out,
+            "casting.csv",
+            &crate::case::csv_preamble(
+                "casting",
                 name,
                 crate::csvhead::Solve::Transient,
                 None,
@@ -3743,6 +3783,7 @@ fn run_one<F: FnMut(&str)>(
                     }
                 };
                 let e = crate::divergence::keep_code(&first_error, e);
+                clock.flush()?;
                 history.flush()?;
                 balance_csv.flush()?;
                 if let Some(f) = heat_csv.as_mut() {
@@ -3866,6 +3907,17 @@ fn run_one<F: FnMut(&str)>(
                     ",{:e},{:e},{:e},{:e}",
                     r.liquid_fraction, r.liquid_volume, r.solid_volume, r.latent_heat
                 );
+            }
+            mc.row(&row);
+        }
+        if let Some(mc) = casting_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some((sc, _)) = crate::cht::energy_fields_any(&mut fl)
+            && let Some((pools, _)) = sc.casting_report()
+        {
+            let mut row = format!("{n},{:e}", rp.time);
+            for p in &pools {
+                let _ = write!(row, ",{},{:e}", p.count, p.largest);
             }
             mc.row(&row);
         }
@@ -4379,8 +4431,23 @@ fn run_one<F: FnMut(&str)>(
                 }
             }
         }
-        let log_now = n == first_step + 1 || n.is_multiple_of(case.solver.log_every);
+        clock.settings(&case.solver);
+        if let Some(m) = clock.finished(n, &fl.timings, &fl.multigrid_slots(), r) {
+            if clock.prints_slow() {
+                lg.note(&format!("{}: {m}", crate::run_timing::SLOW));
+            }
+            steer.event(crate::run_timing::SLOW, n, &m);
+        }
+        for l in clock.early()? {
+            lg.note(&l);
+        }
+        // a slow run shows a row at least every half minute; on ranks the
+        // clock of rank 0 decides for all
+        let due = clock.log_due();
+        let due = on.as_ref().map_or(due, |o| o.agree(u32::from(due)) != 0);
+        let log_now = n == first_step + 1 || n.is_multiple_of(case.solver.log_every) || due;
         if log_now {
+            clock.flush()?;
             lg.sync(&mut steer.record);
             steer.record.flush();
             // `log.columns` changed during the run (D214): new columns, the
@@ -4529,6 +4596,9 @@ fn run_one<F: FnMut(&str)>(
                 f.flush()?;
             }
             if let Some(f) = melting_csv.as_mut() {
+                f.flush()?;
+            }
+            if let Some(f) = casting_csv.as_mut() {
                 f.flush()?;
             }
             if let Some(f) = storage_csv.as_mut() {
@@ -5009,8 +5079,30 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = melting_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = casting_csv.as_mut() {
+        f.flush()?;
+    }
     if let Some(f) = storage_csv.as_mut() {
         f.flush()?;
+    }
+    // the places of a casting that froze last (stage M1)
+    let spots = crate::cht::energy_fields_any(&mut fl)
+        .and_then(|(sc, _)| sc.casting_report())
+        .map(|x| x.1)
+        .unwrap_or_default();
+    if !spots.is_empty() {
+        lg.line("");
+        lg.line(&format!(
+            "Hot spots of the casting: {} place(s) froze later than all around them",
+            spots.len()
+        ));
+        for s in spots.iter().take(5) {
+            let [x, y, z] = s.place;
+            lg.line(&format!(
+                "    at ({x:.4e}, {y:.4e}, {z:.4e}) m after {:.4e} s",
+                s.time
+            ));
+        }
     }
     // energy solves that ended with the liquid fraction still moving
     let melt = crate::cht::energy_fields_any(&mut fl)
@@ -5476,6 +5568,9 @@ fn run_one<F: FnMut(&str)>(
         nsteps,
         "steps",
     ));
+    for l in clock.analysis()?.lines() {
+        lg.note(&l);
+    }
     if steer.record.on() {
         let mut row = balance::record_row(&run_balance);
         if let Some(m) = row.as_object_mut() {

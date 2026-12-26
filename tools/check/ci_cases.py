@@ -47,7 +47,7 @@ F = "examples/cases/flow/"
 FLOW = {
     # the pull-request pool: dealt over the jobs linux-1, linux-2, linux-3
     "linux": [
-        "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "monitors_taylor_couette", "cavity_re1000_poly3d", "couette_hex",
+        "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "duct_run_timing", "monitors_taylor_couette", "cavity_re1000_poly3d", "couette_hex",
         "couette_mixed", "couette_poly", "couette_tet", "channel_slip", "poiseuille_table",
         "couette_derived", "couette_viscosity", "couette_transpiration", "poiseuille_water",
         "pipe_gmsh_raw", "channel_heated", "channel_sst", "channel_keps", "channel_zeta_f",
@@ -273,6 +273,9 @@ FLOW = {
         "freezing_front_neumann", "wax_fins_melting", "freezing_channel", "octadecane_melting",
         "freezing_column", "ice_cup", "stress_lattice_cooling",
         "ice_store", "freezing_pipe", "ice_front_convection",
+        "casting_eutectic_front", "casting_boss_mould",
+        # viscosity laws of melts (step 41, P1)
+        "power_law_slit", "power_law_slit_heating", "melt_slit_die",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -494,6 +497,7 @@ ARGS = {
     F + "ice_cup.toml": ["--set", "time.end_time=1.0"],
     F + "stress_lattice_cooling.toml": ["--set", "time.end_time=100.0"],
     F + "ice_store.toml": ["--set", "time.end_time=20.0"],
+    F + "casting_boss_mould.toml": ["--set", "time.end_time=10.0"],
     F + "freezing_pipe.toml": ["--set", "time.end_time=20.0"],
     F + "ice_front_convection.toml": ["--set", "time.end_time=20.0"],
     F + "vof_hydraulic_jump.toml": ["--set", "time.steps=100"],
