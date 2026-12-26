@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**308 features: 51 verified, 256 partial, 1 unverified.**
+**309 features: 51 verified, 257 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -295,6 +295,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Moving meshes and solids | [Deforming meshes with a prescribed node displacement, and the piston (stage MS0)](#mesh-deforming) | partial |
 | Moving meshes and solids | [Mesh motion from a motion bundle of the mesher, and the replay of a bundle without flow (engine stage EN0)](#engine-motion-bundle) | partial |
 | Moving meshes and solids | [Hand-over of the solution between the epoch meshes of a motion bundle at an event (engine stage EN1)](#engine-epoch-handover) | partial |
+| Moving meshes and solids | [Valves that close and open at the events of a motion bundle: seals, regions and p₀ per closed region (engine stage EN2)](#engine-valve-closure) | partial |
 | Multiphase | [Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)](#multiphase-vof) | partial |
 | Multiphase | [Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori and a-posteriori tools (step 38, LM3, LM5, D490, D493, D496)](#multiphase-vof-les) | partial |
 | Multiphase | [Energy and phase change in the volume of fluid: mixture energy, interface cells held at T_sat, volume source in the continuity (L3, MP2, SF14, D351)](#multiphase-vof-phase-change) | partial |
@@ -1806,6 +1807,8 @@ Gaps:
 - consistency: [`melt_slit_die`](../../examples/cases/flow/melt_slit_die.toml): a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#melt-viscosity))
 - exact: [`a_thick_fluid_runs_in_time`](../../crates/foehncraft-flow/tests/rheology.rs): a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells
 - contract (diagnostics): [`a_law_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/rheology.rs): the settings that do not work with a law yet end in RHE001 or RHE002
+- consistency: [`the_laws_of_plastics_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): the viscosity, the crystals, the cure and the fibres copy to the host only what the output reads (a steady run at the end, a run in time once per step for its balance) and nothing back
+- exact: [`the_compressibility_is_the_slope_of_the_volume`](../../crates/foehncraft-kernels/src/plastics.rs): the compressibility of the melt in the device kernel is the slope of its specific volume (Tait and constant), without a jump at the reference pressure
 
 Gaps:
 
@@ -1859,7 +1862,7 @@ Gaps:
 
 ### Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)
 
-**partial** (a model without reference data; gaps written) · id `flow.mould_packing` · switch `[vof.phase.pvt] model, compressibility, expansion, b1m..b9; [output] derived = ["packing"]` · decisions D556
+**partial** (gaps written) · id `flow.mould_packing` · switch `[vof.phase.pvt] model, compressibility, expansion, b1m..b9; [output] derived = ["packing"]` · decisions D556
 
 - exact: [`pressure_spreads_through_a_compressible_melt_as_heat_does`](../../crates/foehncraft-flow/tests/packing.rs): the pressure of a gate spreads through a Newtonian compressible melt in a closed slit as the diffusion law with D = H^2/(12 eta kappa): three probes at 0.1 s within 2.5 % of the gate pressure on 8 cells across (found 1.45 %)
 - exact: [`a_heated_melt_in_a_closed_cavity_builds_its_exact_pressure`](../../crates/foehncraft-flow/tests/packing.rs): a melt heated by 100 K in a closed cavity: the pressure rise beta dT/kappa to 2e-3 (found 3e-4), the mass kept to 1e-6 (found 3e-9)
@@ -1869,16 +1872,17 @@ Gaps:
 - consistency: [`a_holding_pressure_presses_more_melt_into_the_full_cavity`](../../crates/foehncraft-flow/tests/packing.rs): fill, hold and let go (cut short): the cavity full before the hold, 2 to 6 % more weight under 400 bar, the end of the cavity below the gate, melt running back when the gate lets go
 - consistency: [`mould_packing_slit`](../../examples/cases/flow/mould_packing_slit.toml): the cycle at 200, 400 and 600 bar holding pressure: weight gains of 4.7, 5.8 and 6.7 %, the pressure at the end of the cavity 118, 320 and 532 bar at 3 s, no pressure below the air after the release, voids of 0.2 to 0.4 % at 4 s; the density field against the weight, the shrinkage largest in the hot core (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#packing-holding))
 - consistency: [`mould_packing_gate`](../../examples/cases/flow/mould_packing_gate.toml): a gate 0.6 mm high cut out of the mesh freezes after 0.7 s: the weight at 4 s 78.72, 80.83 and 80.89 mg for a release at 0.45, 0.9 and 3 s (the last two within 0.2 %), the cavity pressure at 2 s below a quarter of that at 0.5 s under a held gate pressure, no backflow at the release, voids of 1.3 %; tools/check/mould_packing.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#packing-holding))
+- reference-data: [`mould_abs_strip`](../../examples/cases/flow/mould_abs_strip.toml): the cavity pressure of a moulded ABS strip (Zoetelief, Douven & Ingen Housz 1996) with the pressure of the first transducer given: 2.4 and 5.2 MPa off at the other two over 2 to 12 s (band 6 MPa, set before the run), 3 and 1 % at 2 s (band 10 %), the far one empty after 10.5 s in place of 12.2 s (band 15 %); tools/check/moulding_measured.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#measured-moulding))
 - consistency: [`a_pvt_table_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/packing.rs): PVT001 for a negative compressibility, PVT002 for a table in both phases and for a volume that follows the temperature without [energy]
 
 Gaps:
 
-- no measured case: no cavity pressure curve with free material data found yet; the Tait numbers of the cases are round ones, not a grade
+- one measured cavity (an ABS strip in one plane); the give of its mould is read one of two ways that its source allows, the one that fits better
 - frozen is the cap of the viscosity (no no-flow temperature yet): a frozen gate lets a creep of 0.05 % of the weight pass in two seconds; the gate of the case is two and a half cells high, its freeze time is not mesh-converged
 - the convective part of the density change (u grad v) is left out: 0.2 % of the mass gain in the diffusion check
 - a void has the pressure of the air and no shape of its own (a volume fraction just below one where the melt is hottest)
 - a row of cells that passes the transition of the Tait law under pressure changes its volume at once: dips of 0.03 % in the weight
-- the frozen layer carries no stress and the mould does not give way (stage R2)
+- the frozen layer carries no stress (stage R2); the mould gives by one number for the whole cavity
 - the pvT law, the mobility and the sink are evaluated on the host; not run on a GPU yet; one rank
 - the pressure diffusion is 1.5 % off on 8 cells across; only the Newtonian law has an exact answer here
 
@@ -1988,7 +1992,7 @@ Gaps:
 - the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference
 - the heat of a step enters the next step: first order in time, the sum exact
 - no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver
-- the step that cures the cells runs on the host: no GPU kernel, one rank
+- the step that cures the cells runs in a device kernel but has not been run on a GPU; one rank
 
 ## Conjugate heat transfer
 
@@ -5533,20 +5537,22 @@ Gaps:
 
 ### The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)
 
-**partial** (a model without reference data; gaps written) · id `structure.moulding_stress` · switch `structure.run with [solidification] pressure, pressure_reference, set_field, set_above, held, release, cool_time; material relaxation_time` · decisions D564, D549
+**partial** (gaps written) · id `structure.moulding_stress` · switch `structure.run with [solidification] pressure, pressure_reference, set_field, set_above, held, release, cool_time; material relaxation_time` · decisions D564, D549
 
 - exact: [`a_moulded_slab_keeps_the_pressure_its_layers_set_at`](../../crates/foehncraft-structure/tests/growing.rs): a slab that sets layer by layer in its mould while the melt pressure falls from 600 to 200 bar, is let go and cools: stress in the plane against (1 - 2 nu)/(1 - nu) (mean p_s - p_s) to 1e-6 of the fall, strain against alpha dT + (1 - 2 nu) mean p_s / E to 1e-6, nothing across (Jansen & Titomanlio 1996)
 - exact: [`a_strip_bows_by_the_pressures_its_layers_set_at`](../../crates/foehncraft-structure/tests/growing.rs): a strip 40 mm by 2 mm that sets from one wall to the other under a falling pressure: the curvature of its middle half against 12/h^3 times the first moment of the growth (1 - 2 nu) p_s / E of its layers to 1e-3
 - exact: [`a_moulded_block_keeps_the_pressure_it_set_at`](../../crates/foehncraft-structure/tests/growing.rs): a whole case through field files (temperature, absolute pressure, crystallinity): the block is born at the pressure and the temperature of the moment its crystallinity passes the threshold to 1e-9, is free of stress when the mould has let go, and its size follows alpha (T_end - T_s) + (1 - 2 nu) p_s / E to 1e-8
 - exact: [`a_point_is_born_at_the_pressure_of_the_melt`](../../crates/foehncraft-structure/tests/growing.rs): a melt point has the stress -p; a point that sets within a step starts from the pressure at that share of the step
 - exact: [`a_held_shear_stress_relaxes_by_its_time`](../../crates/foehncraft-structure/tests/growing.rs): a held shear stress falls by exp(-t/lambda) for any number of steps, and the strain it gave up is kept
-- consistency: [`mould_cycle_slit`](../../examples/cases/flow/mould_cycle_slit.toml): structure case moulded_strip, the strip of the moulding cycle (mould_cycle_slit with a field file every 0.2 s): compression at the skin (-4.9 MPa), tension in the core (+2.6 MPa), the stress along adds up to nothing over the thickness and nothing acts across (both within 2 % of the largest stress), the change of length (-85.8 um, 0.21 %) within 5 % of the sum of its layers read from the result (found 2 %); with a relaxation time the stress in the held mould falls (27.1 to 18.9 MPa); tools/check/moulding_stress.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#moulding-stress))
-- consistency: [`mould_crystallisation_slit`](../../examples/cases/flow/mould_crystallisation_slit.toml): structure case moulded_strip_warped: the strip moulded with one wall 30 K warmer bows towards the warm side, 162 um over 40 mm: curvature 0.842 1/m against 0.845 1/m of a beam with the layers of the result (band 10 %, found 0.3 %); tools/check/moulding_stress.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#moulding-stress))
+- consistency: [`mould_cycle_slit`](../../examples/cases/flow/mould_cycle_slit.toml): structure case moulded_strip, the strip of the moulding cycle (mould_cycle_slit with a field file every 0.2 s): compression at the skin (-7.0 MPa), tension in the core (+2.9 MPa), the stress along adds up to nothing over the thickness and nothing acts across (both within 2 % of the largest stress), the change of length (-89.6 um, 0.22 %) within 5 % of the sum of its layers read from the result (found 2.6 %); with a relaxation time the stress in the held mould falls (23.8 to 17.8 MPa); tools/check/moulding_stress.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#moulding-stress))
+- reference-data: [`mould_abs_strip`](../../examples/cases/flow/mould_abs_strip.toml): structure case mould_abs_slab: the stress left in a moulded ABS strip against the one measured by the removal of layers (Zoetelief, Douven & Ingen Housz 1996): 1.1 MPa off at 14 places over the thickness (band 4 MPa, set before the run), core 1.2 MPa against 2.0 (band 2 MPa), lowest -11.5 and -11.3 MPa against -8.0 and -7.2 (factor 2); tools/check/moulding_measured.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#measured-moulding))
+- consistency: [`mould_crystallisation_slit`](../../examples/cases/flow/mould_crystallisation_slit.toml): structure case moulded_strip_warped: the strip moulded with one wall 30 K warmer bows towards the warm side, 161 um over 40 mm: curvature 0.828 1/m against 0.828 1/m of a beam with the layers of the result (band 10 %, found 0.1 %); tools/check/moulding_stress.py (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#moulding-stress))
 - contract (diagnostics): [`solidification_refuses_what_does_not_fit`](../../crates/foehncraft-structure/tests/growing.rs): STR001 for a release without held surfaces, set_field with initial, a negative cool_time, a relaxation time of zero and a held surface that is not there
 
 Gaps:
 
-- no comparison with a measured stress profile: layer-removal measurements are published (Zoetelief, Douven & Ingen Housz 1996; Jansen and others 1999), a comparison needs the viscosity and pvT laws of their grades
+- one band of the measured profile is not met: the lowest stress lies at the face of the strip and not a twentieth of the thickness below it
+- one measured profile, of an amorphous melt; none of a crystalline one
 - no ejector pins, no ejection force, no friction or contact during ejection: the mould lets go of the whole part in one step (maintainer decision 2026-12-25; pins need a new decision)
 - the mould holds the part even where the part pulls away from it: no loss of contact, no shrinkage inside the mould under a falling pressure
 - small strains; the stress does not act back on the flow (no sink marks); no stress from the shear of the flow (frozen-in orientation)
@@ -5621,7 +5627,7 @@ Gaps:
 - exact: [`the_rate_of_every_law_is_its_derivative`](../../crates/foehncraft-flow/src/bundle.rs): ds/dθ of the four law kinds against a central difference
 - exact: [`a_cube_moved_by_a_weighted_lid_keeps_the_space_conservation_law`](../../crates/foehncraft-kernels/src/motion.rs): the kernels x = x₀ + Σ w d, geometry and swept volumes: the swept volumes of the faces of every cell sum to the change of its volume to round-off
 - contract (bitwise): [`the_cpu_device_gives_the_bits_of_the_host_geometry`](../../crates/foehncraft-flow/src/motion_device.rs): the motion device (nodes, face areas and centres, cell volumes and centres, swept volumes) gives the bits of the host's geometry and swept-volume routines
-- exact: [`replay_passes_for_every_cell_type`](../../crates/foehncraft-flow/tests/engine_bundle.rs): example bundles of hex, tet, poly and mixed cells with nodes perturbed by 15 %: the checks of the replay pass (twelve of stage EN0, the thirteenth of stage EN1 holds the transfer files of the events), the space conservation law holds below 1e-12 at every angle, the certificate and the expected volumes of the bundle are met again, and every value of the device equals the host's bit for bit (device_against_host = 0) ([results](../gallery/moving-solids.md#engine-motion-bundle))
+- exact: [`replay_passes_for_every_cell_type`](../../crates/foehncraft-flow/tests/engine_bundle.rs): example bundles of hex, tet, poly and mixed cells with nodes perturbed by 15 %: the checks of the replay pass (twelve of stage EN0; the thirteenth of stage EN1 holds the transfer files of the events, the fourteenth of stage EN2 the regions of closed valves), the space conservation law holds below 1e-12 at every angle, the certificate and the expected volumes of the bundle are met again, and every value of the device equals the host's bit for bit (device_against_host = 0) ([results](../gallery/moving-solids.md#engine-motion-bundle))
 - exact: [`committed_example_bundle_replays`](../../crates/foehncraft-flow/tests/engine_bundle.rs): the committed bundle examples/bundles/piston_box has the digests of its index and replays; the chamber goes from its largest volume to a tenth of it to 1e-12
 - exact: [`engine_piston_bundle`](../../examples/cases/flow/engine_piston_bundle.toml), [`bundle_run_is_the_expression_run`](../../crates/foehncraft-flow/tests/engine_bundle.rs): a closed gas volume compressed by a piston on a crank at 1200 rev/min: the run moved by the bundle agrees with the run moved by the same motion as an expression (p₀ to 1e-10, volume and mass to 1e-12; measured over the whole revolution 7e-15 in every step but the last and 4e-11 in the last, where the gas is at rest and round-off decides the number of outer iterations) and is on the isentrope p₀V^γ within 1e-3 after a quarter revolution; over the revolution p₀ at the top dead centre is 1.05e-3 below the isentrope with 200 steps, 2.6e-4 with 400 and 6.6e-5 with 800 (second order), back at the start pressure within 3.2e-5 ([results](../gallery/moving-solids.md#engine-motion-bundle))
 - consistency: [`engine_piston_expression`](../../examples/cases/flow/engine_piston_expression.toml): the twin of engine_piston_bundle with the crank law written as [mesh_motion] displacement: the same ledger lines and the same p₀, volume and mass to round-off (passes in CI (set linux), not yet in the manual) ([results](../gallery/moving-solids.md#engine-motion-bundle))
@@ -5639,7 +5645,7 @@ Gaps:
 - min_clearance and max_boundary_deviation of the certificate are the mesher's numbers: the replay does not compute them again
 - the mesher's own bundles are not in this repository: the agreement with them is a recorded run, the tests use the fixtures of foehn motion example
 - refused with MOV001 as for every deforming mesh: turning zones, regions, sprays, immersed bodies, periodic boundaries, level sweeps
-- valves that close (an epoch without gap cells), ports with inflow and the all-speed solver are later stages (EN2 to EN9)
+- the all-speed solver and measured engines are later stages (EN3 to EN9); valves that close are the row engine.valve-closure
 
 <a id="engine-epoch-handover"></a>
 
@@ -5663,14 +5669,39 @@ Gaps:
 
 Gaps:
 
-- the mass ledger of a constant density books no storage on a domain that changes its volume (older than this stage): a plug flow in front of a piston ends with BAL001 and BAL002 although its fields are exact to round-off
 - the kinetic energy is not conserved at an event (the momentum is): it falls where the mesh gets coarser and its resolved part rises where it gets finer; booked as numerical dissipation, not repaired
 - the level before on the new mesh uses overlaps fitted to the volumes of that level: exact where the cells of a column stretch evenly (layer events), not yet measured on polyhedral transfers of the mesher (its stage KE1)
 - every rank carries out the transfer on the whole mesh: the memory of an event is that of the whole case on every rank
 - not handed over, refused before the run (MOV007): field statistics, volume of fluid, two-fluid, chemistry in the cells, fog, the time-saving loops of the energy equation; sprays, solid regions and periodic boundaries are refused on every deforming mesh
 - wall quantities per face (the /faces group of the transfer file, for wall films) are reserved by the format and not read
-- events of other kinds than cell layers (valves that open and close, regions that split and join) are stage EN2; no GPU run of an event yet
+- no GPU run of an event yet
 - a steady restart with a variable density stays refused (ENE006); the first step after a restart on a deforming mesh starts its books from walls that are tight, so a wall with a mass flux of its own is booked without it in that step
+
+<a id="engine-valve-closure"></a>
+
+### Valves that close and open at the events of a motion bundle: seals, regions and p₀ per closed region (engine stage EN2)
+
+**partial** (gaps written) · id `engine.valve-closure` · switch `[mesh_motion] bundle of format 0.4 with seals; [engine] max_pressure_jump; history.csv p0_<region>` · decisions D404, D405
+
+- exact: [`engine_valve_channel`](../../examples/cases/flow/engine_valve_channel.toml), [`a_valve_stops_and_restarts_a_flow`](../../crates/foehncraft-flow/tests/engine_bundle.rs): check V5b: a valve closes in a channel with a total pressure of 0.3 Pa across it (constant density) and opens again: while it is closed less than 1e-13 of the largest flow passes (measured 5.4e-19 of 7.3e-5 kg/s), what enters leaves to 1e-12 of it, both events keep mass, volume and kinetic energy to round-off, and the flow comes back ([results](../gallery/moving-solids.md#engine-valve-closure))
+- exact: [`engine_valve_cycle`](../../examples/cases/flow/engine_valve_cycle.toml), [`a_closed_cylinder_is_compressed_on_the_isentrope`](../../crates/foehncraft-flow/tests/engine_bundle.rs): a cylinder whose valve is closed from 200 to 540 degrees: its mass is constant to 1e-13 (measured 2e-16), its p₀ follows the isentrope of its own volume within 1e-3 (measured 2.8e-4 with 1 degree per step, 6.5e-5 with half of it on a finer mesh) up to 15.4 bar, the port stays at the operating pressure; the opening equalises 2.7 % with the mass unchanged; a restart from a file written while the valve is closed gives the same p₀ at the opening to 1e-11 ([results](../gallery/moving-solids.md#engine-valve-closure))
+- exact: [`two_closed_regions_that_join_keep_their_energy`](../../crates/foehncraft-flow/src/seals.rs): two closed regions of different p₀ become one: Σ p₀ V is kept and every cell takes the temperature that belongs to its density at the new pressure
+- exact: [`a_region_that_opens_takes_the_operating_pressure`](../../crates/foehncraft-flow/src/seals.rs): a closed region that opens to an ambient takes the operating pressure; the jump is measured against the smaller of the two pressures and refused above the limit (MOV016)
+- exact: [`a_closing_valve_leaves_the_pressure_as_it_was`](../../crates/foehncraft-flow/src/seals.rs): a region that splits leaves p₀ and the temperatures bit for bit as they were
+- consistency: recorded run (the channel with the gap left open at its smallest lift of 0.5 mm (python3 tools/check/engine_valve_closure.py, 2026-12-26, CPU)): 1.48e-7 kg/s pass the open gap, 0.95 of the film flow 2 h³ Δp b/(12 μ L) of lubrication theory: the number a closed valve without a seal would leak ([results](../gallery/moving-solids.md#engine-valve-closure))
+- consistency: recorded run (KoflCraft's bundle valve-closing (KoflCraft 307): a round valve in a pipe, nine meshes over 720 degrees, constant density, 0.3 Pa across it, 2 degrees per step (2026-12-26, CPU)): the replay passes its 14 checks; while the valve is closed at most 5e-18 kg/s pass, against 1.5e-4 kg/s with it open ([results](../gallery/moving-solids.md#engine-valve-closure))
+- exact: [`bundles_with_a_valve_are_replayed`](../../crates/foehncraft-flow/tests/engine_bundle.rs): the committed bundles with a valve pass the 14 checks of the replay on both epochs; the regions of every event are those of the meshes; a region named by a patch that touches both sides of a closed valve fails the check
+- contract (diagnostics): [`valves_that_close_have_their_refusals`](../../crates/foehncraft-flow/tests/engine_bundle.rs): MOV015 before the run for a side of a seal without a wall condition, for more than one rank and for a region with a set inflow and no way out while the valve is closed; MOV004 for a closed cylinder of constant density that changes its volume; MOV016 at an opening above [engine] max_pressure_jump
+- contract (diagnostics): [`a_seal_belongs_to_the_epochs_that_name_it`](../../crates/foehncraft-flow/src/bundle.rs): MOV005 for seals and regions that do not fit the epochs and events of the index, or that stand under a format version before 0.4
+
+Gaps:
+
+- one rank only: the pressure of each closed region is not solved across ranks (MOV015)
+- low-Mach form only: an opening valve equalises the pressures within the event; the all-speed form runs on bundles of one epoch, so a blow-down through an opening valve cannot be computed
+- the gap at the smallest lift stays in the mesh and in the volume of the domain; a bundle that takes the gap cells out has not been run
+- the step after an event with a seal is of first order in time
+- the committed bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's round valve in a pipe has been run by hand only; no measured valve or engine yet
+- forces.csv has no columns for the two sides of a seal; no GPU run
 
 ## Multiphase
 

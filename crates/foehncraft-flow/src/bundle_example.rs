@@ -127,6 +127,11 @@ pub struct ExampleSpec {
     /// stream (the plug-flow check of the hand-over).
     #[serde(default, skip_serializing_if = "is_false")]
     pub ramp: bool,
+    /// A flat chamber with one plate valve that closes (engine stage EN2,
+    /// [`crate::valve_example`]): two epochs with a seal; `bore`, `stroke`
+    /// and `rod` hold, `compression_ratio` and `cells` are not used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valve: Option<crate::valve_example::ValveSpec>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -152,13 +157,19 @@ impl Default for ExampleSpec {
             keep: 0,
             overlap: None,
             ramp: false,
+            valve: None,
         }
     }
 }
 
+/// The format version of the fixtures without seals: the oldest one that
+/// holds all they need.
+#[cfg(feature = "hdf5")]
+const VERSION: &str = "0.2";
+
 /// Step of the certificate rows (degrees).
 #[cfg(feature = "hdf5")]
-const CERTIFICATE_STEP: f64 = 15.0;
+pub(crate) const CERTIFICATE_STEP: f64 = 15.0;
 
 /// Writes the example bundle of `spec` into the directory `dir` (made if
 /// missing) and returns the files.
@@ -166,7 +177,7 @@ const CERTIFICATE_STEP: f64 = 15.0;
 pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
     use crate::bundle::{
         Body, Certificate, Epoch, EpochCertificate, Expected, ExpectedSeries, FORMAT, FileEntry,
-        INDEX, Index, Law, LawCheck, Limits, MAJOR, MINORS, Motion, Parameter,
+        INDEX, Index, Law, LawCheck, Limits, Motion, Parameter,
     };
     use crate::motion_device::{self, Layout, Setup};
     use anyhow::Context as _;
@@ -211,6 +222,9 @@ pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
             tdc: 0.0,
         }
     };
+    if let Some(v) = &s.valve {
+        return crate::valve_example::write(dir, s, v, law);
+    }
     let motion = Motion::new(&law, s.period, "piston")?;
     if !s.layers.is_empty() {
         return layers::write(dir, s, law, &motion);
@@ -246,7 +260,7 @@ pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
     }
 
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let version = format!("{MAJOR}.{}", MINORS[MINORS.len() - 1]);
+    let version = VERSION.to_string();
     let mesh_name = "epoch_000.vtkhdf";
     let mesh_path = dir.join(mesh_name);
     write_blocks_with_nodes(
@@ -370,6 +384,8 @@ pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
             .map(|p| p.to_string())
             .collect(),
         fixed_patches: vec!["head".into()],
+        seals: Vec::new(),
+        regions: Vec::new(),
         epochs: vec![Epoch {
             index: 0,
             mesh: mesh_name.into(),
@@ -381,6 +397,7 @@ pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
             cells: Some(read.n_cells as u64),
             points: Some(read.n_points() as u64),
             weights: BTreeMap::from([("piston".to_string(), "weight_piston".to_string())]),
+            closed_seals: Vec::new(),
             extra: BTreeMap::new(),
         }],
         events: Vec::new(),
@@ -437,11 +454,10 @@ pub fn write(_: &Path, _: &ExampleSpec) -> Result<Vec<PathBuf>> {
 /// (engine stage EN1; see the module documentation).
 #[cfg(feature = "hdf5")]
 pub(crate) mod layers {
-    use super::{CERTIFICATE_STEP, ExampleSpec};
+    use super::{CERTIFICATE_STEP, ExampleSpec, VERSION};
     use crate::bundle::{
         Body, Certificate, Epoch, EpochCertificate, Event, Expected, ExpectedSeries, FORMAT,
-        FileEntry, INDEX, Index, Law, LawCheck, Limits, MAJOR, MINORS, Motion, Parameter,
-        TRANSFER_FORMAT,
+        FileEntry, INDEX, Index, Law, LawCheck, Limits, Motion, Parameter, TRANSFER_FORMAT,
     };
     use crate::motion_device::{self, Layout, Setup};
     use anyhow::{Context as _, Result};
@@ -580,7 +596,7 @@ pub(crate) mod layers {
         let axis = [-1.0, 0.0, 0.0];
         let (ny, nz) = (s.cells[1], s.cells[2]);
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        let version = format!("{MAJOR}.{}", MINORS[MINORS.len() - 1]);
+        let version = VERSION.to_string();
 
         // the mesh files
         let mut stored = Vec::new();
@@ -870,6 +886,8 @@ pub(crate) mod layers {
                 .map(|p| p.to_string())
                 .collect(),
             fixed_patches: vec!["head".into()],
+            seals: Vec::new(),
+            regions: Vec::new(),
             epochs: parts
                 .iter()
                 .zip(&stored)
@@ -885,6 +903,7 @@ pub(crate) mod layers {
                     cells: Some(st.mesh.n_cells as u64),
                     points: Some(st.mesh.n_points() as u64),
                     weights: BTreeMap::from([("piston".to_string(), "weight_piston".to_string())]),
+                    closed_seals: Vec::new(),
                     extra: BTreeMap::new(),
                 })
                 .collect(),

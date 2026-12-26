@@ -2137,6 +2137,7 @@ impl FlowCase {
                 .flat_map(|e| [e.rotor_interface.clone(), e.stator_interface.clone()])
                 .flatten()
                 .collect(),
+            sometimes: crate::seals::patches(self),
             // (in time steps of the all-speed form the start fields may
             // drive waves)
             volume_source: !self.vof.is_empty()
@@ -2931,6 +2932,7 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
     {
         crate::motion::validate(case)?;
         if let Some(b) = crate::motion::bundle_start(case, true)? {
+            crate::seals::preflight(case, &b.bundle)?;
             let e = &b.bundle.index.epochs[b.epoch];
             let desc = format!(
                 "motion bundle {} ({}), epoch {} of {} for the crank angle {:.6} degrees ({}): {} \

@@ -45,6 +45,7 @@ entries! {
     flow_fibre_step => e::FibreStep,
     flow_cure_step => e::CureStep,
     flow_crystal_step => e::CrystalStep,
+    flow_foam_step => e::FoamStep,
     flow_melt_volume => e::MeltVolume,
     flow_melt_mobility => e::MeltMobility,
     flow_block_sum_sq => e::BlockSumSq,
