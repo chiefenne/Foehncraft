@@ -630,6 +630,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         ));
     }
     let names = crate::species::Resolved::of(sp)?.names;
+    let fog = case.fog.as_ref().map(crate::fog::FogSection::liquid);
     let missing: Vec<&str> = m
         .species
         .iter()
@@ -638,7 +639,8 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         .collect();
     let extra: Vec<&str> = names
         .iter()
-        .filter(|s| !m.species.contains(s))
+        // (the liquid of a fog takes no part in the reactions, C11)
+        .filter(|s| !m.species.contains(s) && fog.as_ref() != Some(*s))
         .map(String::as_str)
         .collect();
     if let Some(f) = &ch.flame_speed
@@ -1486,6 +1488,9 @@ impl Chemistry {
         let map = &self.to_flow;
         let nz = n + 1;
         let mut state = vec![0.0; nc * nz];
+        // with the liquid of a fog among the species (C11) the reacting
+        // gas is only a part of the mass of a cell: its share per cell
+        let mut share = (nflow > n).then(|| vec![1.0; nc]);
         // the mean state of each cell: the mass fractions clipped at zero
         // and scaled to sum to 1 (an undershoot of the transport is no
         // mixture of its own)
@@ -1498,6 +1503,9 @@ impl Chemistry {
                 z[..n].iter_mut().for_each(|v| *v /= sum);
             }
             z[n] = t[c];
+            if let Some(g) = share.as_mut() {
+                g[c] = sum.min(1.0);
+            }
         }
         let hot = |c: usize| t[c] >= tmin && t[c] > 0.0;
         // h_i(T) per kg of species j of the case at the temperature of c
@@ -1884,6 +1892,10 @@ impl Chemistry {
                 }
             }
             heat[c] = rho[c] * o.heat;
+            if let Some(g) = &share {
+                su.iter_mut().for_each(|s| s[c] *= g[c]);
+                heat[c] *= g[c];
+            }
         }
         // steady: the rate at the state of the renewal, R = S_u + S_p Y, and
         // the slope relaxed against those held, then split again at this

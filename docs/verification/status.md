@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**279 features: 51 verified, 227 partial, 1 unverified.**
+**280 features: 51 verified, 228 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -37,6 +37,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Meshes | [Quality report and automatic remediation of skewed cells](#mesh-quality-remediation) | partial |
 | Meshes | [Operator exactness check of the velocity gradient and Hessian](#mesh-operator-check) | partial |
 | Meshes | [VTKHDF output for ParaView](#mesh-vtkhdf) | partial |
+| Meshes | [Refinement of hexahedra where a finished run asks for it (first step of L14)](#mesh-refine-by-result) | partial |
 | Numerics | [Weighted least-squares gradients](#numerics-gradient-ls) | verified |
 | Numerics | [Linear upwind and bounded central convection](#numerics-convection-schemes) | verified |
 | Numerics | [Venkatakrishnan(-Wang) limiters](#numerics-limiters) | partial |
@@ -496,6 +497,26 @@ Gaps:
 
 - the parallel writer (all ranks into one file) is still serial
 - ParaView reads the blocks through VTK 9.7.2 here; the maintainer's ParaView is not checked
+
+<a id="mesh-refine-by-result"></a>
+
+### Refinement of hexahedra where a finished run asks for it (first step of L14)
+
+**partial** (a model without reference data; gaps written) · id `mesh.refine-by-result` · switch `[mesh.refine] result, by, share, levels, keep_height, keep` · decisions D57, D93
+
+- exact: [`each_quantity_halves_its_layer`](../../crates/foehncraft-mesh/tests/adapt.rs): a box of 10 x 10 x 10 cells with p = x^2/2 and k = y: a tenth of the volume is the last layer in x for grad(p) and the last layer in y for k; the volume is kept to 1e-12
+- exact: [`two_quantities_share_the_volume`](../../crates/foehncraft-mesh/tests/adapt.rs): both quantities together halve parts of both layers, in all the volume of one layer
+- exact: [`cells_on_walls_keep_their_height`](../../crates/foehncraft-mesh/tests/adapt.rs): keep_height: the centres of the cells on two walls keep their distance from the wall to 1e-12, the cells along the corner of the walls are halved along it only; closed cells also with three levels on warped hexahedra
+- exact: [`walls_that_change_sides_meet_in_a_whole_face`](../../crates/foehncraft-mesh/tests/refine.rs): two neighbours on different walls keep the face between them whole; every cell closed, volume and boundary areas kept
+- consistency: [`another_mesh_steers_and_levels_nest`](../../crates/foehncraft-mesh/tests/adapt.rs): a result on a coarser and on a finer mesh marks the same layers; the second level takes the better half of the first
+- contract (diagnostics): [`bad_settings_are_refused`](../../crates/foehncraft-mesh/tests/adapt.rs): every setting out of range, an unknown boundary, a wedge, a mesh without hexahedra, a missing field and a missing result file end in an error that names the cause
+
+Gaps:
+
+- no case with an exact or measured flow yet: on the heated T-junction the refined block meshes stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, however the cells are placed; wall shape and first-cell height were ruled out, the cause is open (gallery 557)
+- the marking is a ranking, not an error estimate: nothing says when the mesh is fine enough
+- only hexahedra are halved; new wall nodes lie on the faces of the input mesh, not on the curved wall
+- between runs only: no coarsening, no refinement during a run; not tested on ranks or a GPU
 
 ## Numerics
 
@@ -4604,7 +4625,7 @@ Gaps:
 Gaps:
 
 - only hexahedra are refined; tetrahedra, prisms, pyramids and polyhedra are kept whole (and may then meet cells two levels finer)
-- static: marked by the distance to the bodies only, before the run; no coarsening, no solution-driven marking, no repartitioning (L14 on this kernel)
+- static: marked by the distance to the bodies only, before the run; no coarsening, no repartitioning (L14 on this kernel; marking by a result: feature mesh.refine-by-result)
 - the lift of the cylinder needs a fine band of about 0.8 D; with 0.2 D it is 5 % below the reference range
 - one rank only, like the cut; the GPU path is not checked on refined meshes
 

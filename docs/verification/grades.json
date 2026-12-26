@@ -2287,7 +2287,7 @@
     "the heat balance closes to round-off only with [species] properties = \"fluid\"; with the mixture properties the energy account keeps a few parts in a thousand (the T-form of the energy equation against the material enthalpy of the balance)",
     "the transient domain mass check fails for heated cases with variable density even without evaporation; the examples use constant density",
     "the momentum equation does not book the momentum the vapour brings separately (it comes with the parcel impulse) nor the dilution term u S_c",
-    "single-component liquids of the library only (water, n-heptane, n-dodecane, iso-octane, sprays.liquid-library); no boiling, no multicomponent liquids",
+    "single-component liquids of the library only (water, n-heptane, n-dodecane, iso-octane, methanol, ammonia, sprays.liquid-library); no boiling, no multicomponent liquids",
     "no GPU (PTX) entry for the evaporation kernel; one process",
     "V28.5 to V28.8 of section 5 not all run as named checks (the closed box and the crowded cell cover the bounds)",
     "`spray_evaporation_injectors` has no run in the verification manual or in CI",
@@ -4075,6 +4075,23 @@
     "slip walls and 2D only; the nozzle runs start from rest with a back-pressure ramp (a supersonic nozzle from rest at its design back pressure blows up at the outlet corner)",
     "sprays and the fog handover to parcels do not run in the all-speed form",
     "the humid-air nozzle stops at 2.25 ms, during its start: at about 2.45 ms the shock behind its growing supersonic pocket (Mach 1.5 to 1.9) stops converging, with and without fog (step continuity 2e-2), on 120 x 8 cells; not resolved, so no steady humid-air condensation shock yet"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fog.vapours",
+   "title": "Fog of vapours other than water, and fog in a reacting gas (C11, D551)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one vapour per case: no binary nucleation, no solution droplets of two vapours, no second fog",
+    "supercooled liquid only: no freezing, so a plume at -35 C keeps liquid droplets where real ones would freeze",
+    "the reacting plume is checked against mixing theory, not against a measured exhaust fog; within a few cells of the nozzle lip S reaches 2.0 where the line allows 1.83 (coarse mesh, a cell between gas at 600 C and at -35 C)",
+    "the nozzle of the n-heptane case is rebuilt from the paper's numbers (half angle, density ratio): throat height, inlet shape and total temperature are assumed, slip walls, 2D",
+    "methanol, ammonia, n-dodecane and iso-octane: no measured nucleation rates compared; associating vapours can be off by many decades",
+    "liquid density is one number per case, not a function of the temperature"
    ],
    "range": {}
   },

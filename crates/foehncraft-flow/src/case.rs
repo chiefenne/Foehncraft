@@ -1335,6 +1335,7 @@ impl FlowCase {
         self.pressure_frame = pressure_frame.clone();
         // the mechanism's species data (stage H0), not part of the TOML
         crate::species::attach_mechanism_records(self);
+        crate::fog::attach_liquid(self);
     }
 
     /// Reads and validates a case file; relative paths are taken from its
@@ -1460,6 +1461,11 @@ impl FlowCase {
         c.boundary_energy = boundary_energy;
         c.boundary_species = boundary_species;
         crate::species::attach_mechanism_records(&mut c);
+        crate::fog::attach_liquid(&mut c);
+        // before the species names, whose message knows nothing of [fog]
+        if let Some(f) = &c.fog {
+            crate::fog::validate_liquid(&c, f)?;
+        }
         c.notes = notes;
         c.overrides = sets.to_vec();
         c.mesh.resolve_paths(dir);
