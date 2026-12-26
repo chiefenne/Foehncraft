@@ -11,6 +11,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 516 | [Ice and water near 4 °C: tanks, pipes, stores](#ice-water) |
 | 584 | [Freeze a casting: alloy, mould gap, hot spots](#casting) |
 | 592 | [Let the melt carry the solute: segregation](#segregation) |
+| NNN | [Get arm spacing, grain size and the risk of hot tears](#microstructure) |
 
 ---
 
@@ -380,3 +381,32 @@ segregation at first.
 few cells wide. Compare two meshes before you trust the number at one place;
 the pattern comes out on a coarse mesh already. Take steps in which a cell
 does not freeze through more than a tenth.
+
+---
+
+<a id="microstructure"></a>
+## NNN. Get arm spacing, grain size and the risk of hot tears
+
+Add the keys you have numbers for to a casting ([recipe 584](#casting)):
+
+```toml
+[energy.melting.casting]
+dendrite_arm_spacing = { coefficient = 7.5e-6, exponent = 0.39 }   # m, for t in s
+grain_size = { smallest = 1.0e-4, growth = 5.0e-3 }                # m, m K sqrt(K/s)
+hot_tear_index = true
+```
+
+- **Arm spacing.** The coefficient and the exponent of λ₂ = C t_sⁿ: the values
+  above are those of aluminium with 4.5 % copper (Bower, Brody & Flemings
+  1966). Without `exponent` it is a third. From one micrograph and the
+  computed `local_solidification_time` at its place you get C for your alloy.
+- **Grain size.** `smallest` and `growth` from two samples or more, cast at
+  different cooling rates with the grain refiner you use: plot the size over
+  1/(Q √Ṫ). Q follows from the path (`lever`, `scheil`); for another path give
+  `restriction` (K). Pour a tenth of the freezing range above the liquidus or
+  hotter, else the field stays at −1.
+- **Tear index.** Compare: which place of the casting is highest, which alloy
+  is lower. Then look where the
+  casting is held by the mould: a tear needs a pull too.
+
+A field is −1 where the metal has not frozen, and where its key is missing.
