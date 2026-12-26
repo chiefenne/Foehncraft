@@ -656,7 +656,7 @@ Recipe: [@@PR2@@](../recipes/moving-solids.md#engine-blowdown). Case files: `exa
 <a id="engine-measurements"></a>
 ## @@PR3@@. Two engine flows against measurements: a tumbling vortex and the jet around a valve
 
-<img src="../figures/gallery/engine_square_chamber_tumble.png" alt="@@ALT1@@" width="800" height="@@H1@@">
+<img src="../figures/gallery/engine_square_chamber_tumble.png" alt="Eight pictures of the speed in the middle plane of a square chamber with streamlines, from 50 degrees in the intake to the top at 360 degrees. In the intake a jet along the lower wall turns up at the piston and winds one vortex that fills the chamber at the bottom of the stroke; the compression squeezes the vortex into a tall slender one that has nearly died at the top. A cross marks the vortex centre of the run and a circle the measured one, from 5 to 23 mm apart." width="800" height="405">
 
 The engine stages before this one are held against exact results: a uniform
 stream, the isentrope, a solid rotation. Stage EN4 (L55, D404) takes two
@@ -673,7 +673,7 @@ piston compresses the vortex by four. It spins up, stretches along the
 piston and breaks down into turbulence near the top, which is what a tumble
 engine lives on. The picture shows the velocity averaged over five cycles.
 
-<img src="../figures/gallery/engine_square_chamber_path.png" alt="@@ALT2@@" width="800" height="@@H2@@">
+<img src="../figures/gallery/engine_square_chamber_path.png" alt="Three charts. Left: the path of the vortex centre in the intake, computed and measured, close for the piston at 30 and 80 mm from the head and 23 mm too high at 100 mm. Middle: the same for the compression, 10 mm apart on average. Right: the tumble ratio rises to 3.7 at 100 degrees, stays near 2.7 around the bottom and falls to 0.8 at the top, with the kinetic energy dashed." width="800" height="256">
 
 | Piston from the head (mm) | 30 | 40 | 60 | 80 | 100 | 80 | 60 | 40 | 30 | 25 |
 |---|---|---|---|---|---|---|---|---|---|---|

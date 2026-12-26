@@ -293,8 +293,10 @@ pub(crate) fn write<C: Chamber>(
         paths.push(path);
     }
 
+    // (one mesh for the whole period has no change of mesh)
     let mut events = Vec::new();
-    for (k, part) in parts.iter().enumerate() {
+    let changing = if parts.len() > 1 { &parts[..] } else { &[] };
+    for (k, part) in changing.iter().enumerate() {
         let to = (k + 1) % parts.len();
         let name = format!("transfer_{k:03}.h5");
         let path = dir.join(&name);
