@@ -1540,6 +1540,7 @@ impl FlowCase {
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         c.solver.melting = !crate::melting::regions(&c).is_empty();
         c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
+        c.solver.thick = crate::rheology::phase(&c).is_some();
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy
@@ -3276,7 +3277,12 @@ pub fn physics(case: &FlowCase) -> Result<Physics> {
     Ok(Physics::constant(
         p.density(),
         // a viscosity law (step 41, P1): its value at the shear rate 1/s
-        crate::rheology::reference_viscosity(case)?.unwrap_or(p.reference_viscosity()),
+        // (of the fluid; the law of a phase of [vof] enters with its mixture)
+        match crate::rheology::phase(case) {
+            Some(_) => None,
+            None => crate::rheology::reference_viscosity(case)?,
+        }
+        .unwrap_or(p.reference_viscosity()),
         // a momentum correction (D104) takes the body force the per-cell way
         case.uniform_body_force()
             .filter(|_| !case.corrections.momentum())
@@ -6537,6 +6543,13 @@ pub(crate) fn write_fields(
     if let Some(a) = &fl.phys.vof_phase_change {
         fields.push(CellField {
             name: "phase_change_rate",
+            values: a,
+        });
+    }
+    // the fill time of a filling (step 41, P2)
+    if let Some(a) = &fl.phys.fill_time {
+        fields.push(CellField {
+            name: "fill_time",
             values: a,
         });
     }

@@ -5,6 +5,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 519 | [A melt through a slit die, and power-law fluids on their exact profiles](#melt-viscosity) | P1 | `[materials.<name>.rheology]`, fields `viscosity`, `shear_rate` |
+| 544 | [A melt fills a mould: the frozen layer, two fronts that meet, and the exact pressure](#mould-filling) | P2 | `[[vof.phase]] rheology`, `[vof.venting]`, field `fill_time` |
 
 ---
 
@@ -81,3 +82,100 @@ python3 tools/check/rheology.py        # everything above, one PASS or FAIL line
 ```
 
 Recipe: [519](../recipes/plastics.md#melt-viscosity).
+
+---
+
+<a id="mould-filling"></a>
+## 544. A melt fills a mould: the frozen layer, two fronts that meet, and the exact pressure
+
+<img src="../figures/gallery/mould_filling_slit.png" alt="A slit 2 mm high and 40 mm long, filled with melt from the left up to 34 mm, the air ahead light grey. Top the speed: 0.35 m/s in the middle near the gate, 0.25 m/s near the front, nothing at the walls. Middle the temperature: 230 °C everywhere but in a thin layer at each wall, which is coldest near the gate and thinner towards the front. Bottom the viscosity on a logarithmic scale: about 100 Pa s in the sheared layers, up to 1000 Pa s in the middle and 100 000 Pa s in the cold layer at the walls near the gate" width="812" height="324">
+
+**A hot melt in a cold slit.** `mould_filling_cold_slit.toml` is a section
+through the thickness of a moulded part: melt at 230 °C is pressed at
+0.2 m/s into a slit 2 mm high whose walls are held at 50 °C. The melt has
+the Cross law with the zero-shear viscosity after Williams, Landel and
+Ferry, the slit holds air, and the walls let the air out where the melt
+presses on it (`[vof.venting]`). After 0.16 s the front is at 34 mm:
+
+| | |
+|---|---|
+| Viscosity of the melt | 74 Pa s in the sheared layers, 100 000 Pa s (the cap) at the cold walls near the gate |
+| Melt at the walls, 5 / 15 / 25 mm from the gate | 108 / 124 / 157 °C in the cell at the wall, at rest |
+| Middle of the slit | 230 °C, 0.35 m/s near the gate and 0.25 m/s near the front |
+| Gate pressure | 49.2 bar; 31.7 bar with walls at the temperature of the melt |
+
+At the wall the melt cools below the temperature at which the law lets it
+flow and stands still: the frozen layer, 0.1 mm thick after this short
+time and thickest near the gate, where the melt has touched the wall for
+longest. The melt of the middle flows between the two layers, faster than
+the front, and turns to the walls at the front (the fountain flow): the
+skin of a moulded part is melt that came down the middle. The narrower
+channel costs pressure, half again that of the same filling between hot
+walls.
+
+<img src="../figures/gallery/mould_filling_pin.png" alt="A plate 60 mm long and 30 mm wide seen from above, coloured by the time at which the melt reached each place, from 0 s at the left edge to 0.28 s at the right, with thin lines of equal time. A round pin at 22 mm from the left stands in the way: the lines bend around it, behind the pin they have a sharp notch that points back to the pin, and the notch flattens out over the next 15 mm" width="812" height="400">
+
+**Two fronts meet behind a core pin.** `mould_filling_pin.toml` fills a
+plate 60 mm long, 30 mm wide and 2 mm thick with a hole, in three
+dimensions (28 800 cells, the upper half of the thickness). The melt parts
+at the pin that forms the hole, and the two fronts meet behind it. The
+field `fill_time` holds the time at which the melt reached each cell; its
+lines of equal time are the fronts of those times. The notch behind the
+pin is where the two fronts meet, the weld line of the part: 2 mm behind
+the pin the melt arrives 0.017 s later than 4 mm to the sides, and the
+notch has flattened 15 mm further on. The run of 280 time steps takes six
+minutes on one thread; the gate pressure at the end is 42.8 bar.
+
+<img src="../figures/gallery/mould_filling_check.png" alt="Left: the pressure along the slit, falling in a straight line from 19.9 bar at the gate to 1 bar at the front at 34 mm and flat in the air beyond; a dashed line with the exact gradient, moved up a little, runs parallel to it. Right: the place of the front over the time, a straight line from 2 mm to 34 mm in 0.16 s, on the dashed line of the mean speed of the inlet" width="812" height="266">
+
+**The exact pressure.** `mould_filling_slit.toml`: behind the front a
+power-law melt has its exact profile, and the pressure falls along it with
+the gradient G = K ((2n + 1)/n U)ⁿ / (H/2)ⁿ⁺¹ = 5.657 · 10⁷ Pa/m (Bird,
+Armstrong & Hassager 1987). The gate pressure of two times 0.02 s apart
+gives the gradient without the part of the front:
+
+| Cells across the slit | Pressure gradient | Against the exact one |
+|---|---|---|
+| 8 | 5.491 · 10⁷ Pa/m | −2.9 % |
+| 12 | 5.577 · 10⁷ Pa/m | −1.4 % |
+| 16 (the case) | 5.612 · 10⁷ Pa/m | −0.8 % |
+
+The front is where the mean speed puts it, within the cell that holds it,
+and the volume of the melt is the volume that came in to nine digits: no
+film of air stays between the melt and the walls. The front itself costs a
+little less pressure than the same length of developed flow (0.5 bar of
+20).
+
+**How it is solved.** The melt and the air are the two fluids of the
+volume-of-fluid method; the law gives the viscosity of the melt on every
+face in every outer iteration, mixed with that of the air by the fraction
+of the face. Three things were needed for a fluid ten million times
+thicker than the air beside it. The pressure corrector of a cell that the
+melt has just entered used the density of the air that was there before
+and corrected the cell's velocity a hundredfold too strongly; it now takes
+the density of the new time. A time step takes one pressure correction per
+outer iteration; the second one, which hands the velocity correction of the
+neighbours on, left wiggles at the front. And the momentum solves get up
+to 500 iterations; at the usual limit of 50 they stopped short and the air
+ahead of the front ran away. With three outer iterations per time step the
+gate pressure changes by 1.4 % from one time step to half of it (6 % with
+one).
+
+**Limits.** The stress of a filling has no transposed part: every form of
+it that was tried diverged at the front, where the viscosity jumps by
+seven orders. Behind the front of a slit it vanishes; at the front and
+around the pin it is missing. The front stays nearly flat across the slit:
+the walls take the air out as fast as the melt comes, and the angle at
+which a real front meets the wall is not modelled. The heat balance of the
+report does not close in a filling yet (it lacks about half of the heat
+flows in the cold slit; the cause is not found), so the temperatures are
+checked by their plausibility only: the cooled layer has the thickness
+√(a t) that conduction gives. No measured case yet: the published filling
+experiments found so far rest on material data of commercial libraries.
+A weld-line field, trapped air and short shots are the second part of this
+stage. Evaluated on the host, one rank, not run on a GPU yet.
+
+Cases: `mould_filling_slit.toml`, `mould_filling_cold_slit.toml`,
+`mould_filling_pin.toml`; one check command
+`python3 tools/check/mould_filling.py`;
+[recipe 544](../recipes/plastics.md#mould-filling).

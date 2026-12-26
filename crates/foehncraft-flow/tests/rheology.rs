@@ -165,3 +165,86 @@ fn a_law_refuses_what_it_does_not_have() {
     let coupled = with(&t, "[solver]\n", "[solver]\nalgorithm = \"coupled\"\n");
     assert_eq!(code(&coupled), "RHE002");
 }
+
+/// The last row of the column `column` of the table `file` of a run.
+fn last(dir: &Path, file: &str, column: &str) -> f64 {
+    let t = std::fs::read_to_string(dir.join(file)).unwrap();
+    let mut lines = t.lines().filter(|l| !l.starts_with('#'));
+    let k = lines
+        .next()
+        .unwrap()
+        .split(',')
+        .position(|c| c == column)
+        .unwrap();
+    let row = lines.next_back().unwrap();
+    row.split(',').nth(k).unwrap().parse().unwrap()
+}
+
+/// A melt of the power law fills a slit under air (stage P2): the front
+/// moves with the mean speed, the melt keeps the volume that came in (the
+/// walls let the air out, no film stays), and the gate pressure rises with
+/// the filled length by the exact gradient (two times, so that the part of
+/// the front drops out: -3.3 % on these 8 cells across, -1.4 % on 12,
+/// -0.8 % on 16).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_melt_fills_a_slit_at_its_exact_pressure() {
+    let t = text("mould_filling_slit.toml");
+    let t = with(&t, "cells = [160, 16, 1]", "cells = [80, 8, 1]");
+    let (h, depth, u, dt) = (0.002, 0.001, 0.2_f64, 2.0e-4);
+    let mut gate = Vec::new();
+    for steps in [200_usize, 300] {
+        let t = with(&t, "steps = 800 ", &format!("steps = {steps} "));
+        let dir = out(&format!("filling_{steps}"));
+        let rep = run(&parse(&t), "filling", &dir, |_| {}).unwrap();
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+        // 2 mm of melt at the start
+        let length = 0.002 + u * dt * steps as f64;
+        let volume = last(&dir, "vof.csv", "volume");
+        assert!(
+            (volume / (length * h * depth) - 1.0).abs() < 1e-6,
+            "volume of the melt {volume:.6e} m³ after {steps} steps"
+        );
+        // (the centre of the last cell that holds melt; cells of 0.5 mm)
+        let front = last(&dir, "vof.csv", "x_max");
+        assert!(
+            (front - length).abs() < 5e-4,
+            "front at {front:.5} m after {steps} steps"
+        );
+        gate.push(
+            rep.solves[0]
+                .boundaries
+                .iter()
+                .find(|b| b.name == "xmin")
+                .unwrap()
+                .mean_pressure,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let (k, n) = (2000.0_f64, 0.5_f64);
+    let exact = k * ((2.0 * n + 1.0) / n * u).powf(n) / (h / 2.0).powf(n + 1.0);
+    let found = (gate[1] - gate[0]) / (u * dt * 100.0);
+    assert!(
+        (found / exact - 1.0).abs() < 0.05,
+        "pressure gradient {found:.4e} Pa/m, exact {exact:.4e} Pa/m"
+    );
+}
+
+/// What the law of a phase refuses.
+#[test]
+fn a_phase_law_refuses_what_it_does_not_have() {
+    let t = text("mould_filling_slit.toml");
+    let beside = with(
+        &t,
+        "name = \"melt\"\ndensity = 1000.0",
+        "name = \"melt\"\ndensity = 1000.0\nviscosity = 100.0",
+    );
+    assert_eq!(code(&beside), "RHE001");
+    let both = with(
+        &t,
+        "name = \"air\"\ndensity = 1.2\nviscosity = 1.8e-5",
+        "name = \"air\"\ndensity = 1.2\n[vof.phase.rheology]\nmodel = \"power_law\"\n\
+         consistency = 1.0\nindex = 0.9",
+    );
+    assert_eq!(code(&both), "RHE002");
+}

@@ -5,6 +5,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | # | Recipe |
 |---|---|
 | 519 | [Give a melt its viscosity law](#melt-viscosity) |
+| 544 | [Fill a mould with a melt](#mould-filling) |
 
 ---
 
@@ -106,10 +107,118 @@ the melt temperature in one of the two.
 yet. The numbers of `melt_slit_die.toml` are round ones in the range of an
 amorphous thermoplastic, not a grade.
 
-**Not yet with a law** (`RHE002`): turbulence models, `[les]`, `[vof]`,
+**Not yet with a law** (`RHE002`): turbulence models, `[les]`,
 `[two_fluid]`, `[species]`, `[regions]`, a material that melts, a variable
-density, Runge–Kutta schemes, the coupled algorithm, several ranks. Mould
-filling with a free surface is the next stage.
+density, Runge–Kutta schemes, the coupled algorithm, several ranks. Under a
+free surface the law belongs to a phase of `[vof]`:
+[recipe 544](#mould-filling).
 
 Cases: `power_law_slit.toml`, `power_law_slit_heating.toml`,
 `melt_slit_die.toml`; [gallery 519](../gallery/plastics.md#melt-viscosity).
+
+---
+
+<a id="mould-filling"></a>
+## 544. Fill a mould with a melt
+
+**Two fluids, one with a law.** A filling is a volume-of-fluid run: the
+cavity holds air, the melt comes in through an inlet. The melt takes its
+viscosity law in its phase, in place of `viscosity`; the keys are those of
+`[materials.<name>.rheology]` ([recipe 519](#melt-viscosity)):
+
+```toml
+[fluid]                        # the air that the cavity holds
+density = 1.2
+viscosity = 1.8e-5
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "melt"
+density = 1000.0
+
+[vof.phase.rheology]
+model = "cross_wlf"
+d1 = 1.0e11
+d2 = 373.15
+a1 = 25.0
+a2 = 51.6
+critical_stress = 3.0e4
+index = 0.3
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+
+[[vof.region]]                 # some melt at the gate to start with
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.002, 1.0, 1.0]
+
+[vof.inflow]                   # what comes in is melt
+xmin = 1.0
+
+[vof.venting]                  # the walls let the air out
+```
+
+One phase can have a law; a run with it is a run in time (`[time]`).
+
+**Let the air out.** `[vof.venting]` makes the walls vents: gas in a cell
+at a wall leaves through it where the pressure of the cell lies above that
+behind the vents, as it does through the parting plane and the vents of a
+mould. Without it a film of air stays between the melt and the walls: the
+melt slides on it and the pressure of a slit came out a fifth too low.
+`walls = ["ymin", "pin"]` names the walls that vent (default: all),
+`pressure` the pressure behind them (default the operating pressure),
+`pressure_scale` the excess at which a cell vents at its full rate
+(default 1000 Pa) and `steps` the time steps in which its gas leaves
+(default 4). An outlet at the far end, or venting walls all around, lets
+the air ahead of the front go.
+
+**Three outer iterations.** `[solver] outer_iterations = 3`. A melt is so
+thick that the pressure at its front does not settle in one pass per time
+step: with one, the gate pressure of the slit changed by 6 % when the time
+step was halved, with three by 1.4 %. The rest is chosen for a melt by
+itself: the SIMPLEC form of the corrector, one pressure correction per
+outer iteration, and up to 500 iterations of the momentum solves.
+
+**The time step.** A Courant number of the front near one half was used in
+all cases here (the fraction itself takes smaller steps of its own). A
+law without a plateau needs its cap `max` where nothing shears.
+
+**Cold walls.** With `[energy]`, a law with the temperature in it
+(`cross_wlf`, or a `shift`) and walls below the temperature at which the
+melt still flows, the melt at the walls reaches the cap `max` of its
+viscosity and stands still: the frozen layer. `max` is then a property of
+the model: 10⁵ Pa s held the layer at rest (below 0.01 m/s) in
+`mould_filling_cold_slit.toml`. Each phase needs `specific_heat` and
+`conductivity`, and the start temperature of `[energy]` is that of the
+melt.
+
+**What to look at.** `fill_time` (s) is the time at which the melt reached
+a cell (its fraction passed one half), −1 where it has not come: its lines
+of equal time are the fronts, a notch in them is a weld line, and what is
+still −1 at the end is not filled. `viscosity`, `shear_rate` and
+`temperature` show the frozen layer and the sheared layers beside it;
+`boundaries.csv` has the gate pressure (the mean pressure of the inlet),
+`vof.csv` the volume of the melt and the place of the front per step.
+
+**A thin part in three dimensions.** Mesh the thickness, with four cells
+or more over half of it and a plane of symmetry in the middle
+(`mould_filling_pin.toml`): the friction at the cavity walls decides how
+the fronts run. A plan view in two dimensions has no such walls, and its
+fronts are those of a deep channel, round and far ahead in the middle.
+
+**Not yet.** The transposed part of the stress in a filling, a weld-line
+field, trapped air and short shots (a limit of the injection pressure), a
+melt that can be compressed (packing, the next stage), several ranks. The
+heat balance of the report does not close in a filling yet; the mass
+balance warns (`BAL001`, `BAL002`) because the air that the vents take is
+not in it.
+
+Cases: `mould_filling_slit.toml`, `mould_filling_cold_slit.toml`,
+`mould_filling_pin.toml`; check
+`python3 tools/check/mould_filling.py`;
+[gallery 544](../gallery/plastics.md#mould-filling).
