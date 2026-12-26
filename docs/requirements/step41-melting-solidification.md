@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560)
+# Step 41: melting and solidification (L35, L24, D540 to D552, D556, D553)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -118,7 +118,7 @@ the user's: the material database has no polymer grades yet.
 - **D550** The viscosity of a melt is a law of the material
   (`[materials.<name>.rheology]`): a generalised Newtonian fluid with the
   usual laws and shifts, evaluated per cell in every outer iteration (P1).
-- **D551** A filling is a volume-of-fluid run with the law in one phase
+- **D552** A filling is a volume-of-fluid run with the law in one phase
   (`[[vof.phase]] rheology`). The walls let the gas out where the melt
   presses on it (`[vof.venting]`), as the parting plane and the vents of a
   mould do: a sink of the gas in the cells at the walls, by the pressure
@@ -146,7 +146,7 @@ the user's: the material database has no polymer grades yet.
   (the shear-dependent form of a commercial code is under patent and is
   not used). Fields `melt_density`, `volumetric_shrinkage`
   (`derived = ["packing"]`), column `pvt_mass`.
-- **D560** Crystallisation is the model of Nakamura carried with the
+- **D553** Crystallisation is the model of Nakamura carried with the
   melt (`[vof.phase.crystallisation]`; stage P4): the run transports
   θ = ∫ K(T) dt as a scalar per unit mass (`nakamura`, declared by the
   reader), the relative crystallinity is χ = 1 − exp(−θⁿ). θ and not χ,
