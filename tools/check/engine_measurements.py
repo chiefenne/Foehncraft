@@ -44,7 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.check import engine_epoch_handover as steps
 from tools.check.engine_epoch_handover import TARGET, all_of, built, flow_result, shown, step, tests
-from tools.check.engine_valve_closure import bundle_written, table
+from tools.check.engine_valve_closure import table
 
 WORK = TARGET / "engine-measurements-check"
 steps.WORK = WORK
@@ -180,6 +180,17 @@ def velocity(runs):
     return judge
 
 
+def bundle_written(epochs):
+    """The files of a bundle with `epochs` meshes: a transfer for every change
+    of mesh, the last one back to the first mesh."""
+    def judge(status, out, err):
+        names = [Path(f).name for f in json.loads(out)["files"]]
+        meshes, transfers = (sum(n.startswith(w) for n in names) for w in ("epoch_", "transfer_"))
+        return (status == 0 and meshes == transfers == epochs,
+                f"{meshes} epoch meshes, {transfers} transfer files, {epochs} of each expected")
+    return judge
+
+
 def main():
     profile = "release"
     if "--profile" in sys.argv:
@@ -196,10 +207,10 @@ def main():
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
         step("tests of the two chambers", flow + ["with_a_gate", "a_gate_that", "a_fixed_valve"], tests(4))
         full = "--full" in sys.argv
-        for case, chamber, meshes, quick, whole, tool, judge, name in [
-            (CHAMBER_CASE, CHAMBER, CHAMBER_MESHES, (360.0, revolution), (3960.0, kept), "engine_square_chamber",
+        for case, chamber, epochs, meshes, quick, whole, tool, judge, name in [
+            (CHAMBER_CASE, CHAMBER, 11, CHAMBER_MESHES, (360.0, revolution), (3960.0, kept), "engine_square_chamber",
              vortex, "vortex centre against the measurement"),
-            (VALVE_CASE, VALVE, VALVE_MESHES, (FIRST, first_jet), (1440.0, kept), "engine_fixed_valve",
+            (VALVE_CASE, VALVE, 5, VALVE_MESHES, (FIRST, first_jet), (1440.0, kept), "engine_fixed_valve",
              velocity, "velocity profiles against the measurement"),
         ]:
             end, run_judge = whole if full else quick
@@ -207,7 +218,7 @@ def main():
             for m in used:
                 bundle, run = WORK / f"{m}_bundle", WORK / m
                 step(f"moving mesh, {m}", [foehn, "motion", "example", str(bundle), "--json"] + chamber + meshes[m],
-                     bundle_written, fresh=[f"{m}_bundle"])
+                     bundle_written(epochs), fresh=[f"{m}_bundle"])
                 step(f"replay, {m}", [foehn, "motion", "replay", str(bundle)], replayed, needs=[f"{m}_bundle"])
                 step(f"run, {m}", [foehn, "flow", case, "--out", str(run), "--set", f'mesh_motion.bundle="{bundle}"',
                                    "--set", f"engine.end_angle={end}"],
