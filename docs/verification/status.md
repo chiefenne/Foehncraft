@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**309 features: 51 verified, 257 partial, 1 unverified.**
+**310 features: 51 verified, 258 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -296,6 +296,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Moving meshes and solids | [Mesh motion from a motion bundle of the mesher, and the replay of a bundle without flow (engine stage EN0)](#engine-motion-bundle) | partial |
 | Moving meshes and solids | [Hand-over of the solution between the epoch meshes of a motion bundle at an event (engine stage EN1)](#engine-epoch-handover) | partial |
 | Moving meshes and solids | [Valves that close and open at the events of a motion bundle: seals, regions and p₀ per closed region (engine stage EN2)](#engine-valve-closure) | partial |
+| Moving meshes and solids | [Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)](#engine-crank-angle) | partial |
 | Multiphase | [Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)](#multiphase-vof) | partial |
 | Multiphase | [Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori and a-posteriori tools (step 38, LM3, LM5, D490, D493, D496)](#multiphase-vof-les) | partial |
 | Multiphase | [Energy and phase change in the volume of fluid: mixture energy, interface cells held at T_sat, volume source in the continuity (L3, MP2, SF14, D351)](#multiphase-vof-phase-change) | partial |
@@ -5702,6 +5703,30 @@ Gaps:
 - the step after an event with a seal is of first order in time
 - the committed bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's round valve in a pipe has been run by hand only; no measured valve or engine yet
 - forces.csv has no columns for the two sides of a seal; no GPU run
+
+<a id="engine-crank-angle"></a>
+
+### Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)
+
+**partial** (gaps written) · id `engine.crank-angle` · switch `[engine] cycles, end_angle, step_angle, fields_angles, fields_angle_interval, [engine.cylinder]; foehn engine estimate, foehn engine report` · decisions D404, D405
+
+- exact: [`a_solid_rotation_has_its_swirl_and_tumble_ratio`](../../crates/foehncraft-flow/tests/engine_cycle.rs): a gas that turns as a solid body about a point off the centre, with parts about all three axes, has in swirl, tumble and cross tumble the parts of its angular velocity over that of the crank to 1e-13
+- exact: [`engine_crank_cycles`](../../examples/cases/flow/engine_crank_cycles.toml), [`a_closed_revolution_is_reported_on_the_isentrope`](../../crates/foehncraft-flow/tests/engine_cycle.rs): a closed gas volume compressed by ten and expanded again: the polytropic exponents of both halves are the ratio of the specific heats within 1e-3, the work of the compression is that of the isentrope within 2e-3, the mass is constant to 1e-13; a run continued from a restart file writes the same rows of engine.csv to 1e-9 (measured 4e-11) ([results](../gallery/moving-solids.md#engine-crank-angle))
+- exact: [`work_and_statistics_of_a_made_trace_are_exact`](../../crates/foehncraft-flow/src/engine_report.rs): two cycles with a constant pressure per stroke: work, mean effective pressure and strokes are the rectangles of the p-V diagram, mean, deviation and Student's t interval are those of the two values
+- exact: [`closed_periods_give_the_exponent_and_the_trapped_mass`](../../crates/foehncraft-flow/src/engine_report.rs): a made closed period on p V^n = const gives back its exponent, trapped mass and peak
+- exact: [`the_jump_of_the_volume_at_a_valve_is_no_work`](../../crates/foehncraft-flow/src/engine_report.rs): the cells at the valve that count as the cylinder only while the valve is open change neither the work nor the strokes
+- exact: [`fields_of_the_same_angle_are_averaged`](../../crates/foehncraft-flow/tests/engine_cycle.rs): two field files of one crank angle: mean, root mean square deviation and cyclic energy are exact per cell; files on different meshes or outside the run folder are ENG003 ([results](../gallery/moving-solids.md#engine-crank-angle))
+- contract (equivalence): [`keys_in_degrees_are_those_of_the_time`](../../crates/foehncraft-flow/tests/engine_cycle.rs): cycles, end_angle, step_angle, fields_angles and fields_angle_interval give the end time, the time step and the output times of the same run in seconds
+- consistency: [`the_estimate_knows_the_epochs_and_the_flow_through_the_valve`](../../crates/foehncraft-flow/tests/engine_cycle.rs): the steps per epoch add up to those of the run, the Mach number in the valve grows with the speed, ENG002 above 0.3 and an error at 1
+- contract (diagnostics): [`contradictions_and_bad_ranges_are_refused`](../../crates/foehncraft-flow/tests/engine_cycle.rs): ENG001 for keys in degrees that contradict those in seconds, for values out of range and for a cylinder without cells
+- contract (diagnostics): [`engine_table_reader_survives_the_corpus`](../../crates/foehncraft-flow/tests/broken_inputs.rs): damaged copies of engine.csv end in ENG003, never in a panic
+
+Gaps:
+
+- while a valve is open the cylinder is the cells beyond a plane head; a pent roof needs a surface named by the mesher
+- the flow through the valves in engine.estimate is quasi-steady without a discharge coefficient or pressure waves: a warning, no prediction
+- swirl, tumble and the cycle statistics are checked on made flows; no comparison with a measured engine yet (stages EN4 and EN7)
+- phase averages take the field files the run wrote; no running statistics of every step over the cycles
 
 ## Multiphase
 
