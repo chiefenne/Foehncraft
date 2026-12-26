@@ -1176,7 +1176,7 @@ impl Transient {
         self.clock.time += dt;
         self.clock.step += 1;
         if let Some(v) = fl.vof.as_deref_mut() {
-            v.record_fill(self.clock.time);
+            v.record_fill(self.clock.time, dt);
             fl.phys.fill_time = v.fill_time().map(|t| std::sync::Arc::new(t.to_vec()));
         }
         self.clock.dt_prev2 = self.clock.dt_prev;
@@ -1435,7 +1435,7 @@ impl Transient {
         self.clock.time += dt;
         self.clock.step += 1;
         if let Some(v) = fl.vof.as_deref_mut() {
-            v.record_fill(self.clock.time);
+            v.record_fill(self.clock.time, dt);
             fl.phys.fill_time = v.fill_time().map(|t| std::sync::Arc::new(t.to_vec()));
         }
         self.clock.dt_prev2 = self.clock.dt_prev;

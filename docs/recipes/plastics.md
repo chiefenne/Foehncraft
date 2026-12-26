@@ -6,6 +6,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 |---|---|
 | 519 | [Give a melt its viscosity law](#melt-viscosity) |
 | 544 | [Fill a mould with a melt](#mould-filling) |
+| 547 | [Fill at a given pressure; find weld lines, air traps and short shots](#weld-lines-short-shots) |
 
 ---
 
@@ -211,9 +212,9 @@ or more over half of it and a plane of symmetry in the middle
 the fronts run. A plan view in two dimensions has no such walls, and its
 fronts are those of a deep channel, round and far ahead in the middle.
 
-**Not yet.** The transposed part of the stress in a filling, a weld-line
-field, trapped air and short shots (a limit of the injection pressure), a
-melt that can be compressed (packing, the next stage), several ranks. The
+**Not yet.** The transposed part of the stress in a filling, a melt that
+can be compressed (packing, the next stage), several ranks. Weld lines,
+trapped air and short shots: [recipe 547](#weld-lines-short-shots). The
 heat balance of the report does not close in a filling yet; the mass
 balance warns (`BAL001`, `BAL002`) because the air that the vents take is
 not in it.
@@ -222,3 +223,84 @@ Cases: `mould_filling_slit.toml`, `mould_filling_cold_slit.toml`,
 `mould_filling_pin.toml`; check
 `python3 tools/check/mould_filling.py`;
 [gallery 544](../gallery/plastics.md#mould-filling).
+
+---
+
+<a id="weld-lines-short-shots"></a>
+## 547. Fill at a given pressure; find weld lines, air traps and short shots
+
+**A gate at a pressure.** Give the gate a `static-pressure-inlet` in place
+of the velocity. The pressure must rise over some time steps (a pressure
+that stands at the gate from the first step diverges in it), and a case
+whose pressures are all expressions needs the level they are measured
+from:
+
+```toml
+[fluid]
+operating_pressure = 101325.0
+
+[boundary.gate]
+type = "static-pressure-inlet"
+pressure = "101325 + 4.0e6*min(t/0.02, 1)"   # 40 bar above the air, within 0.02 s
+
+[vof.inflow]
+gate = 1.0                     # what comes in is melt
+```
+
+**A closed cavity.** A mould has no outlet: its other boundaries are
+walls, and the air leaves through the vents.
+
+```toml
+[vof.venting]
+open = true                    # the vents take the air that is there
+everywhere = true              # ... from every cell, not only at the walls
+```
+
+`open = true` lets the gas of a cell leave whether melt presses on it or
+not, at the pressure behind the vents (`pressure`, default the air
+outside). Leave it away with a velocity inlet and an outlet, as in
+[544](#mould-filling): there the air ahead of the front leaves through
+the outlet and the walls take only the film that the melt presses
+against them. `everywhere = true` also empties the pocket that two
+fronts enclose away from every wall; without it such a pocket stops the
+filling (the air cannot be compressed here), which is the answer to the
+question where the mould needs a vent.
+
+**Weld lines and air traps.**
+
+```toml
+[output]
+derived = ["filling"]
+```
+
+writes two fields beside `fill_time`:
+
+- `weld_angle` (°): the angle at which two fronts met in this cell, 180°
+  where one front filled it. 0° is a head-on meeting. Below about 135° the
+  mark is a weld line, above it a meld line; colour the cells below 180°.
+- `air_trap` (-): 1 in a cell that the melt reached after all its
+  neighbours: the last place of a pocket, where a vent belongs. Cells cut
+  by a curved wall can show it too; look for those inside the cavity or at
+  the end of a weld line.
+
+Both need cells that resolve the front: a weld line is one cell wide, and
+its angle is that of the fill times of the neighbours.
+
+**A short shot.** Run with the energy equation, cold walls and the gate at
+the pressure of the machine, for longer than the filling should take.
+`vof.csv` has the volume of the melt per step: if it stops rising before
+it reaches the volume of the cavity, the part is short; `fill_time` is −1
+in what stays empty. `mould_filling_short_shot.toml` stops at 18.5 mm of
+40; `--set 'boundary.xmin.pressure="101325 + 8.0e6*min(t/0.02, 1)"'`
+carries it to 29.4 mm. The volume account of the run counts the gas that
+the open vents take; the mass balance of `[balance]` does not and warns
+(`BAL001`, `BAL002`), as in 544.
+
+**After the cavity is full.** The melt comes to rest and the inlet flow
+falls to nothing, but the pressure behind the gates levels out slowly,
+over some hundred time steps. Do not read packing pressures from it; that
+is the next stage.
+
+Cases: `mould_filling_two_gates.toml`, `mould_filling_short_shot.toml`,
+`mould_filling_pin.toml`; check `python3 tools/check/mould_filling.py`;
+[gallery 547](../gallery/plastics.md#weld-lines-short-shots).

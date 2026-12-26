@@ -6,6 +6,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 |---|---|---|---|
 | 519 | [A melt through a slit die, and power-law fluids on their exact profiles](#melt-viscosity) | P1 | `[materials.<name>.rheology]`, fields `viscosity`, `shear_rate` |
 | 544 | [A melt fills a mould: the frozen layer, two fronts that meet, and the exact pressure](#mould-filling) | P2 | `[[vof.phase]] rheology`, `[vof.venting]`, field `fill_time` |
+| 547 | [Weld lines, trapped air and short shots: a mould filled at a given pressure](#weld-lines-short-shots) | P2 | `[vof.venting] open`, `derived = ["filling"]`: fields `weld_angle`, `air_trap` |
 
 ---
 
@@ -168,14 +169,137 @@ around the pin it is missing. The front stays nearly flat across the slit:
 the walls take the air out as fast as the melt comes, and the angle at
 which a real front meets the wall is not modelled. The heat balance of the
 report does not close in a filling yet (it lacks about half of the heat
-flows in the cold slit; the cause is not found), so the temperatures are
+flows in the cold slit: its ledger counts the stored heat and the heat
+that comes in with the heat capacity of the air), so the temperatures are
 checked by their plausibility only: the cooled layer has the thickness
 √(a t) that conduction gives. No measured case yet: the published filling
 experiments found so far rest on material data of commercial libraries.
-A weld-line field, trapped air and short shots are the second part of this
-stage. Evaluated on the host, one rank, not run on a GPU yet.
+The weld-line field, trapped air and short shots are in
+[547](#weld-lines-short-shots). Evaluated on the host, one rank, not run on
+a GPU yet.
 
 Cases: `mould_filling_slit.toml`, `mould_filling_cold_slit.toml`,
 `mould_filling_pin.toml`; one check command
 `python3 tools/check/mould_filling.py`;
 [recipe 544](../recipes/plastics.md#mould-filling).
+
+---
+
+<a id="weld-lines-short-shots"></a>
+## 547. Weld lines, trapped air and short shots: a mould filled at a given pressure
+
+A moulding machine pushes with the pressure it has. With the gate at a
+given pressure (`static-pressure-inlet`) the filling takes the time the
+melt allows, and where the melt freezes faster than the pressure can push
+it the part stays short. The cavity is closed: the air leaves through the
+vents of the mould (`[vof.venting] open = true`) and nowhere else. And the
+places where two fronts met, the weld lines of the part, are a field of
+their own: `[output] derived = ["filling"]` writes `weld_angle`, the angle
+at which the fronts met, and `air_trap`, the cells that the melt reached
+after all their neighbours.
+
+<img src="../figures/gallery/mould_filling_weld.png" alt="A plate 60 mm long and 30 mm wide seen from above with a round pin at 22 mm from the left; thin lines show the front of the melt at equal steps of time, bent around the pin. A coloured line starts at the back of the pin and runs to the right: dark violet for the first two millimetres, red and orange up to five millimetres, then yellow for another 15 mm, drifting slowly towards the lower edge" width="812" height="400">
+
+**The weld line behind a core pin.** `mould_filling_pin.toml` (the plate
+of [544](#mould-filling), 2 mm thick, in three dimensions) with the new
+field. The melt parts at the pin and the two fronts close behind it like
+scissors:
+
+| Distance behind the pin | Meeting angle of the two fronts |
+|---|---|
+| 0.75 mm | 53° |
+| 1.25 mm | 34° |
+| 2.25 mm | 72° |
+| 3.25 mm | 106° |
+| 4.25 mm | 136° |
+| 5.75 mm | 161° |
+| 7 to 19 mm | 171° to 179° |
+
+Fronts that meet below 135° leave a weld line, the weak place of a part;
+above it the two streams flow side by side and the mark is a meld line.
+Here the weld line is 4 mm long behind a pin of 10 mm, and the mark beyond it runs on for 15 mm and drifts to the side on which
+the cavity is narrower (the pin does not stand in the middle of the
+plate).
+
+<img src="../figures/gallery/mould_filling_two_gates.png" alt="Above: a slit 40 mm long and 2 mm high coloured by the fill time, dark blue at both ends and dark red in the middle at 0.17 s; thin lines show the two fronts at equal times, each bulging towards the middle of the slit. Below: the same slit in grey with one thin column of coloured cells at 20 mm: dark violet in the middle of the height, red towards the walls and yellow at the walls" width="812" height="266">
+
+**Two gates, a closed cavity.** `mould_filling_two_gates.toml`: a slit
+40 mm long and 2 mm high with a gate at each end, both at 5 bar above the
+air, and no outlet. The power-law melt of 544 comes from both sides; the
+fronts meet in the middle after 0.164 s, and the last cell fills at
+0.171 s. The weld line is one column of cells at 20.1 mm. In the middle of
+the height the bulging fronts meet head-on (9°); towards the walls the
+gap between them closes from the middle outwards and the angle opens to
+162°. The two cells at the walls of that column fill last of all: that is
+where a mould needs its vent, and where a part without one shows a burn
+mark. With the vents open everywhere the cavity fills to the last cell
+(the volume of the melt is that of the cavity to ten digits), and the
+melt comes to rest: the gates still stand at 5 bar and nothing flows
+(largest speed 0.0009 m/s at the end, falling).
+
+**The exact law of the front.** With a gate at a pressure above the air
+the front of a power-law melt in a slit moves by
+dx/dt = n/(2n + 1) (H/2)^(1 + 1/n) (Δp/(K x))^(1/n). The run follows it
+from ahead, by the pressure that the front itself costs less than the
+same length of developed flow:
+
+| Time | Front, run on 8 cells across | Exact law |
+|---|---|---|
+| 0.10 s | 17.7 mm | 16.6 mm |
+| 0.20 s | 25.1 mm | 24.1 mm |
+| 0.30 s | 29.6 mm | 28.6 mm |
+| 0.40 s | 33.1 mm | 32.0 mm |
+| 0.50 s | 35.9 mm | 34.8 mm |
+| 0.60 s | 38.4 mm | 37.2 mm |
+
+The lead of about 1 mm (half the height of the slit) does not grow.
+
+<img src="../figures/gallery/mould_filling_short_shot.png" alt="Above: a slit 40 mm long and 1 mm high; the melt fills it from the left to 18.5 mm, black at the walls, orange in the middle, the rest of the cavity is empty. Below: the filled length over the time for three gate pressures: each curve rises steeply for 0.02 s and then turns flat, at 10.5 mm for 15 bar, 18.5 mm for 40 bar and 29.4 mm for 80 bar; a thin line marks the end of the cavity at 40 mm" width="812" height="348">
+
+**Short shots.** `mould_filling_short_shot.toml`: the Cross-WLF melt of
+544 at 230 °C in a slit 1 mm high with walls at 50 °C, the gate at 40 bar.
+
+| Gate pressure | Filled length after 0.5 s (of 40 mm) |
+|---|---|
+| 15 bar | 10.5 mm |
+| 40 bar (the case) | 18.5 mm |
+| 80 bar | 29.4 mm |
+
+The melt runs for as long as the pressure rises (0.02 s) and then slows
+within a tenth of a second: the two layers at the walls stand at the cap
+of the law, a quarter of the height each, and the melt between them, at
+190 °C and no longer sheared, has a viscosity of 4000 to 7000 Pa s where
+it had 74 Pa s in the filling at a given speed. The front creeps on at
+0.1 mm/s while the layers grow. None of the three pressures fills the
+part; this slit needs a faster filling, a hotter mould or a thicker wall,
+which is what a short shot tells the moulder.
+
+**How it is solved.** The open vents take the gas of a cell at the rate
+that empties it within a few time steps, where the pressure lies above
+that behind the vents; the rate enters the pressure equation with its
+slope, so the pressure of an enclosed pocket of air settles just above
+the vent pressure within the step, in place of rising without bound in a
+cavity that has no outlet. The fill time is taken within the time step
+(where the fraction passes one half between two steps). A weld cell is a
+cell that the melt reached later than two neighbours on opposite sides:
+a ridge of the fill time. Its angle is 180° less the angle between the
+directions from which the two fronts came, each the gradient of the fill
+time on its side by least squares.
+
+**Limits.** The air is incompressible: a pocket without a vent does not
+build up pressure and heat, it stops the melt at once (use
+`everywhere = true`, or the walls as vents). A gate pressure must rise
+over some steps: a pressure that stands at the gate from the first step
+diverges in it. Once a cavity is full the pressure behind the gates
+levels out only over many time steps (0.2 s after the fronts met the
+middle of the slit still lies 0.4 bar of 5 below the gates); the packing
+stage needs better. The fields of the
+weld line come from the fill time alone: the temperature of the two
+fronts where they met, which decides the strength of a weld, is not
+stored yet. The vent terms are assembled on the host; not run on a GPU
+yet, one rank. No measured case, as in 544.
+
+Cases: `mould_filling_two_gates.toml`, `mould_filling_short_shot.toml`,
+`mould_filling_pin.toml`; one check command
+`python3 tools/check/mould_filling.py`;
+[recipe 547](../recipes/plastics.md#weld-lines-short-shots).
