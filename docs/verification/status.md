@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**278 features: 51 verified, 226 partial, 1 unverified.**
+**279 features: 51 verified, 227 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -283,6 +283,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)](#multiphase-two-fluid-phase-turbulence) | partial |
 | Multiphase | [Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)](#multiphase-two-fluid-energy) | partial |
 | Multiphase | [Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)](#multiphase-two-fluid-cavitation) | partial |
+| Multiphase | [Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)](#multiphase-cavitation-nuclei) | partial |
 | Multiphase | [The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)](#multiphase-nozzle-handover) | partial |
 | Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
 | Multiphase | [Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)](#fog-qmom) | partial |
@@ -5449,6 +5450,33 @@ Gaps:
 - the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation
 - the Delft venturi at sigma 0.40 (bubbly shock) runs 20 ms and its sheet is still growing: cross-section means 0.288, 0.282, 0.258, 0.218, 0.147, 0.063 against 0.210, 0.252, 0.214, 0.158, 0.146, 0.099 measured at x/L 0.086 to 0.898 are those of a growing sheet, not of the shedding cycle (some 100 ms needed); last-step volume account 4.5e-5
 - the Delft venturi is a 2 degree wedge at sigma 1.0, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)
+
+<a id="multiphase-cavitation-nuclei"></a>
+
+### Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)
+
+**partial** (a model without reference data; gaps written) · id `multiphase.cavitation-nuclei` · switch `[nuclei], [nuclei.hybrid]` · decisions D477
+
+- exact: [`rayleigh_collapse_time`](../../crates/foehncraft-kernels/src/nucleus.rs): an empty cavity collapses in 0.914681 R0 sqrt(rho/dp) (Rayleigh 1917)
+- consistency: [`the_method_is_of_order_four`](../../crates/foehncraft-kernels/src/nucleus.rs): the error of fixed steps falls 16 times per halving
+- exact: [`a_nucleus_rings_at_its_frequency`](../../crates/foehncraft-kernels/src/nucleus.rs): a small push rings at the natural frequency with the viscous and the acoustic damping
+- exact: [`growth_starts_at_the_critical_pressure`](../../crates/foehncraft-kernels/src/nucleus.rs): a nucleus rests just above Blake's critical pressure and grows without limit just below it
+- exact: [`bubbles_rise_and_run_ahead`](../../crates/foehncraft-kernels/src/nucleus.rs): rise at the balance of drag and buoyancy, three times the acceleration of the liquid without drag
+- consistency: [`a_uniform_flow_keeps_the_concentration`](../../crates/foehncraft-particles/tests/nuclei.rs): a channel keeps the concentration of its nuclei, and the book of released, escaped and present nuclei closes
+- exact: [`a_vortex_draws_the_bubbles_in`](../../crates/foehncraft-particles/tests/nuclei.rs): the drift to the axis of a vortex equals 2/9 R^2 Omega^2 / nu to 0.5 %
+- exact: [`blakes_threshold_sorts_the_nuclei`](../../crates/foehncraft-particles/tests/nuclei.rs): between the critical pressures of two sizes only the large nuclei grow; number and volume handed over and taken back add up
+- consistency: [`the_hybrid_makes_the_vapour_of_its_nuclei`](../../crates/foehncraft-flow/tests/nuclei.rs): a box opened to a low pressure: the bubbles of the hybrid grow as fast as those of the vapour phase with the same nuclei to 0.1 %, and no nucleus is lost
+- exact: [`restart_keeps_the_nuclei`](../../crates/foehncraft-flow/tests/nuclei.rs): a run in two parts gives the parcels and the vapour of one run
+- consistency: [`cavitation_nuclei_inception`](../../examples/cases/flow/cavitation_nuclei_inception.toml): slot orifice at 12 kPa, lowest pressure on a path about -30 kPa: the share that cavitates falls to zero between 4 um (Blake -24.7 kPa, 1 of 376) and 3 um (-35.6 kPa, 0 of 397) (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#cavitation-nuclei))
+- consistency: [`two_fluid_cavitation_nuclei`](../../examples/cases/flow/two_fluid_cavitation_nuclei.toml): the hybrid with nuclei of 20 um has 0.1234 mm3 of vapour at 3 ms, the vapour phase alone 0.1240 mm3 (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#cavitation-nuclei))
+- contract (diagnostics): [`refusals`](../../crates/foehncraft-flow/tests/nuclei.rs): NUC001 and NUC002 for values and settings that cannot be
+
+Gaps:
+
+- no comparison with a measured inception number or a measured spectrum of nuclei
+- small parcels take no room in the liquid: their volume enters the continuity only when they become vapour, spread over smoothing_steps
+- no steady runs, rotating or moving meshes, periodic boundaries, volume of fluid or energy; bubbles do not merge, split or exchange gas with the liquid
+- runs on one process on the CPU
 
 <a id="multiphase-nozzle-handover"></a>
 
