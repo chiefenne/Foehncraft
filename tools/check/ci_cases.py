@@ -218,6 +218,8 @@ FLOW = {
         # thermal mixing in a T-junction (step 37, LES8): its mesh is made by Gmsh, not run in CI
         "les_tjunction_thermal_mixing",
         "finned_tube_gap", "finned_tube_gap_unsteady", "finned_tube_gap_laminar", "finned_tube_gap_row",
+        # engine flows against measurements (step 32, stage EN4)
+        "engine_square_chamber", "engine_fixed_valve",
         # the measured printed heat sinks (step 30, V1): their meshes are made by Gmsh, not run in CI
         "cht_printed_heat_sink_pins", "cht_printed_heat_sink_optimised",
         # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 150 time units
