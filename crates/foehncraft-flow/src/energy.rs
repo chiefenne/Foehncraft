@@ -149,8 +149,9 @@ pub struct EnergySection {
         skip_serializing_if = "crate::density::ThermodynamicPressure::is_default"
     )]
     pub thermodynamic_pressure: crate::density::ThermodynamicPressure,
-    /// The pressure work of the energy equation: `none` or `thermodynamic`
-    /// (dp₀/dt per unit volume). Default: `thermodynamic` in a closed volume
+    /// The pressure work of the energy equation: `none`, `thermodynamic`
+    /// (dp₀/dt per unit volume) or `hydrostatic` (ρ g·u: rising gas cools by
+    /// g/c_p, as in the atmosphere). Default: `thermodynamic` in a closed volume
     /// (otherwise a heated gas would warm with c_p instead of c_v), `none`
     /// in an open domain, where p₀ is constant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1187,6 +1188,16 @@ pub fn validate(case: &crate::case::FlowCase, env: &Env) -> Result<()> {
         "[energy] turbulent_prandtl must be > 0, is {}",
         e.turbulent_prandtl
     );
+    if e.pressure_work == Some(crate::density::PressureWork::Hydrostatic) {
+        crate::need!(
+            case.gravity.is_some()
+                && e.thermodynamic_pressure == crate::density::ThermodynamicPressure::Constant,
+            ENE_UNSUPPORTED,
+            "[energy] pressure_work = \"hydrostatic\" is the work ρ g·u of the hydrostatic \
+             pressure: it needs [gravity] and an open domain (`thermodynamic_pressure = \
+             \"constant\"`)"
+        );
+    }
     crate::need!(
         !case.scalars.contains_key(FIELD),
         ENE_UNSUPPORTED,

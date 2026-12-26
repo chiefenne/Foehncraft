@@ -258,6 +258,10 @@ text above or make it concrete:
    time term takes the density of each time level. The pressure work is
    W_p = dp₀/dt (`pressure_work`, default `thermodynamic` in a closed
    volume, `none` in an open one; the `full` form stays with L22).
+   `hydrostatic` (D570, fog track C12) is the work ρ g·u for an open domain
+   as tall as a plume in the atmosphere, booked per cell as
+   −Σ_f ṁ_f (φ_f − φ_P) with φ = −g·x, so that over the domain it is the
+   potential energy the flow carries through the boundaries.
 3. The energy equation keeps its bounded, non-conservative form with ρ per
    cell, so its storage needs no correction of the density levels; the heat
    ledger books the storage as V(ρ ∂h/∂t + h ∂ρ/∂t). The momentum equation

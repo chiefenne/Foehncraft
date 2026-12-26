@@ -229,6 +229,10 @@ the tables they are fitted to are not stored. Generators:
   E. W., McLinden, M. O., Friend, D. G.), https://webbook.nist.gov/chemistry/fluid/,
   1 K steps from the triple point region to T_c (URLs printed by
   `liquid_properties.py --urls`). The tests quote single table points.
+  The viscosity of these three comes from the same tables with 1 K steps
+  (read 2026-12-25; `tools/data/liquid_properties.py --viscosity`); the
+  first tables had steps in the pressure and too few rows at low
+  temperature.
 - Methanol (NIST id C67561) and ammonia (C7664417) (fog track C11, D551):
   the same saturation tables, 1 K steps from the triple point to T_c; the
   surface tension takes the exponent 1.2. Below the triple point all fits
@@ -243,6 +247,14 @@ the tables they are fitted to are not stored. Generators:
   Carlo simulations", J. Chem. Phys. 148, 144312, doi:10.1063/1.5023567,
   table I (accepted manuscript open at OSTI, 1506524). Single numbers are
   quoted in the tests and in `tools/plot/fog_vapours.py`.
+- Cooling tower plumes (fog track C12): A. J. Policastro and M. Wastag,
+  "Studies on Mathematical Models for Characterizing Plume and Drift
+  Behavior From Cooling Towers", volume 1, EPRI CS-1683 (1981), open at
+  OSTI, 6663552: figures 3-7 (Gardanne, 9 December 1975, after Viollet) and
+  3-8 (Lünen, 30 November 1972, after the Eidgenössische
+  Kühlturm-Kommission): tower, exit state, sounding, visible outline.
+  Single points are read off the figures in `tools/plot/fog_towers.py`; the
+  curves other models gave there are not used.
 - Nitrogen and parahydrogen (step 36, CV2b, the cryogens of Hord's
   cavitation tests): the saturation tables of the same NIST WebBook fluid
   system, 0.5 K steps from the triple point to T_c (nitrogen, CAS 7727-37-9)

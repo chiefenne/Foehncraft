@@ -1235,7 +1235,12 @@ create or destroy mass. A closed volume needs an ideal gas, and an open
 domain cannot be one (ENE009). The pressure work dp₀/dt is on by default
 in a closed volume, so that a heated gas warms with c_v; `pressure_work =
 "none"` leaves it out and the gas warms with c_p, which is the right
-answer only for an open domain. `vd_closed_box_heating.toml` is the
+answer only for an open domain. In an open domain that is hundreds of
+metres tall, `pressure_work = "hydrostatic"` lets rising gas expand and
+cool by g/c_p, 9.8 K per km, as in the atmosphere (ρ g·u as a heat source,
+D570; it needs `[gravity]`). Give the air around then its real temperature
+over the height, not a uniform one; the cooling towers of
+[recipe 569](fog.md#fog-towers) do. `vd_closed_box_heating.toml` is the
 check: a box at rest heated with 10⁴ W/m³ for 5 s reaches T and p₀
 exactly, at any time step ([gallery 195](../gallery/energy.md#variable-density)).
 

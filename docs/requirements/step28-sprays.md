@@ -662,6 +662,15 @@ PR #292). What the code does:
   theory alone is five to eight decades too low for n-heptane at 150 to
   165 K, the self-consistent form within a factor of 4; a supersonic
   outlet limits the time step (pitfalls, "Fog in supersonic nozzles").
+- Cooling towers against photographs (part C12, D570): the visible plumes
+  of Lünen and Gardanne (EPRI CS-1683) in the measured soundings, with
+  `energy.pressure_work = "hydrostatic"` and the droplets that leave the
+  tower: `tools/check/fog_towers.py`. Findings: the default cap of ν_t/ν
+  (10⁵) stops the mixing of a plume in the wind; the liquid at the exit
+  decides the length of the visible plume; in air near saturation the length
+  is not predictable to better than hundreds of metres. Open: the turbulent jet of
+  dibutyl phthalate of Lesniewski and Friedlander (1998), whose measured
+  points are not at hand as numbers.
 - Not yet: mixtures of condensing vapours, ice, boiling, the
   GPU entry of the evaporation kernel, several processes, a parcel
   momentum sink of the gas for the handed-over liquid.
