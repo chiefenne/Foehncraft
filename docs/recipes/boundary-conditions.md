@@ -214,7 +214,7 @@ target/release/foehn flow examples/cases/flow/taylor_couette_sector.toml
 grep "turned by" output/taylor_couette_sector/flow.log
 ```
 
-Runs steady laminar incompressible flow and passive scalars on the CPU; a turned pair takes no driving (`mass_flow`,
+Runs incompressible flow, steady or in time, laminar or with `model = "k-omega-sst"`, passive scalars, rotating zones (`[[mrf]]`) and the two-fluid model with cavitation ([recipe 551](multiphase.md#two-fluid-rotating-zone)); a turned pair takes no driving (`mass_flow`,
 `pressure_gradient`): drive the flow by inlets, outlets or moving walls.
 Other models are refused with BC030, naming what the case has.
 
@@ -239,8 +239,7 @@ target/release/foehn flow examples/cases/flow/rotating_drum_sector.toml
 
 If a coarse mesh with one cell across the whole angle stalls, lower the
 momentum relaxation (`--set solver.momentum.relaxation=0.7`). The limits
-of recipe 425 hold (steady laminar flow and passive scalars on the CPU, no
-driving on the pair). Check of both entries:
+of recipe 425 hold (no driving on the pair). Check of both entries:
 `python3 tools/check/rotated_periodic.py`.
 
 [↑ back to top](#boundary-conditions-of-the-flow-solver)
