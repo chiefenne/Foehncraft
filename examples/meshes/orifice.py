@@ -18,11 +18,11 @@ hole, 0.2 radii long and shorter for the slot, lies in the dead air behind.
 --plane     the slot instead of the round hole
 
 Markers: inlet, vessel (its side wall), plate, axis, ambient (the left and the
-upper side of the still air), outlet.
+upper side of the still air), outlet. On a wedge the faces on the axis have no
+area and drop out; the slot needs a symmetry plane at `axis`.
 """
 
 import argparse
-import math
 
 import numpy as np
 
@@ -96,8 +96,7 @@ def write(path: str, plane: bool, n: int) -> int:
     cells = [[at((i + p, j + q)) for p, q in ((0, 0), (1, 0), (1, 1), (0, 1))] for i, j in np.argwhere(gas)]
     with open(path, "w", encoding="ascii") as f:
         f.write(f"NDIME= 2\nNELEM= {len(cells)}\n")
-        for e, c in enumerate(cells):
-            f.write(f"9 {c[0]} {c[1]} {c[2]} {c[3]} {e}\n")
+        f.writelines(f"9 {c[0]} {c[1]} {c[2]} {c[3]} {e}\n" for e, c in enumerate(cells))
         f.write(f"NPOIN= {len(number)}\n")
         for (i, j), k in number.items():
             f.write(f"{x[i] * 1e-3:.9g} {y[j] * 1e-3:.9g} {k}\n")
@@ -108,13 +107,6 @@ def write(path: str, plane: bool, n: int) -> int:
             for a, b in faces:
                 f.write(f"3 {at(a)} {at(b)}\n")
     return len(cells)
-
-
-def area(plane: bool, wedge: float = 2.0) -> float:
-    """The open area (m2) of the mesh: of the wedge in degrees, or of half
-    the slot, one metre deep."""
-    radius = (PLANE if plane else ROUND)[0] * 1e-3
-    return radius if plane else math.pi * radius**2 * wedge / 360.0
 
 
 def main() -> None:

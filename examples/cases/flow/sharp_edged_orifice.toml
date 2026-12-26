@@ -1,3 +1,18 @@
+# A sharp-edged round orifice (step 33, stage AS9, check V17): air at 3 bar and
+# 294 K blows out of a pipe of 6 inches through a hole of 0.625 inch in a thin
+# plate into still air. The flow cannot turn round the sharp edge: it leaves
+# the plate there, and the jet is narrower than the hole. Compared with the
+# measurements of Callaghan & Bowden, NACA TN 1947 (1949): the flow
+# coefficient, which is the mass flow over that of a flow without losses
+# through the whole hole. Axisymmetric on a wedge of 2 degrees, k-ω SST, steady.
+#
+#   target/release/foehn flow examples/cases/flow/sharp_edged_orifice.toml
+#   python3 -m tools.plot.orifice --numbers output/sharp_edged_orifice
+#
+# Another pressure ratio, here 1.5 (measured between 1.15 and 3.2):
+#   --set boundary.inlet.total_pressure=151987.5
+#   --set initial.pressure="if(x < 0.0, 151987.5, 101325.0)"
+
 case_format = "0.7"
 
 [mesh]
@@ -30,6 +45,9 @@ viscosity_ratio = 10.0
 [turbulence]
 model = "k-omega-sst"
 wall_treatment = "automatic"
+# no k where the gas only accelerates towards the hole: the default form makes
+# an eddy viscosity there that feeds the edge of the jet
+production_limiter = "kato-launder"
 
 [energy]
 initial = 294.26
@@ -75,7 +93,7 @@ type = "wedge"
 
 [solver]
 algorithm = "coupled"
-max_iterations = 2000
+max_iterations = 1000
 tolerance = 1e-8
 log_every = 50
 

@@ -28,7 +28,7 @@ import argparse
 import math
 import os
 
-from tools.plot.poppet_valve import absolute, conditions, panel, read, save, table
+from tools.plot.poppet_valve import absolute, conditions, panel, save, table
 
 GAMMA = 1.4
 RADIUS, HALF_HEIGHT = 7.9375e-3, 5.0e-3  # m, examples/meshes/orifice.py
@@ -48,7 +48,7 @@ def slot(ratio, gamma=GAMMA, terms=80, steps=6000):
     1 + (8/pi) sum (-1)^(n+1) n x_n(tau_1) / (4 n^2 - 1), 1 + 2/pi for a liquid."""
     import numpy as np
 
-    if ratio > (0.5 * (gamma + 1.0)) ** (gamma / (gamma - 1.0)) * (1.0 + 1e-6):
+    if ratio > (0.5 * (gamma + 1.0)) ** (gamma / (gamma - 1.0)) * (1.0 + 1e-3):
         raise ValueError("Chaplygin's solution ends where the edge of the jet reaches Mach 1")
     b = 1.0 / (gamma - 1.0)
     n = np.arange(1, terms + 1.0)
@@ -111,6 +111,32 @@ def describe(run):
         f"{kind}, pressure ratio {v['ratio']:.3f}: flow coefficient {v['computed']:.4f}, {source} "
         f"{v['reference']:.4f} ({100 * (v['computed'] / v['reference'] - 1):+.1f} %)"
     )
+
+
+def read(path):
+    """The faces of the cells on one plane of the wedge (n, 4, 2) in (x, radius), millimetres, and the fields."""
+    import h5py
+    import numpy as np
+
+    from tools.plot.vtkhdf import internal
+
+    with h5py.File(path, "r") as f:
+        g = internal(f)
+        points, nodes, offsets = g["Points"][:], g["Connectivity"][:], g["Offsets"][:]
+        data = {k: g["CellData"][k][:] for k in g["CellData"]}
+    if "mach" not in data:
+        raise SystemExit(f"{path} has no field 'mach'; it has: {', '.join(sorted(data))}")
+    size, quads = np.diff(offsets), np.empty((len(offsets) - 1, 4, 2))
+    for corners in np.unique(size):  # a hexahedron, or a prism with two nodes on the axis
+        cells = np.flatnonzero(size == corners)
+        p = points[nodes[offsets[cells][:, None] + np.arange(corners)]]
+        r = np.hypot(p[:, :, 1], p[:, :, 2])
+        key = np.where(r < 1e-9, -np.inf, p[:, :, 2])
+        four = np.argsort(key, axis=1, kind="stable")[:, :4]
+        quads[cells] = np.stack([np.take_along_axis(a, four, axis=1) for a in (p[:, :, 0], r)], axis=2)
+    c = quads - quads.mean(axis=1, keepdims=True)
+    order = np.argsort(np.arctan2(c[:, :, 1], c[:, :, 0]), axis=1)
+    return np.take_along_axis(quads, order[:, :, None], axis=1) * 1e3, data
 
 
 def draw_fields(out, runs):

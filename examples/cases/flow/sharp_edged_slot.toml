@@ -1,3 +1,18 @@
+# A slot in the thin wall of a very large vessel (step 33, stage AS9, check V17):
+# the plane jet whose width S. A. Chaplygin calculated exactly in 1902 (NACA
+# TM 1063). The pressure ratio 1.4286 gives Mach 0.73 in the jet, 0.679 as
+# wide as the slot. The walls slip and the vessel is 60 half heights high,
+# as in the solution; the edge of the jet still mixes with the air around it,
+# with k-ω SST, because without that mixing it flaps and no steady state is
+# found. Half of the slot over a plane of symmetry, 5 mm high.
+#
+#   target/release/foehn flow examples/cases/flow/sharp_edged_slot.toml
+#   python3 -m tools.plot.orifice --numbers output/sharp_edged_slot
+#
+# Another pressure ratio, at most 1.8929 (Mach 1 on the edge of the jet):
+#   --set boundary.inlet.total_pressure=191800
+#   --set initial.pressure="if(x < 0.0, 191800, 101325.0)"
+
 case_format = "0.7"
 
 [mesh]
@@ -6,7 +21,7 @@ thickness = 0.01
 
 [materials.gas]
 kind = "gas"
-description = "an ideal gas with the molar mass of dry air, constant properties, nearly inviscid"
+description = "an ideal gas with the molar mass of dry air, constant properties"
 molar_mass = 0.0289647
 density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
 specific_heat = 1005.0
@@ -30,6 +45,9 @@ pressure = "if(x < 0.0, 144750.0, 101325.0)"
 [turbulence]
 model = "k-omega-sst"
 wall_treatment = "automatic"
+# no k where the gas only accelerates towards the hole: the default form makes
+# an eddy viscosity there that feeds the edge of the jet
+production_limiter = "kato-launder"
 
 [energy]
 initial = 300.0
@@ -44,7 +62,6 @@ limiter = "venkatakrishnan"
 type = "total-pressure-inlet"
 total_pressure = 144750.0
 total_temperature = 300.0
-
 turbulence_intensity = 0.01
 viscosity_ratio = 1.0
 
@@ -79,7 +96,7 @@ type = "symmetry"
 
 [solver]
 algorithm = "coupled"
-max_iterations = 2000
+max_iterations = 1000
 tolerance = 1e-8
 log_every = 50
 
