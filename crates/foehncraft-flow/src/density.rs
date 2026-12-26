@@ -110,6 +110,9 @@ pub struct Variable {
     pm_over_r: Option<f64>,
     /// The operating pressure (Pa) the curve was built for.
     p_op: f64,
+    /// The pressure π (Pa) of a stiffened gas in `p_op`, `p0` and the
+    /// pressure factor; 0 for a gas.
+    stiffness: f64,
     /// The thermodynamic pressure p₀ (Pa) of the last refresh.
     pub p0: f64,
     /// p₀ at the old time levels n and n − 1.
@@ -142,6 +145,9 @@ pub struct Variable {
     /// one before the last `start_step` (taking a step back).
     gas_fraction: Option<Vec<f64>>,
     gas_fraction_saved: Option<Vec<f64>>,
+    /// The boundary faces the gas enters through: pure gas comes in there,
+    /// whatever lies in the cell behind (empty: none).
+    inlet: Vec<bool>,
     /// ρ per cell of the last refresh (ε ρ with a gas fraction).
     pub rho: Vec<f64>,
     /// ρ per face of the last refresh.
@@ -446,7 +452,15 @@ impl Variable {
         self.compressible
     }
 
-    /// The operating pressure p_op (Pa) of the density curve.
+    /// The pressure π (Pa) of a stiffened gas (a liquid with a speed of
+    /// sound, stage AS10b), 0 for a gas: every absolute pressure of the
+    /// all-speed form is p + π ([`Self::operating_pressure`]).
+    pub fn stiffness(&self) -> f64 {
+        self.stiffness
+    }
+
+    /// The operating pressure p_op (Pa) of the density curve, with the π of
+    /// a stiffened gas.
     pub fn operating_pressure(&self) -> f64 {
         self.p_op
     }
@@ -534,10 +548,12 @@ impl Variable {
                 .map_or(1.0, |(m, _)| m.get(c).copied().unwrap_or(1.0))
     }
 
-    /// The molar factor of boundary face `fb` (1 without species).
-    /// with the gas share of the cell at the face.
+    /// The molar factor of boundary face `fb` (1 without species), times the
+    /// gas share of the cell at the face (1 at an inlet: its velocity is
+    /// that of the gas before the bed, the superficial one).
     fn fb(&self, fb: usize) -> f64 {
         let e = match &self.gas_fraction {
+            Some(_) if self.inlet.get(fb) == Some(&true) => 1.0,
             Some(_) => self.ec(self.owner[self.neighbour.len() + fb] as usize),
             None => 1.0,
         };
@@ -928,9 +944,7 @@ pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve,
     let env = case.env()?;
     let mut out = Vec::new();
     for (name, r) in &case.regions {
-        if r.kind != RegionKind::Fluid
-            || !(crate::energy::own_fluid(case, name) || r.temperature.is_some())
-        {
+        if r.kind != RegionKind::Fluid || !crate::fluids::a_fluid_of_its_own(case, name) {
             continue;
         }
         let mut cond = case.fluid.conditions();
@@ -966,6 +980,22 @@ pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve,
     Ok(out)
 }
 
+/// The refusal of a compressible liquid outside the all-speed form (stage
+/// AS10b).
+fn liquid_without_sound(owner: &str) -> anyhow::Error {
+    diag::err(
+        Diagnostic::new(
+            diag::VD_SETTINGS,
+            format!(
+                "the density of {owner} is a `compressible-liquid`: it belongs to the all-speed \
+                 form ([energy] density = \"compressible\"); for a liquid at low speed give the \
+                 density as a number, a table or a polynomial of T"
+            ),
+        )
+        .key("fluid.density"),
+    )
+}
+
 /// The checks of the variable density (ENE009, BUO005, ENE006).
 pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     // the keys of the all-speed form (step 33): ranges, and none of them
@@ -985,6 +1015,18 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 )
                 .key("energy.thermodynamic_pressure"),
             ));
+        }
+        // (a liquid with a speed of sound at a constant density would run
+        // without its sound and without a word)
+        if let Some(n) = &case.fluid.material {
+            use crate::materials::{Form, Property, lookup};
+            let m = lookup(n, &case.materials)?;
+            if matches!(
+                m.density,
+                Some(Property::Form(Form::CompressibleLiquid { .. }))
+            ) {
+                return Err(liquid_without_sound(&format!("materials.{n}")));
+            }
         }
         return Ok(());
     }
@@ -1042,6 +1084,9 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             )
             .key("fluid.density"),
         ));
+    }
+    if c.stiffness() > 0.0 && !compressible {
+        return Err(liquid_without_sound(&owner));
     }
     let closed = e.thermodynamic_pressure == ThermodynamicPressure::ClosedVolume;
     let open = case.boundary.values().any(|b| b.is_open());
@@ -1304,10 +1349,12 @@ pub fn setup(
     let mut v = Variable {
         pm_over_r: curve.ideal_gas(),
         cubic: curve.cubic(),
+        // (a stiffened gas, stage AS10b, is an ideal gas at p + π)
+        p_op: cond.pressure + curve.stiffness(),
+        p0: cond.pressure + curve.stiffness(),
+        p0_old: [cond.pressure + curve.stiffness(); 2],
+        stiffness: curve.stiffness(),
         curve,
-        p_op: cond.pressure,
-        p0: cond.pressure,
-        p0_old: [cond.pressure; 2],
         closed,
         mass: 0.0,
         mass_before: None,
@@ -1317,6 +1364,7 @@ pub fn setup(
         cp: fl.cp,
         gas_fraction: None,
         gas_fraction_saved: None,
+        inlet: Vec::new(),
         rho: Vec::new(),
         rho_face: Vec::new(),
         old: None,
@@ -1392,11 +1440,39 @@ pub fn attach(
             v.mass = c.sum_exact(&v.mass_start);
         }
         v.mass_inlets = mass_inlets(fl, case, mesh);
+        v.inlet = inlet_faces(fl, case, mesh);
         fl.density = Some(Box::new(v));
     }
     // the all-speed form (step 33): its state, before the first density
     crate::compressible::attach(fl, case, mesh)?;
     fl.refresh_density()
+}
+
+/// Per boundary face whether it is one of an inlet of `case`.
+fn inlet_faces(
+    fl: &crate::simplec::Flow,
+    case: &crate::case::FlowCase,
+    mesh: &foehncraft_mesh::Mesh,
+) -> Vec<bool> {
+    use crate::bc::BoundaryCondition as B;
+    let (ni, nf) = (fl.disc.n_interior, fl.disc.n_faces);
+    let mut v = vec![false; nf - ni];
+    for p in &mesh.boundaries {
+        if matches!(
+            case.boundary.get(&p.name),
+            Some(
+                B::VelocityInlet { .. }
+                    | B::MassFlowInlet { .. }
+                    | B::StaticPressureInlet { .. }
+                    | B::TotalPressureInlet { .. }
+            )
+        ) && p.start >= ni
+            && p.start + p.len <= nf
+        {
+            v[p.start - ni..p.start + p.len - ni].fill(true);
+        }
+    }
+    v
 }
 
 /// The faces of the mass-flow inlets of `case` and their mass flux density

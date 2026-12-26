@@ -1,0 +1,126 @@
+# The engine of afterburner.toml with the afterburner off: no fuel, and the
+# nozzle closed from 0.28 to 0.2275 m throat radius, as an engine does. Without
+# that the cold gas (1000 K in place of 2000 K) would pass half as much air again at the
+# same pressure than the turbine delivers. Same air flow, same pressures: the
+# difference of the thrusts is what the flame gives.
+#
+#   target/release/foehn flow examples/cases/flow/afterburner_unlit.toml
+#
+# Mesh: python3 examples/meshes/afterburner.py examples/meshes/afterburner_unlit.su2 --cells 40 --throat 0.2275
+
+case_format = "0.7"
+
+[constants]
+p_exhaust = 3.1e5                      # total pressure behind the turbine, Pa
+p_air = 22600.0                        # 11 km altitude
+t_air = 217.0
+
+[mesh]                                 # the half plane y >= 0, y the radius
+file = "../../meshes/afterburner_unlit.su2"
+wedge = 2.0                            # degrees, revolved about the x axis
+
+[materials.gas]
+kind = "gas"
+description = "start values of an ideal gas; the mixture of species replaces its molar mass, c_p, k and mu"
+molar_mass = 0.0288
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1150.0
+conductivity = 0.06
+viscosity = 4.0e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 22600.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = ["if(x < -0.55, 130, if(x < -0.3, 130 + (x + 0.55)/0.25*450, if(x < 0, 580 + (x + 0.3)/0.3*600, 236)))", 0.0, 0.0]
+pressure = "if(x < -0.55, 0.97*p_exhaust, if(x < -0.3, (0.97 - (x + 0.55)/0.25*0.42)*p_exhaust, if(x < 0, (0.55 - (x + 0.3)/0.3*0.42)*p_exhaust, p_air)))"
+turbulence_intensity = 0.05
+viscosity_ratio = 50.0
+
+[energy]
+initial = "if(x < 0, 950, t_air)"
+density = "compressible"
+turbulent_prandtl = 0.7
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[compressible]
+flux = "hybrid"
+blending_threshold = 0.001             # shock cells of a jet (gallery 524)
+
+[species]
+names = ["CH4", "O2", "CO", "CO2", "H2O", "AR", "N2"]
+initial = { mass_fractions = { O2 = "if(x < 0, 0.1708, 0.2314)", CO2 = "if(x < 0, 0.0394, 0)", H2O = "if(x < 0, 0.0322, 0)", AR = 0.0128 } }
+properties = "mixture"
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.7
+
+[boundary.exhaust]
+type = "total-pressure-inlet"
+total_pressure = "p_exhaust"
+total_temperature = 1000.0
+turbulence_intensity = 0.05
+viscosity_ratio = 50.0
+[boundary.exhaust.species]
+mass_fractions = { O2 = 0.1708, CO2 = 0.0394, H2O = 0.0322, AR = 0.0127 }
+
+[boundary.fuel]
+type = "slip-wall"
+
+[boundary.fuel_ring]                   # the walls are adiabatic and without friction
+type = "slip-wall"
+
+[boundary.gutter]
+type = "slip-wall"
+
+[boundary.pipe]
+type = "slip-wall"
+
+[boundary.ambient_left]                # the aircraft flies at Mach 0.8
+type = "far-field"
+pressure = "p_air"
+velocity = [236.0, 0.0, 0.0]
+temperature = 217.0
+k = 1.0
+omega = 1e3
+[boundary.ambient_left.species]
+mass_fractions = { O2 = 0.2314, AR = 0.0129 }
+
+[boundary.ambient_top]
+type = "far-field"
+pressure = "p_air"
+velocity = [236.0, 0.0, 0.0]
+temperature = 217.0
+k = 1.0
+omega = 1e3
+[boundary.ambient_top.species]
+mass_fractions = { O2 = 0.2314, AR = 0.0129 }
+
+[boundary.outlet]                      # behind the jet: a pressure, not a far field
+type = "static-pressure-outlet"
+pressure = "p_air"
+total_temperature = 245.0
+k = 1.0
+omega = 1e3
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+algorithm = "coupled"
+max_iterations = 1500
+tolerance = 1e-6
+log_every = 50
+
+[output]
+wall_csv = false

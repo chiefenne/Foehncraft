@@ -28,10 +28,18 @@
 //! for a [`Problem`] whose functions can be evaluated cheaply.
 //!
 //! The result is deterministic: no threads, a fixed order of every sum.
+//!
+//! **Several objectives.** [`pareto`] sorts points into fronts (dominance,
+//! ranks, crowding distance: Deb et al. 2002) and [`levels`] proposes
+//! designs whose parameters take a few levels each (screening one parameter
+//! at a time, offspring by tournament, crossover and mutation), for the
+//! search over solver settings of `study.settings` (D566).
 
 #![allow(clippy::needless_range_loop)] // numerical loops over several parallel arrays
 
 mod dual;
+pub mod levels;
 mod mma;
+pub mod pareto;
 
 pub use mma::{Method, Mma, Options, Outcome, Problem, solve};

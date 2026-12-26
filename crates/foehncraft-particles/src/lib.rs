@@ -21,7 +21,9 @@
 //! - [`coupling`]: the records, the sorted per-cell sums and the books of
 //!   the two-way coupling (SP2, D247 to D252);
 //! - [`spreading`]: the exchange over a sphere of fixed radius (Spray A,
-//!   SA4 part 2, D316).
+//!   SA4 part 2, D316);
+//! - [`dense`]: dense gas-solid flow, the stress of the particles near close
+//!   packing and their collisions (sugar drying, variant B).
 //!
 //! - [`nuclei`]: the nuclei of cavitation as bubble parcels whose radius
 //!   follows Keller and Miksis (step 36, stage CV7).
@@ -35,6 +37,7 @@ pub mod collision;
 pub mod config;
 pub mod coupling;
 pub mod datum;
+pub mod dense;
 pub mod device;
 pub mod equilibrium;
 pub mod nozzle;
@@ -45,12 +48,14 @@ pub mod spreading;
 
 pub use config::{
     BoundaryMode, Breakup, BreakupModel, Collision, CollisionModel, Coupling, CouplingMode,
-    Dispersion, DragLaw, Ecn, Equilibrium, Evaporation, EvaporationModel, Film, FilmFluid,
-    Injector, Liquid, LiquidVolume, Passes, PassesName, Penetration, PengRobinson, Sample, Samples,
-    Saturation, SprayBoundary, SpraySection, Steady, Tracker, TurbulenceCoupling,
+    DenseDrag, DenseFlow, DenseTransfer, Dispersion, DragLaw, Ecn, Equilibrium, Evaporation,
+    EvaporationModel, Fill, Film, FilmFluid, Injector, Liquid, LiquidVolume, Passes, PassesName,
+    Penetration, PengRobinson, Sample, Samples, Saturation, SprayBoundary, SpraySection, Steady,
+    Tracker, TurbulenceCoupling,
 };
 pub use coupling::{CellSources, Delta, Record, StepBooks, limiter_factor};
 pub use datum::{Bound, Datum, DatumTally, HistSpec, Moments, Shape, Stats, Surface, Volume};
+pub use dense::DenseStep;
 pub use device::{Device, Frame, Geometry, Hole, Pattern, PlacedHole};
 pub use equilibrium::{
     SurfacePoint, SurfaceTable, TableEnd, fit_mathias_copeman, ideal_gas_species,

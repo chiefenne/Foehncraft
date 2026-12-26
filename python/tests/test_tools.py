@@ -11,6 +11,46 @@ import foehncraft as fc
 
 ROOT = CASES.parents[2]
 
+ADJOINT_DUCT = """
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 1.0, 0.1]
+cells = [16, 8, 1]
+[constants]
+speed = 1.0
+[fluid]
+density = 1.0
+viscosity = 0.05
+pressure_values = "gauge"
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["speed", 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[[monitor]]
+name = "inlet_pressure"
+quantity = "mass_average"
+boundaries = ["xmin"]
+field = "pressure"
+[adjoint]
+objectives = ["inlet_pressure"]
+parameters = ["constants.speed", "fluid.viscosity"]
+[solver]
+tolerance = 1e-9
+max_iterations = 2000
+"""
+
 
 @needs_native
 def test_the_catalogue_lists_every_tool():
@@ -106,6 +146,9 @@ def test_every_tool_through_call(tmp_path):
         '[[enclosure.model]]\nname = "WSGG"\nwsgg = "bordbar2014"\n'
         '[[enclosure.probe]]\nname = "top"\npoint = [0.5, 0.5, 0.05]\nside = "ymax"\n'
     )
+    # laminar flow in a short duct with one objective, for the adjoint (L17)
+    adjoint_case = tmp_path / "adjoint_duct.toml"
+    adjoint_case.write_text(ADJOINT_DUCT)
     inputs = {
         "system.info": {},
         "system.backends": {},
@@ -144,6 +187,10 @@ def test_every_tool_through_call(tmp_path):
         "run.status": {"dir": out},
         "run.stop": {"dir": out},
         "run.set": {"dir": out, "set": {"time.time_step": 0.01}},
+        # the discrete adjoint of stage A1 (L17)
+        "adjoint.solve": {"case": adjoint_case, "out": tmp_path / "adjoint"},
+        "adjoint.estimate": {"case": adjoint_case},
+        "gradient.check": {"case": adjoint_case},
         "post.derive": {"case": case, "out": out, "fields": ["vorticity"]},
         # the training-data export (D106) of the derived file just written
         "post.dataset": {"source": out / "derived.vtkhdf", "file": tmp_path / "sample.h5"},
@@ -191,6 +238,14 @@ def test_every_tool_through_call(tmp_path):
         "study.g1": {
             "case": ROOT / "examples/cases/bench/g1_ci_small.toml",
             "out": tmp_path / "g1",
+        },
+        # a settings search (D566) of two candidates, counted in iterations
+        "study.settings": {
+            "case": case,
+            "out": tmp_path / "settings",
+            "evaluations": 2,
+            "objectives": ["iterations", "deviation"],
+            "parameters": [{"key": "solver.amg_rebuild", "values": [5, 20]}],
         },
         "sph.run": {"case": sph_case, "out": tmp_path / "sph"},
         "sph.fill": {"case": sph_case, "out": tmp_path / "sph_fill"},
@@ -303,6 +358,11 @@ def test_every_tool_through_call(tmp_path):
     assert results["sph.run"]["summary"]["particles"] == 1250
     assert (tmp_path / "sph" / "sph.csv").exists()
     assert (tmp_path / "sph_fill" / "sph" / "particles_000000.vtkhdf").exists()
+    speed, viscosity = results["adjoint.solve"]["objectives"][0]["gradient"]
+    assert speed["derivative"] > 0.0 and viscosity["derivative"] > 0.0
+    assert results["gradient.check"]["passed"]
+    assert len(results["gradient.check"]["comparisons"]) == 2
+    assert results["adjoint.estimate"]["cells"] == 128
     assert results["structure.run"]["modal"]["sturm"]["ok"]
     assert abs(results["structure.fitclamp"]["frequency"] - 150.0) < 1e-3
     assert results["circuits.run"]["format"] == "foehncraft.circuit-result"

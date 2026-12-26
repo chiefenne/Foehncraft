@@ -1,0 +1,172 @@
+# The exhaust stroke's first milliseconds without an engine (step 33, stage
+# AS9, check V9): a closed cylinder of 2 litres holds air at 497 kPa; its
+# valve opens from 1 mm as at 1350 rpm, and the cylinder empties into a
+# pipe at 1 bar. Compared with the mass flow measured by Winroth, Ford &
+# Alfredsson (2018), Exp. Fluids 59:24. Axisymmetric on a wedge of
+# 2 degrees, k-ω SST; the mesh moves with the valve.
+#
+#   target/release/foehn flow examples/cases/flow/poppet_valve_blowdown.toml
+#   python3 -m tools.plot.poppet_valve --numbers --blowdown output/poppet_valve_blowdown
+#
+# The motion is one formula: every node between the valve and the seat moves
+# by the valve's stroke times d_seat/(d_seat + d_valve), its distances along
+# x to the two walls, so the nodes of the valve follow it, those of the
+# seat stay, and no cell folds from 1 to 7 mm. Ahead of the gap the valve
+# counts more (the factor 5). The lift is a fit of the measured one.
+# A wall must stay in place when the lift is `rest`, the lift of the mesh.
+#
+# The run starts at 1 mm with the gas in the gap already moving down in
+# pressure and temperature along x: a sudden step from 5 to 1 bar inside the
+# narrow gap makes the first time step fail (CMP003).
+#
+# Mesh: python3 examples/meshes/poppet_valve.py examples/meshes/poppet_valve_cylinder.su2
+#   --lift 1.5 --cylinder --across 32 --fine 0.7 --first 10   (8 928 quadrilaterals)
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/poppet_valve_cylinder.su2"
+wedge = 2.0
+
+[constants]
+# The valve and the seat of examples/meshes/poppet_valve.py (m)
+contact = 0.02403
+lead_in = 0.02464
+ledge = 0.0029
+cone_end = 0.00531
+arc_x = 0.00988
+arc_r = 0.00944
+port = 0.0175
+arc_scale = 1.03395664976
+head = 0.0205
+bore = 0.06
+rest = 0.0015          # lift at which the mesh is stored
+large = 0.00203      # x of the large and the small end of the cone there
+small = 0.00419
+bottom = -1e-05
+ellipse_x = 0.0337005715161
+ellipse_y = 0.02179
+ellipse_a = 0.01697
+ellipse_b = 0.03014
+skin = 2e-6
+t0 = 2.42e-3            # the lift is 1 mm: the run starts here
+
+[mesh_motion]
+displacement = ["-((0.15985 * ((t + t0) * 1e3)^2 + 0.009451 * ((t + t0) * 1e3)^3 - 0.0017273 * ((t + t0) * 1e3)^4) * 1e-3 - rest) * if(x > 0.03, 1 - (max(0, min(1, (x - 0.03) / 0.06))^2 * (3 - 2 * max(0, min(1, (x - 0.03) / 0.06)))), if(x < -0.02, 1 - (max(0, min(1, (-0.02 - x) / 0.15))^2 * (3 - 2 * max(0, min(1, (-0.02 - x) / 0.15)))), 1)) * (1 + 5 * (max(0, min(1, (large - x) / 0.003))^2 * (3 - 2 * max(0, min(1, (large - x) / 0.003))))) * max(if(x < ledge, min(max(min(lead_in - x - sqrt(y^2 + z^2), max(ledge - x, contact - x - sqrt(y^2 + z^2))), -x), bore - sqrt(y^2 + z^2)), if(x < cone_end, contact - x, if(x < arc_x, port + arc_scale * arc_r * (1 - sqrt(1 - ((arc_x - x) / arc_r)^2)), port)) - sqrt(y^2 + z^2)) - skin, 0) / max((1 + 5 * (max(0, min(1, (large - x) / 0.003))^2 * (3 - 2 * max(0, min(1, (large - x) / 0.003))))) * max(if(x < ledge, min(max(min(lead_in - x - sqrt(y^2 + z^2), max(ledge - x, contact - x - sqrt(y^2 + z^2))), -x), bore - sqrt(y^2 + z^2)), if(x < cone_end, contact - x, if(x < arc_x, port + arc_scale * arc_r * (1 - sqrt(1 - ((arc_x - x) / arc_r)^2)), port)) - sqrt(y^2 + z^2)) - skin, 0) + max(if(x < large, max(bottom - x, sqrt(y^2 + z^2) - head), sqrt(y^2 + z^2) - if(x < small, contact - rest - x, if(x < ellipse_x, ellipse_y - ellipse_a * sqrt(1 - ((x - ellipse_x) / ellipse_b)^2), ellipse_y - ellipse_a))) - skin, 0), 1e-12)", 0.0, 0.0]
+
+[materials.gas]
+kind = "gas"
+description = "dry air as an ideal gas, Sutherland viscosity, constant c_p"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0242
+viscosity = { form = "sutherland", mu_ref = 1.716e-5, t_ref = 273.15, s = 110.4, source = "Sutherland's law for air (White, Viscous Fluid Flow, 3rd ed., table 1-2)" }
+
+[fluid]
+material = "gas"
+temperature = 293.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+pressure = "497000.0 * exp(-1.59 * max(0, min(1, (x - 0.002) / 0.02)))"
+turbulence_intensity = 0.01
+viscosity_ratio = 10.0
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[energy]
+initial = "293.0 * exp(-0.454 * max(0, min(1, (x - 0.002) / 0.02)))"
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+blending_threshold = 0.01
+limiter = "venkatakrishnan"
+
+[boundary.cylinder]
+type = "wall"
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 293.0
+k = 1.0
+omega = 1e4
+
+[boundary.valve]
+type = "wall"
+
+[boundary.seat]
+type = "wall"
+
+[boundary.zmin]
+type = "wedge"
+
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf2"
+time_step = 1e-5
+end_time = 4.7e-3
+
+[solver]
+outer_iterations = 10
+outer_tolerance = 1e-5
+
+[solver.momentum]
+limiter = "venkatakrishnan"
+relaxation = 0.7
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
+fields_times = [1.0e-3, 2.5e-3, 3.9e-3]
+
+[[monitor]]
+name = "pipe_flow"
+quantity = "mass_flow"
+boundaries = ["outlet"]
+
+# The mass left in the cylinder from eight places along it: sound runs to and
+# fro in the cylinder, and one place alone would show the waves. The radius is
+# the node of the first wave across.
+[[output.probes]]
+name = "cylinder1"
+point = [-0.01106, 0.0377, 0.0]
+
+[[output.probes]]
+name = "cylinder2"
+point = [-0.03319, 0.0377, 0.0]
+
+[[output.probes]]
+name = "cylinder3"
+point = [-0.05531, 0.0377, 0.0]
+
+[[output.probes]]
+name = "cylinder4"
+point = [-0.07744, 0.0377, 0.0]
+
+[[output.probes]]
+name = "cylinder5"
+point = [-0.09956, 0.0377, 0.0]
+
+[[output.probes]]
+name = "cylinder6"
+point = [-0.12169, 0.0377, 0.0]
+
+[[output.probes]]
+name = "cylinder7"
+point = [-0.14381, 0.0377, 0.0]
+
+[[output.probes]]
+name = "cylinder8"
+point = [-0.16594, 0.0377, 0.0]

@@ -81,7 +81,11 @@ impl Row {
 /// for and kept.
 pub struct Spreading {
     radius: f64,
+    /// Where the gas a cell sees is centred: the cell centre, in a dense
+    /// flow the mean place of its weights.
     centroid: Vec<[f64; 3]>,
+    /// The cell centres where `centroid` holds other places.
+    own: Option<Vec<[f64; 3]>>,
     volume: Vec<f64>,
     /// V^(1/3) and its largest value.
     h: Vec<f64>,
@@ -135,6 +139,7 @@ impl Spreading {
         let s = Self {
             radius,
             centroid: env.geo.cell_centroid.clone(),
+            own: None,
             volume: env.geo.cell_volume.clone(),
             h,
             h_max,
@@ -158,10 +163,50 @@ impl Spreading {
         Ok(s)
     }
 
+    /// The exchange of a dense flow (`dense::Deposit::exchange`): the cells
+    /// `of` with parcels have the weights `rows`, every other cell keeps its
+    /// own exchange. The gas a cell sees is linear about the mean place of
+    /// its weights.
+    pub(crate) fn of_rows(env: &Env, of: Vec<(u32, Vec<u32>, Vec<f64>)>) -> Self {
+        let mut centroid = env.geo.cell_centroid.clone();
+        let rows: Vec<OnceLock<Row>> = (0..centroid.len()).map(|_| OnceLock::new()).collect();
+        for (c, cells, g) in of {
+            centroid[c as usize] = std::array::from_fn(|k| {
+                cells
+                    .iter()
+                    .zip(&g)
+                    .map(|(&j, g)| g * env.geo.cell_centroid[j as usize][k])
+                    .sum()
+            });
+            let _ = rows[c as usize].set(Row {
+                cells,
+                g,
+                ..Row::default()
+            });
+        }
+        Self {
+            radius: 0.0,
+            centroid,
+            own: Some(env.geo.cell_centroid.clone()),
+            volume: env.geo.cell_volume.clone(),
+            h: env.geo.cell_volume.iter().map(|v| v.cbrt()).collect(),
+            h_max: 0.0,
+            grids: Vec::new(),
+            planes: Vec::new(),
+            images: std::sync::Mutex::new(HashMap::new()),
+            rows,
+        }
+    }
+
     /// True when the weights belong to the mesh of `env` (its cells did
     /// not move).
     pub fn is_for(&self, env: &Env) -> bool {
         self.volume == env.geo.cell_volume && self.centroid == env.geo.cell_centroid
+    }
+
+    /// The centre of cell `c` itself.
+    fn place(&self, c: usize) -> [f64; 3] {
+        self.own.as_ref().map_or(self.centroid[c], |x| x[c])
     }
 
     /// The planes within reach of the sphere of cell `c`, as a bit mask.
@@ -197,6 +242,13 @@ impl Spreading {
     }
 
     fn make(&self, c: usize) -> Row {
+        if self.grids.is_empty() {
+            return Row {
+                cells: vec![c as u32],
+                g: vec![1.0],
+                ..Row::default()
+            };
+        }
         let mask = self.near(c);
         let one = std::sync::Arc::new(vec![Image::identity()]);
         // (`new` has made every set)
@@ -307,6 +359,52 @@ impl Spreading {
         (s, plane)
     }
 
+    /// Lets every cell feel its own gas in the sums `s` that [`spread`] made
+    /// of `own` (a dense flow): the share of cell c that goes to cell j
+    /// meets the gas φ_j of j in place of the mean φ̄_c,
+    ///
+    /// ```text
+    /// S_j ← S_j − Σ_c g_cj β_c (φ_j − φ̄_c),
+    /// ```
+    ///
+    /// which moves momentum, heat and vapour between the cells of a row and
+    /// adds nothing (Σ_j g_cj (φ_j − φ̄_c) = 0). The parcels feel the same
+    /// sum. Without it a gas velocity that alternates from cell to cell has
+    /// no drag in a bed.
+    ///
+    /// [`spread`]: Self::spread
+    pub(crate) fn feel_own_gas(&self, own: &CellSources, s: &mut CellSources, gas: &LocalGas) {
+        for (k, &c) in own.cells.iter().enumerate() {
+            let row = self.row(c);
+            if row.cells.len() < 2 {
+                continue;
+            }
+            let mut mean = [0.0; 5];
+            for (&j, g) in row.cells.iter().zip(&row.g) {
+                for (m, x) in mean.iter_mut().zip(&gas.0[j as usize]) {
+                    *m += g * x;
+                }
+            }
+            let mut at = 0usize;
+            for (&j, &g) in row.cells.iter().zip(&row.g) {
+                at += s.cells[at..].partition_point(|&x| x < j);
+                let x = &gas.0[j as usize];
+                for i in 0..3 {
+                    s.impulse[at][i] -= g * own.slope[k] * (x[i] - mean[i]);
+                }
+                let (dt, dy) = (x[3] - mean[3], x[4] - mean[4]);
+                // (a gas without temperature or vapour holds NaN there)
+                if own.heat_slope[k] != 0.0 {
+                    s.heat[at] -= g * own.heat_slope[k] * dt;
+                }
+                if own.vapour_slope[k] != 0.0 {
+                    s.heat[at] -= g * own.vapour_slope_h[k] * dy;
+                    s.vapour[at] -= g * own.vapour_slope[k] * dy;
+                }
+            }
+        }
+    }
+
     /// A scalar amount per cell (ascending cells) spread the same way.
     pub fn spread_scalar(&self, own: &[(u32, f64)]) -> Vec<(u32, f64)> {
         let mut out: std::collections::BTreeMap<u32, f64> = std::collections::BTreeMap::new();
@@ -350,7 +448,32 @@ pub struct SpreadGas<'a> {
     mean: Vec<OnceLock<CellGas>>,
 }
 
+/// The gas of the cells themselves that the parcels of a pass met: the
+/// velocity, the temperature and the vapour mass fraction per cell (NaN
+/// where none did).
+pub struct LocalGas(Vec<[f64; 5]>);
+
 impl<'a> SpreadGas<'a> {
+    /// The gas of the cells of all weights made so far.
+    pub(crate) fn local(&self) -> LocalGas {
+        (self.by.rows.par_iter().filter_map(|r| r.get()))
+            .flat_map_iter(|r| r.cells.iter())
+            .for_each(|&j| {
+                self.own(j);
+            });
+        LocalGas(
+            self.own
+                .iter()
+                .map(|o| {
+                    o.get().map_or([f64::NAN; 5], |g| {
+                        let s = &g.s;
+                        [s.u[0], s.u[1], s.u[2], s.t, s.y_v]
+                    })
+                })
+                .collect(),
+        )
+    }
+
     /// The averaged gas; the cells are averaged when a parcel first needs
     /// them.
     pub fn new(inner: &'a dyn Gas, by: &'a Spreading) -> Self {
@@ -366,7 +489,7 @@ impl<'a> SpreadGas<'a> {
     fn own(&self, c: u32) -> &CellGas {
         self.own[c as usize].get_or_init(|| {
             let i = c as usize;
-            let x = self.by.centroid[i];
+            let x = self.by.place(i);
             let s = self.inner.at(i, x);
             // (the velocity is linear in the cell: its gradient from one
             // step in each direction)
@@ -401,6 +524,7 @@ impl<'a> SpreadGas<'a> {
                 m_gas: 0.0,
                 diff: 0.0,
                 p0: first.p0,
+                void: 0.0,
             };
             let mut grad = [[0.0; 3]; 3];
             for &(l, m, w) in &row.parts {
@@ -438,6 +562,7 @@ impl<'a> SpreadGas<'a> {
                 s.y_v += g * o.s.y_v;
                 s.m_gas += g * o.s.m_gas;
                 s.diff += g * o.s.diff;
+                s.void += g * o.s.void;
             }
             CellGas { s, grad }
         })

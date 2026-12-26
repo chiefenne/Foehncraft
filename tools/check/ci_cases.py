@@ -104,7 +104,7 @@ FLOW = {
         "jet_flame_edm_wd2",
         # hydrogen chemistry base (stage H0)
         "flame_hydrogen_air_konnov",
-        "taylor_green_error", "adjoint_residual_cavity", "cylinder_potential", "cavity_re100_budget", "taylor_green_bdf2",
+        "taylor_green_error", "adjoint_residual_cavity", "adjoint_bend", "cylinder_potential", "cavity_re100_budget", "taylor_green_bdf2",
         "taylor_green_cn", "poiseuille_mixed", "cavity_re100_transient", "session_cavity_teacher", "taylor_green_space",
         "cavity_re100_poly3d", "cavity_re100_tet3d", "pipe_wedge", "poiseuille_expression",
         # swirl in axisymmetric wedges (stage H5, D469)
@@ -122,7 +122,7 @@ FLOW = {
         "cht_heated_wall_transient", "cht_orthotropic_patch", "cht_circuit_board",
         "cht_heated_wall_accelerated",         "cht_pulsating_channel_cycle", "cht_counterflow_two_fluids", "cht_two_fluids_absolute",
         "cht_laminar_gas_turbulent_water",
-        "cht_triple_glazing",
+        "cht_triple_glazing", "cht_plate_stack", "cht_tube_fin_cell",
         "cht_two_fluids_start", "cht_channel_walls_periodic", "cht_two_fluids_periodic", "cht_concentric_pipes_periodic",
         "cht_concentric_pipes_radiation_periodic", "cht_honeycomb_channel_radiation", "cht_flue_gas_duct_fsck",
         "cht_flue_gas_channel_wsgg", "radiation_flue_gas_channel_walls", "radiation_staged_channel_local_wsgg",
@@ -152,6 +152,8 @@ FLOW = {
         # injector nozzles that write their hand-over file, and a spray that reads one (CV4)
         "two_fluid_cavitation_winklhofer", "two_fluid_cavitation_spray_c", "two_fluid_nozzle_spray_a",
         "spray_c_handover",
+        # erosion indicators of the collapsing vapour on the radial rig (CV6)
+        "two_fluid_cavitation_erosion",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
@@ -161,10 +163,17 @@ FLOW = {
         "nozzle_shock", "nozzle_plane", "compressible_tube_mass_inflow", "sound_pulse_open_tube",
         "shock_tube_sod", "shock_tube_lax", "shock_tube_two_rarefactions", "shock_tube_strong",
         "wedge_mach2", "expansion_corner_mach2",
+        # a liquid with a speed of sound, vessels behind an outlet (step 33, stage AS10b)
+        "water_hammer", "plenum_resonator", "nozzle_fills_vessel",
+        # the far field (step 33, stage AS10a): an airfoil at Mach 2 and a pulse in a stream
+        "diamond_airfoil_mach2", "pressure_pulse_far_field", "pressure_pulse_fixed_outlets",
         "compressible_moving_mesh_free_stream", "compressible_piston_adiabatic",
         "compressible_piston_shock", "compressible_piston_expansion", "vessel_emptying_nozzle",
         # a relief plate moved by the flow (relief valve stage RV2): its first 2 of 80 ms
         "relief_valve_cold_blowdown",
+        # elastic structures that the flow bends (stage MS6): the bottom of a
+        # liquid layer, the flag of Turek and Hron, the reed's first 1 of 40 ms
+        "fsi_liquid_beam", "fsi_flag", "fsi_reed_valve",
         # lean hydrogen burns by its flame speed (relief valve stages RV4 and
         # RV5): the closed box, its first 10 of 120 ms, and the vented
         # container, its first 5 of 250 ms (the gallery has the whole runs)
@@ -290,6 +299,10 @@ FLOW = {
         "flashback_hydrogen_tube_konnov",
         # supersonic hydrogen (H6): the combustor of Burrows and Kurkov on the all-speed solver
         "supersonic_hydrogen_burrows_kurkov",
+        # a reacting afterburner on the all-speed solver, lit and unlit (step 33)
+        "afterburner", "afterburner_unlit",
+        # an exhaust valve on its flow bench and in blow-down (check V9)
+        "poppet_valve_bench", "poppet_valve_blowdown",
         # the TU Delft hydrogen swirl burner (stage H5, D469)
         "swirl_burner_hydrogen_tud",
         # flamelet tables with heat-loss levels (F1, F2): the cooled slot flames
@@ -298,11 +311,14 @@ FLOW = {
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
         "ranks_cylinder_species_statistics", "spray_a_distortion", "spray_a_dense", "fuel_jet_supercritical",
+        "spray_a",
         "immersed_cut_plate_keps", "immersed_cut_plate_fitted", "immersed_cut_pin_cht",
         "immersed_cut_blown_cylinder", "immersed_cut_taylor_couette",
         "immersed_refine_cylinder_re20", "immersed_refine_mms",
         # sugar drying variant A: wet solid parcels
         "spray_sugar_flash_dryer", "spray_sugar_spray_dryer",
+        # sugar drying variant B: dense particle flow (MP-PIC)
+        "spray_fluidisation", "spray_sugar_fluid_bed",
     ],
     "quick": [
         "cavity_re100_budget", "couette_hex", "couette_mixed", "couette_poly", "couette_tet",
@@ -348,6 +364,7 @@ NEEDS_MESH = {
     F + "finned_tube_gap_unsteady.toml": "tools/check/finned_tube_gap.py",
     F + "finned_tube_gap_laminar.toml": "tools/check/finned_tube_gap.py",
     F + "finned_tube_gap_row.toml": "tools/check/finned_tube_gap.py",
+    F + "cht_tube_fin_cell.toml": "tools/check/heat_exchanger.py",
     F + "cht_printed_heat_sink_pins.toml": "tools/check/printed_heat_sink.py",
     F + "cht_printed_heat_sink_optimised.toml": "tools/check/printed_heat_sink.py",
     F + "fog_tower_luenen.toml": "tools/check/fog_towers.py",
@@ -365,6 +382,11 @@ EXPECTED_EXIT = {F + "cylinder_steady_diagnosis.toml": 3}
 # 3000 of the gallery run); any other failed check still fails the step.
 ALLOWED_FAILURE = {
     F + "supersonic_hydrogen_burrows_kurkov.toml": "net mass flow out of the domain",
+    # the lit afterburner after 100 of 1068 iterations: its jet still opens
+    F + "afterburner.toml": "net mass flow out of the domain",
+    # the exhaust valve (V9), 200 of 2000 iterations and 15 of 470 steps: its jet still opens
+    F + "poppet_valve_bench.toml": "net mass flow out of the domain",
+    F + "poppet_valve_blowdown.toml": "net mass flow out of the domain",
     # the vented hydrogen container (relief valve stage RV5): 10 outer
     # iterations per step do not converge the continuity of every step
     # (-5.7e-4 of the largest boundary flow in its last step; 20 iterations
@@ -401,13 +423,19 @@ ARGS = {
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
+    F + "spray_a.toml": ["--set", "time.end_time=1e-5"],
     F + "fuel_jet_supercritical.toml": ["--set", "solver.max_iterations=100"],
+    # the dense beds: 200 of 800 steps, and 100 of the 6000 of the dryer-cooler
+    F + "spray_fluidisation.toml": ["--set", "time.end_time=0.2"],
+    F + "spray_sugar_fluid_bed.toml": ["--set", "time.end_time=0.1"],
     # the cellular hydrogen flame (H1): 200 of its 2000 steps (4 ms, the cells form)
     F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=200"],
     # the low-Mach hydrogen-air contact (stage AS8c): its first 5 of 20 ms, half a minute
     F + "hydrogen_air_contact.toml": ["--set", "time.end_time=0.005"],
     # the relief plate moved by the flow (RV2): its first 2 of 80 ms (100 of 4000 steps, under a minute)
     F + "relief_valve_cold_blowdown.toml": ["--set", "time.end_time=0.002", "--set", "output.fields_times=[]"],
+    # the reed valve (MS6): its first 1 of 40 ms (10 of 400 steps)
+    F + "fsi_reed_valve.toml": ["--set", "time.end_time=0.001", "--set", "output.fields_times=[]"],
     # the hydrogen deflagrations (RV4, RV5): the closed box's first 10 of 120 ms
     # (200 steps) and the container's first 5 of 250 ms (50 steps), each under a minute
     F + "hydrogen_deflagration_closed_box.toml": ["--set", "time.end_time=0.01", "--set", "output.fields_times=[]"],
@@ -435,6 +463,11 @@ ARGS = {
     F + "flashback_hydrogen_tube_konnov.toml": ["--set", "time.steps=50"],
     # the Burrows-Kurkov combustor (H6): 40 of its 3000 iterations (four chemistry renewals), about a minute
     F + "supersonic_hydrogen_burrows_kurkov.toml": ["--set", "solver.max_iterations=40"],
+    # the lit afterburner (step 33): 100 of its 1068 iterations, about a minute (the unlit one runs whole)
+    F + "afterburner.toml": ["--set", "solver.max_iterations=100", "--set", "verification.require_convergence=false"],
+    # the exhaust valve (V9): 200 of 2000 iterations at a fixed lift, 15 of 470 steps of the blow-down
+    F + "poppet_valve_bench.toml": ["--set", "solver.max_iterations=200"],
+    F + "poppet_valve_blowdown.toml": ["--set", "time.end_time=1.5e-4", "--set", "output.fields_times=[]"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the 3D honeycomb store (PM3, 15 minutes on 31,904 cells): 14 x 14 x 45 cells, 50 minutes of charging, about 15 s
@@ -499,6 +532,8 @@ ARGS = {
     F + "two_fluid_cavitation_nuclei.toml": ["--set", "time.steps=200"],
     F + "two_fluid_nozzle_spray_a.toml": ["--set", "time.steps=100"],
     F + "spray_c_handover.toml": ["--set", "time.end_time=4e-5"],
+    # the radial erosion rig (CV6): 8 600 steps in the gallery, the first 100 here
+    F + "two_fluid_cavitation_erosion.toml": ["--set", "time.steps=100"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
     F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
     F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],

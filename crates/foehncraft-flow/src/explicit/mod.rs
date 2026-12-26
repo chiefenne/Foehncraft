@@ -191,7 +191,8 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 || !case.output.wall_crossings.is_empty()
                 || case.output.coefficients.is_some()
                 || !case.output.machines.is_empty()
-                || !case.output.nozzle.is_empty(),
+                || !case.output.nozzle.is_empty()
+                || !case.output.exchangers.is_empty(),
             "lines, wall probes, coefficients and device reports: it writes the fields, \
              history.csv, the probes and the body",
             "output",

@@ -756,7 +756,7 @@ Published reference values, quoted by the test
   (2008): 2400 K at 298 K and 1 atm (**to verify** the table against the
   book; the test band is ± 25 K).
 
-## 3q. Cavitation (step 36, CV2, CV2b and CV4)
+## 3q. Cavitation (step 36, CV2, CV2b, CV4 and CV6)
 
 ### 3q.1 Void fractions in the Delft venturi (CV2)
 
@@ -816,6 +816,21 @@ Published reference values, quoted by the test
 - Both in `examples/studies/injector_nozzles/data/ecn_nozzles.csv`. The
   measured shapes (STL, wire frame) are not in the repository: their page
   states no licence to pass them on.
+
+### 3q.5 Radial erosion rig of LEGI Grenoble (CV6, check V14)
+
+- Shape and operating point (pipe 16 mm, gap 2.5 mm, inlet edge 1 mm, 31 m/s
+  in the pipe, 10.1 bar at the outlet, cavitation number 0.9): A. Peters,
+  U. Lantermann, O. el Moctar (2020), J. Fluid Mech. 894, A19
+  (**verified**, read). The simulations of that paper are not used.
+- Eroded places of the experiment: J.-P. Franc, M. Riondet, A. Karimi, G. L.
+  Chahine (2011), *Impact load measurements in an erosive cavitating flow*,
+  J. Fluids Eng. 133, 121301, as quoted by M. H. Arabnejad, U. Svennberg,
+  R. E. Bensow (2021), Wear 464-465, 203529 (**verified**, read): on the
+  plate 19 to 32 mm, on the upper wall 17 to 27 mm and from the pipe exit to
+  11 mm. The deepest place at about 21 to 22 mm is quoted by the papers on
+  this rig (**to verify** against the original
+  paper, which could not be reached). Single numbers, no figures or files.
 
 ## 3r. Optics of fog droplets (fog track C9, D497)
 

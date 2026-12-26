@@ -71,7 +71,9 @@ pub mod phase_turbulence;
 
 #[path = "twofluid_energy.rs"]
 pub mod heat;
-pub use heat::{CavitationSection, CavitationTotals, EnergySection, EnergyTotals};
+pub use heat::{
+    CavitationSection, CavitationTotals, EnergySection, EnergyTotals, ErosionSection, ErosionTotals,
+};
 
 /// The lift model.
 #[derive(
@@ -1285,6 +1287,26 @@ impl TwoFluid {
             c.diameter_max,
             c.iterations
         ))
+    }
+
+    /// One row of `erosion.csv` after step `n` at `time` (step 36, CV6),
+    /// `None` without the indicators.
+    pub fn erosion_row(&self, n: usize, time: f64) -> Option<String> {
+        let c = self.totals.energy.as_ref()?.cavitation.as_ref()?;
+        Some(c.erosion.as_ref()?.csv_row(n, time))
+    }
+
+    /// Writes `erosion_<wall>.csv` (step 36, CV6).
+    pub fn write_erosion(
+        &self,
+        out: &std::path::Path,
+        case: &str,
+        at: (usize, Option<f64>),
+    ) -> Result<()> {
+        match &self.energy {
+            Some(e) => e.write_erosion(out, case, at),
+            None => Ok(()),
+        }
     }
 
     /// The vapour pressure (Pa) of cavitation at the liquid temperature
@@ -3394,7 +3416,11 @@ pub fn restore(
                 b.restore_cells(dev, &mut |name| get(&r.cells, name, nc))?;
             }
             if let Some(e) = tf.energy.as_mut() {
-                e.restore_cells(dev, &mut |name| get(&r.cells, name, nc))?;
+                e.restore_cells(
+                    dev,
+                    &mut |name| get(&r.cells, name, nc),
+                    saved.totals.energy.as_ref(),
+                )?;
             }
         }
         phase_turbulence::restore(fl, &mut tf, &mut |cell, name| {
@@ -3480,6 +3506,8 @@ pub(crate) fn nuclei_exchange(
     fl.two_fluid = Some(tf);
     r
 }
+
+pub use heat::cavitation::erosion::CSV_HEAD as EROSION_CSV_HEAD;
 
 /// The head of `cavitation.csv` (step 36, CV1).
 pub const CAVITATION_CSV_HEAD: &str = "step,time,vapour_volume,vaporised,condensed,vaporised_sum,\

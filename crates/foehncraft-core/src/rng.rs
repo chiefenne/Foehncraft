@@ -56,6 +56,9 @@ pub mod stream {
     pub const SPECTRAL_REFERENCE: u64 = 8;
     /// Nuclei of cavitation: places, sizes and times of release (CV7).
     pub const NUCLEI: u64 = 9;
+    /// The search over solver settings: selection, crossover and mutation
+    /// of the candidates (`study.settings`, D566).
+    pub const SETTINGS_SEARCH: u64 = 10;
     /// Every stream with its name, for the documentation and the test that
     /// keeps the numbers distinct.
     pub const ALL: &[(u64, &str)] = &[
@@ -69,6 +72,7 @@ pub mod stream {
         (RADIATION, "radiation"),
         (SPECTRAL_REFERENCE, "spectral-reference"),
         (NUCLEI, "nuclei"),
+        (SETTINGS_SEARCH, "settings-search"),
     ];
 }
 

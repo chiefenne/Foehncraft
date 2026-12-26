@@ -1,0 +1,114 @@
+# An exhaust valve on a flow bench (step 33, stage AS9, check V9): air at
+# 3 bar and 293 K blows out of a cylinder through the gap between a valve of
+# 41 mm, held 4 mm open, and its seat into a pipe at 1 bar. The gap is
+# choked; behind it the gas reaches Mach 2 to 3. Compared with the bench of
+# Winroth, Ford & Alfredsson (2018), Exp. Fluids 59:24: the discharge
+# coefficient, which is the mass flow over that of a choked flow without
+# losses through the smallest open area, and the pressure on the seat.
+# Axisymmetric on a wedge of 2 degrees, k-ω SST, steady.
+#
+#   target/release/foehn flow examples/cases/flow/poppet_valve_bench.toml
+#   python3 -m tools.plot.poppet_valve --numbers output/poppet_valve_bench
+#
+# Other lifts need their own mesh:
+#   python3 examples/meshes/poppet_valve.py valve_2mm.su2 --lift 2
+#   ... --set mesh.file='"valve_2mm.su2"'   (a path from this folder)
+#
+# - The ledge of 0.3 mm ahead of the seat is in the mesh: the bubble behind
+#   it sets the pressure on the seat. A mesh generator that rounds it off
+#   raises that pressure.
+# - The shocks in the pipe settle slowly: after 1500 iterations the residuals
+#   are at 1e-3 and the pipe passes on up to 0.4 % more or less than enters
+#   the gap, after 2000 (5 minutes on one core) 1e-4 and 0.01 %. The
+#   discharge coefficient is that of the flow into the gap.
+#
+# Mesh: python3 examples/meshes/poppet_valve.py examples/meshes/poppet_valve.su2
+# (19 432 quadrilaterals, 56 across the gap, first cell 4 micrometres).
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/poppet_valve.su2"
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "dry air as an ideal gas, Sutherland viscosity, constant c_p"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0242
+viscosity = { form = "sutherland", mu_ref = 1.716e-5, t_ref = 273.15, s = 110.4, source = "Sutherland's law for air (White, Viscous Fluid Flow, 3rd ed., table 1-2)" }
+
+[fluid]
+material = "gas"
+temperature = 293.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [20.0, 0.0, 0.0]
+pressure = "if(x < 0.003, 300000.0, 101325.0)"
+turbulence_intensity = 0.01
+viscosity_ratio = 10.0
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[energy]
+initial = 293.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+blending_threshold = 0.01              # 0.001 to 0.05 give the same mass flow to 0.3 %
+limiter = "venkatakrishnan"
+
+[boundary.cylinder]
+type = "total-pressure-inlet"
+total_pressure = 300000.0
+total_temperature = 293.0
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 293.0
+k = 1.0                                # what flows back in brings its own turbulence
+omega = 1e4
+
+[boundary.valve]
+type = "wall"
+
+[boundary.seat]
+type = "wall"
+
+[boundary.zmin]
+type = "wedge"
+
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+algorithm = "coupled"
+max_iterations = 2000
+tolerance = 1e-8
+log_every = 50
+
+[solver.momentum]
+limiter = "venkatakrishnan"
+relaxation = 0.7
+
+[solver.pressure]
+relaxation = 0.3
+max_iter = 1200
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

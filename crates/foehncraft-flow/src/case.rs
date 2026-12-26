@@ -859,6 +859,10 @@ pub struct OutputSection {
     /// efficiency and Euler work between an inlet and an outlet (D184).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<crate::rotor::MachineSection>,
+    /// Heat exchangers: duty, effectiveness, NTU and UA between a hot and a
+    /// cold stream of a conjugate case (D194).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exchangers: Vec<crate::exchanger::ExchangerSection>,
     /// The holes of an injector: mass flow, momentum flux and the flow
     /// coefficients at their exits, written into `nozzle.json` for the
     /// injector of a spray (`nozzle_file`) (step 36, D475).
@@ -894,6 +898,7 @@ impl Default for OutputSection {
             flashback: None,
             frame: None,
             machines: Vec::new(),
+            exchangers: Vec::new(),
             nozzle: Vec::new(),
             statistics: None,
         }
@@ -1055,6 +1060,10 @@ pub struct FlowCase {
         skip_serializing_if = "crate::monitors::MonitorsSection::is_empty"
     )]
     pub monitors_cadence: crate::monitors::MonitorsSection,
+    /// Derivatives of monitors by numbers of the case (L17): `[adjoint]`,
+    /// read by `foehn adjoint`.
+    #[serde(skip_serializing_if = "crate::adjoint::AdjointSection::is_empty")]
+    pub adjoint: crate::adjoint::AdjointSection,
     /// Generic conservative volume sources (step 35, BFB-4a):
     /// `[[sources]]` tables of mass with its temperature, composition and
     /// velocity, heat and momentum ([`crate::sources`]).
@@ -1109,6 +1118,11 @@ pub struct FlowCase {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(with = "Vec<serde_json::Value>")]
     pub bodies: Vec<foehncraft_structure::body::BodySection>,
+    /// Elastic structures whose surface is a wall of the flow (stage MS6,
+    /// `docs/cases/structures.md`): the `[[structures]]` tables, named in
+    /// `[mesh_motion] structure`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub structures: Vec<crate::fsi::StructureSection>,
     /// The settings of the all-speed compressible form (step 33; with
     /// `[energy] density = "compressible"`): the `[compressible]` table.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1319,11 +1333,13 @@ impl FlowCase {
             mesh_motion: _,
             engine: _,
             bodies: _,
+            structures: _,
             compressible: _,
             circuits: _,
             bed: _,
             les: _,
             synthetic_inflow: _,
+            adjoint: _,
         } = from;
         self.notes = notes.clone();
         self.boundary_scalar = boundary_scalar.clone();
@@ -1475,6 +1491,9 @@ impl FlowCase {
         if let Some(b) = c.mesh_motion.as_mut().and_then(|m| m.bundle.as_mut()) {
             *b = dir.join(&*b);
         }
+        for s in &mut c.structures {
+            s.case = dir.join(&s.case);
+        }
         if let Some(r) = &c.run.restart
             && r.as_os_str() != LATEST
         {
@@ -1546,6 +1565,7 @@ impl FlowCase {
     pub fn boundary_pressure(&self, name: &str) -> Option<f64> {
         match self.boundary.get(name)? {
             BoundaryCondition::StaticPressureInlet { pressure, .. }
+            | BoundaryCondition::FarField { pressure, .. }
             | BoundaryCondition::StaticPressureOutlet { pressure, .. } => pressure.number(),
             BoundaryCondition::TotalPressureInlet { total_pressure, .. }
             | BoundaryCondition::TotalPressureOutlet { total_pressure, .. } => {
@@ -1815,6 +1835,7 @@ impl FlowCase {
         crate::sliding::validate(self)?;
         crate::motion::validate(self)?;
         crate::rotor::validate(self)?;
+        crate::exchanger::validate(self)?;
         crate::spray::validate(self)?;
         crate::nuclei::validate(self)?;
         crate::vof::validate(self)?;
@@ -1824,6 +1845,7 @@ impl FlowCase {
         crate::datum::validate(self)?;
         crate::nozzle::validate(self)?;
         crate::monitors::validate(self)?;
+        self.adjoint.validate()?;
         if let Some(d) = &self.fluid.density
             && let Some(v) = d.number()
         {
@@ -2082,7 +2104,11 @@ impl FlowCase {
                 .flat_map(|e| [e.rotor_interface.clone(), e.stator_interface.clone()])
                 .flatten()
                 .collect(),
-            volume_source: !self.vof.is_empty() || self.mesh_motion.is_some(),
+            // (in time steps of the all-speed form the start fields may
+            // drive waves)
+            volume_source: !self.vof.is_empty()
+                || self.mesh_motion.is_some()
+                || (crate::compressible::wanted(self) && self.time.is_some()),
             compressible: crate::compressible::wanted(self),
         }
     }
@@ -2243,6 +2269,9 @@ pub struct Solve {
     /// the end (D184).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotors: Option<crate::rotor::Values>,
+    /// The heat exchangers of `[[output.exchangers]]` at the end (D194).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exchangers: Vec<crate::exchanger::Exchanger>,
     /// The holes of `[[output.nozzle]]` (step 36, CV4): the values of
     /// `nozzle.json`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -2385,6 +2414,7 @@ impl Solve {
             chemistry: None,
             topology: None,
             monitors: Vec::new(),
+            exchangers: Vec::new(),
             explicit: None,
         }
     }
@@ -4009,6 +4039,7 @@ pub fn run_steered(
         let mut res = Residuals::default();
         let ts = Instant::now();
         let mut cols = crate::logcols::Columns::build(&case, &mesh, &geo, &loc, false)?;
+        let exchangers = crate::exchanger::Exchangers::new(&mut fl, &case, &mesh)?;
         let mut table = cols.table("Iter", case.log.style, case.log.header_every);
         if steer.record.on() {
             steer.record.row(&cols.record_header("iteration", "Iter"));
@@ -4347,6 +4378,15 @@ pub fn run_steered(
                     &mut |m| lg.warn(m),
                     steer,
                 );
+                let exchanger_row = match exchangers.as_ref().filter(|_| cols.needs_exchangers()) {
+                    Some(x) => {
+                        let (d, on) = (dimension(&case), on.as_ref());
+                        x.values(&crate::scalar::summaries_on(
+                            &mut fl, &case, &mesh, &geo, d, 0.0, on,
+                        )?)
+                    }
+                    None => Vec::new(),
+                };
                 let sol = if cols.needs_state() {
                     Some(out_sol!())
                 } else {
@@ -4362,6 +4402,7 @@ pub fn run_steered(
                         time: None,
                         sol: sol.as_ref(),
                         rotors: rotors.as_ref(),
+                        exchangers: &exchanger_row,
                         monitors: monitors
                             .as_ref()
                             .filter(|_| !mon_last.is_empty())
@@ -5101,6 +5142,14 @@ pub fn run_steered(
         )?;
         // the air that leaves a dryer (moist porous matrices)
         crate::moisture::outlet_air(&case, &mut scalars);
+        let exchanger_final = (exchangers.as_ref()).map_or_else(Vec::new, |x| x.values(&scalars));
+        if !exchanger_final.is_empty() {
+            lg.frame(&crate::exchanger::frame(&exchanger_final));
+            for d in crate::exchanger::unbalanced(&exchanger_final) {
+                lg.warn(&format!("{}: {}", d.code, d.message));
+                rep.warnings.push(d);
+            }
+        }
         // the volume sources (BFB-4a)
         let source_reports = crate::sources::reports(&mut fl)?;
         for l in crate::sources::report_lines(&source_reports) {
@@ -5249,6 +5298,7 @@ pub fn run_steered(
             mass_imbalance,
             coefficients,
             rotors: rotor_values,
+            exchangers: exchanger_final,
             nozzles: nozzle_values,
             transient: None,
             datums: None,
@@ -6414,7 +6464,11 @@ pub(crate) fn write_fields(
         .map(|e| e.iter().map(|e| 1.0 - e).collect());
     if let Some(a) = &liquid {
         fields.push(CellField {
-            name: "liquid_volume_fraction",
+            name: if case.spray.dense.is_some() {
+                "solid_volume_fraction"
+            } else {
+                "liquid_volume_fraction"
+            },
             values: a,
         });
     }

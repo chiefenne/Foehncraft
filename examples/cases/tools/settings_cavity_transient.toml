@@ -1,0 +1,25 @@
+# Settings search (D566) of a transient case: the start of the lid-driven
+# cavity at Re = 100 over its first 10 s (100 steps of 0.1 s), where the flow
+# still develops, on the mesh refined once (16 384 cells).
+#
+#   foehn study settings examples/cases/tools/settings_cavity_transient.toml
+#
+# No `parameters`: the usual settings of a transient case are searched
+# (pressure corrections per step, the tolerances of the momentum and the
+# pressure solves, the rebuild interval of the multigrid). The reference
+# run has linear tolerances of 1e-10 and one more pressure correction.
+# `transfer` runs the reference, the case as it is and the recommended
+# settings again on the mesh refined twice (65 536 cells) with half the
+# time step, so that the Courant number stays (12.5): at the time step of
+# the coarser mesh the case as it is does not hold there, and the search
+# then confirms nothing.
+
+[search]
+case = "examples/cases/flow/cavity_re100_transient.toml"
+set = ["verification.levels=[1]", "time.steps=100"]
+evaluations = 30
+objectives = ["wall-time", "linear-iterations", "deviation"]
+repeats = 3
+threads = 1
+transfer = ["verification.levels=[2]", "time.time_step=0.05", "time.steps=200"]
+out = "output/settings-cavity-transient"

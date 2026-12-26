@@ -537,7 +537,7 @@ fn validate_cycle(case: &crate::case::FlowCase, c: &CycleCoupling, accel: bool) 
         unreachable!()
     };
     crate::need!(
-        crate::cht::is_cht(case),
+        crate::cht::has_solids(case),
         CYC_SETTING,
         "[{key}] without solid regions: the loop alternates between the flow and the solids"
     );
@@ -685,7 +685,7 @@ fn validate_frozen(case: &crate::case::FlowCase, f: &FrozenFlow, e: &EnergySecti
             && r.porous.as_ref().is_some_and(|p| !p.equilibrium())
     });
     crate::need!(
-        crate::cht::is_cht(case) || matrix,
+        crate::cht::has_solids(case) || matrix,
         FRZ_SETTING,
         "[{key}] without solid regions or porous matrices: the fluid temperatures follow the \
          flow within a flow-through time, so there is no slow part to march with large steps"
@@ -773,7 +773,7 @@ fn validate_acceleration(case: &crate::case::FlowCase, a: &Acceleration) -> Resu
          there is nothing to accelerate; it is for transient conjugate runs"
     );
     crate::need!(
-        crate::cht::is_cht(case),
+        crate::cht::has_solids(case),
         ACC_SETTING,
         "[{key}] without solid regions: only the heat capacity of solids is scaled (in a fluid \
          it also multiplies the convection, which would change the answer)"
@@ -964,6 +964,7 @@ pub(crate) fn side(b: &BoundaryCondition) -> Side {
         | B::StaticPressureInlet { .. }
         | B::TotalPressureInlet { .. } => Side::Inlet,
         B::StaticPressureOutlet { .. }
+        | B::FarField { .. }
         | B::TotalPressureOutlet { .. }
         | B::ConvectiveOutlet { .. } => Side::Outlet,
         B::Periodic { .. } => Side::Periodic,
@@ -1367,6 +1368,7 @@ pub fn validate(case: &crate::case::FlowCase, env: &Env) -> Result<()> {
         // through the jump and fixes the level by its bulk temperature)
         let anchored = case.boundary.iter().any(|(b, bc)| {
             side(bc) == Side::Inlet
+                || bc.is_far_field()
                 || case.boundary_energy.get(b).is_some_and(|t| {
                     t.temperature.is_some()
                         || t.heat_transfer_coefficient.is_some()

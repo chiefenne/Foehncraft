@@ -48,7 +48,9 @@ use std::collections::BTreeMap;
 
 #[path = "twofluid_cavitation.rs"]
 pub mod cavitation;
-pub use cavitation::{CavitationSection, CavitationTotals, VapourPressure};
+pub use cavitation::{
+    CavitationSection, CavitationTotals, ErosionSection, ErosionTotals, VapourPressure,
+};
 
 /// The universal gas constant (J/(mol K)).
 const R_UNIVERSAL: f64 = 8.314_462_618;
@@ -430,6 +432,19 @@ impl Energy {
             .map_or(self.liquid.rho, |d| self.disp[d].rho)
     }
 
+    /// Writes the erosion indicators of the walls (CV6).
+    pub(super) fn write_erosion(
+        &self,
+        out: &std::path::Path,
+        case: &str,
+        at: (usize, Option<f64>),
+    ) -> Result<()> {
+        match self.cav.as_ref().and_then(|c| c.erosion.as_deref()) {
+            Some(e) => e.write(out, case, at),
+            None => Ok(()),
+        }
+    }
+
     /// The vapour pressure (Pa) of cavitation at `t` (K).
     pub(super) fn vapour_pressure(&self, t: f64) -> Option<f64> {
         self.cav
@@ -471,6 +486,7 @@ impl Energy {
         &mut self,
         dev: &mut dyn crate::device::FlowDevice,
         get: &mut dyn FnMut(&str) -> Result<Vec<f64>>,
+        totals: Option<&EnergyTotals>,
     ) -> Result<()> {
         let list: Vec<PhaseHeat> = self.all().copied().collect();
         for (i, h) in list.iter().enumerate() {
@@ -480,8 +496,8 @@ impl Energy {
             dev.upload(h.dalpha, &get(&format!("energy_source_{i}"))?)?;
         }
         dev.upload(self.src, &get("energy_source")?)?;
-        if let Some(c) = &self.cav {
-            c.restore_cells(dev, get)?;
+        if let Some(c) = &mut self.cav {
+            c.restore_cells(dev, get, totals.and_then(|t| t.cavitation.as_ref()))?;
         }
         Ok(())
     }
@@ -1225,13 +1241,21 @@ fn energy_inner(fl: &mut Flow, tf: &TwoFluid, en: &mut Energy, dt: f64) -> Resul
             }
         }
     }
-    if let (Some(c), Some((_, b))) = (&en.cav, en.pc) {
-        cavitation::grow(fl, tf, c)?;
-        let it = cavitation::transport(fl, tf, en, c, dt)?;
+    if let (Some(mut c), Some((_, b))) = (en.cav.take(), en.pc) {
+        cavitation::grow(fl, tf, &c)?;
+        cavitation::collapse(fl, tf, en, &mut c, dt)?;
+        let it = cavitation::transport(fl, tf, en, &c, dt)?;
         let mut ct = en.totals.cavitation.take().unwrap_or_default();
         cavitation::sums(fl.dev.as_mut(), &fl.disc.cell_volume, b.gamma, &mut ct, dt)?;
         ct.iterations = it;
+        if let Some(e) = c.erosion.as_deref_mut() {
+            if e.carries() {
+                e.moved(fl.dev.as_mut(), &fl.disc.cell_volume)?;
+            }
+            ct.erosion = Some(e.totals.clone());
+        }
         en.totals.cavitation = Some(ct);
+        en.cav = Some(c);
     }
     let t = &mut en.totals;
     t.enthalpy_out = parts.into_iter().exact_sum();

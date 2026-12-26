@@ -29,6 +29,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 502 | [Cavitation in injector nozzles, handed over to the spray](#injector-nozzle-handover) | CV4 | `[[output.nozzle]]`, `nozzle.json`, `nozzle.csv`, `nozzle_file`, `nozzle_name`, `rate_shape`, `examples/meshes/injector_nozzle.py`, `examples/studies/injector_nozzles/compare.py`, `tools.plot.nozzle` |
 | 526 | [Layers at rest stay at rest, and a water surface sloshes at the right period](#two-fluid-face-force) | D555 | `[two_fluid] pressure_force = "face"`, `initial = "<expression>"`, `tools.plot.two_fluid layers`, `sloshing` |
 | 558 | [The nuclei decide which water cavitates](#cavitation-nuclei) | CV7 | `[nuclei]`, `[nuclei.hybrid]`, `nuclei.csv`, `nuclei/parcels_*.vtkhdf`, `tools.plot.nuclei` |
+| 554 | [Where a cavitating flow erodes its walls](#cavitation-erosion) | CV6 | `[two_fluid.cavitation.erosion]`, `erosion.csv`, `erosion_<wall>.csv`, `examples/meshes/radial_nozzle.py`, `examples/studies/radial_nozzle/compare.py`, `tools.plot.erosion` |
 
 ---
 
@@ -908,4 +909,48 @@ target/release/foehn flow examples/cases/flow/cavitation_nuclei_inception.toml -
 python3 -m tools.plot.nuclei inception inception.png output/inception
 target/release/foehn flow examples/cases/flow/two_fluid_cavitation_nuclei.toml --out output/hybrid
 python3 -m tools.plot.nuclei hybrid hybrid.png output/hybrid
+<a id="cavitation-erosion"></a>
+## 554. Where a cavitating flow erodes its walls
+
+<img src="../figures/gallery/cavitation_erosion_fields.png" alt="Three maps of the gap of the erosion rig from the axis to a radius of 40 mm. Top, the speed of the water: 30 m/s in the inlet, a red jet of 65 m/s that turns round the edge at 8 mm and runs along the plate, and lifts off in a wave at 24 mm. Middle, the pressure: 21 bar on the axis, close to zero in the gap from 10 to 23 mm, about 8 bar further out. Bottom, the vapour: a sheet that starts at the edge, full to about 12 mm and in shreds under the upper wall to 18 mm, with torn-off clouds at 22 and 27 mm." width="800" height="524">
+
+<img src="../figures/gallery/cavitation_erosion_damage.png" alt="Top, the collapse energy per volume in the gap on a logarithmic scale: dark red along the lower side of the vapour sheet from 9 to 24 mm, then weaker out to 28 mm. Bottom, the round plate from above: a red ring of the largest energy at 14 mm, fading to blue at 26 mm, and two dashed white circles at 19 and 32 mm, between which the plate of the experiment eroded." width="800" height="596">
+
+<img src="../figures/gallery/cavitation_erosion_wall.png" alt="Energy and aggressiveness along the radius of the plate and of the upper wall, each divided by its largest value, for two choices of the driving pressure. The red energy curve peaks at 14.4 mm and falls to 0.44 at 22 mm; the blue one peaks at 15.5 mm and still has 0.62 at 22 mm. Grey bands mark the eroded places of the experiment, 19 to 32 mm on the plate, up to 11 mm and 17 to 27 mm on the upper wall." width="800" height="589">
+
+Vapour bubbles that collapse next to a wall pit the metal. Pumps, valves and injectors wear out that way. `[two_fluid.cavitation.erosion]` shows where a wall is hit:
+
+- **Energy.** Vapour of the volume V, which the pressure p_d around it closes, holds the energy (p_d − p_v) V. Each cell books what it gives up when its vapour condenses.
+- **On the wall.** The energy leaves the cell in all directions. A wall face gets the part of the sphere that it covers. In a wedge the face stands for the whole ring.
+- **Strong or weak.** The same energy does more harm in a few hard blows than in a trickle. `aggressiveness`, the mean power weighted with the energy, tells the two apart and needs no threshold.
+- The indicators only watch. The flow is the same with and without them.
+
+The test is the erosion rig of LEGI Grenoble. Water at 31 m/s hits a plate and turns into a gap 2.5 mm high, at 10.1 bar behind it (cavitation number 0.9). In the experiment the plate eroded between radii of 19 and 32 mm, deepest at about 22 mm, and the upper wall between 17 and 27 mm and close to the edge, up to 11 mm (Franc, Riondet, Karimi & Chahine 2011, as quoted by Arabnejad, Svennberg & Bensow 2021).
+
+| From 4 to 12 ms | Outlet pressure drives the collapse | Local mean pressure drives it | Measured |
+|---|---|---|---|
+| Plate, largest energy at | 14.4 mm | 15.5 mm | deepest at about 22 mm |
+| Plate, middle 80 % of the energy | 12.8 to 26.8 mm | 13.2 to 27.4 mm | eroded 19 to 32 mm |
+| Plate, largest aggressiveness at | 15.2 mm | 11.1 mm | – |
+| Upper wall, middle 80 % of the energy | 12.8 to 25.4 mm | 13.1 to 26.5 mm | eroded 17 to 27 mm, and up to 11 mm |
+| Vapour comes and goes at | 560 Hz | 530 Hz | – |
+
+The first column is the shipped case, from rest. The second is a run of its own that went on from an earlier one at 4.3 ms.
+
+**The model finds the ring, but too close to the inlet.** The strongest attack comes out 7 to 8 mm inside the deepest damage. The reason lies in the flow, not in the indicator: the sheet of the model grows and dies as a whole about every 2 ms, and most of its vapour collapses where the sheet was. In the experiment clouds tear off, travel outwards and collapse beyond the end of the sheet. The two choices of the driving pressure change the picture less than that.
+
+What is open, and said plainly:
+
+- **The flow is a 2° wedge.** Clouds that shed one after another round the ring cannot form, so the whole ring collapses at once. A 3D sector is the next thing to try.
+- **The mesh is coarse** (7 952 cells, y⁺ about 8 on the plate, 1.4 µs steps), and only one mesh was run. Inside the sheet the vapour fraction shows a small checkerboard.
+- **Few cycles.** The run averages over 8 ms, about four cycles of the sheet; the experiment ran for hours.
+- The map says where a wall is hit and which of two designs is hit harder. It says nothing about the depth of the pits: the jet of a single bubble and the metal are not in the model.
+
+One lesson for every cavitating run: the water has to be compressible (`liquid_density = "if97"`). When the last vapour of a cycle collapses, water of constant density stops at once, and the run ended there. With compressible water the same moment is a water hammer of about 100 bar, and the run goes on.
+
+```sh
+python3 tools/check/cavitation_erosion.py --quick     # tests, mesh and the first steps, one line per step
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_erosion.toml --out output/erosion     # two to three hours
+python3 examples/studies/radial_nozzle/compare.py output/erosion --chart wall.png
+python3 -m tools.plot.erosion damage damage.png output/erosion
 ```
