@@ -3027,22 +3027,23 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
 /// What a case with a turned periodic pair (the sides of a sector, D29)
 /// has that the turned pair does not run with yet, or `None`. The solver
 /// turns the neighbour's velocity, velocity gradient, pressure gradient and
-/// scalar gradients across the pair in the face kernels of steady laminar
-/// incompressible flow; the rest is refused by name until a case checks
-/// it. The face kernels are the device kernels of every backend and the
+/// scalar gradients across the pair in the face kernels of incompressible
+/// flow, steady or in time, laminar or with k-omega SST, in rotating zones
+/// (`[[mrf]]`) and with the phases of `[two_fluid]`; the rest is refused by
+/// name until a case checks it. The face kernels are the device kernels of every backend and the
 /// coupled momentum solve of the pair goes through the device's buffers,
 /// so a GPU backend runs it (GPU plan G9).
 fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
     use crate::simplec::Algorithm;
     let alg = case.solver.algorithm;
-    Some(if case.time.is_some() {
-        "a `[time]` table (a transient run)"
-    } else if matches!(alg, Some(Algorithm::Coupled | Algorithm::Piso)) {
-        "the coupled or the PISO algorithm"
+    Some(if alg == Some(Algorithm::Coupled) {
+        "the coupled algorithm"
     } else if case.run.rank_count > 1 {
         "ranks"
-    } else if !case.turbulence.is_laminar() {
-        "a turbulence model"
+    } else if !case.turbulence.is_laminar()
+        && case.turbulence.model != crate::turbulence::TurbulenceModel::KOmegaSst
+    {
+        "a turbulence model other than k-omega-sst"
     } else if case.energy.is_some() || !case.boundary_energy.is_empty() {
         "`[energy]`"
     } else if !case.regions.is_empty() {
@@ -3051,8 +3052,6 @@ fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
         "large-eddy simulation"
     } else if !case.vof.phase.is_empty() {
         "`[vof]`"
-    } else if !case.two_fluid.is_empty() {
-        "`[two_fluid]`"
     } else if !case.spray.is_empty() {
         "a spray"
     } else if case.nuclei.is_some() {
@@ -3065,8 +3064,8 @@ fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
         "gravity"
     } else if !case.immersed.is_empty() {
         "immersed bodies"
-    } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
-        "rotating zones or sliding interfaces"
+    } else if !case.sliding.is_empty() {
+        "sliding interfaces"
     } else if case.mesh_motion.is_some() || case.engine.is_some() || !case.bodies.is_empty() {
         "a moving mesh"
     } else if case.fog.is_some() || case.circuits.is_some() || case.bed.is_some() {

@@ -5253,6 +5253,25 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.two-fluid-rotating-zones"
+area = "Multiphase"
+title = "Rotating zones and turned periodic pairs in the two-fluid model: relative fluxes, Coriolis force and added mass per phase (step 36, CV5, part of MP5f)"
+switch = "[[mrf]] with [two_fluid]"
+decisions = ["D477"]
+model = false
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_drift_inward_in_a_rotating_zone", what = "water in solid-body rotation: the inward drift of the bubbles where the drag holds (rho_l - rho_g) Omega^2 r, and with the virtual mass the sideways drift of the Coriolis force", doc = "docs/gallery/multiphase.md#two-fluid-rotating-zone" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_cross_the_sides_of_a_turning_sector", what = "a sector of 72 degrees with a turned pair: the same drift on rays in the middle and next to the cut sides", doc = "docs/gallery/multiphase.md#two-fluid-rotating-zone" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/periodic.rs::a_turned_sector_runs_as_the_whole_ring", what = "one fluid in time with k-omega SST in a rotating zone, five waves around the ring: velocities and k of the sector equal those of the ring to 1e-5 (found 2e-10)", doc = "docs/gallery/multiphase.md#two-fluid-rotating-zone" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::restart_continues_a_rotating_zone", what = "two halves from restart.h5 against one run" },
+  { kind = "exact", case = "two_fluid_turning_box", what = "water within 0.2 % of Omega r, the drift of 0.2 mm bubbles within 1 % of the drag balance", doc = "docs/gallery/multiphase.md#two-fluid-rotating-zone" },
+]
+gaps = [
+  "no measurement is compared: the aerated vessel is a slab without gravity",
+  "sliding interfaces, a turning domain (flow.frame_rotation), driven periodic pairs and the face pressure force with a turned pair are refused (TWF002); one process; the GPU (PTX) entries are built but were never run on a GPU",
+]
+
+[[feature]]
 id = "multiphase.two-fluid-phase-turbulence"
 area = "Multiphase"
 title = "Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)"

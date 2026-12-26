@@ -394,17 +394,14 @@ fn turned_pair_keys_are_read_and_matched() {
     let coupled = |t: String| t.replace("[solver]\n", "[solver]\nalgorithm = \"coupled\"\n");
     let (code, msg) = refused(&coupled(sector_case(turned)));
     assert_eq!(code, "BC030", "{msg}");
-    assert!(msg.contains("the coupled or the PISO algorithm"), "{msg}");
+    assert!(msg.contains("the coupled algorithm"), "{msg}");
     // the turn given on the other side, in the opposite sense
     let (code, msg) = refused(&coupled(sector_case(
         "[boundary.zmin]\ntype = \"periodic\"\n\
          [boundary.zmax]\ntype = \"periodic\"\npartner = \"zmin\"\n\
          rotation_angle = -45.0\nrotation_axis = [1.0, 0.0, 0.0]\n",
     )));
-    assert!(
-        msg.contains("the coupled or the PISO algorithm"),
-        "{code}: {msg}"
-    );
+    assert!(msg.contains("the coupled algorithm"), "{code}: {msg}");
     // without the refused setting it runs (its five iterations do not
     // converge: that is the only finding)
     let c = parse(&sector_case(turned));
@@ -530,4 +527,95 @@ fn a_cell_that_is_its_own_turned_neighbour_runs() {
     // 5.2e-2
     let e = r.solves[0].errors.as_ref().unwrap().l2;
     assert!(e < 8e-2, "{e}");
+}
+
+/// A fifth of a ring with a turned pair as its sides against the whole
+/// ring, in time, with k-omega SST and in a rotating zone (step 36, CV5):
+/// the inner wall turns, and a disturbance with five waves around the ring
+/// crosses the sides. The two give the same velocities and the same k.
+#[test]
+fn a_turned_sector_runs_as_the_whole_ring() {
+    // the names of the two axes across the axis of the turn, u and v
+    let physics = |a: &str, b: &str, order: fn([&str; 3]) -> String| {
+        let r = format!("sqrt({a}*{a} + {b}*{b})");
+        // five waves: cos 5t = 16 c^5 - 20 c^3 + 5 c with c = a/r
+        let c = format!("({a}/{r})");
+        let wave =
+            format!("0.1*sin(3.14159265358979*({r} - 0.05)/0.05)*(16*{c}^5 - 20*{c}^3 + 5*{c})");
+        let start = order([
+            &format!("\"-5.0*{b} + {wave}*{a}/{r}\""),
+            &format!("\"5.0*{a} + {wave}*{b}/{r}\""),
+            "0.0",
+        ]);
+        let wall = order([&format!("\"-10.0*{b}\""), &format!("\"10.0*{a}\""), "0.0"]);
+        let axis = order(["0.0", "0.0", "1.0"]);
+        (
+            format!(
+                "[fluid]\ndensity = 1000.0\nviscosity = 1.0e-3\n\
+                 [turbulence]\nmodel = \"k-omega-sst\"\n\
+                 [initial]\nvelocity = {start}\nturbulence_intensity = 0.05\nviscosity_ratio = 10.0\n\
+                 [[mrf]]\naxis = {axis}\nomega = 7.0\n\
+                 [solver]\nalgorithm = \"piso\"\nouter_iterations = 30\nouter_tolerance = 1e-9\n\
+                 [time]\nscheme = \"bdf2\"\ntime_step = 2e-3\nsteps = 10\n\
+                 [verification]\nrequire_convergence = false\n"
+            ),
+            wall,
+        )
+    };
+    let lines = |point: fn(f64, f64) -> [f64; 3]| {
+        let mut t = String::new();
+        for (i, a) in [-31.5_f64, -4.5, 13.5, 31.5].iter().enumerate() {
+            let (s, c) = a.to_radians().sin_cos();
+            t += &format!(
+                "[[output.lines]]\nname = \"ray{i}\"\nfrom = {:?}\nto = {:?}\npoints = 5\n",
+                point(0.06 * c, 0.06 * s),
+                point(0.09 * c, 0.09 * s)
+            );
+        }
+        t
+    };
+    let (body, wall) = physics("y", "z", |[a, b, c]| format!("[{c}, {a}, {b}]"));
+    let sector = format!(
+        "case_format = \"0.7\"\n[mesh.generate]\ntype = \"hex\"\ndimension = 3\n\
+         lower = [0.0, 0.05, 0.0]\nupper = [0.01, 0.10, 1.0]\ncells = [1, 12, 8]\nwedge = 72.0\n{body}\
+         [boundary.ymin]\ntype = \"wall\"\nvelocity = {wall}\n[boundary.ymax]\ntype = \"wall\"\n\
+         [boundary.xmin]\ntype = \"symmetry\"\n[boundary.xmax]\ntype = \"symmetry\"\n\
+         [boundary.zmin]\ntype = \"periodic\"\npartner = \"zmax\"\nrotation_angle = 72.0\n\
+         rotation_axis = [1.0, 0.0, 0.0]\n[boundary.zmax]\ntype = \"periodic\"\n{}",
+        lines(|a, b| [0.005, a, b])
+    );
+    let (body, wall) = physics("x", "y", |[a, b, c]| format!("[{a}, {b}, {c}]"));
+    let ring = format!(
+        "case_format = \"0.7\"\n[mesh.annulus]\nr_inner = 0.05\nr_outer = 0.10\nn_r = 12\n\
+         n_theta = 40\ndepth = 0.01\n{body}\
+         [boundary.inner]\ntype = \"wall\"\nvelocity = {wall}\n[boundary.outer]\ntype = \"wall\"\n\
+         [boundary.zmin]\ntype = \"symmetry\"\n[boundary.zmax]\ntype = \"symmetry\"\n{}",
+        lines(|a, b| [a, b, 0.005])
+    );
+    let (ds, dr) = (out("sector_sst"), out("ring_sst"));
+    run(&parse(&sector), "sector", &ds, |_| {}).unwrap();
+    run(&parse(&ring), "ring", &dr, |_| {}).unwrap();
+    let read = |dir: &std::path::Path, i: usize| -> (Vec<String>, Vec<Vec<f64>>) {
+        let text = std::fs::read_to_string(dir.join(format!("line_ray{i}.csv"))).unwrap();
+        let mut l = text.lines().filter(|l| !l.starts_with('#'));
+        let head = l.next().unwrap().split(',').map(str::to_string).collect();
+        let rows = l
+            .map(|l| l.split(',').map(|v| v.parse().unwrap()).collect())
+            .collect();
+        (head, rows)
+    };
+    let mut largest: f64 = 0.0;
+    for i in 0..4 {
+        let ((hs, s), (hr, r)) = (read(&ds, i), read(&dr, i));
+        let at = |h: &[String], n: &str| h.iter().position(|x| x == n).unwrap();
+        for (a, b) in s.iter().zip(&r) {
+            for (n, m) in [("v", "u"), ("w", "v"), ("k", "k")] {
+                let (p, q) = (a[at(&hs, n)], b[at(&hr, m)]);
+                let scale = if n == "k" { q.abs() } else { 0.5 };
+                largest = largest.max((p - q).abs() / scale);
+            }
+        }
+    }
+    println!("largest difference of sector and ring: {largest:.2e}");
+    assert!(largest < 1e-5, "the sector differs by {largest:.2e}");
 }

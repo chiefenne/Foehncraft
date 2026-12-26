@@ -47,9 +47,9 @@
 //! `[solver] outer_iterations` couple the phases.
 
 use crate::device::{
-    BlendBufs, Buf, Buf3, EliminateBufs, EliminatePhase, ForceBufs, Lsq, Mask, MaterialBufs,
-    TransportBufs, TransportPhase, TwoFluidBufs, TwoFluidOp, VofBufs, VofOp, WeightBufs,
-    WeightPhase,
+    BlendBufs, Buf, Buf3, EliminateBufs, EliminatePhase, FlowDevice, ForceBufs, Lsq, Mask,
+    MaterialBufs, TransportBufs, TransportPhase, TwoFluidBufs, TwoFluidOp, VofBufs, VofOp,
+    WeightBufs, WeightPhase,
 };
 use crate::diag::{self, Diagnostic};
 use crate::expr::{self, Scalar, Vars};
@@ -789,14 +789,31 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if case.solver.algorithm == Some(crate::simplec::Algorithm::Coupled) {
         no.push("the coupled algorithm");
     }
-    if !case.mrf.is_empty() || !case.sliding.is_empty() {
-        no.push("rotating zones or sliding interfaces");
+    if !case.sliding.is_empty() {
+        no.push("sliding interfaces ([[mrf]] turns a zone in a moving reference frame)");
+    }
+    if case.flow.frame_rotation != [0.0; 3] {
+        no.push("a rotating domain ([flow] frame_rotation; [[mrf]] works)");
     }
     if case.mesh_motion.is_some() {
         no.push("a moving or deforming mesh");
     }
-    if case.boundary.values().any(|b| b.is_periodic()) {
-        no.push("periodic boundaries");
+    if case.boundary.values().any(|b| {
+        matches!(
+            b,
+            crate::bc::BoundaryCondition::Periodic { mass_flow, pressure_gradient, .. }
+                if mass_flow.is_some() || pressure_gradient.is_some()
+        )
+    }) {
+        no.push("a periodic pair driven by `mass_flow` or `pressure_gradient`");
+    }
+    if t.pressure_force == PressureForce::Face
+        && case.boundary.values().any(|b| {
+            matches!(b, crate::bc::BoundaryCondition::Periodic { rotation_angle, .. }
+                if rotation_angle.is_some())
+        })
+    {
+        no.push("pressure_force = \"face\" with a turned periodic pair (`rotation_angle`)");
     }
     if case.boundary.values().any(|b| b.is_convective_outlet()) {
         no.push("convective outlets");
@@ -827,6 +844,37 @@ struct Material {
     mu: Buf,
     body: Buf3,
     jump: Buf,
+}
+
+/// The moving reference frames of a two-fluid run (`[[mrf]]`, step 36,
+/// CV5). Within a step the fluxes of all phases are the relative ones,
+/// ṁ_k − ρ_k **S**·**V**, which transport everything the phases carry
+/// ([`frame_shift`]); the velocities stay absolute, so the momentum of each
+/// phase takes −α_k ρ_k V **Ω** × **u**_k.
+#[derive(Debug, Clone, Copy)]
+struct Rotation {
+    /// **S**·**V** per face (m³/s).
+    unit: Buf,
+    /// **Ω** and **V** = **Ω** × r per cell.
+    omega: Buf3,
+    velocity: Buf3,
+    /// Scratch.
+    work: Buf3,
+    scratch: Buf,
+}
+
+impl Rotation {
+    /// out = Ω × u.
+    fn cross(&self, dev: &mut dyn FlowDevice, u: Buf3, out: Buf3) -> Result<()> {
+        let (o, u) = (self.omega.all(), u.all());
+        for (i, t) in out.all().into_iter().enumerate() {
+            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+            dev.product(t, 1.0, o[j], u[k])?;
+            dev.product(self.scratch, 1.0, o[k], u[j])?;
+            dev.lincomb(t, 1.0, t, -1.0, self.scratch)?;
+        }
+        Ok(())
+    }
 }
 
 /// What one phase keeps besides its fields.
@@ -1171,6 +1219,8 @@ pub struct TwoFluid {
     /// The face-based pressure force (D555, `pressure_force = "face"`): its
     /// buffers and g·d per face.
     force: Option<(ForceBufs, Buf)>,
+    /// The rotating zones (`[[mrf]]`, step 36, CV5).
+    rotation: Option<Rotation>,
     /// The totals.
     pub totals: Totals,
     /// The seconds of the parts of the steps.
@@ -2180,6 +2230,11 @@ impl TwoFluid {
         self.pressure_force(fl)?;
         if alpha < 1.0 {
             fl.relaxation_term(alpha)?;
+            if let Some(r) = &self.rotation {
+                // (of the absolute flux)
+                let x = fl.w.relax;
+                fl.dev.lincomb(x, 1.0, x, (1.0 - alpha) * ph.rho, r.unit)?;
+            }
         }
         let (f, w) = (fl.f, fl.w);
         {
@@ -2320,6 +2375,17 @@ impl TwoFluid {
             }
         }
         self.virtual_mass(fl, which, dt, d)?;
+        if let Some(r) = &self.rotation {
+            // the Coriolis source −ρ V Ω × u, ρ with the fraction and the
+            // added inertia of the phase
+            let dev = fl.dev.as_mut();
+            r.cross(dev, f.u, r.work)?;
+            dev.product(self.work, 1.0, d.rho, self.vol)?;
+            for (s, t) in ph.src.all().into_iter().zip(r.work.all()) {
+                dev.product(t, 1.0, self.work, t)?;
+                dev.lincomb(s, 1.0, s, -1.0, t)?;
+            }
+        }
         fl.momentum_assembly_faces(ph.conv)?;
         let time = crate::device::TimeTerms {
             a: [1.0, 1.0, 0.0],
@@ -2426,6 +2492,17 @@ impl TwoFluid {
                 for (j, g) in grad[i].all().into_iter().enumerate() {
                     dev.product(self.work, 1.0, ua[j], g)?;
                     dev.lincomb(t, 1.0, t, 1.0, self.work)?;
+                    if let Some(r) = &self.rotation {
+                        // (in a rotating zone (u − V)·∇u + Ω × u)
+                        dev.product(self.work, 1.0, r.velocity.all()[j], g)?;
+                        dev.lincomb(t, 1.0, t, -1.0, self.work)?;
+                    }
+                }
+                if let Some(r) = &self.rotation {
+                    if i == 0 {
+                        r.cross(dev, u, r.work)?;
+                    }
+                    dev.lincomb(t, 1.0, t, 1.0, r.work.all()[i])?;
                 }
                 dev.product(t, 1.0, self.tmp, t)?;
                 dev.lincomb(s, 1.0, s, 1.0, t)?;
@@ -2477,10 +2554,15 @@ impl TwoFluid {
         // (the time-step term of the flux with the old-level difference)
         let a = fl.flux_args(Some(w.d), relax, Some((w.ds, ph.x_old, alpha)));
         if let Some((b, _)) = &self.force {
-            return (fl.dev).two_fluid_flux(b, &a, ph.alpha, Some((w.dc, ph.cf)), w.m);
+            (fl.dev).two_fluid_flux(b, &a, ph.alpha, Some((w.dc, ph.cf)), w.m)?;
+        } else {
+            fl.dev.mass_flux(&a, w.m)?;
+            fl.dev.pressure_faces(w.dc, ph.cf)?;
         }
-        fl.dev.mass_flux(&a, w.m)?;
-        fl.dev.pressure_faces(w.dc, ph.cf)
+        if let Some(r) = &self.rotation {
+            fl.dev.lincomb(w.m, 1.0, w.m, -ph.rho, r.unit)?;
+        }
+        Ok(())
     }
 
     /// The old-level Rhie–Chow difference ṁ − ρ ū·S of the phase in the
@@ -2495,7 +2577,60 @@ impl TwoFluid {
             None => fl.dev.mass_flux(&a, ph.x_old)?,
         }
         fl.dev
-            .scaled_difference(ph.x_old, 1.0, fl.f.mass_flux, ph.x_old)
+            .scaled_difference(ph.x_old, 1.0, fl.f.mass_flux, ph.x_old)?;
+        if let Some(r) = &self.rotation {
+            fl.dev.lincomb(ph.x_old, 1.0, ph.x_old, ph.rho, r.unit)?;
+        }
+        Ok(())
+    }
+
+    /// The rotating zones of a run (`[[mrf]]`): **S**·**V** per face, Ω and
+    /// the frame velocity per cell.
+    pub(crate) fn set_rotation(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        unit: &[f64],
+        omega: &[[f64; 3]],
+        velocity: &[[f64; 3]],
+    ) -> Result<()> {
+        let nc = omega.len();
+        let face = dev.alloc(unit.len())?;
+        dev.upload(face, unit)?;
+        let mut cells = |v: Option<&[[f64; 3]]>| -> Result<Buf3> {
+            let mut one = |i: usize| -> Result<Buf> {
+                let b = dev.alloc(nc)?;
+                if let Some(v) = v {
+                    dev.upload(b, &v.iter().map(|x| x[i]).collect::<Vec<_>>())?;
+                }
+                Ok(b)
+            };
+            Ok(Buf3 {
+                x: one(0)?,
+                y: one(1)?,
+                z: one(2)?,
+            })
+        };
+        let (omega, velocity, work) = (cells(Some(omega))?, cells(Some(velocity))?, cells(None)?);
+        self.rotation = Some(Rotation {
+            unit: face,
+            omega,
+            velocity,
+            work,
+            scratch: dev.alloc(nc)?,
+        });
+        Ok(())
+    }
+
+    /// Adds `sign` ρ_k **S**·**V** to the flux of every phase.
+    fn frame_shift(&self, fl: &mut Flow, sign: f64) -> Result<()> {
+        let Some(r) = &self.rotation else {
+            return Ok(());
+        };
+        let phases = self.disp.iter().map(|d| (d.f.mass_flux, d.ph.rho));
+        for (m, rho) in phases.chain([(fl.f.mass_flux, self.liq.rho)]) {
+            fl.dev.lincomb(m, 1.0, m, sign * rho, r.unit)?;
+        }
+        Ok(())
     }
 
     /// The names of the dispersed phases.
@@ -3109,6 +3244,7 @@ pub fn attach(
             None => None,
         },
         force,
+        rotation: None,
         boil: None,
         energy: None,
         blend,
@@ -3520,7 +3656,14 @@ pub fn step(
     dt: f64,
 ) -> Result<crate::transient::StepReport> {
     let mut tf = fl.two_fluid.take().context("a two-fluid flow")?;
+    // in rotating zones the step works with the relative fluxes, and the
+    // rest of the solver (turbulence, Courant number) takes them as they
+    // are: without the frames
+    tf.frame_shift(fl, -1.0)?;
+    let frames = fl.frames.take();
     let r = step_inner(tr, fl, &mut tf, dt);
+    fl.frames = frames;
+    tf.frame_shift(fl, 1.0)?;
     fl.two_fluid = Some(tf);
     r
 }
