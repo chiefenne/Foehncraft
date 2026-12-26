@@ -514,7 +514,7 @@ impl Trace {
             peak_pressure: peak.v[PRESSURE],
             peak_angle: peak.angle,
             work: w,
-            imep: (complete && vd.1 > vd.0).then(|| w / (vd.1 - vd.0)),
+            imep: (complete && vd.1 > vd.0).then_some(w / (vd.1 - vd.0)),
             strokes,
             mass_in: inn,
             mass_out: out,
@@ -671,7 +671,7 @@ fn exponent(p: &[Row]) -> Option<f64> {
     let my = xy.iter().map(|q| q.1).sum::<f64>() / n;
     let sxx: f64 = xy.iter().map(|q| (q.0 - mx).powi(2)).sum();
     let sxy: f64 = xy.iter().map(|q| (q.0 - mx) * (q.1 - my)).sum();
-    (sxx > 0.0).then(|| -sxy / sxx)
+    (sxx > 0.0).then_some(-sxy / sxx)
 }
 
 /// Mean and standard deviation (n − 1).
@@ -786,7 +786,7 @@ pub fn of_trace(t: &Trace, from_cycle: usize) -> Report {
                             (l.min(x), h.max(x))
                         });
                     let d = (pa.iter().zip(&pb)).fold(0.0f64, |m, (x, y)| m.max((x - y).abs()));
-                    (hi > lo).then(|| d / (hi - lo))
+                    (hi > lo).then_some(d / (hi - lo))
                 }
                 _ => None,
             },
