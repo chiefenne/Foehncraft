@@ -29,12 +29,12 @@ import sys
 import matplotlib
 
 matplotlib.use("Agg")
-import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 
 from tools.check.engine_valve_closure import table
 from tools.plot.colormaps import RAINBOW
+from tools.plot.hexahedra import hexahedra
 
 SIDE = 0.1
 CYCLE = 720.0
@@ -52,12 +52,8 @@ def columns(path):
 def plane(path):
     """Centres (x, y) and velocity (u, v) of the cells of the chamber in the
     middle plane, the mean of the two slices beside it."""
-    with h5py.File(path) as f:
-        root = f["VTKHDF"]
-        g = root.get("internal", root)
-        p, c, o = g["Points"][:], g["Connectivity"][:], g["Offsets"][:]
-        u = g["CellData/velocity"][:]
-    x = np.add.reduceat(p[c], o[:-1]) / np.diff(o)[:, None]
+    p, c, u = hexahedra(path)
+    x = p[c].mean(1)
     x[:, :2] = np.round(x[:, :2], 7)
     z = np.unique(np.round(x[:, 2], 6))
     off = np.abs(z - 0.5 * SIDE)
@@ -240,14 +236,7 @@ def curves(out, runs):
 
 def cells(run):
     """The largest number of cells of a run."""
-    counts = []
-    for f in os.listdir(run):
-        if f.startswith("fields_"):
-            with h5py.File(os.path.join(run, f)) as h:
-                root = h["VTKHDF"]
-                g = root.get("internal", root)
-                counts.append(int(g["NumberOfCells"][:].sum()))
-    return max(counts)
+    return max(len(hexahedra(os.path.join(run, f))[1]) for f in os.listdir(run) if f.startswith("fields_"))
 
 
 def save(fig, out, name):

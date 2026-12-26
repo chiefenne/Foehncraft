@@ -27,13 +27,13 @@ import sys
 import matplotlib
 
 matplotlib.use("Agg")
-import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import PolyCollection
 
 from tools.check.engine_valve_closure import table
 from tools.plot.colormaps import RAINBOW
+from tools.plot.hexahedra import hexahedra
 
 PISTON_SPEED = 0.4
 BORE = 0.075
@@ -91,21 +91,11 @@ def frames(run, angle):
     return found
 
 
-def cells(path):
-    """Points, connectivity (eight nodes per cell) and velocity."""
-    with h5py.File(path) as f:
-        root = f["VTKHDF"]
-        g = root["internal"] if "internal" in root else root
-        o = g["Offsets"][:]
-        assert (np.diff(o) == 8).all(), f"{path}: not only hexahedra"
-        return g["Points"][:], g["Connectivity"][:].reshape(-1, 8), g["CellData/velocity"][:]
-
-
 def at_depth(path, depth):
     """The axial velocity away from the head on the plane `depth` below it,
     per column of cells: radius, cross-section, value (linear between the two
     layers beside the plane)."""
-    p, c, u = cells(path)
+    p, c, u = hexahedra(path)
     x = p[c].mean(1)
     inside = x[:, 2] < 0.0
     x, u = x[inside], -u[inside, 2]
@@ -180,7 +170,7 @@ EDGES = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4),
 def section(path):
     """The polygons in (x, z), in mm, in which the plane y = 0 cuts the
     cells, and the speed there."""
-    p, c, u = cells(path)
+    p, c, u = hexahedra(path)
     x = p[c]
     speed = np.linalg.norm(u, axis=1)
     near = 1e-9
