@@ -1,5 +1,5 @@
 # A melt fills a thin cavity around a core pin: two fronts meet (step 41,
-# stage P2, D551).
+# stage P2, D552).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_filling_pin.toml
 #

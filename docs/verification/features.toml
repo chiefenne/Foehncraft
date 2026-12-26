@@ -1275,7 +1275,7 @@ id = "flow.mould_filling"
 area = "Flow"
 title = "Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)"
 switch = "[[vof.phase]] rheology, [vof.venting]"
-decisions = ["D551"]
+decisions = ["D552"]
 model = true
 evidence = [
   { kind = "exact", case = "mould_filling_slit", test = "crates/foehncraft-flow/tests/rheology.rs::a_melt_fills_a_slit_at_its_exact_pressure", what = "a power-law melt fills a slit under air: the pressure gradient behind the front against the exact one, -2.9 %, -1.4 % and -0.8 % on 8, 12 and 16 cells across; the front within its cell of the place the mean speed gives; the volume of the melt that of the inflow to 1e-6", doc = "docs/gallery/plastics.md#mould-filling" },
@@ -1297,7 +1297,7 @@ id = "flow.mould_filling_welds"
 area = "Flow"
 title = "Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)"
 switch = "[vof.venting] open, everywhere; [output] derived = [\"filling\"]"
-decisions = ["D551"]
+decisions = ["D552"]
 model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_given_pressure_fills_a_closed_cavity_and_stops", what = "a power-law melt fills a closed slit from a gate at a given pressure: the front between its exact law and 1.5 mm ahead of it, the volume of the melt that of the cavity to 1e-6, no mass flow through any boundary at the end" },
