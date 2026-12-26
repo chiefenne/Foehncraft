@@ -238,11 +238,13 @@ pub struct Fluid {
     /// tension, which hurls single particles away where a fast wall tears it.
     #[serde(default)]
     pub tension: Option<f64>,
-    /// Surface tension against the gas above the free surface (N/m; 0:
-    /// none). The liquid at the surface carries it as the stress of a film
-    /// (Lafaurie et al. 1994, J. Comput. Phys. 113; Zhang, Lourenço & Hu
-    /// 2025, arXiv 2503.16082); the walls set the contact angle
-    /// (`contact_angle` of a `[[wall]]`).
+    /// Surface tension against the gas beyond the free surface (N/m; 0:
+    /// none). It acts as the pressure of the tension times the curvature on
+    /// the free surface (continuum surface force: Brackbill, Kothe & Zemach
+    /// 1992, J. Comput. Phys. 100; with particles Morris 2000, Int. J.
+    /// Numer. Methods Fluids 33); the walls set the contact angle
+    /// (`contact_angle` of a `[[wall]]`). It needs the relaxed particles of
+    /// `sph.start = "packed"` at a curved surface, and a run of one fluid.
     #[serde(default)]
     pub surface_tension: f64,
 }
@@ -264,8 +266,11 @@ pub struct OtherFluid {
     #[serde(default)]
     pub tension: Option<f64>,
     /// Surface tension against a gas (N/m), as `fluid.surface_tension`; a
-    /// gas has none. Between two fluids acts the difference of the two
-    /// (Antonow's rule), which is exact between a liquid and a gas.
+    /// gas has none. Not in use yet: a case with `[fluids]` and a surface
+    /// tension is refused, as the surface tension between two fluids as
+    /// particles is not built (the kernels take the difference of the two
+    /// there, Antonow's rule; a drop of water in air as particles has
+    /// 15 to 50 % too much pressure with it).
     #[serde(default)]
     pub surface_tension: f64,
 }
@@ -620,6 +625,11 @@ impl Case {
         }
         if !not_neg(self.fluid.surface_tension) {
             return bad("`fluid.surface_tension` must not be negative");
+        }
+        if !self.fluids.is_empty() && self.materials().iter().any(|m| m.surface_tension > 0.0) {
+            return bad(
+                "`surface_tension` with `[fluids]`: the surface tension acts at the free surface of one liquid; between two fluids as particles it is not built yet (step 40, findings of S9)",
+            );
         }
         // (a coupled run may start without liquid: it comes in later)
         if self.fill.is_empty() && self.sph.domain.is_none() {

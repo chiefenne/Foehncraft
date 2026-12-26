@@ -68,6 +68,24 @@
 //! turning core. The turning of the liquid is half the curl of its velocity
 //! from the liquid neighbours alone (`spin_of`).
 //!
+//! # Surface tension
+//!
+//! The surface tension γ acts as the pressure γ κ on the free surface, with
+//! the curvature κ of the surface (continuum surface force: Brackbill, Kothe
+//! & Zemach 1992, J. Comput. Phys. 100; with particles Morris 2000, Int. J.
+//! Numer. Methods Fluids 33), in three gathers: [`film`] gives every
+//! particle near the surface a vector c out of the liquid, 2 γ times what
+//! its kernel lacks, which adds up to γ across the surface; [`film_curve`]
+//! gives the particles of the first row the curvature, from a least-squares
+//! fit of the directions of the films around them; [`film_force`] is the
+//! acceleration −κ c/ρ with the mean curvature of the first row around the
+//! particle. Beside a wall the film of the first row on the wall takes the
+//! direction of the contact angle of the wall (Brackbill et al. 1992;
+//! Breinlinger et al. 2013, J. Comput. Phys. 243), which is the advancing
+//! or the receding one by the motion of the edge, and the surface pulls at
+//! the wall with γ along itself (the surface stress of Lafaurie et al.
+//! 1994, J. Comput. Phys. 113).
+//!
 //! # Particles of several sizes
 //!
 //! With `ADAPT` every particle has a smoothing length of its own and a pair
@@ -1714,7 +1732,10 @@ fn step_up<R: Real>(x: R, from: f64, full: f64) -> R {
 ///
 /// `tension(j)` is the surface tension of the fluid of particle `j` against
 /// a gas; between two fluids acts the difference of the two (Antonow's
-/// rule, exact where one of them is a gas with none).
+/// rule, exact where one of them is a gas with none). That part is not in
+/// use: the solver refuses a surface tension with several fluids, as a drop
+/// of water in air as particles has 15 to 50 % too much pressure with it
+/// (docs/requirements/step40-sph.md, findings of S9).
 #[inline(always)]
 fn film_sums<R: PairReal, const ADAPT: bool, const MULTI: bool>(
     i: usize,
@@ -1833,7 +1854,7 @@ fn edge<R: PairReal, const ADAPT: bool>(
 
 /// The film of liquid particle `i`, for the surface tension: a vector out
 /// of the fluid with the length of what is missing around the particle
-/// ([`film_sums`]), in the direction of the normal of the surface; and how
+/// (`film_sums`), in the direction of the normal of the surface; and how
 /// much the particle counts for the curvature (1 in the first row of
 /// particles at the surface, 0 below).
 ///
@@ -1855,7 +1876,7 @@ fn edge<R: PairReal, const ADAPT: bool>(
 /// are the fourth numbers of the wall velocities and accelerations: the
 /// mean and half the difference). θ goes from one to the other with the
 /// speed of the particle along the wall to the dry side, u/√(u² + u₀²) of
-/// the way, with u₀ = [`EDGE_SPEED`] √(γ/(ρ Δ)). An edge between the two
+/// the way, with u₀ = `EDGE_SPEED` √(γ/(ρ Δ)). An edge between the two
 /// angles is held: this is what holds a drop in its place on a real
 /// surface, and here also against the forces that do not add up to zero
 /// ([`film_force`]).
@@ -2040,7 +2061,7 @@ pub fn film_curve<R: PairReal, const ADAPT: bool, const MULTI: bool>(
 }
 
 /// The acceleration of liquid particle `i` by the surface tension, −κ c/ρ:
-/// what is missing around the particle ([`film_sums`]) times the mean of
+/// what is missing around the particle (`film_sums`) times the mean of
 /// the curvatures of the first row around it ([`film_curve`]), each with
 /// its weight and the kernel. It is the acceleration by the pressure γ κ
 /// on the free surface from outside, in balance with the pressure force of
@@ -2049,14 +2070,27 @@ pub fn film_curve<R: PairReal, const ADAPT: bool, const MULTI: bool>(
 /// and add up to about a hundredth of the force on one side of it
 /// otherwise: the continuum surface force does not keep the momentum.
 ///
-/// Beside a wall the wall particles are part of what is missing around the
-/// particle, as they are part of the pressure force: `wall(j, a)` gets the
-/// share of every wall particle, as in [`momentum`]. Summed over a drop on
-/// a wall this is the pull of the surface at the edge of the drop, which
-/// the pressure of the drop on the wall balances. The part of the force
-/// that pushes a particle into the wall goes to zero as the particle comes
-/// down to the face of the wall: there the wall carries it, and the liquid
-/// has no pressure to give way with.
+/// Beside a wall the part of the force that pushes a particle into the
+/// wall goes to zero as the particle comes down to the face of the wall:
+/// there the wall carries it, and the liquid has no pressure to give way
+/// with.
+///
+/// `wall(j, a)` gets the share of every wall particle in the load on its
+/// wall, as in [`momentum`]: the pull of the surface where it ends on the
+/// wall. The forces above push the liquid of a drop onto its wall, which
+/// feels the pressure of the drop; the surface, under the tension γ along
+/// itself, pulls at the wall with as much. It is the stress
+/// |c| (1 − n n) of a film c with the direction n (continuum surface
+/// stress, Lafaurie et al. 1994, J. Comput. Phys. 113), which pulls at the
+/// wall particles in the kernel as the pressure pushes at them, with the
+/// film of the free surface alone: the part of c along the wall, over
+/// sin θ, for the normal n of a surface at the contact angle θ. Where a
+/// straight surface ends on a flat wall, the liquid bears ¾ (1 + cos θ/π)
+/// of the film of a whole surface (the kernel integrals of the wedge of
+/// liquid), and the pull is taken over that. Summed over the edge of a
+/// drop it is γ along the surface per length of the edge, γ sin θ of it
+/// along the normal of the wall; with particles it comes out 1 to 1.3
+/// times that (docs/requirements/step40-sph.md, findings of S9).
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub fn film_force<R: PairReal, const ADAPT: bool, const MULTI: bool>(
@@ -2098,19 +2132,36 @@ pub fn film_force<R: PairReal, const ADAPT: bool, const MULTI: bool>(
         return [pull * ci[0], pull * ci[1], pull * ci[2]];
     }
     // (beside a wall the film has the direction of the surface)
-    let (c, gate, _, _) = film_sums::<R, ADAPT, MULTI>(i, p, s, tension);
-    over_walls::<R, ADAPT>(i, p, s, |j, gw, d| {
-        let a = pull * gate * gw;
-        wall(j, [a * d[0], a * d[1], a * d[2]]);
-    });
+    let (c, _, _, _) = film_sums::<R, ADAPT, MULTI>(i, p, s, tension);
     let mut a = [pull * c[0], pull * c[1], pull * c[2]];
-    if let Some(e) = edge::<R, ADAPT>(i, p, s) {
-        let half = half_spacing::<R, ADAPT>(p, hi);
-        let touch = (R::ONE - e.height / half).max_of(R::ZERO);
-        let into = touch * dot(a, e.up).min_of(R::ZERO);
-        for m in 0..3 {
-            a[m] -= into * e.up[m];
-        }
+    let Some(e) = edge::<R, ADAPT>(i, p, s) else {
+        return a;
+    };
+    let half = half_spacing::<R, ADAPT>(p, hi);
+    let touch = (R::ONE - e.height / half).max_of(R::ZERO);
+    let into = touch * dot(a, e.up).min_of(R::ZERO);
+    for m in 0..3 {
+        a[m] -= into * e.up[m];
+    }
+    // the film along the wall, to the dry side: the free surface makes it
+    let up = dot(c, e.up);
+    let dry: [R; 3] = core::array::from_fn(|m| c[m] - up * e.up[m]);
+    let size = root(dot(dry, dry));
+    if size > R::ZERO {
+        let cos = e.cos;
+        let sin = root((R::ONE - cos * cos).max_of(R::from_f64(0.0625)));
+        // the normal of a surface that meets the wall at its contact angle
+        let n: [R; 3] = core::array::from_fn(|m| cos * e.up[m] + sin * dry[m] / size);
+        // (the film is twice the gradient of the colour, as the liquid
+        // alone bears it; a surface that ends on a wall has less of it
+        // there than a whole one)
+        let end = R::from_f64(0.75) * (R::ONE + cos * R::from_f64(core::f64::consts::FRAC_1_PI));
+        let stress = R::from_f64(2.0) * size / (sin * end * rho);
+        over_walls::<R, ADAPT>(i, p, s, |j, gw, d| {
+            let along = dot(n, d);
+            let t = stress * gw;
+            wall(j, core::array::from_fn(|m| -t * (d[m] - n[m] * along)));
+        });
     }
     a
 }
@@ -2268,7 +2319,10 @@ pub fn continuity<R: PairReal, const LANED: bool>(
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
+    use std::vec;
+    use std::vec::Vec;
 
     #[test]
     fn inverse_square_root() {
@@ -2685,6 +2739,99 @@ mod tests {
         for m in 0..3 {
             assert!(f[0][m] != 0.0 && (f[0][m] + f[1][m]).abs() < 1e-12, "{f:?}");
         }
+    }
+
+    /// A flat free surface of a lattice: the films point along its normal
+    /// and add up to the surface tension over the depth, there is none
+    /// deep in the liquid, the surface has no curvature and no particle a
+    /// force.
+    #[test]
+    fn a_flat_surface_has_films_and_no_force() {
+        let h = 1.45;
+        let grad = 35.0 / (4.0 * core::f64::consts::PI * h * h * h * h);
+        let p = Params {
+            inv_support: 0.5 / h,
+            support2: 4.0 * h * h,
+            grad,
+            rho0: 1.0,
+            c0: 10.0,
+            shear: 0.0,
+            g: [0.0; 3],
+            limiter: 3.0,
+            delta: 0.1,
+            alpha: 0.02,
+            half_spacing: 0.5,
+            surface: 1.5,
+            inv_w_spacing: 1.0,
+            no_slip: 0,
+            viscosity2: 0.0,
+            flat: 1.0,
+            grad_unit: grad * (2.0 * h).powi(4),
+            wall_law: 0.0,
+            eddy: 0.0,
+        };
+        // 17 columns of 12 particles below y = 0
+        let (columns, rows) = (17, 12);
+        let x: Vec<[f64; 4]> = (0..columns * rows)
+            .map(|k| [(k / rows) as f64, -0.5 - (k % rows) as f64, 0.0, 0.0])
+            .collect();
+        let v = vec![[0.0, 0.0, 0.0, 1.0]; x.len()];
+        let (mut ptr, mut list) = (vec![0u32], Vec::new());
+        for (i, a) in x.iter().enumerate() {
+            for (j, b) in x.iter().enumerate() {
+                if i != j && (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) < p.support2 {
+                    list.push(pack(j as u32, 13));
+                }
+            }
+            // (no walls)
+            ptr.extend([list.len() as u32; 2]);
+        }
+        let view = View {
+            x: &x,
+            v: &v,
+            wx: &[],
+            wv: &[],
+            wn: &[],
+            wa: &[],
+            ws: &[],
+            strain: &[],
+            ptr: &ptr,
+            list: &list,
+            h: &[],
+            wh: &[],
+            fluid: &[],
+            shift: &[[0.0; 4]; 27],
+            size: 0.0,
+            stride: 0,
+        };
+        let tension = 0.07;
+        let films: Vec<[f64; 4]> = (0..x.len())
+            .map(|i| film_of::<f64>(i, &p, &view, |_| tension))
+            .collect();
+        let curves: Vec<[f64; 2]> = (0..x.len())
+            .map(|i| film_bend::<f64>(i, &p, &view, &films))
+            .collect();
+        // the upper half of the column in the middle, from the surface down
+        let mut sum = 0.0;
+        for row in 0..rows / 2 {
+            let i = (columns / 2) * rows + row;
+            let c = films[i];
+            sum += c[1];
+            assert!(c[0].abs() < 1e-12 && c[1] >= 0.0, "row {row}: {c:?}");
+            assert!(curves[i][0].abs() < 1e-9, "row {row}: {:?}", curves[i]);
+            let a = film_pull::<f64>(i, &p, &view, &films, &curves, 1.0, |_| tension, |_, _| {});
+            assert!(a.iter().all(|a| a.abs() < 1e-9), "row {row}: {a:?}");
+            match row {
+                // the first row is the surface, with a curvature that counts
+                0 => assert!(c[3] == 1.0 && curves[i][1] > 0.0, "{c:?} {:?}", curves[i]),
+                // beyond the kernel from the surface there is no film
+                3.. => assert!(c == [0.0; 4], "row {row}: {c:?}"),
+                _ => {}
+            }
+        }
+        // (with the tension 1 the films are twice the gradient of the
+        // colour, which falls from a half at the surface to nothing)
+        assert!((sum / tension - 1.0).abs() < 0.1, "{}", sum / tension);
     }
 
     /// Two particles of two fluids push each other with equal and opposite

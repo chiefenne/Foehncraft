@@ -225,5 +225,15 @@ fn refusals() {
     )
     .unwrap();
     fails(zone, time, "several fluids");
+    // nor has the surface tension of particles
+    std::fs::write(
+        d.join("water.toml"),
+        FALLING.replace(
+            "viscosity = 1.0e-3\n",
+            "viscosity = 1.0e-3\nsurface_tension = 0.072\n",
+        ),
+    )
+    .unwrap();
+    fails(zone, time, "surface_tension");
     let _ = std::fs::remove_dir_all(d);
 }

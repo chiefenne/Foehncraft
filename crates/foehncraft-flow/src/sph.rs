@@ -289,6 +289,14 @@ impl<'a> Particles<'a> {
                 file.display()
             )));
         }
+        if c.fluid.surface_tension > 0.0 {
+            // (the surface of the particles is that of the flow, which has
+            // its own surface tension; the two are not joined yet)
+            return Err(bad(format!(
+                "{} has a `surface_tension` of the particles: with the finite volumes around them it is not built yet (step 40, findings of S9); run the case with `foehn call sph.run`, or leave it out",
+                file.display()
+            )));
+        }
         let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * a.abs().max(b.abs());
         let phase = &case.vof.phase[0];
         if !near(c.fluid.density, phase.density) || !near(c.fluid.viscosity, phase.viscosity) {
