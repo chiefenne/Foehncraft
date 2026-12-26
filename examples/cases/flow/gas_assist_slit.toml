@@ -1,0 +1,92 @@
+# Gas assisted moulding: the finger of gas between two plates
+# (step 41, stage P8a, D599)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/gas_assist_slit.toml
+#
+# Gas pushes a thick melt out of a flat channel and leaves a skin on the wall. How
+# thick the skin is depends on one number, the capillary number Ca = mu U/sigma
+# with U the speed of the tip: Halpern & Gaver (1994) give
+# h/H = 0.417 (1 - exp(-1.69 Ca^0.5025)) of the half gap H.
+#
+# The melt has a viscosity of 1000 Pa s and creeps: Re is about 0.02. Its
+# density is raised two hundred times, which changes nothing in the result as
+# long as Re stays far below 1, and lets the time step be two hundred times
+# longer. With the true density of 1000 kg/m3 the split between pressure and
+# velocity does not converge at this step, and the skin gets wavy and wrong.
+#
+# Another Ca: --set constants.V=0.05 --set vof.surface_tension=50.0
+# The check is `tools/check/gas_assist.py`.
+
+case_format = "0.7"
+
+[constants]
+V = 0.075                              # speed of the gas on the axis (m/s)
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.010, 0.001, 0.001]
+cells = [240, 24, 1]
+
+[fluid]
+density = 20000.0
+viscosity = 1.0
+
+[vof]
+scheme = "thinc"
+full_stress = true                   # the whole viscous stress, both parts
+surface_tension = 50.0
+[[vof.phase]]
+name = "melt"
+density = 200000.0
+[vof.phase.rheology]                 # a real melt: cross_wlf and others
+model = "power_law"
+consistency = 1000.0                 # Pa s
+index = 1.0
+[[vof.phase]]
+name = "gas"
+density = 20000.0
+viscosity = 1.0
+[[vof.region]]
+shape = "box"
+lower = [0.0005, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+[[vof.region]]                       # the finger starts as a round nose
+shape = "sphere"
+centre = [0.0005, 0.0, 0.0005]
+radius = 0.0006
+alpha = 0.0
+[vof.inflow]
+xmin = 0.0
+
+[boundary.xmin]                      # the gas pin
+type = "velocity-inlet"
+velocity = ["V*(1 - (y/0.001)^2)", 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 1.5e-4
+steps = 400
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+log_every = 50
+
+[output]
+fields_every = 80
+wall_csv = false
+
+[verification]
+require_convergence = false

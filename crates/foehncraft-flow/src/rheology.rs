@@ -1089,6 +1089,24 @@ mod tests {
         assert_eq!(code(&s), "RHE001");
     }
 
+    /// `[vof] full_stress` picks the solver settings of a thick melt by its
+    /// law; without one it is refused.
+    #[test]
+    fn the_whole_stress_needs_a_thick_melt() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/flow");
+        let text = std::fs::read_to_string(dir.join("gas_assist_slit.toml")).unwrap();
+        assert!(FlowCase::from_toml(&text, &dir).is_ok());
+        let (head, rest) = text.split_once("[vof.phase.rheology]").unwrap();
+        let rest = rest.split_once("[[vof.phase]]").unwrap().1;
+        let thin = format!("{head}viscosity = 1000.0\n[[vof.phase]]{rest}");
+        let case = FlowCase::from_toml(&thin, &dir);
+        let e = case
+            .and_then(|c| crate::vof::validate(&c))
+            .expect_err("full_stress without a law");
+        assert_eq!(crate::diag::of_error(&e).code, "VOF001");
+    }
+
     #[test]
     fn the_shear_rate_of_simple_shear_and_of_stretching() {
         // u = γ̇ y; u = ε x, v = −ε y

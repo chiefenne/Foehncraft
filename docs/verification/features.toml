@@ -1318,6 +1318,24 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.gas_assist"
+area = "Flow"
+title = "Gas assist: a finger of gas through a thick melt, with the whole viscous stress (step 41, stage P8)"
+switch = "[vof] full_stress"
+decisions = ["D599"]
+model = true
+evidence = [
+  { kind = "reference-data", case = "gas_assist_slit", what = "@FEAT1@", doc = "docs/gallery/plastics.md#gas-assist" },
+  { kind = "reference-data", case = "gas_assist_tube", what = "@FEAT2@", doc = "docs/gallery/plastics.md#gas-assist" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/rheology.rs::the_whole_stress_needs_a_thick_melt", what = "full_stress without a phase that has a viscosity law ends in VOF001" },
+]
+gaps = [
+  "the gas is incompressible: no pressure hold by a closed bubble",
+  "no measured part: only the skin in straight channels, at constant viscosity and temperature",
+  "a time step too long for a creeping melt gives a wavy skin without a message",
+]
+
+[[feature]]
 id = "flow.mould_packing"
 area = "Flow"
 title = "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)"

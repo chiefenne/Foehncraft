@@ -15,6 +15,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 568 | [A plate that buckles from the shrinkage of its own fibre pattern](#fibre-warpage) | R4 | structure `[materials.<name>.fibres]`, `[[fibre_fields]]`, `orientation`; `[analysis] buckling`, `large_deflection`, `imperfection` |
 | 572 | [A resin that cures in a hot mould: cured skins, then a core hotter than the mould](#cure) | P7 | `[vof.phase.cure]`: rate of Kamal and Sourour, induction time, `heat`, `gel`; scalars `cure`, `cure_induction` |
 | 590 | [A moulded strip against its measured pressures and its measured stress](#measured-moulding) | P3, R2 | `mould_compliance` in `[vof.phase.pvt]` |
+| 599 | [How thick is the skin that the gas leaves?](#gas-assist) | P8 | `[vof] full_stress` |
 
 ---
 
@@ -1101,3 +1102,53 @@ target/release/foehn call structure.run --input '{ "case": "examples/cases/struc
 One command checks all of it and draws the picture:
 `python3 tools/check/moulding_measured.py`;
 [recipe 590](../recipes/plastics.md#measured-moulding).
+
+---
+
+<a id="gas-assist"></a>
+## 599. How thick is the skin that the gas leaves?
+
+<img src="../figures/gallery/gas_assist.png" alt="@ALT@" width="800" height="@H@">
+
+**Hollow on purpose.** A thick handle takes minutes to cool and sinks in at
+its surface. In gas assisted moulding nitrogen is blown into the melt: it
+runs along the hot core, pushes the melt ahead into the rest of the mould and
+leaves a hollow part. What decides over weight and strength is the skin that
+stays on the wall.
+
+**A free surface pulls in two directions.** The viscous stress is
+μ(∇**u** + ∇**u**ᵀ). Free-surface runs usually leave the second part out,
+which changes nothing in water and air. At the surface of a melt that is far
+thicker than the gas it is as large as the first: without it the finger left 69 % of the
+half gap in place of 40 %. `[vof] full_stress = true` takes the whole
+stress.
+
+**Against theory and measurement.** The skin depends on the capillary number
+Ca = μU/σ, with the speed U of the tip. The limits, 10 % of each value, were
+set before these runs.
+
+@TABLE@
+
+**A trick that is not one.** A melt creeps: its inertia is ten thousand times
+smaller than its friction. The time step of the solver, however, is limited
+by the ratio of the two. The cases raise the density two hundred times; the
+Reynolds number is then about 0.02, still nothing, and the step is two hundred times
+longer. With the true density and the same step the skin came out wavy and
+50 % too thick, without any message from the solver.
+
+**What it does not do.** The gas has a constant density: give its speed at
+the pin, not a pressure in a closed bubble. The melt in these two cases has a
+constant viscosity and one temperature. A melt that thins with the shear rate
+leaves a thinner skin, a cold wall a thicker one; both laws work in the same
+run, but are not compared with a measurement here. How the gas finds its way
+through a part with ribs is not checked either.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/gas_assist_slit.toml --out output/slit
+$F/gas_assist_tube.toml --out output/tube
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/gas_assist.py`.
