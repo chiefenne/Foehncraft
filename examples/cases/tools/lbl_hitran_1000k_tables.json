@@ -1,0 +1,1 @@
+{ "case": "examples/cases/radiation/lbl_hitran_1000k_tables.toml", "out": "output/lbl_hitran_1000k_tables" }

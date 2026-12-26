@@ -167,9 +167,9 @@ struct Stepping {
 /// A flow solver held in memory between calls (D105).
 pub struct Session {
     case: FlowCase,
-    mesh: Mesh,
-    geo: Geometry,
-    fl: Flow,
+    pub(crate) mesh: Mesh,
+    pub(crate) geo: Geometry,
+    pub(crate) fl: Flow,
     stepping: Option<Stepping>,
     snapshots: BTreeMap<String, Snapshot>,
     /// Iterations or steps done since the session was opened.
@@ -187,6 +187,16 @@ impl Session {
         let level = case.verification.levels.first().copied();
         let (mesh, geo, desc) = crate::case::mesh_for(&case, level)?;
         log(&format!("session mesh: {desc}"));
+        Self::on_mesh(case, mesh, geo, log)
+    }
+
+    /// As [`open`](Self::open) on a mesh that was made already.
+    pub(crate) fn on_mesh(
+        case: FlowCase,
+        mesh: Mesh,
+        geo: Geometry,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<Self> {
         crate::fluids::check(&case, &mesh)?;
         let phys = crate::case::physics(&case)?;
         let phys = crate::case::physics_on(&case, &phys, &mesh, &geo)?;
