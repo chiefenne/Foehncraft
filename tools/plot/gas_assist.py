@@ -24,7 +24,7 @@ def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     out, work = sys.argv[1], Path(sys.argv[2])
-    files = sorted((work / "tube_2").glob("fields_*.vtkhdf"))
+    files = sorted((work / "tube_2").glob("fields_0*.vtkhdf"))
     pick = files[-4:]
     fig = plt.figure(figsize=(14.0, 9.0), constrained_layout=True)
     top, bottom = fig.subfigures(2, 1, height_ratios=(1.25, 1.0))
@@ -36,7 +36,7 @@ def main():
         ax.contourf(1e3 * x, both, whole.T, levels=[-0.1, 0.5, 1.1], colors=["#cfe8f7", "#e0701a"])
         ax.set_aspect("equal")
         ax.set_ylabel("mm")
-        ax.text(9.8, 0.0, f"{1.5e-4 * int(path.stem[-6:]) * 1e3:.0f} ms", ha="right", va="center", color="white", weight="bold")
+        ax.text(9.8, 0.0, f"{RUNS['tube_2'][3] * int(path.stem[-6:]) * 1e3:.0f} ms", ha="right", va="center", color="white", weight="bold")
     axes[0].set_title("Gas (blue) runs through the melt of a round channel, cut along the axis", loc="left")
     axes[-1].set_xlabel("mm")
     panels = bottom.subplots(1, 2)
