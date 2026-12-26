@@ -23,6 +23,9 @@
 //! - [`spreading`]: the exchange over a sphere of fixed radius (Spray A,
 //!   SA4 part 2, D316).
 //!
+//! - [`nuclei`]: the nuclei of cavitation as bubble parcels whose radius
+//!   follows Keller and Miksis (step 36, stage CV7).
+//!
 //! One-way coupling by default; `[spray.coupling] mode = "two-way"` makes
 //! the drag a source of the gas momentum (SP2). One process: parcel
 //! migration between ranks is SP3.
@@ -35,6 +38,7 @@ pub mod datum;
 pub mod device;
 pub mod equilibrium;
 pub mod nozzle;
+pub mod nuclei;
 pub mod sizes;
 pub mod spray;
 pub mod spreading;

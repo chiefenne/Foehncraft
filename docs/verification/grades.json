@@ -3670,6 +3670,22 @@
    "range": {}
   },
   {
+   "id": "multiphase.cavitation-nuclei",
+   "title": "Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured inception number or a measured spectrum of nuclei",
+    "small parcels take no room in the liquid: their volume enters the continuity only when they become vapour, spread over smoothing_steps",
+    "no steady runs, rotating or moving meshes, periodic boundaries, volume of fluid or energy; bubbles do not merge, split or exchange gas with the liquid",
+    "runs on one process on the CPU"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.nozzle-handover",
    "title": "The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)",
    "grade": "partial",

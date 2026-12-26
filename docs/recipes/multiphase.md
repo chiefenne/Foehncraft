@@ -25,6 +25,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 484 | [Stir two fluids: rotating zones and sliding meshes](#vof-rotating-zones) |
 | 502 | [From the hole of an injector to its spray](#injector-nozzle-handover) |
 | 526 | [Keep the layers of two phases still (face-based pressure force)](#two-fluid-face-force) |
+| 558 | [Follow the nuclei of cavitation one by one](#cavitation-nuclei) |
 
 ---
 
@@ -966,3 +967,73 @@ Every cell must get a value from 0 to 1 and all phases together at most 1 (TWF00
 **5. Read the results.** The speed of the mixture, α u_gas + (1 − α) u, is the one to look at: the fields of a phase show a velocity also where the phase is absent, that of its last drop.
 
 **6. Check it on your machine.** `python3 tools/check/two_fluid_face_force.py` builds, runs the tests, the settling box with both forces and the sloshing box, draws the pictures and prints one line per step. The results are in [gallery 526](../gallery/multiphase.md#two-fluid-face-force).
+
+<a id="cavitation-nuclei"></a>
+## 558. Follow the nuclei of cavitation one by one
+
+Water does not cavitate on its own. It needs nuclei, tiny gas bubbles that float in it, and a small nucleus holds out against a much lower pressure than a large one. `[nuclei]` (step 36, stage CV7) carries them as parcels through the flow. Every bubble follows the pressure on its way with the equation of Keller and Miksis, so it grows, collapses and rebounds in time.
+
+**1. Which nuclei cavitate (one way).** The section works in any transient run of one liquid. The flow does not feel the bubbles. Use it to ask at which operating point the first bubbles appear, and how that depends on the water:
+
+```toml
+[nuclei]
+concentration = 1.0e12              # nuclei per m³ of liquid
+diameters = [5.0e-6, 1.0e-5, 2.0e-5]   # m, at reference_pressure
+# shares = [0.6, 0.3, 0.1]          # default: equal
+surface_tension = 0.0728            # N/m
+vapour_pressure = 2339.0            # Pa, absolute
+# nuclei_per_parcel = 1.0
+cavity_diameter = 5.0e-4            # m: a bubble larger than this leaves the run
+# paths = 200                       # the way of some 200 nuclei
+```
+
+- The gas in a nucleus is what holds the given diameter at `reference_pressure` (1 atm by default). Nuclei fill the liquid at the start (`fill = false`: not) and enter with the liquid at every inlet.
+- `cavity_diameter`: the liquid does not feel the bubbles here, so one that stays in a low pressure keeps growing and ends up larger than the channel. At this size it leaves the run and counts in `cavities`.
+- `diameters` and `shares` are the measured spectrum of the water. Tap water holds many nuclei of some 10 µm, degassed water few and small ones.
+- `nuclei_per_parcel` keeps the number of parcels in hand. For the share that cavitates, some thousand parcels per size are enough.
+- The time step is that of the flow. The bubble equation takes as many steps of its own as it needs.
+
+**2. Read the results.**
+
+| Output | What it holds |
+|---|---|
+| `result.json`, `solves[0].nuclei.sizes` | per size: nuclei released, those that cavitated (`activated`: grown beyond the critical diameter), the critical pressure and diameter (Blake) |
+| `nuclei.csv` | per step: parcels, nuclei, the largest diameter, `events` (grown beyond `event_diameter`, 0.1 mm by default) and the book: released + returned = in the domain + escaped + cavities + handed + lost |
+| `nuclei/parcels_<step>.vtkhdf` | the parcels for ParaView: diameter, largest diameter so far, pressure, speed of the bubble wall |
+| `nuclei_paths.csv` | position, diameter, pressure and wall speed of about `paths` parcels at every step |
+
+**3. From nuclei to vapour (hybrid).** With the vapour of the two-fluid model ([recipe 407c](#two-fluid-cavitation)) the large bubbles act on the flow:
+
+```toml
+[two_fluid.cavitation]              # as in recipe 407c
+phase = "vapour"
+# ...
+
+[nuclei]
+concentration = 1.0e12
+diameters = [2.0e-5]
+surface_tension = 0.0728            # the vapour pressure comes from the cavitation
+
+[nuclei.hybrid]
+# to_vapour = 0.1                   # share of the cell size
+# from_vapour = 0.05
+# smoothing_steps = 10
+```
+
+A bubble that has passed its critical size and is larger than a tenth of its cell becomes vapour of the two-fluid model. Vapour whose bubbles shrink below a twentieth of the cell comes back as a parcel. The vapour phase has no nuclei of its own in this mode: `nuclei_density` has no effect.
+
+- `smoothing_steps`: the liquid makes room for a bubble that changes over during ten time steps. In one step the same volume gives a pulse of pressure, and in small test runs that pulse grew until the run ended.
+- Small parcels take no room in the liquid. Keep `to_vapour` at or below 0.1, so that a bubble is still small against its cell when it changes over.
+
+**4. What it leaves out.** Steady runs, rotating or moving meshes, periodic boundaries, `[vof]`, solid regions and `[energy]` (NUC002). Bubbles do not merge, split or touch each other, and gas does not dissolve in the liquid or leave it. A bubble next to a wall stays round; the jet of its collapse is not in the model.
+
+**5. The slot orifice as an example.** [Gallery 558](../gallery/multiphase.md#cavitation-nuclei) shows both cases:
+
+```sh
+target/release/foehn flow examples/cases/flow/cavitation_nuclei_inception.toml --out output/inception
+python3 -m tools.plot.nuclei inception inception.png output/inception
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_nuclei.toml --out output/hybrid
+python3 -m tools.plot.nuclei hybrid hybrid.png output/hybrid
+```
+
+**6. Check it on your machine.** `python3 tools/check/cavitation_nuclei.py` builds, runs the tests and both cases and draws the pictures, one line per step (`--quick`: only the tests).

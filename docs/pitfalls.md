@@ -2777,6 +2777,14 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   exit is then larger than what the hole takes in (by 2.6 g/s of 12.8 in
   Spray C, by 0.5 of 8.5 in the throttle). Average after the sheet has
   reached the exit, or check the vapour volume in `cavitation.csv`.
+- **Do not hand the volume of growing parcels to the continuity step by
+  step.** The first two versions of `[nuclei.hybrid]` did. With the growth of
+  all parcels as a source one step behind, the pressure and the bubbles
+  answered each other and the run diverged at step 3. With the volume of a
+  bubble given in the one step in which it became vapour, every change over
+  gave a pulse of 10 kPa that drew more bubbles past their threshold; the run
+  broke at 1.5 ms. Spread over ten steps (`smoothing_steps`) the same run goes
+  through.
 
 
 <a id="host-round-trips"></a>

@@ -147,6 +147,8 @@ FLOW = {
         "two_fluid_cavitation_hord_ogive",
         # liquid hydrogen on the same ogive (CV3)
         "two_fluid_cavitation_hord_ogive_hydrogen",
+        # nuclei of cavitation as parcels, alone and as a hybrid with the vapour (CV7)
+        "cavitation_nuclei_inception", "two_fluid_cavitation_nuclei",
         # injector nozzles that write their hand-over file, and a spray that reads one (CV4)
         "two_fluid_cavitation_winklhofer", "two_fluid_cavitation_spray_c", "two_fluid_nozzle_spray_a",
         "spray_c_handover",
@@ -485,6 +487,9 @@ ARGS = {
     # injector nozzles (CV4): 4700 to 5600 steps in the gallery, the first 100 here
     F + "two_fluid_cavitation_winklhofer.toml": ["--set", "time.steps=100"],
     F + "two_fluid_cavitation_spray_c.toml": ["--set", "time.steps=100"],
+    # the nuclei in the slot orifice (CV7): 2 000 and 1 500 steps in the gallery
+    F + "cavitation_nuclei_inception.toml": ["--set", "time.steps=200"],
+    F + "two_fluid_cavitation_nuclei.toml": ["--set", "time.steps=200"],
     F + "two_fluid_nozzle_spray_a.toml": ["--set", "time.steps=100"],
     F + "spray_c_handover.toml": ["--set", "time.end_time=4e-5"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
