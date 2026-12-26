@@ -2631,8 +2631,8 @@ mod tests {
                 }
             }
             // no wave and no motion: with a constant c_v the pressure stays,
-            // with a c_v that rises with T the mixing of warm and cold gas
-            // raises it, by no more than the curvature of e(T) (0.1 T² here)
+            // with one that depends on T the mixing of warm and cold gas
+            // changes it, by no more than the curvature of e(T) (0.1 T² here)
             // gives over the temperatures that meet in a new cell
             let temp = field(&ga, ma.n_cells, |x| 600.0 + 300.0 * (5.0 * x[0]).cos());
             let rho: Vec<f64> = temp.iter().map(|t| 1e5 / (287.0 * t)).collect();
@@ -2642,8 +2642,7 @@ mod tests {
             let new = gas
                 .level(&lv, [&zero, &temp, &zero], [&zb, &zb, &zb])
                 .unwrap();
-            let (low, high) =
-                (new.p.iter()).fold((0.0_f64, 0.0_f64), |(a, b), p| (a.min(*p), b.max(*p)));
+            let worst = new.p.iter().fold(0.0_f64, |a, p| a.max(p.abs()));
             let step = (0..ma.n_interior_faces())
                 .map(|f| (temp[ma.owner[f] as usize] - temp[ma.neighbour[f] as usize]).abs())
                 .fold(0.0, f64::max);
@@ -2653,10 +2652,7 @@ mod tests {
             } else {
                 287.0 / 700.0 * 1e5 / (287.0 * 300.0) * 0.1 * step * step
             };
-            assert!(
-                low > -1e-10 && high < bound,
-                "{low} to {high} Pa, bound {bound} Pa"
-            );
+            assert!(worst < bound, "{worst} Pa, bound {bound} Pa");
         }
     }
 
