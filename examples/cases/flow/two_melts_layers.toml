@@ -1,5 +1,5 @@
 # Two melts that flow in layers, each with its own viscosity law: the exact
-# profile (step 41, stage P8, D-NEW)
+# profile (step 41, stage P8, D602)
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_melts_layers.toml
 #

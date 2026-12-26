@@ -17,7 +17,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 590 | [Compare a moulding with cavity transducers and measured stress](#measured-moulding) |
 | 599 | [Blow gas into a melt and read the skin](#gas-assist) |
 | 600 | [Find where the resin leaves dry fibres](#resin-infusion) |
-| NEW | [See how far a core melt runs](#two-melts) |
+| 602 | [See how far a core melt runs](#two-melts) |
 
 ---
 
@@ -1030,7 +1030,7 @@ viscosity = 1.0e-4
 ---
 
 <a id="two-melts"></a>
-## NEW. See how far a core melt runs
+## 602. See how far a core melt runs
 
 Start from `examples/cases/flow/two_melts_core.toml`:
 

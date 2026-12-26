@@ -1,5 +1,5 @@
 # Co-injection: a core melt that is pushed into a slit full of skin melt
-# (step 41, stage P8, D-NEW)
+# (step 41, stage P8, D602)
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_melts_core.toml
 #

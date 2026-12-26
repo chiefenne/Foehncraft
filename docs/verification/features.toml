@@ -1357,7 +1357,7 @@ id = "flow.two_melts"
 area = "Flow"
 title = "Two melts, each with its viscosity law: co-injection and layers (step 41, stage P8)"
 switch = "[vof.phase.rheology] in both phases"
-decisions = ["DNEW"]
+decisions = ["D602"]
 model = true
 evidence = [
   { kind = "exact", case = "two_melts_layers", what = "@FEAT1@", doc = "docs/gallery/plastics.md#two-melts" },

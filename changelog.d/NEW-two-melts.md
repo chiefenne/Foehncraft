@@ -1,1 +1,0 @@
-- **Two melts in one mould (plastics, special process).** Both phases of `[vof]` may have a viscosity law (`[vof.phase.rheology]`), as in co-injection: a core melt behind a skin melt. New cases `two_melts_layers.toml` (exact profile of two power-law melts: @SHORT1@) and `two_melts_core.toml` (@SHORT2@). Check: `python3 tools/check/two_melts.py`. Gallery NEW, recipe NEW.

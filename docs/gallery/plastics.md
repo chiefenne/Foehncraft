@@ -17,7 +17,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 590 | [A moulded strip against its measured pressures and its measured stress](#measured-moulding) | P3, R2 | `mould_compliance` in `[vof.phase.pvt]` |
 | 599 | [How thick is the skin that the gas leaves?](#gas-assist) | P8 | `[vof] full_stress` |
 | 600 | [Resin that runs ahead along a gap in the fibres](#resin-infusion) | P8 | `[vof.preform]`: `porosity`, `permeability` |
-| NEW | [A core melt inside a skin melt](#two-melts) | P8 | `[vof.phase.rheology]` in both phases |
+| 602 | [A core melt inside a skin melt](#two-melts) | P8 | `[vof.phase.rheology]` in both phases |
 
 ---
 
@@ -1207,7 +1207,7 @@ One command checks all of it and draws the picture:
 ---
 
 <a id="two-melts"></a>
-## NEW. A core melt inside a skin melt
+## 602. A core melt inside a skin melt
 
 <img src="../figures/gallery/two_melts.png" alt="@ALT@" width="800" height="@H@">
 
