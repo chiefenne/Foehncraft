@@ -10,6 +10,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 514 | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
 | 516 | [Ice in a store, in a pipe and on a cold wall beside warm water](#ice-water) | I1 | `[buoyancy] expansion = "curve"` |
 | 584 | [Which part of a casting does the feeder reach?](#casting) | M1 | `path`, `casting_gap`, `[energy.melting.casting]`, `casting.csv` |
+| 592 | [Where does the tin go when lead freezes?](#segregation) | M2 | `[materials.<name>.melting.solute]`, `segregation.csv` |
 
 ---
 
@@ -392,7 +393,7 @@ the melt that the feeder gives are not computed, only where it could get to.
 The pore itself, its size and the gas in it are not modelled; the critical
 value of the criterion of Niyama belongs to the alloy and comes from
 measurements. The gap opens by one length per interface, without the stress
-of the casting. The solute stays where it is (segregation is stage M2). Not
+of the casting. The solute stays where it is unless [gallery 592](#segregation) is added. Not
 below a free surface, one rank, not run on a GPU. No measured casting yet.
 
 ```
@@ -406,3 +407,63 @@ python3 -m tools.plot.casting docs/figures/gallery output/boss output/boss_thick
 ```
 
 One command checks all of it: `python3 tools/check/casting.py`.
+
+---
+
+<a id="segregation"></a>
+## 592. Where does the tin go when lead freezes?
+
+<img src="../figures/gallery/segregation_ingot.png" alt="Above the tin in a box of lead with 48 % tin that is cooled on its left, after 100, 300 and 1300 s: at first one colour with a slightly poorer foot at the left, then rich melt, orange, ahead of the mush under the lid, at the end a red upper right corner and a blue lower left one. A black line marks the edge of the mush, a dashed one where the last melt has frozen. Below four graphs of the tin over the distance to the cold wall, at 5, 25, 35 and 55 mm above the bottom: the computed lines lie near the measured dots, below the mean at the bottom left and above it at the top right" width="800" height="459">
+
+**An ingot that was sawn up and analysed.** Hebditch & Hunt (Metall. Trans.
+5 (1974) 1557) froze lead with 48 % tin in a flat box, 100 mm long and 60 mm
+high, from one end. The first crystals hold a third of the tin of their
+melt. The rest stays in the melt between them, which is therefore lighter
+than the melt ahead: it rises through the mush and gathers under the lid on
+the far side. `segregation_lead_tin.toml` computes that. After freezing the
+ingot has between 41 and 62 % of tin where the alloy had 48 %.
+
+Measured are 24 places. The computed tin is 4.7 percentage points of the
+nominal content off (root mean square, limit 7, set before the run), with a
+correlation of 0.94, and the bottom is poor and the top rich as measured.
+On a mesh of 100 × 60 cells with half the time step the difference is OFFF,
+the correlation CORRF. The run is plane: the friction of the front and back
+wall of the flat box is left out.
+
+**What is new.** `[materials.<name>.melting.solute]` gives a freezing alloy
+its solute. It is one field, `solute`, the mass of the solute over that of
+the metal in a cell, and only the melt carries it.
+
+| Part | Choice |
+|---|---|
+| The melt of a cell | from its solute, its temperature and the freezing path (`"lever"`, or `"scheil"`, where the solid keeps what it took). A cell that gets richer melts at a lower temperature |
+| Transport | after the energy step, with the mass fluxes of the flow, bounded, second order in space; no solute is lost (10⁻¹⁴ over a run) |
+| Buoyancy | `expansion`: how much lighter the melt is for its solute, beside the thermal expansion |
+| Records | the fields `solute` and `solute_melt`, and `segregation.csv` with the mean, the smallest, the largest and the standard deviation |
+
+<img src="../figures/gallery/segregation_feeding.png" alt="Left the liquid fraction over the distance from the cold side: the cells lie on the exact curve, below the dashed curve without flow. Right the copper in the metal: 3 % at the cold side rising along the exact curve to 4.5 % at the front at 50 mm" width="800" height="263">
+
+**An exact solution.** `segregation_feeding.toml`: aluminium with 4.5 %
+copper freezes from the left, and melt flows towards the cold side, as it
+does when metal shrinks. It arrives with 4.5 % and leaves richer, so the
+frozen metal is poorer than the alloy
+(after Flemings & Nereo, 1967). Over the mush the liquid fraction
+is within 0.002 of the exact value and the copper within 0.1 % after 200
+steps. The difference is one of time: half the step halves it.
+
+**What it does not do.** One solute and one density: shrinkage does not draw
+melt into the mush by itself (the exact case prescribes that flow). The
+crystals do not move, so the settling of loose grains is missing. The heat
+capacity and the conductivity change over the nominal range of the alloy.
+Plane or 3D, laminar, one rank, not below a free surface; the solute runs on
+the host, there is no GPU kernel yet.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/segregation_lead_tin.toml --out output/ingot      # about 5 minutes
+$F/segregation_feeding.toml --out output/feeding
+python3 -m tools.plot.segregation docs/figures/gallery output/ingot output/feeding
+```
+
+One command checks all of it: `python3 tools/check/segregation.py`.
