@@ -1,0 +1,86 @@
+# A laser track on a plate of nickel alloy 625: the melt pool that NIST
+# measured (step 41, stage M4, D595).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/melt_pool_in625.toml
+#
+# Benchmark AMB2018-02 of the NIST AM-Bench 2018: single tracks on a bare
+# plate, beam D4σ = 170 µm. This file is track B: 179.2 W at 0.8 m/s, a
+# pool 359 µm long, 123.5 µm wide and 36 µm deep. The other two tracks take
+#
+#   --set energy.melting.pool.laser.power=137.9 --set energy.melting.pool.laser.velocity=[0.4,0,0]
+#   --set energy.melting.pool.laser.velocity=[1.2,0,0]
+#
+# Half the plate (y = 0 is the plane of symmetry). The surface stays flat:
+# the pools are flatter than wide. Properties: density, conductivity and
+# specific heat of the maker (Special Metals, measured up to 982 and 1093 °C, here
+# continued as straight lines), melting range and latent heat after Mills
+# 2002. The viscosity and dσ/dT of the melt are those of the kindred alloy
+# 718. The absorptivity is the one number fitted, on the width of track B.
+#
+# The check is `tools/check/melt_pool.py`.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+lower = [-0.0002, 0.0, -0.00024]
+upper = [0.0011, 0.00024, 0.0]
+cells = [163, 25, 21]
+[mesh.generate.segments]
+x = [{ to = 0.0011, cells = 163 }]
+y = [{ to = 0.000096, cells = 16 }, { to = 0.00024, cells = 9, ratio = 4.0 }]
+z = [{ to = -0.00006, cells = 9, ratio = 0.18 }, { to = 0.0, cells = 12 }]
+
+[fluid]
+material = "in625"
+
+[materials.in625]
+kind = "liquid"
+density = 8440.0
+viscosity = 7.0e-3
+specific_heat = 730.0
+conductivity = 30.0
+[materials.in625.melting]
+solidus = 1563.15
+liquidus = 1623.15
+latent_heat = 2.8e5
+solid = { specific_heat = "410.0 + 0.24*(T - 294.0)", conductivity = "9.8 + 0.0153*(T - 294.0)" }
+
+[energy]
+initial = 298.0
+[energy.melting.pool]
+surface = "zmax"
+emissivity = 0.4
+ambient = 298.0
+surface_tension_slope = -1.0e-4
+laser = { power = 179.2, absorptivity = 0.35, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
+evaporation = { boiling_temperature = 3190.0, latent_heat = 6.3e6, molar_mass = 0.0587 }
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "slip-wall"
+[boundary.xmax]
+type = "slip-wall"
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "slip-wall"
+[boundary.zmax]
+type = "slip-wall"
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-6
+end_time = 1.2e-3
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+log_every = 50
+
+[output]
+wall_csv = false

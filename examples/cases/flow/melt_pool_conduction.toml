@@ -1,0 +1,77 @@
+# A beam that runs over a plate without melting it: the exact temperature
+# (step 41, stage M4, D595).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/melt_pool_conduction.toml
+#
+# 20 W in a beam of 200 µm (D4σ) at 0.5 m/s on half a plate of constant
+# properties (y = 0 is the plane of symmetry). The heat that the beam gives
+# in the time dt' is a Gaussian spot that spreads in a half space, so
+#
+#   T − T₀ = ∫ 2 q dt' / (ρ c √(4πas)) · exp(−r²/(2(σ² + 2as))) / (2π(σ² + 2as)) · exp(−z²/(4as))
+#
+# with s = t − t', a = k/(ρ c), σ = D/4 and r the distance to where the
+# beam was at t'. Carslaw and Jaeger's half space; the plate is large
+# enough that its far sides stay cold.
+#
+# The check is `tools/check/melt_pool.py`.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+lower = [-0.0004, 0.0, -0.0004]
+upper = [0.0012, 0.0004, 0.0]
+cells = [80, 20, 20]
+[mesh.generate.grading.y]
+ratio = 3.0
+[mesh.generate.grading.z]
+ratio = 0.25
+
+[fluid]
+material = "steel"
+
+[materials.steel]
+kind = "liquid"
+density = 8000.0
+viscosity = 5.0e-3
+specific_heat = 600.0
+conductivity = 25.0
+[materials.steel.melting]
+solidus = 5000.0                     # never reached
+liquidus = 5100.0
+latent_heat = 2.7e5
+solid = { specific_heat = 600.0, conductivity = 25.0 }
+
+[energy]
+initial = 300.0
+[energy.melting.pool]
+surface = "zmax"
+laser = { power = 20.0, absorptivity = 1.0, diameter = 2.0e-4, start = [0.0, 0.0, 0.0], velocity = [0.5, 0.0, 0.0] }
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "slip-wall"
+[boundary.xmax]
+type = "slip-wall"
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "slip-wall"
+[boundary.zmax]
+type = "slip-wall"
+
+[time]
+scheme = "bdf2"
+time_step = 1.0e-5
+end_time = 1.6e-3
+
+[solver.energy]
+tolerance = 1e-9
+max_iter = 300
+
+[output]
+wall_csv = false
