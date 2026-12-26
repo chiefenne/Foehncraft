@@ -98,6 +98,16 @@ impl Probes {
             .collect()
     }
 
+    /// The transported scalar `name` at every probe (the value of its
+    /// cell); NaN when the run does not solve it.
+    pub fn scalar(&self, sol: &State, name: &str) -> Vec<f64> {
+        let s = sol.scalars.iter().find(|s| s.name == name);
+        self.cells
+            .iter()
+            .map(|&c| s.map_or(f64::NAN, |s| s.phi[c]))
+            .collect()
+    }
+
     /// The velocity relative to the turning zone at every probe (D183),
     /// from the values `vals` of [`Probes::values`].
     pub fn relative(

@@ -30,14 +30,14 @@
 //! the fields of the output.
 
 use crate::case::FlowCase;
+use crate::device::{Buf, PlasticsOp};
 use crate::materials::RegionKind;
 use crate::simplec::Flow;
 use anyhow::Result;
+use foehncraft_kernels::plastics as kernels;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-/// The universal gas constant (J/(mol K)).
-const R: f64 = 8.314_462_618;
 /// The largest viscosity a law returns when the case sets no `max` (Pa s):
 /// far above any melt, and still a number the matrices take.
 const CEILING: f64 = 1e12;
@@ -179,6 +179,11 @@ pub struct RheologySection {
     /// The largest viscosity (Pa s) the law returns; default 1e12.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// The no-flow temperature (K): below it the law returns its `max`,
+    /// whatever the shear rate (the melt has set; step 41, P4). Default
+    /// none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_flow_temperature: Option<f64>,
     /// Under-relaxation of the viscosity between outer iterations, 0 < ω ≤
     /// 1 (default 1: the viscosity of the current velocity).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -242,13 +247,10 @@ pub struct Law {
     rate_floor: f64,
     min: f64,
     max: f64,
+    /// Below this temperature (K) the law returns `max`.
+    no_flow: f64,
     /// Under-relaxation between outer iterations.
     pub relaxation: f64,
-}
-
-/// η₀ / (1 + (η₀ γ̇/τ*)¹⁻ⁿ).
-fn cross(eta0: f64, tau: f64, n: f64, rate: f64) -> f64 {
-    eta0 / (1.0 + (eta0 * rate / tau).powf(1.0 - n))
 }
 
 impl Law {
@@ -460,13 +462,19 @@ impl Law {
             rate_floor: positive("min_shear_rate", s.min_shear_rate.or(Some(1e-6)))?,
             min,
             max,
+            no_flow: match s.no_flow_temperature {
+                Some(_) => positive("no_flow_temperature", s.no_flow_temperature)?,
+                None => 0.0,
+            },
             relaxation,
         })
     }
 
     /// True when the viscosity follows the temperature.
     pub fn thermal(&self) -> bool {
-        self.thermal != Thermal::None || matches!(self.curve, Curve::CrossWlf { .. })
+        self.thermal != Thermal::None
+            || matches!(self.curve, Curve::CrossWlf { .. })
+            || self.no_flow > 0.0
     }
 
     /// True when the viscosity follows the pressure.
@@ -474,86 +482,81 @@ impl Law {
         self.beta > 0.0 || matches!(self.curve, Curve::CrossWlf { d3, .. } if d3 > 0.0)
     }
 
-    /// The factor a(T, p) by which the curve moves along the line of
-    /// constant stress.
-    fn shift(&self, t: f64, p: f64) -> f64 {
-        let a_t = match self.thermal {
-            Thermal::None => 1.0,
-            Thermal::Arrhenius { e, t_ref } => (e / R * (1.0 / t.max(1.0) - 1.0 / t_ref)).exp(),
-            Thermal::Wlf { c1, c2, t_ref } => {
-                // below T_ref − C₂ the law has no meaning: the melt is glass
-                let d = c2 + t - t_ref;
-                if d <= 0.0 {
-                    f64::INFINITY
-                } else {
-                    10f64.powf(-c1 * (t - t_ref) / d)
-                }
+    /// The law as the kernels take it.
+    fn kernel(&self) -> kernels::ViscosityLaw {
+        let (curve, c) = match self.curve {
+            Curve::Power { k, n } => (kernels::CURVE_POWER, [k, n, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            Curve::Cross { eta0, tau, n } => {
+                (kernels::CURVE_CROSS, [eta0, tau, n, 0.0, 0.0, 0.0, 0.0])
             }
-        };
-        a_t * (self.beta * (p - self.p_ref)).exp()
-    }
-
-    /// η (Pa s) at the shear rate `rate` (1/s), the temperature `t` (K) and
-    /// the absolute pressure `p` (Pa).
-    pub fn viscosity(&self, rate: f64, t: f64, p: f64) -> f64 {
-        let rate = rate.max(self.rate_floor);
-        let eta = if let Curve::CrossWlf {
-            d1,
-            d2,
-            d3,
-            a1,
-            a2,
-            tau,
-            n,
-        } = self.curve
-        {
-            let p = p.max(0.0);
-            let dt = t - (d2 + d3 * p);
-            if dt <= 0.0 {
-                f64::INFINITY
-            } else {
-                cross(d1 * (-a1 * dt / (a2 + d3 * p + dt)).exp(), tau, n, rate)
-            }
-        } else {
-            let a = self.shift(t, p);
-            if a.is_finite() {
-                a * self.reference(a * rate)
-            } else {
-                f64::INFINITY
-            }
-        };
-        if eta.is_nan() {
-            self.max
-        } else {
-            eta.clamp(self.min, self.max)
-        }
-    }
-
-    /// The curve at the reference temperature and pressure.
-    fn reference(&self, rate: f64) -> f64 {
-        match self.curve {
-            Curve::Power { k, n } => k * rate.powf(n - 1.0),
-            Curve::Cross { eta0, tau, n } => cross(eta0, tau, n, rate),
             Curve::Carreau {
                 eta0,
                 inf,
                 time,
                 a,
                 n,
-            } => inf + (eta0 - inf) * (1.0 + (time * rate).powf(a)).powf((n - 1.0) / a),
+            } => (kernels::CURVE_CARREAU, [eta0, inf, time, a, n, 0.0, 0.0]),
             Curve::Herschel {
                 yield_stress,
                 m,
                 k,
                 n,
-            } => yield_stress * -(-m * rate).exp_m1() / rate + k * rate.powf(n - 1.0),
-            Curve::CrossWlf { .. } => f64::NAN,
+            } => (
+                kernels::CURVE_HERSCHEL,
+                [yield_stress, m, k, n, 0.0, 0.0, 0.0],
+            ),
+            Curve::CrossWlf {
+                d1,
+                d2,
+                d3,
+                a1,
+                a2,
+                tau,
+                n,
+            } => (kernels::CURVE_CROSS_WLF, [d1, d2, d3, a1, a2, tau, n]),
+        };
+        let (shift, s) = match self.thermal {
+            Thermal::None => (kernels::SHIFT_NONE, [0.0; 3]),
+            Thermal::Arrhenius { e, t_ref } => (kernels::SHIFT_ARRHENIUS, [e, t_ref, 0.0]),
+            Thermal::Wlf { c1, c2, t_ref } => (kernels::SHIFT_WLF, [c1, c2, t_ref]),
+        };
+        kernels::ViscosityLaw {
+            curve,
+            c,
+            shift,
+            s,
+            beta: self.beta,
+            p_ref: self.p_ref,
+            rate_floor: self.rate_floor,
+            min: self.min,
+            max: self.max,
+            no_flow: self.no_flow,
         }
+    }
+
+    /// The largest viscosity (Pa s) the law returns.
+    pub fn cap(&self) -> f64 {
+        self.max
+    }
+
+    /// η (Pa s) at the shear rate `rate` (1/s), the temperature `t` (K) and
+    /// the absolute pressure `p` (Pa).
+    pub fn viscosity(&self, rate: f64, t: f64, p: f64) -> f64 {
+        self.kernel().viscosity(rate, t, p)
     }
 }
 
-/// The law of the `[fluid]` material, if it has one.
+/// The phase of `[vof]` with a viscosity law: its number and the table.
+pub(crate) fn phase(case: &FlowCase) -> Option<(usize, &RheologySection)> {
+    (case.vof.phase.iter().enumerate()).find_map(|(i, p)| Some((i, p.rheology.as_ref()?)))
+}
+
+/// The law of the `[fluid]` material or of a phase of `[vof]`, if one has
+/// one.
 pub fn law(case: &FlowCase) -> Result<Option<Law>> {
+    if let Some((i, s)) = phase(case) {
+        return Law::new(s, &case.vof.phase[i].name).map(Some);
+    }
     let Some(name) = case.fluid.material.as_deref() else {
         return Ok(None);
     };
@@ -572,7 +575,7 @@ pub fn reference_viscosity(case: &FlowCase) -> Result<Option<f64>> {
 /// The temperature (K) and the absolute pressure (Pa) at which a run
 /// starts: the start temperature of `[energy]` when it is one number, else
 /// the temperature of `[fluid]`; the operating pressure.
-fn conditions(case: &FlowCase) -> (f64, f64) {
+pub(crate) fn conditions(case: &FlowCase) -> (f64, f64) {
     let cond = case.fluid.conditions();
     let t = match case.energy.as_ref().map(|e| &e.initial) {
         Some(crate::expr::Scalar::Number(t)) => *t,
@@ -598,11 +601,39 @@ pub fn validate(case: &FlowCase) -> Result<()> {
              this version takes it for the fluid of [fluid] only"
         );
     }
+    // the laws of the phases of [vof] (step 41, P2)
+    let laws = case.vof.phase.iter().filter(|p| p.rheology.is_some());
+    crate::need!(
+        laws.clone().count() <= 1,
+        RHEOLOGY_UNSUPPORTED,
+        "[[vof.phase]] rheology in both phases: this version takes a viscosity law for one phase"
+    );
+    for p in laws {
+        crate::need!(
+            p.viscosity == 0.0,
+            RHEOLOGY,
+            "[[vof.phase]] `{}`: viscosity beside rheology: the law gives the viscosity, leave \
+             `viscosity` out",
+            p.name
+        );
+        crate::need!(
+            p.melting.is_none(),
+            RHEOLOGY_UNSUPPORTED,
+            "[[vof.phase]] `{}`: a viscosity law does not work yet with: a phase that melts",
+            p.name
+        );
+    }
+    let fluid_law = case
+        .fluid
+        .material
+        .as_deref()
+        .and_then(|m| crate::materials::lookup(m, &case.materials).ok())
+        .is_some_and(|m| m.rheology.is_some());
     if law(case)?.is_none() {
         return Ok(());
     }
     crate::need!(
-        case.fluid.viscosity.is_none(),
+        case.fluid.viscosity.is_none() || !fluid_law,
         RHEOLOGY,
         "[fluid] viscosity beside a material with a viscosity law: the law gives the viscosity, \
          leave `viscosity` out"
@@ -618,7 +649,14 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         "a turbulence model",
     );
     add(case.les.is_some(), "[les]");
-    add(!case.vof.is_empty(), "[vof]");
+    add(
+        !case.vof.is_empty() && fluid_law,
+        "[vof] (there a phase has the law: [[vof.phase]] rheology)",
+    );
+    add(
+        phase(case).is_some() && case.time.is_none(),
+        "a steady run with [vof]",
+    );
     add(!case.two_fluid.is_empty(), "[two_fluid]");
     add(case.species.is_some(), "[species]");
     add(!case.regions.is_empty(), "[regions]");
@@ -673,8 +711,14 @@ pub struct Rheology {
     temperature: f64,
     /// What turns the solver's pressure into the absolute one (Pa).
     operating_pressure: f64,
-    /// η of the last update per face (the under-relaxation).
-    last: Vec<f64>,
+    /// η of the law of the last update per face (the under-relaxation),
+    /// η and γ̇ per cell (device).
+    bufs: Option<[Buf; 3]>,
+    /// The device has newer fields than the host.
+    newer: bool,
+    /// With `[vof]`: the phase that has the law, and the viscosity of the
+    /// other one (Pa s).
+    phase: Option<(usize, f64)>,
 }
 
 /// Gives `fl` the viscosity law of the case's fluid (nothing without one).
@@ -692,25 +736,11 @@ pub fn attach(fl: &mut Flow, case: &FlowCase) -> Result<()> {
         law,
         temperature,
         operating_pressure,
-        last: Vec::new(),
+        bufs: None,
+        newer: false,
+        phase: phase(case).map(|(i, _)| (i, case.vof.phase[1 - i].viscosity)),
     }));
     Ok(())
-}
-
-/// γ̇ = √(2 D:D) per cell from the velocity gradients `g[i][j]` = ∂u_i/∂x_j.
-pub fn shear_rate(g: &[[Vec<f64>; 3]; 3], nc: usize) -> Vec<f64> {
-    (0..nc)
-        .map(|c| {
-            let mut s = 0.0;
-            for i in 0..3 {
-                for j in 0..3 {
-                    let d = 0.5 * (g[i][j][c] + g[j][i][c]);
-                    s += d * d;
-                }
-            }
-            (2.0 * s).sqrt()
-        })
-        .collect()
 }
 
 /// The viscosity of the current velocity gradients, temperature and
@@ -732,128 +762,131 @@ pub fn update(fl: &mut Flow) -> Result<()> {
 const STEADY_STEP: f64 = 2.0;
 
 fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
-    let d = &fl.disc;
-    let (nc, nf, ni) = (d.n_cells, d.n_faces, d.n_interior);
-    let dev = fl.dev.as_mut();
-    let mut g: [[Vec<f64>; 3]; 3] = Default::default();
-    for (i, b) in fl.f.grad_u.iter().enumerate() {
-        g[i] = [dev.download(b.x)?, dev.download(b.y)?, dev.download(b.z)?];
-    }
-    let u = [
-        dev.download(fl.f.u.x)?,
-        dev.download(fl.f.u.y)?,
-        dev.download(fl.f.u.z)?,
-    ];
-    let ub = [
-        dev.download(fl.f.ub.x)?,
-        dev.download(fl.f.ub.y)?,
-        dev.download(fl.f.ub.z)?,
-    ];
-    let t = match (r.law.thermal(), fl.scalars.as_ref()) {
-        (true, Some(s)) => s.energy_temperature(dev)?,
-        _ => Vec::new(),
-    };
-    let p = if r.law.piezo() {
-        dev.download(fl.f.p)?
-    } else {
-        Vec::new()
-    };
     let (t0, p0) = (r.temperature, r.operating_pressure);
-    let t_at = |c: usize| t.get(c).copied().unwrap_or(t0);
-    let p_at = |c: usize| p0 + p.get(c).copied().unwrap_or(0.0);
-    // the cells: the fields of the output
-    let rate = shear_rate(&g, nc);
-    let eta: Vec<f64> = (0..nc)
-        .map(|c| r.law.viscosity(rate[c], t_at(c), p_at(c)))
-        .collect();
-    // the faces: the shear rate of the interpolated gradient with the
-    // compact difference along the line of the centroids, so that the wall
-    // friction η(γ̇) γ̇ is that of the difference to the wall it is used with
-    let (xc, xf) = (&d.cell_centroid, &d.face_centroid);
-    let turned = !d.turn.is_empty();
-    let mut face: Vec<f64> = (0..nf)
-        .map(|f| {
-            let o = d.owner[f] as usize;
-            let mut gf = [[0.0; 3]; 3];
-            let (dx, du, tf, pf, compact);
-            if f < ni {
-                let n = d.neighbour[f] as usize;
-                let w = d.weight[f];
-                for (i, row) in gf.iter_mut().enumerate() {
-                    for (j, v) in row.iter_mut().enumerate() {
-                        *v = w * g[i][j][o] + (1.0 - w) * g[i][j][n];
-                    }
-                }
-                let mut x = [xc.x[n] - xc.x[o], xc.y[n] - xc.y[o], xc.z[n] - xc.z[o]];
-                if f >= d.periodic {
-                    let k = f - d.periodic;
-                    x[0] += d.shift.x[k];
-                    x[1] += d.shift.y[k];
-                    x[2] += d.shift.z[k];
-                }
-                dx = x;
-                du = [u[0][n] - u[0][o], u[1][n] - u[1][o], u[2][n] - u[2][o]];
-                tf = w * t_at(o) + (1.0 - w) * t_at(n);
-                pf = w * p_at(o) + (1.0 - w) * p_at(n);
-                // the velocity beyond a turned periodic pair is turned too
-                compact = !(turned && f >= d.periodic);
-            } else {
-                let fb = f - ni;
-                for (i, row) in gf.iter_mut().enumerate() {
-                    for (j, v) in row.iter_mut().enumerate() {
-                        *v = g[i][j][o];
-                    }
-                }
-                dx = [xf.x[f] - xc.x[o], xf.y[f] - xc.y[o], xf.z[f] - xc.z[o]];
-                du = [
-                    ub[0][fb] - u[0][o],
-                    ub[1][fb] - u[1][o],
-                    ub[2][fb] - u[2][o],
-                ];
-                tf = t_at(o);
-                pf = p_at(o);
-                compact = true;
+    let [last, cells, rate] = match r.bufs {
+        Some(b) => b,
+        None => {
+            let (nc, nf) = (fl.disc.n_cells, fl.disc.n_faces);
+            let b = [fl.dev.alloc(nf)?, fl.dev.alloc(nc)?, fl.dev.alloc(nc)?];
+            // the first update starts from the value the run started with
+            fl.dev.fill(b[0], r.law.viscosity(1.0, t0, p0))?;
+            r.bufs = Some(b);
+            b
+        }
+    };
+    let t = (fl.scalars.as_ref().filter(|_| r.law.thermal())).and_then(|s| s.energy_phi());
+    fl.dev.plastics(&PlasticsOp::Viscosity {
+        law: r.law.kernel(),
+        grad_u: fl.f.grad_u,
+        u: fl.f.u,
+        ub: fl.f.ub,
+        t: (t, t0),
+        p: (r.law.piezo().then_some(fl.f.p), p0),
+        // the factors of a phase that crystallises (step 41, P4) or cures
+        // (P7)
+        grown: (fl.crystallisation.as_deref()).and_then(|c| c.viscosity_factors()),
+        cured: (fl.cure.as_deref()).and_then(|c| c.viscosity_factors()),
+        relax: r.law.relaxation,
+        limit: if fl.transient { 0.0 } else { STEADY_STEP },
+        mixed: match (r.phase, fl.vof.as_deref()) {
+            (Some((i, other)), Some(v)) => Some((v.alpha_face_buffer(), i, other)),
+            _ => None,
+        },
+        last,
+        cells,
+        rate,
+    })?;
+    r.newer = true;
+    Ok(())
+}
+
+/// The friction heat of a melt beside a gas, per cell (W/m³): what the
+/// viscous stresses of the momentum rows take from the motion, face by face,
+/// μ_f (u_N − u_P)² S/d. `None` without a melt in `[vof]`.
+///
+/// The dissipation of the cell gradients, μ ∇u:∇u, fails here: a frozen cell
+/// beside flowing melt has a gradient (from its outer face) and the viscosity
+/// cap, and so a heat that no stress does. The face form has the stress that
+/// the rows hold. A face at the cap of the law makes no heat: what moves
+/// there is the creep of the cap, not a flow of the melt, and a residual of
+/// the solver of a millimetre per second would heat the frozen layer by
+/// hundreds of kelvin. The heat of a face goes to its two cells by the melt they
+/// hold, so that the gas, which has no heat capacity to speak of, takes none.
+pub(crate) fn friction_heat(fl: &mut Flow) -> Result<Option<Vec<f64>>> {
+    let Some(r) = fl.rheology.as_deref() else {
+        return Ok(None);
+    };
+    let Some((phase, _)) = r.phase else {
+        return Ok(None);
+    };
+    let cap = 0.5 * r.law.kernel().max;
+    let mut down = |b: crate::device::Buf3| -> Result<[Vec<f64>; 3]> {
+        Ok([
+            fl.dev.download(b.x)?,
+            fl.dev.download(b.y)?,
+            fl.dev.download(b.z)?,
+        ])
+    };
+    let (u, ub) = (down(fl.f.u)?, down(fl.f.ub)?);
+    let face = fl.dev.face_viscosity();
+    let mu = fl.dev.download(face)?;
+    let Some(v) = fl.vof.as_deref() else {
+        return Ok(None);
+    };
+    let d = &fl.disc;
+    let nc = d.n_cells;
+    let ni = d.n_faces - ub[0].len();
+    let melt = |c: usize| {
+        let a = v.alpha_host[c].clamp(0.0, 1.0);
+        if phase == 0 { a } else { 1.0 - a }
+    };
+    let mut heat = vec![0.0; nc];
+    for f in 0..d.n_faces {
+        if mu[f] >= cap {
+            continue;
+        }
+        let o = d.owner[f] as usize;
+        if f >= ni {
+            let b = f - ni;
+            if fl.bc.mom_kind[b] == foehncraft_kernels::flow::MOM_FIXED {
+                let sq: f64 = (0..3).map(|i| (ub[i][b] - u[i][o]).powi(2)).sum();
+                heat[o] += mu[f] * d.dgeo[f] * sq;
             }
-            let d2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
-            if compact && d2 > 0.0 {
-                for (row, du) in gf.iter_mut().zip(du) {
-                    let c = (du - row[0] * dx[0] - row[1] * dx[1] - row[2] * dx[2]) / d2;
-                    for (v, x) in row.iter_mut().zip(dx) {
-                        *v += c * x;
-                    }
-                }
-            }
-            let mut s = 0.0;
-            for i in 0..3 {
-                for j in 0..3 {
-                    let e = 0.5 * (gf[i][j] + gf[j][i]);
-                    s += e * e;
-                }
-            }
-            r.law.viscosity((2.0 * s).sqrt(), tf, pf)
-        })
-        .collect();
-    let w = r.law.relaxation;
-    let steady = !fl.transient;
-    if w < 1.0 || steady {
-        // the first update starts from the value the run started with
-        let start = r.law.viscosity(1.0, t0, p0);
-        for (f, e) in face.iter_mut().enumerate() {
-            let old = r.last.get(f).copied().unwrap_or(start);
-            let mut new = old + w * (*e - old);
-            if steady {
-                new = new.clamp(old / STEADY_STEP, old * STEADY_STEP);
-            }
-            *e = new;
+            continue;
+        }
+        let n = d.neighbour[f] as usize;
+        let sq: f64 = (0..3).map(|i| (u[i][n] - u[i][o]).powi(2)).sum();
+        let e = mu[f] * d.dgeo[f] * sq;
+        let (a, b) = (melt(o), melt(n));
+        let share = if a + b > 1e-6 { a / (a + b) } else { 0.5 };
+        heat[o] += share * e;
+        // (a periodic face stands once on each side, a face to another
+        // rank once on each rank)
+        if f < d.periodic && n < nc {
+            heat[n] += (1.0 - share) * e;
         }
     }
-    let target = fl.dev.face_viscosity();
-    fl.dev.upload(target, &face)?;
-    r.last.clone_from(&face);
-    fl.phys.mu_face = Some(Arc::new(face));
+    for (h, v) in heat.iter_mut().zip(&d.cell_volume) {
+        *h /= v;
+    }
+    Ok(Some(heat))
+}
+
+/// The host copies of the viscosity for the output, if the device has
+/// newer ones: per face what the forces and y⁺ read, per cell the fields.
+pub(crate) fn refresh_fields(fl: &mut Flow) -> Result<()> {
+    let Some(r) = fl.rheology.as_deref_mut() else {
+        return Ok(());
+    };
+    let Some([_, cells, rate]) = r.bufs.filter(|_| r.newer) else {
+        return Ok(());
+    };
+    r.newer = false;
+    let face = fl.dev.face_viscosity();
+    fl.phys.mu_face = Some(Arc::new(fl.dev.download(face)?));
     fl.phys.rheology = Some(Arc::new(RheologyFields {
-        viscosity: eta,
-        shear_rate: rate,
+        viscosity: fl.dev.download(cells)?,
+        shear_rate: fl.dev.download(rate)?,
     }));
     Ok(())
 }
@@ -861,6 +894,9 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Gas constant, J/(mol K).
+    const R: f64 = 8.314_462_618;
 
     fn section(model: Model) -> RheologySection {
         RheologySection {
@@ -886,6 +922,27 @@ mod tests {
         assert!(!l.thermal() && !l.piezo());
         // nothing shears: the floor of the shear rate keeps it finite
         close(l.viscosity(0.0, 300.0, 1e5), 2.0 * 1e3);
+    }
+
+    #[test]
+    fn below_the_no_flow_temperature_the_law_returns_its_cap() {
+        let s = RheologySection {
+            consistency: Some(2.0),
+            index: Some(0.5),
+            max: Some(1.0e6),
+            no_flow_temperature: Some(400.0),
+            ..section(Model::PowerLaw)
+        };
+        let l = Law::new(&s, "m").unwrap();
+        assert!(l.thermal());
+        close(l.viscosity(4.0, 400.0, 1e5), 1.0);
+        close(l.viscosity(4.0, 399.9, 1e5), 1.0e6);
+        close(l.cap(), 1.0e6);
+        let bad = RheologySection {
+            no_flow_temperature: Some(-1.0),
+            ..s
+        };
+        assert!(Law::new(&bad, "m").is_err());
     }
 
     #[test]
@@ -1034,18 +1091,14 @@ mod tests {
 
     #[test]
     fn the_shear_rate_of_simple_shear_and_of_stretching() {
-        let mut g: [[Vec<f64>; 3]; 3] = Default::default();
-        for row in g.iter_mut() {
-            for v in row.iter_mut() {
-                *v = vec![0.0; 2];
-            }
-        }
-        // cell 0: u = γ̇ y; cell 1: u = ε x, v = −ε y
-        g[0][1][0] = 3.0;
-        g[0][0][1] = 2.0;
-        g[1][1][1] = -2.0;
-        let r = shear_rate(&g, 2);
-        close(r[0], 3.0);
-        close(r[1], 4.0);
+        // u = γ̇ y; u = ε x, v = −ε y
+        close(
+            kernels::shear_rate(&[[0.0, 3.0, 0.0], [0.0; 3], [0.0; 3]]),
+            3.0,
+        );
+        close(
+            kernels::shear_rate(&[[2.0, 0.0, 0.0], [0.0, -2.0, 0.0], [0.0; 3]]),
+            4.0,
+        );
     }
 }

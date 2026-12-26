@@ -26,7 +26,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 521 |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592 |
-| [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519 |
+| [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
@@ -392,19 +392,29 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="real-gas-mixture"></a>540 | [Give a species mixture a real-gas equation of state](recipes/species.md#real-gas-mixture) | [Species and reacting flows](recipes/species.md) |
 | <a id="closed-parts"></a>541 | [Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure](recipes/energy.md#closed-parts) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="exchanger"></a>543 | [Part two fluids by a thin wall without cells, and get duty, effectiveness, NTU and UA](recipes/energy.md#exchanger) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="mould-filling"></a>544 | [Fill a mould with a melt](recipes/plastics.md#mould-filling) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="spray-a-validation"></a>545 | [Set up a diesel spray and compare it with measurements](recipes/sprays.md#spray-a-validation) | [Lagrangian sprays](recipes/sprays.md) |
+| <a id="weld-lines-short-shots"></a>547 | [Fill at a given pressure; find weld lines, air traps and short shots](recipes/plastics.md#weld-lines-short-shots) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="tube-fin-cell"></a>548 | [Model one cell of a tube-and-fin exchanger, and get the fin efficiency](recipes/energy.md#tube-fin-cell) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="sugar-fluid-bed"></a>549 | [Fluidise a bed of particles: a sugar dryer-cooler (MP-PIC)](recipes/sprays.md#sugar-fluid-bed) | [Lagrangian sprays](recipes/sprays.md) |
 | <a id="run-timing"></a>550 | [Find out why a run is slow, and make it faster](recipes/runs.md#run-timing) | [Run control and health](recipes/runs.md) |
 | <a id="two-fluid-rotating-zone"></a>551 | [Bubbles in a rotating zone](recipes/multiphase.md#two-fluid-rotating-zone) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="exhaust-valve"></a>552 | [Compute the flow through a poppet valve, at a fixed lift and while it opens](recipes/energy.md#exhaust-valve) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="cavitation-erosion"></a>554 | [Where a cavitating flow erodes its walls](recipes/multiphase.md#cavitation-erosion) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
+| <a id="packing-holding"></a>555 | [Pack and hold: give the melt its pvT law](recipes/plastics.md#packing-holding) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="refine-by-result"></a>557 | [Refine a hexahedral mesh where a finished run asks for it](recipes/meshes.md#refine-by-result) | [Meshes](recipes/meshes.md) |
 | <a id="cavitation-nuclei"></a>558 | [Follow the nuclei of cavitation one by one](recipes/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
+| <a id="crystallisation"></a>560 | [Let the melt crystallise](recipes/plastics.md#crystallisation) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="cavitating-propeller"></a>561 | [Let a propeller cavitate](recipes/multiphase.md#cavitating-propeller) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
+| <a id="mould-cycle"></a>562 | [Run whole cycles: the mould, its coolant, the ejection](recipes/plastics.md#mould-cycle) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="moulding-stress"></a>564 | [Get the stress, the shrinkage and the warpage of the part](recipes/plastics.md#moulding-stress) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="fibre-orientation"></a>566 | [Follow the orientation of short fibres](recipes/plastics.md#fibre-orientation) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="fibre-warpage"></a>568 | [Find out whether a fibre-filled part buckles when it cools](recipes/plastics.md#fibre-warpage) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="fog-towers"></a>569 | [Predict the visible plume of a cooling tower or stack](recipes/fog.md#fog-towers) | [Fog in the gas](recipes/fog.md) |
+| <a id="cure"></a>572 | [Cure a thermoset, a rubber or a casting resin in its mould](recipes/plastics.md#cure) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="casting"></a>584 | [Freeze a casting: alloy, mould gap, hot spots](recipes/melting.md#casting) | [Melting and solidification](recipes/melting.md) |
 | <a id="container-hero-video"></a>588 | [Render a run of the loaded container as a video](recipes/moving-solids.md#container-hero-video) | [Moving meshes and solids](recipes/moving-solids.md) |
+| <a id="measured-moulding"></a>590 | [Compare a moulding with cavity transducers and measured stress](recipes/plastics.md#measured-moulding) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="segregation"></a>592 | [Let the melt carry the solute: segregation](recipes/melting.md#segregation) | [Melting and solidification](recipes/melting.md) |
 | <a id="sharp-edged-orifice"></a>601 | [Compute the flow through a sharp-edged orifice or slot](recipes/energy.md#sharp-edged-orifice) | [Energy equation and heat transfer](recipes/energy.md) |
 
