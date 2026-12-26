@@ -19,6 +19,7 @@ release build. `--only WORDS` runs the build and then only the steps whose
 name contains one of the words (separated by commas).
 """
 
+import csv
 import shutil
 import sys
 from pathlib import Path
@@ -27,7 +28,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from tools.check import two_fluid_numerics_base as frame
-from tools.check.gas_assist import kept, section
+from tools.check.gas_assist import section
 
 CASES = "examples/cases/flow/"
 # layers: half height, half height of the core (m), pressure gradient (Pa/m),
@@ -100,6 +101,15 @@ def boundary(folder):
     return y, (a * np.gradient(x)[:, None]).sum(axis=0), a, x
 
 
+def kept(folder):
+    """Core melt in the slit plus what has left it, over the core melt."""
+    with open(Path(folder) / "vof.csv") as f:
+        rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
+    first = float(rows[0]["volume"]) + float(rows[0]["volume_out"])
+    whole = [float(r["volume"]) + float(r["volume_out"]) - first for r in rows]
+    return max(abs(v) for v in whole) / float(rows[-1]["volume"])
+
+
 def pushed(work):
     def judge(status, out, err):
         import numpy as np
@@ -115,7 +125,7 @@ def pushed(work):
         worst = max(kept(work / n) for n in RATIOS)
         ok = off < LINE and tips["thin"] > tips["same"] > tips["thick"] and worst < VOLUME
         return ok, (
-            f"same viscosity: boundary within {100 * off:.1f} % of its way; tip at "
+            f"same viscosity: boundary within {100 * off:.2f} % of its way; tip at "
             + ", ".join(f"{tips[n]:.2f} mm (core {RATIOS[n]:g} times as thick)" for n in RATIOS)
             + f"; volume to {worst:.0e}"
         )
