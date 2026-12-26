@@ -7,6 +7,8 @@
     python3 -m tools.plot.sph cylinders OUT.png RUN  velocity against the exact profile
     python3 -m tools.plot.sph block OUT.png RUN      the 3D water column on a block
     python3 -m tools.plot.sph gear OUT.png RUN       a gear in an oil bath, and its torque
+    python3 -m tools.plot.sph rig OUT.png RUN        the gear in the measured rig: the oil, the teeth close up, the torque
+    python3 -m tools.plot.sph sizes OUT.png FOLDER   the torques of the runs of tools/check/sph_gear.py against the fit
     python3 -m tools.plot.sph disc OUT.png RUN [RE]  a disc in a housing: swirl, flow along the walls, torque
                                                      (RE = omega a2/nu draws the measured torque)
     python3 -m tools.plot.sph torques OUT.png DIR    the disc torques of tools/check/sph_disc.py (DIR: target/sph-disc)
@@ -14,11 +16,12 @@
     python3 -m tools.plot.sph sloshing OUT.png RUN   the first sloshing mode against the exact one
 
 RUN is the output folder of `sph.run`; of `foehn flow` for `pool` and
-`sloshing`.
+`sloshing`. FOLDER holds the runs of the check (target/sph-gear).
 """
 import csv
 import json
 import os
+import re
 import sys
 
 import h5py
@@ -392,9 +395,88 @@ def sloshing(out, run):
     fig.savefig(out, dpi=DPI)
 
 
+def speed_of(run):
+    """The speed of the gear (rpm) from the name of the case, 1000 without one."""
+    with open(os.path.join(run, "result.json"), encoding="utf-8") as f:
+        name = json.load(f)["case"]
+    found = re.search(r"(\d+)rpm", name)
+    return int(found.group(1)) if found else 1000
+
+
+def rig(out, run):
+    """The gear in the rig of Changenet & Velex: the oil at the end of the
+    run, the teeth in the oil close up, and the torque against the fit."""
+    from tools.check.sph_gear import fit
+
+    rpm = speed_of(run)
+    tip = rpm * np.pi / 30 * 0.0825
+    fig = plt.figure(figsize=(12.5, 9.4), layout="constrained")
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 0.5], width_ratios=[1, 1])
+    time, path = frames(run)[-1]
+    x, liquid, v, volume = read(path, "velocity", "volume")
+    size = np.cbrt(volume)
+    cut = np.abs(x[:, 2]) < 0.5 * size
+    axes = []
+    for k, (lo, hi, name) in enumerate((
+        ((-0.204, -0.144), (0.204, 0.144), f"the housing, t = {time:.2f} s"),
+        ((-0.048, -0.1), (0.048, -0.0322), "the teeth in the oil"),
+    )):
+        a = fig.add_subplot(grid[0, k])
+        points = 72 * 5.6 / (hi[0] - lo[0])  # of the paper per metre
+        here = cut & np.all((x[:, :2] > np.array(lo) - 0.004) & (x[:, :2] < np.array(hi) + 0.004), axis=1)
+        wall = here & ~liquid
+        a.scatter(x[wall, 0], x[wall, 1], s=(size[wall] * points) ** 2, lw=0, c="0.6")
+        oil = here & liquid
+        m = a.scatter(x[oil, 0], x[oil, 1], c=np.linalg.norm(v[oil], axis=1), s=(size[oil] * points) ** 2, lw=0,
+                      cmap=RAINBOW, vmin=0, vmax=round(tip))
+        a.set(aspect="equal", xlim=(lo[0], hi[0]), ylim=(lo[1], hi[1]), title=name)
+        a.axis("off")
+        axes.append(a)
+    fig.colorbar(m, ax=axes, label="speed of the oil (m/s)", orientation="horizontal", fraction=0.04)
+    a = fig.add_subplot(grid[1, :])
+    d = table(run)
+    a.plot(d["time"], -d["gear_tz"], color="#1f6fd0", lw=1, label=f"particles, {rpm} rpm")
+    a.axhline(fit(rpm), color="k", lw=1, label="fit of measured torques, Changenet & Velex 2008")
+    a.set(xlabel="time (s)", ylabel="torque on the gear (N m)", ylim=(0, 2.5 * fit(rpm)), xlim=(0, None))
+    a.grid(alpha=0.3)
+    a.legend()
+    fig.savefig(out, dpi=90)
+
+
+def sizes(out, folder):
+    """The torque of every finished run of the check over the time, one panel
+    for each speed, with the fit of the measured torques and its band."""
+    from tools.check.sph_gear import BAND, fit
+
+    runs = {}
+    for name in sorted(os.listdir(folder)):
+        found = re.fullmatch(r"[a-z-]+-([0-9.]+)mm-(\d+)rpm", name)
+        if found and os.path.exists(os.path.join(folder, name, "sph.csv")):
+            runs.setdefault(int(found.group(2)), []).append((float(found.group(1)), os.path.join(folder, name)))
+    if not runs:
+        raise SystemExit(f"{folder} holds no run of tools/check/sph_gear.py")
+    fig, axes = plt.subplots(1, len(runs), figsize=(6.2 * len(runs), 4.6), layout="constrained", squeeze=False)
+    colours = {2.0: "#e0a020", 1.0: "#1f6fd0", 0.5: "#c02040"}
+    for a, (rpm, of) in zip(axes[0], sorted(runs.items())):
+        f = fit(rpm)
+        a.axhspan((1 - BAND) * f, (1 + BAND) * f, color="0.85", label=f"fit of measured torques, within {100 * BAND:.0f} %")
+        a.axhline(f, color="k", lw=1)
+        for size, run in sorted(of, reverse=True):
+            d = table(run)
+            # the mean over a turn, so that the teeth do not show
+            n = max(int(round(60 / rpm / np.median(np.diff(d["time"])))), 1)
+            mean = np.convolve(-d["gear_tz"], np.ones(n) / n, mode="valid")
+            a.plot(d["time"][n - 1:], mean, lw=1.3, color=colours.get(size), label=f"particles of {size:g} mm at the teeth")
+        a.set(xlabel="time (s)", ylabel="torque on the gear, mean over a turn (N m)", title=f"{rpm} rpm", ylim=(0, 2 * f), xlim=(0, None))
+        a.grid(alpha=0.3)
+        a.legend()
+    fig.savefig(out, dpi=DPI)
+
+
 if __name__ == "__main__":
     pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
-                "gear": gear, "disc": disc, "torques": torques, "pool": pool, "sloshing": sloshing}
+                "gear": gear, "rig": rig, "sizes": sizes, "disc": disc, "torques": torques, "pool": pool,
+                "sloshing": sloshing}
     if len(sys.argv) not in (4, 5 if sys.argv[1:2] == ["disc"] else 4) or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
     pictures[sys.argv[1]](*sys.argv[2:])
