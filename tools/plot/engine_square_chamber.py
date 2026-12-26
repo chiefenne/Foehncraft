@@ -207,7 +207,7 @@ def fields(out, run):
         ax.set_xlim(0, 104)
         ax.set_ylim(0, 100)
         ax.set_aspect("equal")
-        ax.set_title(f"{angle:.0f}°: {'intake' if sign > 0 and angle < 179 else 'piston at the bottom' if sign > 0 else 'compression'}, "
+        ax.set_title(f"{angle:.0f}°: {'intake' if sign > 0 and angle < 179 else 'bottom' if sign > 0 else 'compression'}, "
                      f"piston at {length * 1e3:.0f} mm", fontsize=10)
         ax.tick_params(labelsize=8)
     axes[0, 0].legend(fontsize=9, loc="upper right")
