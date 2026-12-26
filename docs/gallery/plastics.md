@@ -1210,7 +1210,7 @@ One command checks all of it and draws the picture:
 <a id="two-melts"></a>
 ## 602. A core melt inside a skin melt
 
-<img src="../figures/gallery/two_melts.png" alt="@ALT@" width="800" height="@H@">
+<img src="../figures/gallery/two_melts.png" alt="Three cuts along a slit full of blue skin melt into which yellow core melt is pushed from the left: a narrow finger for a thin core, a parabola on the dashed exact line for two like melts, a blunt plug for a thick core; beside them the speed over the distance to the middle, the points on the exact curve with a bend where the melts meet" width="800" height="434">
 
 **Good outside, cheap inside.** In co-injection a second melt follows the
 first through the same gate. The first one lies down on the cold walls, the
@@ -1229,7 +1229,16 @@ between them moves with the known flow of one melt. The limits were set
 before the first run: 2 % of the largest speed on the finest mesh, and 3 % of
 the way of the core.
 
-@TABLE@
+| | Computed against exact |
+|---|---|
+| Two power-law melts in layers, speed | 1.5, 0.7 and 0.4 % of the largest speed off on 20, 40 and 80 cells |
+| Boundary between two like melts after a way of 9 mm | 0.004 mm off |
+
+| Core against skin | Tip of the core after 0.09 s |
+|---|---|
+| ten times thinner | 9.8 mm |
+| alike | 9.0 mm |
+| ten times thicker | 7.8 mm |
 
 **What it does not do.** Three fluids in one run: the air in the empty mould
 is not there together with two melts, so the slit is full of skin melt at the
@@ -1269,8 +1278,8 @@ solution, for a constant viscosity (Stefan 1874) and for a power law (Scott
 
 | Melt | Force at 1 mm, exact | Computed | Largest error, second half of the stroke |
 |---|---|---|---|
-| constant viscosity, 1000 Pa s | 48.3 kN | @F1@ kN | @E1@ % |
-| thins, 5000 Pa sⁿ, n = 0.5 | @X2@ kN | @F2@ kN | @E2@ % |
+| constant viscosity, 1000 Pa s | 48.3 kN | 46.5 kN | 5.2 % |
+| thins, 5000 Pa sⁿ, n = 0.5 | 24.4 kN | 23.9 kN | 5.5 % |
 
 The melt keeps its volume to 11 digits. The limit of 6 % was set after trial
 runs with the first melt and before any run with the second. The computed
