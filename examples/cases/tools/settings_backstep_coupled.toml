@@ -1,0 +1,23 @@
+# Settings search (D566) of a steady turbulent case with the coupled
+# algorithm: the backward-facing step of Driver & Seegmiller with k-ε-ζ-f₀
+# on 8 200 cells.
+#
+#   foehn study settings examples/cases/tools/settings_backstep_coupled.toml
+#
+# No `parameters`: the usual settings of a steady coupled case are searched
+# (the stopping tolerance, the pseudo-time step and its share for the
+# turbulence equations, the tolerances of the coupled system and of its
+# pressure solve, the reuse of the multigrid hierarchies, the rebuild
+# interval). The reference run stops at a residual of 1e-8. `transfer`
+# runs the reference, the case as it is and the recommended settings again
+# on the mesh refined once (32 800 cells), which needs more iterations.
+
+[search]
+case = "examples/cases/flow/backstep_zeta_f0_coupled.toml"
+evaluations = 40
+objectives = ["wall-time", "iterations", "deviation"]
+repeats = 3
+threads = 1
+reference = ["solver.tolerance=1e-8", "solver.max_iterations=600"]
+transfer = ["verification.levels=[1]", "solver.max_iterations=600"]
+out = "output/settings-backstep-coupled"

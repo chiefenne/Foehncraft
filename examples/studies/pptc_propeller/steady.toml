@@ -1,0 +1,86 @@
+# The Potsdam propeller VP1304 (PPTC) without cavitation (step 36, CV5).
+#
+#   python3 examples/meshes/pptc_propeller.py BLADE.stp examples/studies/pptc_propeller/pptc_propeller.su2
+#   foehn flow examples/studies/pptc_propeller/steady.toml --out pptc/steady
+#
+# Five blades, D = 250 mm, 25 turns per second in water at 6.367 m/s
+# (J = 1.019), one blade passage of 72 degrees in the frame of the blade
+# (`[[mrf]]`), k-omega SST. The pressure behind the propeller, 2 bar, keeps
+# the vapour away. The cavitating case starts from the restart file of this
+# run. BLADE.stp is the CAD file of SVA Potsdam (see the mesh script).
+case_format = "0.7"
+
+[mesh]
+file = "pptc_propeller.su2"
+scale = 0.001
+polyhedral = false
+renumber = "rcm"
+
+[fluid]
+density = 997.44
+viscosity = 9.3131e-4
+operating_pressure = 101325.0
+
+[constants]
+spin = 157.0          # rad/s, about -x: 25 turns per second
+speed = 6.367         # J = 1.019
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [6.367, 0.0, 0.0]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[[mrf]]
+axis = [1.0, 0.0, 0.0]
+omega = -157.0
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = ["speed", 0.0, 0.0]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 200000.0
+
+[boundary.tunnel]
+type = "symmetry"
+
+[boundary.hub]
+type = "wall"
+velocity = [0.0, "spin * z", "-spin * y"]
+
+[boundary.blade]
+type = "wall"
+velocity = [0.0, "spin * z", "-spin * y"]
+
+[boundary.side_a]
+type = "periodic"
+partner = "side_b"
+rotation_angle = 72.0
+rotation_axis = [1.0, 0.0, 0.0]
+
+[boundary.side_b]
+type = "periodic"
+
+[solver]
+algorithm = "simple"
+max_iterations = 1500
+tolerance = 1e-5
+
+[solver.momentum]
+relaxation = 0.6
+
+[solver.pressure]
+relaxation = 0.2
+
+[output]
+vtkhdf = true
+
+[verification]
+require_convergence = false

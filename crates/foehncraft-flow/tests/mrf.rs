@@ -86,7 +86,7 @@ fn the_relative_flux_closes_next_to_a_surface_of_revolution() {
     };
     let cells = frame::assign_cells(std::slice::from_ref(&on_axis), &mesh).unwrap();
     assert_eq!(cells.iter().filter(|c| c.is_some()).count(), 24 * 3);
-    let f = frame::frame_fluxes(std::slice::from_ref(&on_axis), &cells, &d, 1.2).unwrap();
+    let f = frame::frame_fluxes(std::slice::from_ref(&on_axis), &cells, &d, &mesh, 1.2).unwrap();
     assert!(f.worst_imbalance < 1e-12, "{}", f.worst_imbalance);
     assert_eq!(f.unbalanced_cells, 0);
     // the faces between rotor cells turn the fluid through them: some
@@ -98,8 +98,62 @@ fn the_relative_flux_closes_next_to_a_surface_of_revolution() {
         origin: [0.02, 0.0, 0.0],
         ..on_axis
     };
-    let f = frame::frame_fluxes(&[off], &cells, &d, 1.2).unwrap();
+    let f = frame::frame_fluxes(&[off], &cells, &d, &mesh, 1.2).unwrap();
     assert!(f.worst_imbalance > 1e-3 && f.unbalanced_cells > 0, "{f:?}");
+}
+
+/// The frame flux closes in cells with warped faces too: a box whose layers
+/// are twisted about the axis, more and more with the distance from it.
+#[test]
+fn the_relative_flux_closes_in_twisted_cells() {
+    let spec = foehncraft_mesh::generate::BoxSpec {
+        cells: [6, 6, 6],
+        lower: [-1.0; 3],
+        upper: [1.0; 3],
+        ..Default::default()
+    };
+    let mut mesh = spec.generate().unwrap();
+    for x in &mut mesh.points {
+        let turn: f64 = 0.8 * x[2] * (x[0] * x[0] + x[1] * x[1]);
+        let (s, c) = turn.sin_cos();
+        *x = [c * x[0] - s * x[1], s * x[0] + c * x[1], x[2]];
+    }
+    let geo = Geometry::compute(&mesh);
+    let d = discretisation(&mesh, &geo);
+    let all = MrfSection {
+        omega: Some(10.0),
+        axis: [0.0, 0.0, 1.0],
+        ..Default::default()
+    };
+    let cells = frame::assign_cells(std::slice::from_ref(&all), &mesh).unwrap();
+    let f = frame::frame_fluxes(std::slice::from_ref(&all), &cells, &d, &mesh, 1.2).unwrap();
+    // the cells inside: those at the boundary keep the centroid rule there
+    let mut sum = vec![0.0; mesh.n_cells];
+    let mut centroid_rule = vec![0.0; mesh.n_cells];
+    let mut inside = vec![true; mesh.n_cells];
+    for (i, m) in f.flux.iter().enumerate() {
+        let (x, s) = (geo.face_centroid[i], geo.face_area[i]);
+        let plain = 1.2 * 10.0 * (x[0] * s[1] - x[1] * s[0]);
+        let p = d.owner[i] as usize;
+        sum[p] += m;
+        centroid_rule[p] += plain;
+        if i < d.n_interior {
+            let n = d.neighbour[i] as usize;
+            sum[n] -= m;
+            centroid_rule[n] -= plain;
+        } else {
+            inside[p] = false;
+        }
+    }
+    let worst = |v: &[f64]| {
+        v.iter()
+            .zip(&inside)
+            .filter(|(_, i)| **i)
+            .map(|(x, _)| x.abs())
+            .fold(0.0, f64::max)
+    };
+    assert!(worst(&sum) < 1e-14, "{}", worst(&sum));
+    assert!(worst(&centroid_rule) > 1e-6, "{}", worst(&centroid_rule));
 }
 
 #[test]

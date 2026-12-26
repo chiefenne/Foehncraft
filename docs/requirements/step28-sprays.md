@@ -645,7 +645,33 @@ PR #292). What the code does:
   against droplets followed one by one (a unit test) the number is within
   40 %, the liquid within 2 %, for 1, 5 and 50 flow steps per ms. Checks:
   `tools/check/fog_coagulation.py`.
-- Not yet: other liquids, boiling, the
+- Other vapours and chemistry (part C11, D551, `[fog] vapour`,
+  `[fog.liquid_properties]`, flow-keys "Other vapours, and fog in a
+  reacting gas"): the kernel takes the vapour pressure and the surface
+  tension of the fog from water, from the liquid library of the sprays or
+  from an Antoine equation; methanol and ammonia joined the library. A fog
+  in an expansion is far below the melting point, so the fits continue
+  there as supercooled liquid. The condensed species come from the same
+  fits (`tools/data/condensed_species.py`), so the heat a fog gives off is
+  the latent heat of the library within 2.2 %. With `[chemistry]` the fog's
+  sources and heat are held apart and added to those of the reactions at
+  every evaluation, so either can refresh its own without losing the
+  other's. The rates against measurements of n-heptane, the exhaust of a
+  hydrogen burner against the exact mixing line, the nozzle against the
+  same measurement: `tools/check/fog_vapours.py`. Findings: classical
+  theory alone is five to eight decades too low for n-heptane at 150 to
+  165 K, the self-consistent form within a factor of 4; a supersonic
+  outlet limits the time step (pitfalls, "Fog in supersonic nozzles").
+- Cooling towers against photographs (part C12, D570): the visible plumes
+  of Lünen and Gardanne (EPRI CS-1683) in the measured soundings, with
+  `energy.pressure_work = "hydrostatic"` and the droplets that leave the
+  tower: `tools/check/fog_towers.py`. Findings: the default cap of ν_t/ν
+  (10⁵) stops the mixing of a plume in the wind; the liquid at the exit
+  decides the length of the visible plume; in air near saturation the length
+  is not predictable to better than hundreds of metres. Open: the turbulent jet of
+  dibutyl phthalate of Lesniewski and Friedlander (1998), whose measured
+  points are not at hand as numbers.
+- Not yet: mixtures of condensing vapours, ice, boiling, the
   GPU entry of the evaporation kernel, several processes, a parcel
   momentum sink of the gas for the handed-over liquid.
 
