@@ -355,6 +355,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   exhaust valve on a flow bench passes 3 to 7 % more than measured by
   Winroth, Ford & Alfredsson (2018) at lifts of 2 to 6 mm, and opens
   while its cylinder empties ([gallery 552](gallery/energy.md#exhaust-valve)).
+  Behind a sharp edge the jet out of a slot meets its exact solution
+  (Chaplygin 1902) within 0.4 %, that out of a round orifice the
+  measurements of Callaghan & Bowden (1949) within 0.9 %, their flow
+  meter being accurate to 2 % ([gallery 601](gallery/energy.md#sharp-edged-orifice)).
   `type = "far-field"` (stage AS10a) closes a box in the open air: each
   face solves the meeting of the cell's gas with the stream far away, so
   the gas enters or leaves by itself below and above the speed of sound,
