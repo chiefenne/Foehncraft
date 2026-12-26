@@ -1,0 +1,85 @@
+# Slit flow of a power-law fluid: the exact check of the viscosity laws (step
+# 41, stage P1, D550).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/power_law_slit.toml
+#
+# A fluid that thins with shear, η = K γ̇ⁿ⁻¹ with n = 0.5, flows between two
+# walls. The exact profile is blunter than the parabola of a Newtonian fluid,
+#
+#   u = U_m (2n + 1)/(n + 1) (1 − |2 y/H − 1|^((n+1)/n)),
+#
+# with the pressure gradient G = K ((2n + 1)/n U_m)ⁿ / (H/2)ⁿ⁺¹ (Bird,
+# Armstrong & Hassager, Dynamics of Polymeric Liquids, vol. 1, 1987). The
+# viscosity is evaluated in every outer iteration from the velocity
+# gradients; on the centre line nothing shears and the law has no viscosity
+# at rest, so `max` caps it there; the viscosity there swings with the
+# smallest change of the velocity, and `relaxation` calms it on the randomly
+# moved mesh points of this check. The inlet carries the exact profile, and
+# the errors of the velocity and the pressure against the exact fields must
+# fall with the mesh at second order.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 1.0, 0.1]
+cells = [32, 16, 1]
+perturb = 0.15
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+material = "thinning"
+pressure_values = "gauge"
+
+[materials.thinning]
+density = 1.0
+
+[materials.thinning.rheology]
+model = "power_law"
+consistency = 0.1      # K (Pa sⁿ)
+index = 0.5            # n
+max = 10.0             # Pa s, where nothing shears
+relaxation = 0.5       # of the viscosity between outer iterations
+
+[boundary.xmin]
+type = "velocity-inlet"
+profile = "analytic"
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-9
+max_iterations = 5000
+
+# a slow, thick flow: close to 1 the steady march is shorter
+[solver.momentum]
+relaxation = 0.97
+
+[analytic]
+type = "power-law-slit"
+mean_velocity = 1.0
+consistency = 0.1
+index = 0.5
+x_outlet = 2.0
+
+[verification]
+levels = [0, 1, 2]
+expected_order = [1.8, 2.2]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = false

@@ -36,6 +36,7 @@ mod radiation_device;
 mod radiation_local_wsgg;
 mod radiation_single_fluid;
 mod real_gas_mixture;
+mod rheology;
 mod run_ranks;
 mod schedule;
 mod session;

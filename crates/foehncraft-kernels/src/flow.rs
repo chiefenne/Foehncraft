@@ -208,6 +208,11 @@ pub struct MomentumInputs<'a, T> {
     /// the full stress of a variable density (stage 7c, Stokes'
     /// hypothesis), 0 for the full part.
     pub trace_free: T,
+    /// 1 with the transposed part also on outflow faces, from the gradient
+    /// of the cell (a fluid whose viscosity follows the flow, step 41, P1:
+    /// with ∂u/∂n = 0 there the traction is μ ∇u_n, and a developed flow
+    /// leaves the domain without a kink), 0 without it.
+    pub outflow_stress: T,
 }
 
 /// Momentum flux out of the owner through face `f` for the three velocity
@@ -392,8 +397,14 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
             };
             let up = inp.uc.at(p);
             if kind == MOM_OUTFLOW {
+                let s = g.area.at(f);
+                let div = inp.trace_free * (gp[0][0] + gp[1][1] + gp[2][2]);
                 while i < 3 {
                     b[i] = lud * mp * psi_p[i] * dot(gp[i], rp) + mm * ub[i];
+                    if inp.outflow_stress > T::ZERO {
+                        b[i] -=
+                            mu * (gp[0][i] * s[0] + gp[1][i] * s[1] + gp[2][i] * s[2] - div * s[i]);
+                    }
                     if inp.central > T::ZERO {
                         b[i] += inp.central * mp * (ub[i] - up[i]);
                     }

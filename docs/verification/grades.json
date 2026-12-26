@@ -1005,6 +1005,22 @@
    "range": {}
   },
   {
+   "id": "flow.rheology",
+   "title": "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop",
+    "the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case",
+    "laminar single-phase flows without regions, one rank, steady or implicit transient runs",
+    "evaluated on the host in every outer iteration; not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",

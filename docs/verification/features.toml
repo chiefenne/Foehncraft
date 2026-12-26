@@ -1270,6 +1270,29 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.rheology"
+area = "Flow"
+title = "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)"
+switch = "[materials.<name>.rheology]"
+decisions = ["D550"]
+model = true
+evidence = [
+  { kind = "exact", case = "power_law_slit", test = "crates/foehncraft-flow/tests/rheology.rs::a_thinning_fluid_takes_its_exact_slit_profile", what = "a power-law fluid with the index 0.5 between two plates against its exact profile on meshes with randomly moved points: L2 error of the velocity 3.63e-3, 9.53e-4, 2.55e-4 on 512 to 8192 cells, observed orders 1.93 and 1.90", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thickening_fluid_takes_its_exact_slit_profile", what = "the index 1.5: observed orders 1.85 and 1.95" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/rheology.rs::the_index_one_is_newtonian", what = "a power law with the index 1 gives the flow of the same constant viscosity" },
+  { kind = "exact", case = "power_law_slit_heating", test = "crates/foehncraft-flow/tests/rheology.rs::friction_heats_a_thinning_fluid_as_the_exact_profile", what = "the friction heat of the thinning fluid between two cold walls against the exact temperature: L2 error 6.50e-3, 1.46e-3, 3.60e-4 K at a rise of 0.283 K, observed orders 2.15 and 2.02", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "consistency", case = "melt_slit_die", what = "a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thick_fluid_runs_in_time", what = "a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/rheology.rs::a_law_refuses_what_it_does_not_have", what = "the settings that do not work with a law yet end in RHE001 or RHE002" },
+]
+gaps = [
+  "no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop",
+  "the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case",
+  "laminar single-phase flows without regions, one rank, steady or implicit transient runs",
+  "evaluated on the host in every outer iteration; not run on a GPU yet",
+]
+
+[[feature]]
 id = "energy.volume_sources"
 area = "Energy"
 title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"

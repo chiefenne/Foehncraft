@@ -253,6 +253,8 @@ pub fn momentum<T: Real>(
         // laminar flow of constant density: the transposed stress is zero
         transposed: T::ZERO,
         trace_free: T::ZERO,
+        // no viscosity law in the differentiated flow
+        outflow_stress: T::ZERO,
     };
     // SAFETY: the problem has the one face 0; the face arrays have one
     // entry, the cell arrays two (owner 0, neighbour 1), the boundary

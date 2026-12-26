@@ -5046,6 +5046,7 @@ pub fn attach_with(
     let ranks = fl.dev.comm().is_some();
     fl.les = crate::les::Les::new(case, &fl.disc, mesh, ranks)?;
     crate::les_interface::attach(fl, case, mesh, geo)?;
+    crate::rheology::attach(fl, case)?;
     if case.turbulence.is_laminar() {
         return Ok(());
     }

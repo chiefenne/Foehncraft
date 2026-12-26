@@ -1539,6 +1539,7 @@ impl FlowCase {
         }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         c.solver.melting = !crate::melting::regions(&c).is_empty();
+        c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy
@@ -1759,6 +1760,7 @@ impl FlowCase {
         crate::porous::validate(self)?;
         crate::moisture::validate(self)?;
         crate::melting::validate(self)?;
+        crate::rheology::validate(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
@@ -3273,7 +3275,8 @@ pub fn physics(case: &FlowCase) -> Result<Physics> {
     let p = case.properties()?;
     Ok(Physics::constant(
         p.density(),
-        p.reference_viscosity(),
+        // a viscosity law (step 41, P1): its value at the shear rate 1/s
+        crate::rheology::reference_viscosity(case)?.unwrap_or(p.reference_viscosity()),
         // a momentum correction (D104) takes the body force the per-cell way
         case.uniform_body_force()
             .filter(|_| !case.corrections.momentum())
@@ -6568,6 +6571,13 @@ pub(crate) fn write_fields(
             fields.push(CellField { name, values });
         }
     }
+    // the viscosity and the shear rate of a viscosity law (step 41, P1)
+    let law = fl.phys.rheology.clone();
+    if let Some(l) = &law {
+        for (name, values) in l.output() {
+            fields.push(CellField { name, values });
+        }
+    }
     let err: Vec<f64>;
     if let Some(a) = analytic {
         err = (0..mesh.n_cells)
@@ -6631,7 +6641,12 @@ pub(crate) fn write_fields(
         .collect();
     let name = case_name(case);
     let units = format!(
-        "{FIELD_UNITS}{}{}{}{}{}",
+        "{FIELD_UNITS}{}{}{}{}{}{}",
+        if law.is_some() {
+            "; viscosity Pa s; shear_rate 1/s"
+        } else {
+            ""
+        },
         if hydro.is_some() {
             "; static_pressure Pa"
         } else {
