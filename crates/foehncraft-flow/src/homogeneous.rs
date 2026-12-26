@@ -290,6 +290,14 @@ impl Spectra {
         self.weight += h;
     }
 
+    /// E_uu + E_vv + E_ww of the wavenumbers m = 1..=n/2.
+    pub fn total(&self) -> Vec<f64> {
+        let w = self.weight.max(1e-300);
+        (1..self.n / 2 + 1)
+            .map(|m| self.energy.iter().map(|e| e[m]).sum::<f64>() / w)
+            .collect()
+    }
+
     /// The tables without their preambles: (header, rows) of the spectra
     /// and of the correlations.
     pub fn tables(&self) -> ((String, Vec<String>), (String, Vec<String>)) {
