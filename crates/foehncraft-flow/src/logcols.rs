@@ -17,6 +17,7 @@
 //! | `rotor.<zone>.torque`, `.power` | torque of the fluid on a rotor (N m), its shaft power (W, D184) |
 //! | `monitor.<name>` | a `[[monitor]]` value; the magnitude of a force (D425) |
 //! | `machine.<name>.flow`, `.pressure_rise`, `.head`, `.efficiency` | an `[[output.machines]]` entry (D184) |
+//! | `exchanger.<name>.duty`, `.effectiveness`, `.ntu`, `.ua` | an `[[output.exchangers]]` entry (D194) |
 //! | `time.simulated`, `.dt`, `.courant`, `.outer`, `.error` | transient runs |
 //! | `time.elapsed`, `time.per_iteration` | wall-clock seconds |
 //!
@@ -169,6 +170,9 @@ pub enum Spec {
     Rotor(String, RotorQ),
     /// `machine.<name>.<quantity>` (D184).
     Machine(String, MachineQ),
+    /// `exchanger.<name>.<q>`: a heat exchanger of `[[output.exchangers]]`
+    /// (D194).
+    Exchanger(String, ExchangerQ),
     /// `time.simulated`.
     Simulated,
     /// `time.dt`.
@@ -195,6 +199,28 @@ pub enum RotorQ {
     /// `angle`: the angle the rotor has turned since the start, |Ω| t
     /// (degrees; transient runs, the sliding mesh).
     Angle,
+}
+
+/// A quantity of an exchanger of `[[output.exchangers]]` (D194).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExchangerQ {
+    /// `duty`: Q (W).
+    Duty,
+    /// `effectiveness`: ε (-).
+    Effectiveness,
+    /// `ntu`: NTU (-).
+    Ntu,
+    /// `ua`: UA (W/K).
+    Ua,
+}
+
+impl ExchangerQ {
+    const ALL: [(&'static str, Self, &'static str, &'static str); 4] = [
+        ("duty", Self::Duty, "Q", "W"),
+        ("effectiveness", Self::Effectiveness, "eps", "-"),
+        ("ntu", Self::Ntu, "NTU", "-"),
+        ("ua", Self::Ua, "UA", "W/K"),
+    ];
 }
 
 /// A quantity of a machine of `[[output.machines]]` (D184).
@@ -330,6 +356,17 @@ impl Spec {
                     ));
                 }
             },
+            ("exchanger", n) if n >= 3 => {
+                match ExchangerQ::ALL.iter().find(|q| q.0 == parts[n - 1]) {
+                    Some(q) => Self::Exchanger(target(), q.1),
+                    None => {
+                        return Err(bad(
+                            name,
+                            "an exchanger column is `duty`, `effectiveness`, `ntu` or `ua`",
+                        ));
+                    }
+                }
+            }
             ("time", 2) => match parts[1] {
                 "simulated" => Self::Simulated,
                 "dt" => Self::Dt,
@@ -405,6 +442,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 case.output.machines.iter().any(|x| &x.name == m),
                 CASE_BAD_VALUE,
                 "[log] columns: `{n}`: no `{m}` in [[output.machines]]"
+            ),
+            Spec::Exchanger(m, _) => crate::need!(
+                case.output.exchangers.iter().any(|x| &x.label() == m),
+                CASE_BAD_VALUE,
+                "[log] columns: `{n}`: no `{m}` in [[output.exchangers]]"
             ),
             s if s.transient_only() => crate::need!(
                 transient,
@@ -487,6 +529,8 @@ pub struct RowCtx<'a> {
     /// Torques, powers and machine values (needed when
     /// [`Columns::needs_rotors`]).
     pub rotors: Option<&'a crate::rotor::Values>,
+    /// The heat exchangers (needed when [`Columns::needs_exchangers`]).
+    pub exchangers: &'a [crate::exchanger::Exchanger],
     /// The saturation-level change and net mass of the phase-change
     /// interfaces (D401).
     pub phase_change: Option<[f64; 2]>,
@@ -632,6 +676,10 @@ impl Columns {
                 specs.push(Spec::Machine(m.name.clone(), MachineQ::Head));
                 specs.push(Spec::Machine(m.name.clone(), MachineQ::Efficiency));
             }
+            for x in &case.output.exchangers {
+                specs.push(Spec::Exchanger(x.label(), ExchangerQ::Duty));
+                specs.push(Spec::Exchanger(x.label(), ExchangerQ::Effectiveness));
+            }
         }
         if case.log.columns.is_none() && crate::phase::any(case) {
             let at = specs
@@ -714,6 +762,11 @@ impl Columns {
     /// Whether a row needs the fields (and so a download from the device).
     pub fn needs_state(&self) -> bool {
         self.specs.iter().any(Spec::needs_state)
+    }
+
+    /// Whether a row needs the values of the heat exchangers (D194).
+    pub fn needs_exchangers(&self) -> bool {
+        (self.specs.iter()).any(|s| matches!(s, Spec::Exchanger(..)))
     }
 
     /// Whether a row needs the torques and machine values (D184).
@@ -893,6 +946,16 @@ impl Columns {
                         MachineQ::Efficiency => m.efficiency,
                     });
                     out.push(v.map_or_else(dash, num));
+                }
+                Spec::Exchanger(name, q) => {
+                    let v = ctx.exchangers.iter().find(|x| &x.name == name);
+                    let v = v.map(|x| match q {
+                        ExchangerQ::Duty => x.duty,
+                        ExchangerQ::Effectiveness => x.effectiveness,
+                        ExchangerQ::Ntu => x.ntu,
+                        ExchangerQ::Ua => x.ua,
+                    });
+                    out.push(v.filter(|v| v.is_finite()).map_or_else(dash, num));
                 }
                 Spec::Simulated => out.push(Entry {
                     text: sci(ti.time, d + 1),
@@ -1165,6 +1228,18 @@ fn layout(s: &Spec, d: usize, transient: bool) -> Vec<Column> {
                 format!("machine.{n}.{}", q.id()),
                 name,
                 &format!("machine {n}"),
+                unit,
+                ws,
+            )]
+        }
+        Spec::Exchanger(n, q) => {
+            let (id, _, head, unit) = (ExchangerQ::ALL.iter())
+                .find(|x| x.1 == *q)
+                .expect("every quantity is listed");
+            vec![col(
+                format!("exchanger.{n}.{id}"),
+                head,
+                &format!("exchanger {n}"),
                 unit,
                 ws,
             )]
