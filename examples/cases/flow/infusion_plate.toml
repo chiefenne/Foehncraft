@@ -1,5 +1,5 @@
 # Resin infusion of a plate with a cut-out and a gap along one edge
-# (step 41, stage P8, D-NEW)
+# (step 41, stage P8, D600)
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/infusion_plate.toml
 #

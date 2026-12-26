@@ -1336,6 +1336,23 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.resin_infusion"
+area = "Flow"
+title = "Resin infusion: a free surface in dry fibres (step 41, stage P8)"
+switch = "[vof.preform]"
+decisions = ["D600"]
+model = true
+evidence = [
+  { kind = "exact", case = "infusion_strip", what = "@FEAT1@", doc = "docs/gallery/plastics.md#resin-infusion" },
+  { kind = "exact", case = "infusion_radial", what = "@FEAT2@", doc = "docs/gallery/plastics.md#resin-infusion" },
+  { kind = "consistency", case = "infusion_plate", what = "@FEAT3@", doc = "docs/gallery/plastics.md#resin-infusion" },
+]
+gaps = [
+  "no measured part: only exact fronts",
+  "one porosity for the whole mesh, the same permeability in all directions, no capillary pull, no heat or cure in the same run",
+]
+
+[[feature]]
 id = "flow.mould_packing"
 area = "Flow"
 title = "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)"

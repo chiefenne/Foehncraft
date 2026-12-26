@@ -1,5 +1,5 @@
 # Resin that spreads from a gate in a plate of dry fibres: the exact circle
-# (step 41, stage P8, D-NEW)
+# (step 41, stage P8, D600)
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/infusion_radial.toml
 #

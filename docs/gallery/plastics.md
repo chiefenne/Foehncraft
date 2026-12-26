@@ -16,6 +16,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 572 | [A resin that cures in a hot mould: cured skins, then a core hotter than the mould](#cure) | P7 | `[vof.phase.cure]`: rate of Kamal and Sourour, induction time, `heat`, `gel`; scalars `cure`, `cure_induction` |
 | 590 | [A moulded strip against its measured pressures and its measured stress](#measured-moulding) | P3, R2 | `mould_compliance` in `[vof.phase.pvt]` |
 | 599 | [How thick is the skin that the gas leaves?](#gas-assist) | P8 | `[vof] full_stress` |
+| 600 | [Resin that runs ahead along a gap in the fibres](#resin-infusion) | P8 | `[vof.preform]`: `porosity`, `permeability` |
 
 ---
 
@@ -1152,3 +1153,46 @@ $F/gas_assist_tube.toml --out output/tube
 
 One command checks all of it and draws the picture:
 `python3 tools/check/gas_assist.py`.
+
+---
+
+<a id="resin-infusion"></a>
+## 600. Resin that runs ahead along a gap in the fibres
+
+<img src="../figures/gallery/infusion.png" alt="@ALT@" width="800" height="@H@">
+
+**Fibres first, resin second.** Blades, boat hulls and car panels are laid up
+from dry fibres; then resin is pressed or sucked through them. If the fibres
+do not quite reach the edge of the mould, resin races along the gap, comes to
+the vent early and closes in on fibres that are still dry. The plate shows
+it: a gap of 4 mm lets the resin pass twenty times more easily.
+
+**What the solver does.** `[vof.preform]` gives the whole mesh a porosity and
+a permeability. The fibres hold the fluid with the drag of Darcy's law, with
+the viscosity of the resin where there is resin and that of the air
+elsewhere, and the front runs faster than the volume flow by one over the
+porosity, for the resin only finds the room between the fibres.
+
+**Against exact solutions.** Resin that is pressed in at a constant pressure
+slows down as the wetted length grows. The front in a strip and the one
+around a round gate have exact solutions. The limits were set before the
+first run: 3 mm in the strip, 1.9 mm in the plate.
+
+@TABLE@
+
+**What it does not do.** The front is a sharp line: the slow wetting inside a
+bundle of fibres and the bubbles it traps are not computed. The fibres pull
+no resin in by capillarity. The permeability is the same in all directions
+and does not change when the bag is pressed. No heat and no cure in the same
+run yet.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/infusion_strip.toml --out output/strip
+$F/infusion_radial.toml --out output/radial
+$F/infusion_plate.toml --out output/plate
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/infusion.py`.

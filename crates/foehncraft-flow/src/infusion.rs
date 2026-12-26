@@ -1,4 +1,4 @@
-//! Resin infusion (step 41, stage P8, D-NEW): two phases that share a
+//! Resin infusion (step 41, stage P8, D600): two phases that share a
 //! preform of dry fibres, `[vof.preform]`.
 //!
 //! The preform fills the whole mesh. **u** is the superficial (Darcy)
