@@ -44,6 +44,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 403d | [Start a strong jet or any steady compressible flow from rest: the pseudo-time step per cell, the limits, start fields as expressions, and what to do when a run still fails](#all-speed-jet-start) |
 | 403g | [Check that a species mixture of variable density carries a contact cleanly: a moving hydrogen–air contact in the low-Mach form](#low-mach-contact) |
 | 403h | [Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh](#start-from-coarse) |
+| 524 | [Compute an under-expanded jet with its Mach disk: mesh, still air around it, shock sensor](#mach-disk) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 | 528 | [Take a pipe junction from its STL to a turbulent flow with heat](#quickstart-t-junction) |
@@ -2823,6 +2824,68 @@ temperatures, no cell outside them) and the range of the air's velocity
 two gases have different temperatures and ±0.2 % at one temperature; a
 larger spread, or a temperature outside the two, points to a species
 mixture without these terms (section 9.16 of the step 33 page).
+
+<a id="mach-disk"></a>
+## 524. Compute an under-expanded jet with its Mach disk: mesh, still air around it, shock sensor
+
+**When.** Gas leaves a nozzle, a valve, a leak or a rocket at more than
+about twice the pressure outside: it is under-expanded and makes shock
+cells; above about four times a Mach disk closes the first one
+([gallery 524](../gallery/energy.md#mach-disk)).
+
+**How.** A round jet on a wedge mesh, the half plane y ≥ 0 revolved about
+the x axis:
+
+```toml
+[mesh]
+file = "../../meshes/round_jet.su2"   # quadrilaterals, y the radius
+wedge = 2.0                            # degrees; planes zmin and zmax, type "wedge"
+
+[energy]
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+blending_threshold = 0.001             # the default 0.005 lets the gas ahead of a strong disk ripple
+
+[turbulence]
+model = "k-omega-sst"                  # a laminar jet of this size has no steady state
+
+[boundary.ambient_top]                 # and every other boundary of the still air
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 300.0
+k = 1.0                                # the turbulence of the air the jet draws in
+omega = 1e4                            # nu_t = k/omega = 1e-4 m2/s
+
+[solver]
+algorithm = "coupled"                  # with the step per cell of recipe 403d
+```
+
+Mind:
+
+- **Always give the still air its turbulence.** Without `k` and `omega`
+  (or an intensity with `viscosity_ratio`) entering air takes the
+  turbulence of the cell it enters, which feeds itself. The run looks
+  normal and the disk is 10 to 20 % off. Look at `nu_t` in the still air:
+  it should stay near the given k/ω.
+- **Where the disk will be.** x/D = 0.67 √(p₀/pₐ) for a round nozzle at
+  Mach 1. Keep the fine cells to well behind it (`--length`), 40 cells
+  across the exit for a few per cent (the shock takes about six cells and
+  its position improves with them).
+- **Box.** 16 exit diameters long and 8 high here; the pressure in the
+  still air should stay within a few tenths of a per cent of the given one.
+- **Iterations.** The starting jet crosses the box in about 500 outer
+  iterations (CMP013 lists limited cells meanwhile); 2000 to 3000 bring
+  the residuals to 10⁻⁷. Do not read the disk before they have fallen
+  below about 10⁻⁵: it still moves by several per cent.
+
+**Check it.** `python3 -m tools.plot.round_jet --disk output/jet_15`
+prints the place of the disk and the measured one;
+`python3 tools/check/all_speed.py --only disk` builds, runs the case and
+judges it (within 5 %).
+
+---
 
 <a id="start-from-coarse"></a>
 ## 403h. Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh

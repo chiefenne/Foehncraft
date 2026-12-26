@@ -28,6 +28,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 492 | [Bubbles in a pipe without a false swirl](#two-fluid-closed-faces) | MP3 | `[two_fluid]` with `type = "wedge"` |
 | 502 | [Cavitation in injector nozzles, handed over to the spray](#injector-nozzle-handover) | CV4 | `[[output.nozzle]]`, `nozzle.json`, `nozzle.csv`, `nozzle_file`, `nozzle_name`, `rate_shape`, `examples/meshes/injector_nozzle.py`, `examples/studies/injector_nozzles/compare.py`, `tools.plot.nozzle` |
 | 526 | [Layers at rest stay at rest, and a water surface sloshes at the right period](#two-fluid-face-force) | D555 | `[two_fluid] pressure_force = "face"`, `initial = "<expression>"`, `tools.plot.two_fluid layers`, `sloshing` |
+| 558 | [The nuclei decide which water cavitates](#cavitation-nuclei) | CV7 | `[nuclei]`, `[nuclei.hybrid]`, `nuclei.csv`, `nuclei/parcels_*.vtkhdf`, `tools.plot.nuclei` |
 
 ---
 
@@ -853,4 +854,58 @@ target/release/foehn flow examples/cases/flow/two_fluid_oil_water_layers.toml --
 python3 -m tools.plot.two_fluid layers docs/figures/gallery output/two_fluid_layers/settling output/two_fluid_layers/settling_cell
 target/release/foehn flow examples/cases/flow/two_fluid_sloshing_layers.toml --out output/two_fluid_layers/sloshing
 python3 -m tools.plot.two_fluid sloshing docs/figures/gallery output/two_fluid_layers/sloshing
+```
+
+<a id="cavitation-nuclei"></a>
+## 558. The nuclei decide which water cavitates
+
+<img src="../figures/gallery/cavitation_nuclei_inception.png" alt="Top, 200 paths of nuclei through the slot orifice, coloured by the size of the bubble: they come from the left at 2 to 40 micrometres, bend round the sharp edge, and many turn red, above 100 micrometres, inside the first millimetre of the slot. Behind the slot they circle in the chamber. Bottom left, the share that cavitated over the size of the nucleus: zero up to 4 micrometres, 30 % at 10, 41 % at 40. Bottom right, the threshold of Blake from minus 58 kPa at 2 micrometres to plus 1 kPa at 40; the lowest pressure on a path, minus 30 kPa, crosses it at 3.5 micrometres." width="800" height="529">
+
+<img src="../figures/gallery/cavitation_nuclei_hybrid.png" alt="Top, the slot orifice, above the axis the hybrid with small white circles for the bubble parcels, below the axis the vapour model alone. In both a sheet of vapour, dark red, hangs under the wall of the slot from its sharp edge to about 1.7 mm, and a larger cloud sits at the outer wall of the chamber from 3.5 mm on. The circles crowd where the sheet ends. Bottom, the vapour volume over time: the red and the blue curve rise together from 2 ms to 0.124 cubic millimetres at 3 ms." width="800" height="624">
+
+Vapour bubbles grow from nuclei, tiny gas bubbles that float in every water. How low the pressure must fall depends on their size: the surface tension squeezes a small bubble far harder than a large one. `[nuclei]` puts them into the flow as parcels. Each bubble moves on its own path (added mass, pressure gradient, drag) and its radius follows the equation of Keller and Miksis, which knows inertia, gas, surface tension, viscosity and the sound that a collapse sends out.
+
+**Which nuclei cavitate (first image).** Water flows at 1.6 m/s through a sharp-edged slot into a chamber at 12 kPa. The pressure at the edge falls below zero. Water can bear that for a moment, as long as no nucleus gives way. The run carries nuclei of ten sizes:
+
+| Diameter at 1 atm | Threshold of Blake | Released | Cavitated |
+|---|---|---|---|
+| 2 µm | −57.9 kPa | 390 | 0 |
+| 3 µm | −35.6 kPa | 397 | 0 |
+| 4 µm | −24.7 kPa | 376 | 1 (0.3 %) |
+| 5 µm | −18.4 kPa | 399 | 5 (1.3 %) |
+| 6 µm | −14.3 kPa | 373 | 22 (5.9 %) |
+| 8 µm | −9.4 kPa | 384 | 82 (21.4 %) |
+| 10 µm | −6.6 kPa | 407 | 120 (29.5 %) |
+| 15 µm | −3.0 kPa | 361 | 127 (35.2 %) |
+| 20 µm | −1.4 kPa | 399 | 148 (37.1 %) |
+| 40 µm | +0.8 kPa | 374 | 153 (40.9 %) |
+
+The lowest pressure on any of the recorded paths is about −30 kPa, close to the edge of the slot. It lies between the thresholds of the two sizes where cavitation sets in: none of the 397 nuclei of 3 µm gave way, and one of the 376 of 4 µm did. Even of the largest nuclei only two fifths cavitate, because the others pass through the middle of the slot, where the pressure stays higher.
+
+The step in the table is the threshold of Blake: a nucleus grows without limit only below the pressure at which its gas, its vapour and the surface tension have no balance left. Nothing in the run knows that formula. It comes out of the bubble equation and the path of each nucleus.
+
+**From nuclei to vapour (second image).** With `[nuclei.hybrid]` a bubble that has passed its threshold and is larger than a tenth of its cell turns into vapour of the two-fluid model, where it takes room and pushes the water aside. Vapour that shrinks comes back as a parcel. Of the 3 540 nuclei released, 165 changed over, 113 vapour bubbles came back, and none was lost. The vapour is that of the model without parcels, which holds the same number of nuclei as a smooth field:
+
+| At 3 ms | Hybrid, nuclei of 20 µm | Vapour model alone |
+|---|---|---|
+| Vapour in the flow | 0.1234 mm³ | 0.1240 mm³ |
+| Pressure 3 mm before the plate | 51.71 kPa | 51.75 kPa |
+
+How the pieces were tested: the collapse time of an empty cavity (Rayleigh), the ringing frequency and damping of a bubble, Blake's threshold, order four in time, the drift of bubbles to the axis of a vortex (0.5 %), and the growth in a box, where the bubbles of the hybrid grow as fast as those of the vapour model to 0.1 %.
+
+What is open, and said plainly:
+
+- **No measurement is compared.** That needs the nuclei spectrum of the water of an experiment, and few experiments report it.
+- **Small bubbles take no room.** Their volume reaches the water only when they become vapour, and then over ten time steps. Given in one step it made pulses of pressure that ended the run.
+- **The two runs agree because the nuclei are the same.** The gain of the parcels is in what a smooth field cannot show: which sizes give way, when the first bubble comes, and how far bubbles drift from the water.
+- **Without the hybrid the water does not feel the bubbles.** One that is caught in the low pressure of the slot would grow past the width of the slot. At `cavity_diameter`, 0.5 mm here, it leaves the run and is counted: 632 of 3 860.
+- **Bubbles that reach the sheet.** Two fifths of the volume that changed over did not fit: those bubbles came to cells already full of vapour. `result.json` lists it as `clipped_volume`. The number of bubbles is kept.
+- One process on the CPU; no rotating zones, moving meshes or periodic sides yet (NUC002). Bubbles do not merge, split or exchange gas with the water.
+
+```sh
+python3 tools/check/cavitation_nuclei.py --quick     # the tests, one line per step
+target/release/foehn flow examples/cases/flow/cavitation_nuclei_inception.toml --out output/inception
+python3 -m tools.plot.nuclei inception inception.png output/inception
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_nuclei.toml --out output/hybrid
+python3 -m tools.plot.nuclei hybrid hybrid.png output/hybrid
 ```

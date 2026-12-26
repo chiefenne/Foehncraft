@@ -1528,7 +1528,6 @@
    "title": "Hybrid flux of the all-speed form: a central shock flux in the cells of a shock (stage AS3b)",
    "grade": "partial",
    "why": [
-    "a model without reference data",
     "gaps written"
    ],
    "gaps": [
@@ -1541,18 +1540,18 @@
     "6 to 7 % of the jump are left as an overshoot behind the shocks of the Lax tube and of the pressure ratio 30; in the nozzle the pressure leaves the exact curve two cells in front of the shock",
     "the tube with two rarefactions keeps wiggles of the start in its middle, and the shock flux acts weakly on four faces at the inner ends of the rarefactions",
     "the observed order at a shock and the entropy condition (check V2) are not measured",
-    "no check with the coupled algorithm, on a stretched or an unstructured mesh, or of a shear layer that is not aligned with the mesh (where the compression gate could open)",
+    "no exact check with the coupled algorithm or on a stretched or unstructured mesh; in the shear layer of the round jet, which is not aligned with the mesh, the compression gate opens in patches (blending_threshold 0.001)",
     "a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on",
     "one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock",
     "the default pressure switch (blending_threshold 0.005) misses the weak oblique shocks that cross on the axis of a plane jet on a fine mesh (the plume on 171 400 cells, stage AS9b): the gas there loses entropy (148 J/(kg K) below the jet core after 90 outer iterations) and runs away in second order; 0.001 keeps the run; the sensor does not check the entropy",
     "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
     "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
-    "no reference-data case"
+    "one reference-data case (a round free jet); its disk stands 2 to 4 % downstream of the measured one on 40 cells across the exit; at a pressure ratio of 20 that mesh does not settle, the gas ahead of the disk loses entropy on the axis (a coarser one does settle)"
    ],
    "range": {
     "mach": [
      0.0,
-     2.5
+     4.7
     ]
    }
   },
@@ -1662,7 +1661,6 @@
     "gaps written"
    ],
    "gaps": [
-    "no reference data of the jet: the Mach-disk check V10 (measured positions) comes with stage AS9",
     "the turbulent plume of the check case does not converge below about 10⁻⁴ (a mean that is nearly steady); the nearly inviscid (laminar) plume does not become steady at all: its shear layers keep cells limited",
     "the gas film takes about 30 % more outer iterations than with the global step (315 against 247 on the finest mesh)",
     "SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the maintainer kept the narrower default (D452, card of 2026-12-09)",
@@ -2412,8 +2410,25 @@
     "the Spray A liquid length is 24 % (dynamic drag) and 32 % (Corrected Distortion) short of the measured 11.2 mm: the untuned KH-ACT constants give drops of about 1 um; the model shortens the liquid length as in the paper, away from the measurement here",
     "one run per law on a coarse mesh (0.5 mm along the axis, ECN asks for 0.25 mm), no ensemble; the difference between the laws (0.9 mm) lies within the scatter of the Corrected Distortion run (s.d. 1.6 mm)",
     "the correlations of Feng and Michaelides (2001) and of Richter and Nikrityuk (2012) are taken as Nguyen et al. (2022) print them, not yet checked against the originals",
-    "SA4 part 2 not done: the liquid volume does not displace the gas and the sources are not spread over a fixed radius; no collisions",
+    "the runs were made before #527, which corrected the vapour enthalpy of the gas with the Peng-Robinson surface (the gas stayed too hot, which shortens the liquid length); not rerun",
     "`spray_a_distortion_injectors` has no run in the verification manual or in CI"
+   ],
+   "range": {}
+  },
+  {
+   "id": "sprays.dense",
+   "title": "Dense sprays: the liquid volume in the gas equations and the exchange over a sphere (Spray A, SA4 part 2, D316)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "with the exchange in the own cell and a variable gas density Spray A diverges at 0.04 ms (0.5 and 0.25 mm meshes, also with eight passes); the cause beyond the high load of the cell is not studied",
+    "Spray A on two meshes to 0.1 ms only; the liquid length differs by 5 %, no measurement compared (SA6)",
+    "the parcels feel no pressure-gradient force and the diffusive fluxes of the gas take no share of the liquid",
+    "the averaged gas is formed on the CPU threads: with either key a GPU run tracks its parcels on the host",
+    "`spray_a_dense_injectors` has no run in the verification manual or in CI"
    ],
    "range": {}
   },
@@ -2652,6 +2667,27 @@
    "range": {}
   },
   {
+   "id": "compressible.explicit",
+   "title": "Explicit density-based path for detonations and blast waves, with the induction-time detonation of hydrogen-air (relief valve stages RV6 to RV8)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "a demonstration for the container: no measured blast pressure or impulse is compared (owner decision, RV card 9)",
+    "Euler equations only: no friction, heat conduction, turbulence model or gravity; no GPU, no ranks; at most four species",
+    "the transition from a flame to a detonation is not predicted: the wrinkling factor of the burning speed is a set value, and the place and time of the first ignition move with it and with the mesh",
+    "the cellular structure of a detonation is not resolved: the pattern of the highest pressure follows the mesh, and a limit of propagation (narrow gaps, lean mixtures) is not predicted",
+    "ignition delays only for hydrogen in air from 700 K"
+   ],
+   "range": {
+    "mach": [
+     0.0,
+     5.0
+    ]
+   }
+  },
+  {
    "id": "chemistry.flame_speed",
    "title": "Premixed lean hydrogen that burns by its flame speed on the all-speed form, vented by a spring relief plate (relief valve stages RV4, RV5)",
    "grade": "partial",
@@ -2663,7 +2699,7 @@
     "a demonstration, not a validated vented deflagration: no measured overpressure is compared (owner decision, RV card 9); the leading-point factor and the wrinkling are set values",
     "one global step H2 + 1/2 O2 -> H2O; the burnt state is complete combustion, no dissociation (about 2240 K at 20 vol%)",
     "the flame is 2 to 3 cells thick on the mesh; the burning speed is not corrected for the resolved wrinkling and a 2D flame grows differently from a 3D one",
-    "no detonation and no transition to detonation (RV6, RV7 deferred by the owner)",
+    "no detonation on the all-speed form: it runs on the explicit path (compressible.explicit)",
     "the vented container converges its outer iterations only partly at 10 per step: continuity of the last step -5.7e-4 of the largest boundary flow (RUN007, accepted in CI), first-law balance of the run 2.3 %; 20 iterations made the jet at the vent edge unstable",
     "harmonic morphing folds the mesh past about 22 cm of lift: the container's stop is at 15 cm (cell layering MS1b)",
     "linear upwind species transport needs bounded faces (barth-jespersen, bounded = true) or it undershoots the fuel of the burnt gas (+1.3 % on the closed-box pressure)"
@@ -3184,7 +3220,7 @@
   },
   {
    "id": "sph.liquid",
-   "title": "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4)",
+   "title": "Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4 and S7)",
    "grade": "partial",
    "why": [
     "gaps written"
@@ -3196,7 +3232,8 @@
     "at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there",
     "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
     "particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet",
-    "wall function: a disc in a closed housing (Daily & Nece 1960) has about a third less torque than the published fit at Re 1e6 with 24 particles per radius, closer than with 16; a gear in an oil bath has 0.09 N m at 1000 rpm and 0.19 at 3000 rpm, against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth; finer particles and air not tried",
+    "wall function: a gear in an oil bath has 0.14 N m at 1000 rpm and 0.32 at 3000 rpm (0.09 and 0.19 before the layers of turning walls, D514), against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth where they enter it; finer particles and air not tried",
+    "wall function on turning walls (D514): in a closed housing with laminar layers (Re 1e5) the liquid turns at 0.42 of the disc's rate where about 0.36 is measured, so the torque in balance is 8 % low (5 % with 24 particles on the radius): the layer along the shroud is thinner than a particle; whether a layer is turbulent is not modelled, the larger stress counts, which is up to 1.6 times too much on a disc in a liquid at rest between local Reynolds numbers of 3.5e4 and 2.6e5; a wall slower than 0.23 of the liquid above it takes the layer of a liquid only a little faster than the wall; the flow along the walls that the layers drive is not resolved; not run on a GPU yet",
     "no surface tension; air only in the coupling with the finite volumes"
    ],
    "range": {}
@@ -3432,7 +3469,7 @@
    "gaps": [
     "a demonstration, not validated: no measurement of a spring relief valve is compared (owner decision, RV card 9); the 0D band is an own model with a range of discharge coefficients",
     "explicit staggered coupling: the body moves with the flow force of the step before; no coupling inside the step (Aitken, IQN-ILS) and no added-mass stabiliser, so liquids and light bodies are refused (MOV010)",
-    "morphing only: one body that translates; cell layering for long lifts (MS1b), immersed moving bodies (MS1c) and hinged bodies in the flow not yet",
+    "morphing only: one body that translates; the column weights take long lifts off a flat seat, but the cells of the gap stretch with it and their number stays (no cell layering, MS1b); immersed moving bodies (MS1c) and hinged bodies in the flow not yet",
     "one rank; on a GPU the body, the morphing, the geometry and the rebuild of the solver stay on the host every step (transient.mesh_motion.host_seconds in flow.json); since GPU plan G3 the all-speed terms of the step run on the device as on a mesh at rest and the rebuild no longer loads the kernels again; the discretisation and the multigrid setup on the device are a later stage",
     "the GPU check gates the valve lift at 2e-3 relative and prints the field differences: the valve is sensitive, a change of the spring preload by 1e-12 moves the 10 ms lift on the CPU alone by about 1e-3, so the rounding of the GPU sums can move the path of the plate; at 6 900 cells the GPU is no faster than one CPU thread (1.02e5 ns per cell step on the GPU against 1.07e5 on the CPU), and the host part of the mesh motion is larger on the GPU (38 s against 9 s)",
     "the seal is a set of interior faces switched to walls while the body is seated; heat still conducts across them; no minimum gap with a leak flow",
@@ -3645,6 +3682,22 @@
     "the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation",
     "the Delft venturi at sigma 0.40 (bubbly shock) runs 20 ms and its sheet is still growing: cross-section means 0.288, 0.282, 0.258, 0.218, 0.147, 0.063 against 0.210, 0.252, 0.214, 0.158, 0.146, 0.099 measured at x/L 0.086 to 0.898 are those of a growing sheet, not of the shedding cycle (some 100 ms needed); last-step volume account 4.5e-5",
     "the Delft venturi is a 2 degree wedge at sigma 1.0, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "multiphase.cavitation-nuclei",
+   "title": "Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured inception number or a measured spectrum of nuclei",
+    "small parcels take no room in the liquid: their volume enters the continuity only when they become vapour, spread over smoothing_steps",
+    "no steady runs, rotating or moving meshes, periodic boundaries, volume of fluid or energy; bubbles do not merge, split or exchange gas with the liquid",
+    "runs on one process on the CPU"
    ],
    "range": {}
   },

@@ -31,6 +31,7 @@ Part of the [Recipes](../recipes.md): droplets that move with and through the ga
 | 390a | [Dry humid air with a cold spray (condensation)](#spray-condensation) |
 | 396c | [Dry wet solid particles: sugar crystals in a flash dryer](#sugar-flash-dryer) |
 | 396d | [Spray dry a sugar solution: shrinking shells and sticky wall deposits](#sugar-spray-dryer) |
+| 527 | [Let a dense spray take its room and spread its exchange](#spray-dense) |
 
 ---
 
@@ -1341,3 +1342,62 @@ transition (maltodextrin) is a material change: try
 
 Case: `examples/cases/flow/spray_sugar_spray_dryer.toml`;
 [gallery entry](../gallery/sprays.md#sugar-spray-dryer).
+
+---
+
+<a id="spray-dense"></a>
+## 527. Let a dense spray take its room and spread its exchange
+
+**Two keys of the two-way coupling.** Close to the nozzle the liquid fills a
+good part of a small cell, and a finer mesh puts the whole exchange of a
+parcel into ever fewer cells. `[spray.coupling]` takes care of both:
+
+```toml
+[energy]
+density = "variable"               # the room of the liquid enters through it
+
+[spray.coupling]
+mode = "two-way"
+spreading_radius = 5e-4            # m: the exchange over a sphere of this radius
+liquid_volume = "displaces-gas"    # the gas fills what the liquid leaves
+max_liquid_fraction = 0.6          # (default) the most the gas equations take
+
+[spray.collision]                  # with drop collisions (recipe 335)
+model = "ntc"
+outcomes = "post"
+cell = 5e-4
+```
+
+- **`spreading_radius`**: a parcel sees the mean gas of the cells within
+  this radius of its cell and gives them its momentum, heat and vapour, by
+  their volume in the sphere (after Torelli et al. 2014). Take a physical
+  length, about the width of the spray where it breaks up, not a number of
+  cells: on cells larger than the sphere the exchange stays in the cell of
+  the parcel. Symmetry planes and slip walls mirror the sphere; two parallel
+  planes within its reach are refused.
+- **`liquid_volume = "displaces-gas"`**: the gas equations are solved for ε ρ
+  with ε = 1 − α, so new liquid pushes its volume of gas out of the cell.
+  `spray.csv` gets the largest share the gas equations took
+  (`liquid_share_max`) and the number of cells held at `max_liquid_fraction`
+  (`liquid_capped_cells`); `fields.vtkhdf` gets `liquid_volume_fraction`.
+- The parcels and the output always see the true gas density.
+- **When a run needs it.** With a variable gas density and cells of 0.25 to
+  0.5 mm, Spray A with the exchange in the own cell diverges; more passes
+  do not help, the sphere does. Watch `coupling_max` in `spray.csv`: above
+  about 1 the drops of one cell carry more than its gas can answer in a
+  step.
+- **Slow?** The parcel passes set the run time. Try `[spray.evaporation]
+  max_temperature_change = 10` (default 2 K): three times faster here with
+  the same liquid length.
+- Both need the two-way transient coupling; the parcels are then tracked by
+  the CPU threads in a GPU run too.
+
+The case `examples/cases/flow/spray_a_dense.toml` runs ECN Spray A with all
+three. One command checks the feature:
+
+```bash
+python3 tools/check/spray_dense.py
+```
+
+See the [gallery entry](../gallery/sprays.md#spray-dense) for the mesh
+study.

@@ -1,0 +1,1 @@
+- **Faster runs on many CPU cores.** The coarse multigrid levels and the rebuild of the multigrid now use all cores, and the square root is the one of the processor. On 4 cores a 1M-cell duct takes 11.5 s instead of 15.0 s, a strongly stretched mesh 12.1 s instead of 21.9 s. The results are bit for bit the same as before, for any number of threads.

@@ -1,0 +1,139 @@
+# An n-dodecane spray at ECN Spray A conditions as a dense spray (Spray A,
+# SA4 part 2, D316): the drops take their room from the gas, give and take
+# momentum, heat and vapour over a sphere of 0.5 mm, and collide.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/spray_a_dense.toml
+#
+# Nitrogen at rest at 900 K and 22.8 kg/m³ (6.09 MPa), a quarter of the
+# space about the spray axis (symmetry planes y = 0 and z = 0), 20 mm long.
+# One hole of 90 µm injects n-dodecane at 363 K as blobs that break up by
+# KH-ACT, with the Corrected Distortion drag, the Peng-Robinson surface and
+# the real-fluid film (as spray_a_distortion.toml). The gas is an ideal gas
+# mixture of variable density: the cold vapour is up to ten times denser
+# than the hot nitrogen.
+#
+# The three dense-spray terms, in [spray.coupling] and [spray.collision]:
+#   spreading_radius = 5e-4          the exchange over a sphere (Torelli et
+#                                    al. 2014): it does not follow the cells
+#   liquid_volume = "displaces-gas"  the gas fills what the liquid leaves
+#   model = "ntc", outcomes = "post" collisions on their own 0.5 mm cells
+#
+# 0.5 µs as in spray_a_distortion.toml.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [0.02, 0.007, 0.007]
+cells = [40, 14, 14]
+grading = { y = { ratio = 8.0 }, z = { ratio = 8.0 } }
+
+[mesh]
+renumber = "rcm"
+
+[materials.gas]
+kind = "gas"
+description = "nitrogen of the vessel; the mixture sets c_p, k and mu"
+molar_mass = 0.0280134
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1153.0
+conductivity = 0.0613
+viscosity = 3.9e-5
+
+[fluid]
+material = "gas"
+temperature = 900.0
+pressure_values = "gauge"
+operating_pressure = 6.09e6
+
+[turbulence]
+model = "k-epsilon"
+wall_treatment = "scalable"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+k = 1e-4
+epsilon = 2e-5
+
+[energy]
+initial = 900.0
+density = "variable"
+
+[species]
+names = ["NC12H26", "N2"]
+initial = { mass_fractions = { NC12H26 = 0.0, N2 = 1.0 } }
+diffusion = "schmidt"
+schmidt = { NC12H26 = 2.2, N2 = 0.7 }
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmax]
+type = "wall"
+[boundary.zmax.energy]
+heat_flux = 0.0
+
+# 0.5 µs, the step of the PoliMi set-up of the ECN (ECN1 Spray A summary):
+# with the KH-ACT children of B₀Λ (D348) 2 µs diverges at step 23 and
+# 1 µs at step 53
+[time]
+scheme = "bdf2"
+time_step = 5e-7
+end_time = 1e-4
+
+[spray]
+include = "spray_a_dense_injectors.toml"
+wall_mode = "stick"
+write_every = 200
+dispersion = "eddy-lifetime"
+
+[spray.ecn]
+vapour_fraction = 1e-3
+
+[spray.evaporation]
+model = "abramzon-sirignano"
+equilibrium = "peng-robinson"
+
+[spray.evaporation.peng_robinson]
+ambient = { N2 = 1.0 }
+
+[spray.coupling]
+mode = "two-way"
+passes = "converged"
+tolerance = 1e-3
+max_passes = 3
+spreading_radius = 5e-4
+liquid_volume = "displaces-gas"
+
+[spray.collision]
+model = "ntc"
+outcomes = "post"
+cell = 5e-4
+
+[spray.breakup]
+model = "kh-act"
+drag = "corrected-distortion"
+b0 = 0.61
+b1 = 10.0
+
+[solver]
+tolerance = 1e-6
+max_iterations = 300
+
+[solver.scalar]
+limiter = "mlp"
+
+[verification]
+require_convergence = false

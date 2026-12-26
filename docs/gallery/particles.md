@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 497 | [Fine particles that move with the bars](#sph-fine-zones) | S4 | `[[refine]]`, `growth` |
 | 499a | [A gear churns in an oil bath](#sph-gear) | S4 | `walls = "wall-function"`, `turbulence`, `ramp` |
 | 499b | [A drop falls into a pool, particles inside a finite-volume flow](#sph-in-a-flow) | S5 | `[sph]` of a flow case, `forcing`, `blend` |
+| 521 | [A disc turns in a housing: the friction of walls that turn](#sph-disc) | S7 | `walls = "wall-function"` on turning walls |
 
 ---
 
@@ -120,7 +121,7 @@ within 0.5 %, with 7 900 instead of 23 600 particles (0.2 s after the start).
 <a id="sph-gear"></a>
 ## 499a. A gear churns in an oil bath
 
-<img src="../figures/gallery/sph_gear_in_oil.png" alt="Three cuts through the middle of a gear that turns in a box with oil. After 30 ms the teeth drag a fast layer of oil along and up the side. After 72 and 126 ms the oil has left the teeth: an empty groove lies between the teeth and the oil. Below, the torque over two turns: 0.5 N m while the gear speeds up, then between 0.05 and 0.25, below the line of the fit at 0.41" width="1125" height="720">
+<img src="../figures/gallery/sph_gear_in_oil.png" alt="Three cuts through the middle of a gear that turns in a box with oil. After 30 ms the teeth drag a fast layer of oil along and up the side. After 72 and 126 ms a groove is open where the teeth enter the oil; below the gear and on the rising side the oil stays at the teeth and climbs the wall. Below, the torque over two turns: 0.55 N m while the gear speeds up, then between 0.07 and 0.25, below the line of the fit at 0.41" width="1125" height="720">
 
 A spur gear (module 3 mm, 53 teeth, 24 mm wide) turns at 1000 rpm, a third
 of its height in oil of 45 mm²/s. The particles are 2 mm large at the gear
@@ -129,22 +130,23 @@ ends of the gear is about 1 mm thick, so the wall function gives its stress.
 
 **The torque does not match the measurements.** While the gear comes up to
 its speed, the teeth fling the oil out of their gaps. After that a groove
-stays open around the teeth, and most of the torque comes from the ends of
-the gear:
+stays open where the teeth enter the oil:
 
 | Speed | Mean torque of the last full turn | Fit of measured torques (Changenet & Velex 2007) |
 |---|---:|---:|
-| 1000 rpm | 0.09 N m | about 0.41 N m |
-| 3000 rpm | 0.19 N m | about 1.4 N m |
+| 1000 rpm | 0.14 N m | about 0.41 N m |
+| 3000 rpm | 0.32 N m | about 1.4 N m |
 
 The fit is evaluated for the box and oil depth of this case, which is smaller
 and filled deeper than the test rig behind it, so it holds only roughly.
 
 The runs have no air, which in a real box flows into the groove and mixes
-with the oil, and three particles over the height of a tooth; and the wall
-function alone gives about a third too little torque on a plain disc. How
-much each of these adds to the gap is not known yet. Use the case to see where the oil goes,
-not for the loss of a gearbox.
+with the oil, and three particles over the height of a tooth. How much each
+of these adds to the gap is not known yet. The wall function is no longer
+part of it: on a plain disc it now gives the torque within a few per cent
+([gallery 521](#sph-disc)), and with it the torques of the gear rose from
+0.09 and 0.19 N m. Use the case to see where the oil goes, not for the loss
+of a gearbox.
 
 ```sh
 cargo build --release -p foehncraft-cli
@@ -152,7 +154,8 @@ target/release/foehn call sph.run --input examples/cases/tools/sph_gear_in_oil.j
 python3 -m tools.plot.sph gear gear.png output/sph_gear_in_oil
 ```
 
-The two turns take 12 000 steps, an hour on two cores of a cloud machine.
+The two turns take 12 000 steps, about 20 minutes on four cores of a cloud
+machine.
 
 ---
 
@@ -191,3 +194,58 @@ such a line: the two solvers disturb each other a little there, 0.04 m/s
 after 0.24 s, just before the drop, which comes with 2.6 m/s, hits. Put an open side where the
 liquid moves on, or some way below a splash
 ([step 40](../requirements/step40-sph.md#findings-of-s5)).
+
+---
+
+<a id="sph-disc"></a>
+## 521. A disc turns in a housing: the friction of walls that turn
+
+<img src="../figures/gallery/sph_disc_in_housing.png" alt="A disc under water in a closed housing, drawn in one plane through the axis: the particles coloured by their speed around the axis, from blue at the axis to red at the rim, and by the pressure; the turning rate of the water, 0.4 of that of the disc in every row; and the torques on the disc and on the housing over two turns, both within the band of 10 % around the measured value." width="800" height="563">
+
+A disc of 0.1 m radius turns at 955 rpm under water in a closed housing,
+with a gap of a quarter of the radius to the lid: Re = ω a²/ν = 10⁶. The
+boundary layer on the disc is about 1 mm thick, the particles are 6 mm
+large, four across the gap. All of the torque is therefore the work of the
+wall function. The picture shows the particles of one run turned into one
+plane through the axis: the water turns as a whole at 0.4 of the disc's
+rate, row by row, and the torques of the disc and of the housing are in
+balance at 4 % below the measured one.
+
+On a wall that turns, and under a liquid that turns, the layer cannot grow
+as thick as on a flat plate; the wall function takes the stress of the
+turning layer where the particle lies beyond it, laminar or turbulent,
+whichever is larger ([step 40](../requirements/step40-sph.md#findings-of-s7),
+D514).
+
+<img src="../figures/gallery/sph_disc_torques.png" alt="Moment coefficient of the disc against the Reynolds number on logarithmic axes: lines of the exact laminar solutions and of the measurements in a housing, and the four runs as dots on or just below them, 2.0 % below, 1.6 % above, 8.4 % below and 4.2 % below." width="800" height="521">
+
+| Run, 16 particles on the radius | Moment coefficient | Reference | Difference |
+|---|---:|---:|---:|
+| laminar disc in oil at rest, Re = 10⁴ | 0.0376 | 0.0383, exact (von Kármán 1921) for the swirl of the oil in the run | −2.0 % |
+| laminar disc under oil that turns at a third of its rate, Re = 10⁵ | 0.01043 | 0.01026, exact | +1.6 % |
+| disc in the housing, thin oil, Re = 10⁵ | 0.00933 | 0.01019, measured (Daily & Nece 1960) | −8.4 % |
+| disc in the housing, water, Re = 10⁶ | 0.00536 | 0.00560, measured | −4.2 % |
+
+Before this stage the last two runs gave 0.0077 and 0.0035. With 24
+particles on the radius the four runs are 2.1 % below, 3.1 % above, 5.4 %
+below and 4.6 % below.
+
+```sh
+python3 tools/check/sph_disc.py                  # the four runs, 4 minutes on four cores
+python3 tools/check/sph_disc.py --backend cuda   # on an NVIDIA GPU, and against the CPU
+
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_disc_in_housing.json
+python3 -m tools.plot.sph disc disc.png output/sph_disc_in_housing 1e6
+```
+
+**What to know.** The liquid of a closed housing needs about 40 turns from
+rest until the torques of disc and housing are in balance; the case starts
+near the balance. With the thin oil the balance lies 8 % low (5 % with 24
+particles on the radius): the oil turns
+at 0.42 of the disc's rate where about 0.36 is measured, because the fast
+layer that runs from the disc along the shroud is thinner than a particle.
+The law takes the larger of the laminar and the turbulent stress. A disc
+in a liquid at rest stays laminar up to a local Reynolds number of
+2.6 · 10⁵; there the law is turbulent from 3.5 · 10⁴ on and gives up to 1.6
+times the stress.

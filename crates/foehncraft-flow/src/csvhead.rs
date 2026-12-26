@@ -734,6 +734,18 @@ const SPRAY: &[Rule] = &[
         "spray",
     ),
     (
+        "liquid_share_max",
+        "-",
+        "Largest liquid volume fraction in the gas equations",
+        "spray",
+    ),
+    (
+        "liquid_capped_cells",
+        "-",
+        "Cells held at max_liquid_fraction",
+        "spray",
+    ),
+    (
         "parcels_per_cell_max",
         "-",
         "Most parcels in a cell",
@@ -1567,6 +1579,42 @@ const RADIATION_WALLS: &[Rule] = &[
 /// are described by [`crate::monitors::Monitors::columns`].
 const MONITORS: &[Rule] = &[INDEX_ITERATION, INDEX_STEP, TIME];
 
+/// The nuclei of cavitation (step 36, CV7).
+const NUCLEI: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    ("parcels", "-", "Parcels", "phase"),
+    ("nuclei", "-", "Nuclei in the domain", "phase"),
+    ("visible", "-", "Nuclei larger than the event size", "phase"),
+    ("diameter_max", "m", "Largest nucleus", "phase"),
+    ("volume", "m³", "Volume of the nuclei", "phase"),
+    ("events", "-", "Nuclei that cavitated so far", "phase"),
+    ("released", "-", "Nuclei released so far", "phase"),
+    ("escaped", "-", "Nuclei that left so far", "phase"),
+    (
+        "cavities",
+        "-",
+        "Nuclei that became cavities so far",
+        "phase",
+    ),
+    ("lost", "-", "Nuclei lost so far", "phase"),
+    ("handed", "-", "Bubbles given to the vapour so far", "phase"),
+    ("returned", "-", "Bubbles taken back so far", "phase"),
+    (
+        "handed_volume",
+        "m³",
+        "Volume given to the vapour so far",
+        "phase",
+    ),
+    ("returned_volume", "m³", "Volume taken back so far", "phase"),
+    (
+        "bubble_steps",
+        "-",
+        "Steps of the bubble equation so far",
+        "linear",
+    ),
+];
+
 /// The rules of a table kind, in the order they are tried.
 fn rules(kind: &str) -> Vec<&'static [Rule]> {
     match kind {
@@ -1584,6 +1632,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "spray-histogram" => vec![SPRAY_HISTOGRAM],
         "datums" => vec![DATUMS],
         "chemistry" => vec![CHEMISTRY],
+        "nuclei" => vec![NUCLEI],
         "vof" | "two_fluid" | "cavitation" | "les_interface" => vec![VOF],
         "nozzle" => vec![NOZZLE],
         "fog" => vec![FOG],
@@ -1626,6 +1675,7 @@ pub const KINDS: &[&str] = &[
     "les_interface",
     "two_fluid",
     "cavitation",
+    "nuclei",
     "nozzle",
     "fog",
     "statistics",

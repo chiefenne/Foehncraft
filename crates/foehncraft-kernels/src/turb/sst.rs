@@ -279,8 +279,14 @@ pub fn sst_cell<T: Real>(i: &SstCellInputs<T>, c: &SstConstants, o: &SstOptions)
     } else {
         (cd_pos, T::ZERO)
     };
+    let cd_neg = cdt.min_of(T::ZERO);
+    let cd_neg = if o.cross_newton != 0 {
+        cd_neg.max_of(-f(CROSS_SINK_FACTOR) * beta * w * w)
+    } else {
+        cd_neg
+    };
     let su_w = gamma * p_over + su_d + su_c + amb_w;
-    let sp_w = sp_d + sp_c + cdt.min_of(T::ZERO) / w;
+    let sp_w = sp_d + sp_c + cd_neg / w;
     SstCell {
         nu_t,
         f1,
@@ -294,6 +300,15 @@ pub fn sst_cell<T: Real>(i: &SstCellInputs<T>, c: &SstConstants, o: &SstOptions)
         capped,
     }
 }
+
+/// With `cross_newton` a negative cross diffusion is at most this many
+/// times the destruction β ω² (stage AS9). It grows as 1/ω: where air
+/// with little k and a large ω enters a cell with more k, ω of the cell
+/// fell to its floor and stayed there, whatever ω the air brought, since
+/// the sink C/ω exceeds every inflow at a small ω. A sink that ends with
+/// ω² has one solution, the one of the inflow. In turbulent layers the
+/// ratio is of order one.
+pub const CROSS_SINK_FACTOR: f64 = 10.0;
 
 /// ε_ijk.
 #[inline(always)]
@@ -542,6 +557,30 @@ mod tests {
                 },
             ),
         );
+        assert_eq!(ex.su_w, tg.su_w);
+        // ... in the tangent form at most ten times the destruction β ω²
+        let none = sst_cell(
+            &SstCellInputs {
+                grad_w: [0.0; 3],
+                ..i
+            },
+            &c,
+            &SstOptions::default(),
+        );
+        let sink = CROSS_SINK_FACTOR * c.beta2 * i.w;
+        assert!((none.sp_w - tg.sp_w - sink).abs() <= 1e-12 * sink);
+        assert!(-ex.sp_w > 1e6 * sink);
+        // a weaker one (as in a turbulent layer) is the same in both
+        i.w = 100.0;
+        let of = |cross_newton| {
+            let o = SstOptions {
+                cross_newton,
+                ..Default::default()
+            };
+            sst_cell(&i, &c, &o)
+        };
+        let (ex, tg) = (of(0), of(1));
+        assert!(ex.sp_w < none.sp_w);
         assert_eq!((ex.su_w, ex.sp_w), (tg.su_w, tg.sp_w));
     }
 

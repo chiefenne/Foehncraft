@@ -233,7 +233,7 @@ use foehncraft_fv::disc::Discretisation;
 #[path = "compressible_device.rs"]
 mod device;
 use foehncraft_fv::solver::{Preconditioner, Scheme};
-use foehncraft_kernels::flow::{PB_OUTLET, PB_TOTAL};
+use foehncraft_kernels::flow::{MOM_FIXED, PB_OUTLET, PB_TOTAL};
 use foehncraft_kernels::unpack_face;
 
 /// The state of the all-speed form of a flow.
@@ -532,6 +532,16 @@ pub struct Section {
     /// twice the value. Default 0.005. A larger value keeps the flux to
     /// stronger shocks and leaves more ringing behind them.
     pub blending_threshold: Option<f64>,
+    /// How the form advances in time (relief valve plan, stage RV6):
+    /// `"pressure-based"` (the default), implicit in the sound, for flow
+    /// from Mach 0 to about 3; or `"explicit"`, the density-based Godunov
+    /// scheme of [`crate::explicit`] for detonations and blast waves, whose
+    /// step follows the sound.
+    pub method: crate::explicit::Method,
+    /// With `method = "explicit"`: the acoustic Courant number of the time
+    /// step, Δt = `courant` · 2V/Σ_f (|u_n| + c) S_f of the worst cell, in
+    /// (0, 1] (default 0.5).
+    pub courant: Option<f64>,
 }
 
 /// The face flux of the all-speed form (`[compressible] flux`; stage
@@ -1198,6 +1208,12 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
              remove the key"
         );
     }
+    crate::need!(
+        crate::explicit::wanted(case) || case.compressible.is_none_or(|c| c.courant.is_none()),
+        CASE_INCONSISTENT,
+        "[compressible] courant is read with method = \"explicit\""
+    );
+    crate::explicit::validate(case)?;
     if let Some(c) = case.compressible
         && let Some(t) = c.blending_threshold
     {
@@ -3371,12 +3387,17 @@ impl Flow {
                 } else {
                     0.5 * (vb[0] * vb[0] + vb[1] * vb[1] + vb[2] * vb[2])
                 };
-                let s2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
-                let du = [vb[0] - u[0][o], vb[1] - u[1][o], vb[2] - u[2][o]];
-                let dn = (du[0] * s[0] + du[1] * s[1] + du[2] * s[2]) / s2;
+                // (only where the momentum row has a wall stress: a symmetry
+                // or wedge plane and an outlet carry none, and the boundary
+                // velocity lags the pressure correction)
                 let mut work = 0.0;
-                for i in 0..3 {
-                    work += mu[f] * d.dgeo[f] * (du[i] - dn * s[i]) * vb[i];
+                if self.bc.mom_kind[b] == MOM_FIXED {
+                    let s2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
+                    let du = [vb[0] - u[0][o], vb[1] - u[1][o], vb[2] - u[2][o]];
+                    let dn = (du[0] * s[0] + du[1] * s[1] + du[2] * s[2]) / s2;
+                    for i in 0..3 {
+                        work += mu[f] * d.dgeo[f] * (du[i] - dn * s[i]) * vb[i];
+                    }
                 }
                 out[f] = work - m[f] * (kf - ko);
                 parts.viscous_work[b] = work;
