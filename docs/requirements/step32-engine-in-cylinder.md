@@ -461,7 +461,11 @@ the bottom the vortex lies too high in every cycle; at 60 mm the distance is
 13, 15 and 14 mm with 2, 4 and 8 cells across the jet, so the cells are not the
 reason. At the bottom the sliding gate is one; the other is not known.
 
-@@RESULTS5F@@
+**V5, result.** Average of three cycles on 35 856 to 57 936 cells, over the mean piston
+speed (jet 8.7 to 9.7): the mean velocity is 0.7, 0.8 and 0.3 off at 36° and
+0.8, 1.0 and 2.7 at 144°, 10, 20 and 30 mm below the head, the fluctuation
+0.3, 0.6 and 0.1 and 0.9, 0.8 and 1.1. The jet follows the wall at
+144° as measured.
 
 ## 5. Walls and what lives on them
 

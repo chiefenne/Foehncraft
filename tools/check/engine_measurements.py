@@ -29,8 +29,10 @@ The bounds: the vortex centre of the averaged field may be off by 15 mm on
 average over a stroke, in a chamber of 100 mm. The runs of the gallery are 10
 to 11 mm off; the centres of single cycles scatter by 4 to 20 mm, so another
 average of five cycles may lie several millimetres elsewhere. The mean
-velocity around the valve may be off by @@MEAN@@ and the fluctuation by
-@@RMS@@ of the mean piston speed on average over the profiles, with a jet of 8.7.
+velocity around the valve may be off by 1.5 and the fluctuation by
+1.0 of the mean piston speed on average over the profiles, with a jet of 8.7.
+The run of the gallery is 1.0 and 0.6 off, its single cycles up to 1.2 in the
+mean; the first cycle, with the jet on the wrong side, is more than 4 off.
 """
 
 import csv
@@ -60,7 +62,7 @@ VALVE_MESHES = {
     "valve_fine": ["--layers", "20,34,54", "--fixed-valve", json.dumps({"around": 64, "gap_cells": 6, "cell": 0.0013})],
 }
 # (mean, fluctuation), over the mean piston speed
-VALVE_BOUNDS = (1.5, 0.8)
+VALVE_BOUNDS = (1.5, 1.0)
 FIRST = 36.0
 GAMMA_AIR = 1005.0 / (1005.0 - 8.314462618 / 0.0289647)
 

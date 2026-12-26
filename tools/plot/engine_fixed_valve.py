@@ -151,7 +151,7 @@ def profiles(out, runs):
             ax.plot(m[:, 0], m[:, 1], "o", color="black", mfc="none", ms=6, label="measured")
             for run, colour in zip(runs, ["#1f5fbf", "#2b8a3e", "#9c36b5"]):
                 r, mean, rms = profile(run, angle, depth)
-                ax.plot(r, mean if q == "mean" else rms, color=colour, lw=1.8, label=os.path.basename(run))
+                ax.plot(r, mean if q == "mean" else rms, color=colour, lw=1.8, label="computed" if len(runs) == 1 else os.path.basename(run))
             ax.axhline(0.0, color="0.6", lw=0.7)
             ax.grid(alpha=0.3)
             ax.set_xlim(0, 37.5)

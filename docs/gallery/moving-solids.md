@@ -698,20 +698,34 @@ flow in a round cylinder, 75 mm bore and 60 mm stroke, at 200 rev/min. The
 valve in the middle of the head never moves, so nothing is compressed. The
 air enters through a gap of 4 mm as a hollow jet.
 
-<img src="../figures/gallery/engine_fixed_valve_speed.png" alt="@@ALT3@@" width="800" height="@@H3@@">
+<img src="../figures/gallery/engine_fixed_valve_speed.png" alt="Four sections through the cylinder and the port with its fixed valve, coloured by the speed. At 36 and 90 degrees the air comes through the gap as a hollow jet that points outwards and down, at 144 degrees it meets the cylinder wall and the whole chamber is turbulent, at 270 degrees the piston pushes the air out and the jet lies along the walls of the port." width="800" height="352">
 
-<img src="../figures/gallery/engine_fixed_valve_profiles.png" alt="@@ALT4@@" width="800" height="@@H4@@">
+<img src="../figures/gallery/engine_fixed_valve_profiles.png" alt="Twelve charts of the axial velocity over the radius, the measured points and the computed curve: mean and fluctuation at 36 and at 144 degrees, 10, 20 and 30 mm below the head. At 36 degrees the narrow jet of 8.7 at 23 mm is met in place and height, at 144 degrees the jet along the wall and the return flow in the middle; 30 mm below the head the computed edge between them is less steep." width="800" height="512">
 
-@@RESULTS5@@
+The profiles are averages around the axis and over three cycles. All velocities are
+given over the mean piston speed of 0.4 m/s; the jet reaches 8.7 at 36° and 9.7
+at 144°.
+
+| Distance from the measurement, 10 / 20 / 30 mm below the head | Mean velocity | Fluctuation |
+|---|---|---|
+| 36° after the top | 0.7 / 0.8 / 0.3 | 0.3 / 0.6 / 0.1 |
+| 144° after the top | 0.8 / 1.0 / 2.7 | 0.9 / 0.8 / 1.1 |
+
+- **The jet goes where the measured one goes**: straight down at 36°, along
+  the wall at 144° with a return flow in the middle. The weakest place is
+  30 mm below the head at 144°: the edge between the two is less steep than
+  the measured one, and the return flow reaches 5 instead of 7.
+- **The mesh changes leave no trace in the mass**: the 9
+  hand-overs of cycles three and four change it by nothing in 16 digits.
 
 - **The first cycle is wrong in kind, not only in detail.** It starts from
   still air. The ring vortex behind the jet stays perfectly round and pulls
   the jet to the axis, where the measured one follows the wall: the mean
-  profiles at 144° are 4.6, 7.3 and 12.6 mean piston speeds off. In the
+  profiles at 144° are 4.8, 7.3 and 12.4 mean piston speeds off. In the
   second cycle the leftover turbulence breaks the ring, the jet attaches to
-  the wall, and the distances are @@SECOND@@. Leave the first cycle out.
+  the wall, and the distances are 0.8, 0.8 and 2.1. Leave the first cycle out.
 
-**Limits.** @@LIMITS@@
+**Limits.** Both flows are slow and their meshes coarse for a large-eddy simulation: 2 to 6 mm in the chamber, 1.3 to 2 mm around the valve. The time step of the valve case gives a Courant number of 3 in the jet; a smaller one has not been tried. The averages rest on five and three cycles. No wall heat transfer was measured or compared.
 
 ```sh
 python3 tools/check/engine_measurements.py          # tests, meshes, the first revolution, the jet at 36 degrees
