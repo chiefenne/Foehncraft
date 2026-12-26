@@ -11,6 +11,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 593 | [A valve closes, the cylinder is compressed on its own, the valve opens again](#engine-valve-closure) | EN2 (L55, D404) | seals and regions of a motion bundle (format 0.4), `p0_<region>`, `[engine] max_pressure_jump`, `foehn motion example --valve`, MOV015, MOV016 |
 | 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
 | @@PR2@@ | [A cylinder at 5 bar blows down through its opening valve](#engine-blowdown) | engine track (L55, D404, D407) | `density = "compressible"` on a motion bundle with events, `events.csv` `total_energy_before`, `total_energy_after` |
+| @@PR3@@ | [Two engine flows against measurements: a tumbling vortex and the jet around a valve](#engine-measurements) | EN4 (L55, D404) | `foehn motion example --gate`, `--fixed-valve`, `tools/plot/engine_square_chamber.py`, `tools/plot/engine_fixed_valve.py`, large-eddy simulation on a mesh that changes its layers |
 | 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
@@ -649,6 +650,81 @@ target/release/foehn flow examples/cases/flow/engine_valve_blowdown.toml
 ```
 
 Recipe: [@@PR2@@](../recipes/moving-solids.md#engine-blowdown). Case files: `examples/cases/flow/engine_valve_blowdown.toml`, `examples/cases/flow/engine_piston_layer_events.toml` with `density = "compressible"`; bundles `examples/bundles/piston_valve`, `examples/bundles/piston_box_layers`.
+
+---
+
+<a id="engine-measurements"></a>
+## @@PR3@@. Two engine flows against measurements: a tumbling vortex and the jet around a valve
+
+<img src="../figures/gallery/engine_square_chamber_tumble.png" alt="@@ALT1@@" width="800" height="@@H1@@">
+
+The engine stages before this one are held against exact results: a uniform
+stream, the isentrope, a solid rotation. Stage EN4 (L55, D404) takes two
+published experiments and holds the flow itself against what was measured.
+Both run on layers of cells that follow the piston, and the mesh changes
+several times in a revolution.
+
+**A vortex that tumbles and breaks down.** The machine of Borée, Maurel &
+Bazile is a square chamber, 100 mm × 100 mm, with glass walls. Air comes in
+through a flat channel above the lower wall while the piston moves from
+25 mm to 100 mm from the head, at 206 rev/min. The jet turns at the piston
+and rolls up into one vortex that fills the chamber. A gate closes, and the
+piston compresses the vortex by four. It spins up, stretches along the
+piston and breaks down into turbulence near the top, which is what a tumble
+engine lives on. The picture shows the velocity averaged over five cycles.
+
+<img src="../figures/gallery/engine_square_chamber_path.png" alt="@@ALT2@@" width="800" height="@@H2@@">
+
+| Piston from the head (mm) | 30 | 40 | 60 | 80 | 100 | 80 | 60 | 40 | 30 | 25 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| | intake | | | | bottom | compression | | | | top |
+| Distance of the vortex centre from the measured one (mm) | 2 | 8 | 15 | 5 | 23 | 13 | 7 | 14 | 7 | 11 |
+| Scatter of single cycles (mm) | 11 | 5 | 4 | 13 | 5 | 9 | 10 | 8 | 20 | 18 |
+
+- **One cycle proves nothing.** The first cycle that was run hit the
+  measured centre to 1 to 5 mm at three positions of the compression. The
+  next one missed the same positions by 14 to 21 mm. The measured centres
+  are averages over many cycles, and only an average can be held against
+  them.
+- **What does not fit.** With the piston at 60 mm in the intake and at the
+  bottom the vortex lies 15 and 23 mm too high, in every cycle. Finer cells
+  do not cure it: at 60 mm the distance is 13, 15 and 14 mm with 2, 4 and 8
+  cells across the jet. At the bottom the gate of the machine is half
+  closed, since it slides shut between 155° and 205°; in the run it is there
+  at 180° or not at all.
+
+**The jet around an open valve.** Morse, Whitelaw & Yianneskis measured the
+flow in a round cylinder, 75 mm bore and 60 mm stroke, at 200 rev/min. The
+valve in the middle of the head never moves, so nothing is compressed. The
+air enters through a gap of 4 mm as a hollow jet.
+
+<img src="../figures/gallery/engine_fixed_valve_speed.png" alt="@@ALT3@@" width="800" height="@@H3@@">
+
+<img src="../figures/gallery/engine_fixed_valve_profiles.png" alt="@@ALT4@@" width="800" height="@@H4@@">
+
+@@RESULTS5@@
+
+- **The first cycle is wrong in kind, not only in detail.** It starts from
+  still air. The ring vortex behind the jet stays perfectly round and pulls
+  the jet to the axis, where the measured one follows the wall: the mean
+  profiles at 144° are 4.6, 7.3 and 12.6 mean piston speeds off. In the
+  second cycle the leftover turbulence breaks the ring, the jet attaches to
+  the wall, and the distances are @@SECOND@@. Leave the first cycle out.
+
+**Limits.** @@LIMITS@@
+
+```sh
+python3 tools/check/engine_measurements.py          # tests, meshes, the first revolution, the jet at 36 degrees
+python3 tools/check/engine_measurements.py --full   # the runs of this page and the pictures (hours)
+```
+
+Recipe: [@@PR3@@](../recipes/moving-solids.md#engine-measurements). Case files: `examples/cases/flow/engine_square_chamber.toml`, `engine_fixed_valve.toml`.
+
+The measurements: J. Borée, S. Maurel, R. Bazile, Phys. Fluids 14 (2002)
+2543, as shown in case UFR 4-13 of the ERCOFTAC knowledge base; A. Morse,
+J. H. Whitelaw, M. Yianneskis, J. Fluids Eng. 101 (1979) 208, with the
+dimensions and the profiles as printed by R. Verzicco et al., Center for
+Turbulence Research, Proc. Summer Program 1998, p. 171.
 
 ---
 

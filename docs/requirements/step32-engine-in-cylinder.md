@@ -51,7 +51,7 @@ Solver (this repository):
 | EN2 | Closure and opening as epochs: regions split and joined, p₀ per closed region | built for prescribed valves on one rank (section 4c); open points in section 6 |
 | EN3 | Engine frame: crank angle as time axis in outputs, `engine.estimate`, `engine.report`, cycle statistics | built (section 4d); open points in section 6 |
 | Events in the all-speed form | The conserved total energy across an event, a blow-down through an opening valve; needed before EN7 | built for one ideal gas (section 4e) |
-| EN4 | Validation on low-speed cases with exact results and published measurements | not started |
+| EN4 | Validation on low-speed cases with exact results and published measurements | implemented (section 4f): V4 with an open deviation in the late intake, V5 |
 | EN5 | GPU parity (bitwise against the CPU) and timing per step and per event; ranks | not started |
 | EN6 | All-speed compressible pressure-based solver (D407, L10) | own plan |
 | EN7 | Motored engine with gas exchange on the own pent-roof engine (D409, D410) | not sized |
@@ -415,6 +415,38 @@ Checks (tests `engine_bundle::`, `handover::`; cases
 Evidence and gaps: `engine.all-speed-events` in
 [features.toml](../verification/features.toml); gallery and recipe
 @@PR2@@.
+
+## 4f. Stage EN4: against measurements
+
+The stages before are held against exact results: a uniform stream, the
+isentrope, a solid rotation. Stage EN4 runs two published experiments on
+the epoch mesh with layer events and holds the flow itself against what was
+measured. Both are slow flows (below 10 m/s), so the low-Mach form serves
+the closed one and a constant density the open one.
+
+| Case | Experiment | What is compared |
+|---|---|---|
+| V4 | Square compression machine of Borée, Maurel & Bazile, Phys. Fluids 14 (2002) 2543 (ERCOFTAC knowledge base, UFR 4-13): a flat jet fills a chamber of 100 mm × 100 mm at 206 rev/min and rolls up into one tumbling vortex, a gate closes, the piston compresses the vortex by four until it breaks down | centre of the vortex in the middle plane at ten positions of the piston |
+| V5 | Cylinder with a fixed open valve of Morse, Whitelaw & Yianneskis, J. Fluids Eng. 101 (1979) 208, with the dimensions given by Verzicco et al., Center for Turbulence Research, Proc. Summer Program 1998, p. 171: 75 mm bore, 60 mm stroke, 200 rev/min | mean and fluctuation of the axial velocity over the radius at three depths, 36° and 144° after the top |
+
+- **Meshes.** `foehn motion example` writes both chambers (`--gate`,
+  `--fixed-valve`): layers of cells follow the piston, and their number
+  changes five times in a revolution. The bundles are too large for the
+  repository; the case files name the command.
+- **Turbulence.** Large-eddy simulation with the σ model, which gives no
+  eddy viscosity in pure rotation: the vortex of V4 must not be damped by
+  the model. The k-ε model is reported to miss the breakdown of this vortex
+  (UFR 4-13).
+- **What the machine does and the run does not (V4).** The gate of the
+  machine slides across between about 155° and 205°, in the run it is there
+  or not there at 180°; the machine leaks about a tenth of its mass during
+  the compression.
+- **The vortex centre** is the extremum of Γ₁, the mean sine of the angle
+  between the velocity and the ray from a point (Graftieaux, Michard &
+  Grosjean 2001). The measured centres were read off the published velocity
+  fields to about 3 mm.
+
+@@RESULTS4F@@
 
 ## 5. Walls and what lives on them
 
