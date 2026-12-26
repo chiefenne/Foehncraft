@@ -1,0 +1,220 @@
+# Sugar in a fluid bed dryer-cooler (sugar drying, variant B: dense
+# particle flow, `[spray.dense]`).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/spray_sugar_fluid_bed.toml
+#
+# A slice of a small fluid bed, 0.8 m long and 0.3 m high (2D, 10 mm deep).
+# The floor blows air of 100 °C at 0.7 m/s into the first half (dryer) and
+# of 15 °C at 0.55 m/s into the second (cooler), about three times what the
+# crystals need to float. 18 g/s of wet sugar (0.35 to 0.9 mm, 55 °C, 0.3 %
+# moisture as a film of saturated syrup) falls in on the left; the bed
+# carries it to the weir of 60 mm on the right and an airlock behind it.
+#
+# The crystals are parcels with the film physics of
+# spray_sugar_flash_dryer.toml. `[spray.dense]` lets them fill the bed:
+# the gas flows through the room they leave (the solids share), the drag
+# and the heat transfer are those of a crowd (Gidaspow, Gunn), a particle
+# stress keeps them below close packing and collisions damp their
+# velocities (MP-PIC). The run starts from a bed laid in by
+# `[[spray.fill]]`, drier along the way, so that it is near its working
+# state after some seconds.
+#
+# Cells of 6.7 mm are eleven crystals wide: bubbles of a few cells, no
+# single contacts. 6 s take about 50 minutes on 4 threads.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.80667, 0.3, 0.01]
+cells = [121, 45, 1]
+# hot air under the first half of the floor, cold air under the second
+[[mesh.generate.split]]
+boundary = "ymin"
+axis = "x"
+at = 0.4
+name = "cold_air"
+# the product leaves over a weir of 60 mm, through a gap of 80 mm
+[[mesh.generate.remove]]
+lower = [0.8, 0.0, 0.0]
+upper = [0.80667, 0.06, 0.01]
+name = "weir"
+[[mesh.generate.remove]]
+lower = [0.8, 0.14, 0.0]
+upper = [0.80667, 0.3, 0.01]
+name = "end_wall"
+
+[materials.air]
+kind = "gas"
+description = "humid air; the mixture sets c_p, k and mu"
+molar_mass = 0.02896
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1010.0
+conductivity = 0.028
+viscosity = 2.0e-5
+
+[fluid]
+material = "air"
+temperature = 330.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[initial]
+velocity = [0.0, 0.8, 0.0]
+
+[energy]
+initial = 330.0
+density = "variable"
+
+[species]
+names = ["H2O", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.012, O2 = 0.2301, N2 = 0.7579 } }
+diffusion = "schmidt"
+schmidt = 0.6
+properties = "mixture"
+
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.0, 0.7, 0.0]
+[boundary.ymin.energy]
+temperature = 373.15
+[boundary.ymin.species]
+mass_fractions = { H2O = 0.008, O2 = 0.2312, N2 = 0.7608 }
+[boundary.cold_air]
+type = "velocity-inlet"
+velocity = [0.0, 0.55, 0.0]
+[boundary.cold_air.energy]
+temperature = 288.15
+[boundary.cold_air.species]
+mass_fractions = { H2O = 0.006, O2 = 0.2316, N2 = 0.7624 }
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+# the discharge above the weir: an airlock, so crystals leave and no air
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.weir]
+type = "wall"
+[boundary.weir.energy]
+heat_flux = 0.0
+[boundary.end_wall]
+type = "wall"
+[boundary.end_wall.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.001
+end_time = 6.0
+
+[spray]
+wall_mode = "rebound"
+restitution_normal = 0.5
+restitution_tangential = 0.9
+write_every = 500
+
+[spray.liquid]
+name = "water"
+density = 998.0
+specific_heat = 4181.0
+temperature = 328.15
+vapour = "H2O"
+
+[[spray.injector]]
+name = "wet_sugar"
+position = [0.03, 0.2, 0.005]
+direction = [0.0, -1.0, 0.0]
+speed = 0.5
+half_angle = 20.0
+mass_flow = 0.018
+size = { distribution = "rosin-rammler", mean = 0.6e-3, spread = 4.0, min = 0.35e-3, max = 0.9e-3 }
+parcels_per_second = 800.0
+temperature = 328.15
+
+[spray.evaporation]
+model = "ranz-marshall"
+
+[spray.wet_solid]
+kinetics = "film"
+moisture = 0.003
+film = "saturated"
+sticky_temperature_difference = 10.0
+
+# the air distributor (an inlet) holds the crystals
+[spray.boundary.ymin]
+mode = "rebound"
+[spray.boundary.cold_air]
+mode = "rebound"
+[spray.boundary.xmax]
+mode = "escape"
+
+# close packing, stress and restitution keep their defaults (0.63, 10 Pa, 0.9)
+[spray.dense]
+drag = "gidaspow"
+
+[[spray.fill]]
+lower = [0, 0.0, 0.0]
+upper = [0.2, 0.05, 0.01]
+solid_fraction = 0.55
+parcels_per_cell = 8
+size = { distribution = "rosin-rammler", mean = 0.6e-3, spread = 4.0, min = 0.35e-3, max = 0.9e-3 }
+moisture = 0.002
+temperature = 328.15
+
+[[spray.fill]]
+lower = [0.2, 0.0, 0.0]
+upper = [0.4, 0.05, 0.01]
+solid_fraction = 0.55
+parcels_per_cell = 8
+size = { distribution = "rosin-rammler", mean = 0.6e-3, spread = 4.0, min = 0.35e-3, max = 0.9e-3 }
+moisture = 0.001
+temperature = 338.15
+
+[[spray.fill]]
+lower = [0.4, 0.0, 0.0]
+upper = [0.6, 0.05, 0.01]
+solid_fraction = 0.55
+parcels_per_cell = 8
+size = { distribution = "rosin-rammler", mean = 0.6e-3, spread = 4.0, min = 0.35e-3, max = 0.9e-3 }
+moisture = 0.0006
+temperature = 330.15
+
+[[spray.fill]]
+lower = [0.6, 0.0, 0.0]
+upper = [0.8, 0.05, 0.01]
+solid_fraction = 0.55
+parcels_per_cell = 8
+size = { distribution = "rosin-rammler", mean = 0.6e-3, spread = 4.0, min = 0.35e-3, max = 0.9e-3 }
+moisture = 0.0005
+temperature = 315.15
+
+[spray.coupling]
+mode = "two-way"
+passes = "converged"
+tolerance = 5e-3
+max_passes = 3
+
+[solver]
+tolerance = 1e-6
+max_iterations = 200
+
+[output]
+derived = ["humidity"]
+fields_every = 500
+
+[verification]
+require_convergence = false

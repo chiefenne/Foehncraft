@@ -15,6 +15,16 @@
 //! `[buoyancy] model = "variable-density"`; without it the density stays
 //! one number and every path is bit for bit as before.
 //!
+//! **Liquid in the cells** (Spray A, SA4 part 2, D316). With `[spray.coupling]
+//! liquid_volume = "displaces-gas"` the gas fills the share ε = 1 − α_l of
+//! a cell, and every equation takes ε ρ, the gas mass per unit volume of
+//! the cell, in place of ρ ([`Variable::set_gas_fraction`]): the
+//! continuity ∂(ερ)/∂t + ∇·(ερu) = S_m and with it the storage and the
+//! convection of momentum, energy, species and turbulence. The momentum
+//! equation keeps the whole ∇p, because the drag law of the parcels holds
+//! no force of the pressure gradient; gas and parcels together then feel
+//! ∇p once.
+//!
 //! `[energy] density = "compressible"` (step 33, stage AS1) uses the same
 //! cell and face densities, time levels and mass source with the local
 //! absolute pressure in place of p₀: ρ = ρ(T, p_op) (p_op + p)/p_op of an
@@ -83,6 +93,11 @@ pub enum PressureWork {
     /// volume. The default with `thermodynamic_pressure = "closed-volume"`,
     /// where leaving it out would heat a gas with c_p instead of c_v.
     Thermodynamic,
+    /// The work of the hydrostatic pressure, ρ g·u: gas that rises expands
+    /// and cools by g/c_p (9.8 K per km in dry air), gas that sinks warms,
+    /// and h_s − g·x is conserved. For flows as tall as the plume of a stack
+    /// or a cooling tower (D570); needs `[gravity]` and an open domain.
+    Hydrostatic,
 }
 
 /// The variable density of a flow: the equation of state, p₀, the cell and
@@ -95,6 +110,9 @@ pub struct Variable {
     pm_over_r: Option<f64>,
     /// The operating pressure (Pa) the curve was built for.
     p_op: f64,
+    /// The pressure π (Pa) of a stiffened gas in `p_op`, `p0` and the
+    /// pressure factor; 0 for a gas.
+    stiffness: f64,
     /// The thermodynamic pressure p₀ (Pa) of the last refresh.
     pub p0: f64,
     /// p₀ at the old time levels n and n − 1.
@@ -123,7 +141,14 @@ pub struct Variable {
     pub(crate) mass_inlets: Vec<(std::ops::Range<usize>, Vec<f64>)>,
     /// The specific heat c_p(T) of the fluid (the speed of sound).
     cp: Curve,
-    /// ρ per cell of the last refresh.
+    /// The share ε of every cell the gas fills (`None`: 1; D316), and the
+    /// one before the last `start_step` (taking a step back).
+    gas_fraction: Option<Vec<f64>>,
+    gas_fraction_saved: Option<Vec<f64>>,
+    /// The boundary faces the gas enters through: pure gas comes in there,
+    /// whatever lies in the cell behind (empty: none).
+    inlet: Vec<bool>,
+    /// ρ per cell of the last refresh (ε ρ with a gas fraction).
     pub rho: Vec<f64>,
     /// ρ per face of the last refresh.
     pub rho_face: Vec<f64>,
@@ -159,6 +184,13 @@ pub struct Variable {
     /// fluid: every path is then bit for bit that of stage 7c).
     of_cell: Vec<u32>,
     of_bface: Vec<u32>,
+    /// The closed parts of a case of several fluids (D194) that hold an
+    /// ideal gas: each has its own mass and p₀.
+    parts: Vec<ClosedPart>,
+    /// The closed part of each cell and boundary face, plus one (0: none);
+    /// empty without closed parts.
+    part_of_cell: Vec<u32>,
+    part_of_bface: Vec<u32>,
     /// The all-speed form (step 33): the density follows the local
     /// pressure through `pressure`.
     compressible: bool,
@@ -170,6 +202,37 @@ pub struct Variable {
     /// any other density; the low-Mach form takes ρ(T) at the operating
     /// pressure from the curve).
     cubic: Option<foehncraft_kernels::cubic::Gas>,
+}
+
+/// A closed fluid part of an ideal gas (D194, D151): its thermodynamic
+/// pressure follows from its mass, p₀ = m p_op / Σ ρ(T, p_op) V.
+#[derive(Debug, Clone)]
+struct ClosedPart {
+    /// Its regions, for the report.
+    regions: String,
+    cells: Vec<u32>,
+    p_op: f64,
+    /// Its mass (kg).
+    mass: f64,
+    p0: f64,
+    /// p₀ at the old time levels n and n − 1, and before the last
+    /// `start_step`.
+    p0_old: [f64; 2],
+    saved: [f64; 2],
+}
+
+/// One closed fluid part in the report.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ClosedPartSummary {
+    /// The regions of the part.
+    pub regions: String,
+    /// Its thermodynamic pressure p₀ (Pa) and that of the fill (its
+    /// operating pressure).
+    pub p0: f64,
+    /// See `p0`.
+    pub p0_fill: f64,
+    /// Its mass (kg), constant.
+    pub mass: f64,
 }
 
 /// The equation of state of one further fluid of a case of several fluids
@@ -203,18 +266,48 @@ impl Eos {
 impl Variable {
     /// The density of cell `c` at temperature `t` (the fluid of the cell).
     fn at_cell(&self, c: usize, t: f64) -> f64 {
+        self.fill_at_cell(c, t) * self.part_factor(self.part_of_cell.get(c))
+    }
+
+    /// [`at_cell`](Self::at_cell) without the p₀ of a closed part: at the
+    /// pressure of its fill.
+    fn fill_at_cell(&self, c: usize, t: f64) -> f64 {
         match self.of_cell.get(c) {
             Some(&i) if i > 0 => self.others[i as usize - 1].at(t),
             _ => self.at(t),
         }
     }
 
+    /// p₀/p_op of the closed part `i` (plus one; 1 outside).
+    fn part_factor(&self, i: Option<&u32>) -> f64 {
+        match i {
+            Some(&i) if i > 0 => {
+                let p = &self.parts[i as usize - 1];
+                p.p0 / p.p_op
+            }
+            _ => 1.0,
+        }
+    }
+
     /// The density of boundary face `fb` at temperature `t`.
     fn at_bface(&self, fb: usize, t: f64) -> f64 {
-        match self.of_bface.get(fb) {
+        let r = match self.of_bface.get(fb) {
             Some(&i) if i > 0 => self.others[i as usize - 1].at(t),
             _ => self.at(t),
-        }
+        };
+        r * self.part_factor(self.part_of_bface.get(fb))
+    }
+
+    /// The closed parts with their own p₀ (several fluids), for the report.
+    pub fn closed_parts(&self) -> Vec<ClosedPartSummary> {
+        (self.parts.iter())
+            .map(|p| ClosedPartSummary {
+                regions: p.regions.clone(),
+                p0: p.p0,
+                p0_fill: p.p_op,
+                mass: p.mass,
+            })
+            .collect()
     }
 
     /// Sets the thermodynamic pressure of the fluid of region `region`
@@ -359,7 +452,15 @@ impl Variable {
         self.compressible
     }
 
-    /// The operating pressure p_op (Pa) of the density curve.
+    /// The pressure π (Pa) of a stiffened gas (a liquid with a speed of
+    /// sound, stage AS10b), 0 for a gas: every absolute pressure of the
+    /// all-speed form is p + π ([`Self::operating_pressure`]).
+    pub fn stiffness(&self) -> f64 {
+        self.stiffness
+    }
+
+    /// The operating pressure p_op (Pa) of the density curve, with the π of
+    /// a stiffened gas.
     pub fn operating_pressure(&self) -> f64 {
         self.p_op
     }
@@ -413,16 +514,51 @@ impl Variable {
             .map_or(1.0, |(_, p)| p.get(fb).copied().unwrap_or(1.0))
     }
 
-    /// The molar factor of cell `c` (1 without species).
-    fn fc(&self, c: usize) -> f64 {
-        self.molar
-            .as_ref()
-            .map_or(1.0, |(m, _)| m.get(c).copied().unwrap_or(1.0))
+    /// Sets the share ε of every cell that the gas fills (`None`: all of
+    /// it), for the next refresh (D316).
+    pub fn set_gas_fraction(&mut self, e: Option<Vec<f64>>) {
+        self.gas_fraction = e;
     }
 
-    /// The molar factor of boundary face `fb` (1 without species).
+    /// The share of every cell that the gas fills (`None`: all of it).
+    pub fn gas_fraction(&self) -> Option<&[f64]> {
+        self.gas_fraction.as_deref()
+    }
+
+    /// The share ε of cell `c`.
+    fn ec(&self, c: usize) -> f64 {
+        self.gas_fraction
+            .as_ref()
+            .map_or(1.0, |e| e.get(c).copied().unwrap_or(1.0))
+    }
+
+    /// The density of the gas itself in cell `c` (kg/m³), without the share
+    /// of the cell the liquid takes.
+    pub fn gas_density(&self, c: usize) -> f64 {
+        self.rho[c] / self.ec(c)
+    }
+
+    /// The molar factor of cell `c` (1 without species), times the share of
+    /// the cell the gas fills (D316).
+    fn fc(&self, c: usize) -> f64 {
+        self.ec(c)
+            * self
+                .molar
+                .as_ref()
+                .map_or(1.0, |(m, _)| m.get(c).copied().unwrap_or(1.0))
+    }
+
+    /// The molar factor of boundary face `fb` (1 without species), times the
+    /// gas share of the cell at the face (1 at an inlet: its velocity is
+    /// that of the gas before the bed, the superficial one).
     fn fb(&self, fb: usize) -> f64 {
-        self.molar
+        let e = match &self.gas_fraction {
+            Some(_) if self.inlet.get(fb) == Some(&true) => 1.0,
+            Some(_) => self.ec(self.owner[self.neighbour.len() + fb] as usize),
+            None => 1.0,
+        };
+        e * self
+            .molar
             .as_ref()
             .map_or(1.0, |(_, m)| m.get(fb).copied().unwrap_or(1.0))
     }
@@ -439,6 +575,12 @@ impl Variable {
                 .map(|(c, (&tc, v))| self.curve.at(tc) * self.fc(c) * v)
                 .exact_sum();
             self.p0 = self.mass * self.p_op / s;
+        }
+        for i in 0..self.parts.len() {
+            // the same for a closed part of several fluids
+            let s = self.fill_mass(&self.parts[i].cells, t);
+            let p = &mut self.parts[i];
+            p.p0 = p.mass * p.p_op / s;
         }
         self.rho = match (self.pressure.is_some(), self.cubic) {
             // the all-speed form with a real gas (stage AS4b): ρ(p, T) of
@@ -487,9 +629,18 @@ impl Variable {
             .collect();
     }
 
+    /// Σ ρ V of `cells` at the pressure of the fill (kg).
+    fn fill_mass(&self, cells: &[u32], t: &[f64]) -> f64 {
+        (cells.iter())
+            .map(|&c| c as usize)
+            .map(|c| self.fill_at_cell(c, t[c]) * self.fc(c) * self.volume[c])
+            .exact_sum()
+    }
+
     /// A new time step: the current density and p₀ become level n, level n
     /// becomes n − 1 (the first step starts both from the start state).
     pub fn start_step(&mut self) {
+        self.gas_fraction_saved = self.gas_fraction.clone();
         self.mass_before = None;
         let prev = self.old.take();
         self.saved = prev.clone().map(|o| (o, self.p0_old));
@@ -506,6 +657,11 @@ impl Variable {
         } else {
             p_n
         };
+        for p in &mut self.parts {
+            p.saved = p.p0_old;
+            let first = self.saved.is_none();
+            p.p0_old = [p.p0, if first { p.p0 } else { p.saved[0] }];
+        }
         self.old = Some([rho_n, n1]);
         self.p0_old = [p_n, p1];
     }
@@ -534,9 +690,14 @@ impl Variable {
             self.mass = m;
         }
         self.step_flux = None;
+        self.gas_fraction = self.gas_fraction_saved.clone();
         if let Some(o) = self.old.as_ref() {
             self.rho = o[0].clone();
             self.p0 = self.p0_old[0];
+            for p in &mut self.parts {
+                p.p0 = p.p0_old[0];
+                p.p0_old = p.saved;
+            }
         }
         match self.saved.take() {
             Some((o, p)) => {
@@ -578,6 +739,22 @@ impl Variable {
         d / dt
     }
 
+    /// dp₀/dt (Pa/s) per cell with closed parts of several fluids (`None`
+    /// without them or outside a time step).
+    pub fn dp0_dt_cells(&self, a: [f64; 3], dt: f64) -> Option<Vec<f64>> {
+        if self.parts.is_empty() || self.old.is_none() {
+            return None;
+        }
+        let rate: Vec<f64> = (self.parts.iter())
+            .map(|p| (a[0] * p.p0 - a[1] * p.p0_old[0] - a[2] * p.p0_old[1]) / dt)
+            .collect();
+        Some(
+            (self.part_of_cell.iter())
+                .map(|&i| if i > 0 { rate[i as usize - 1] } else { 0.0 })
+                .collect(),
+        )
+    }
+
     /// p₀ of the old time levels n and n − 1 (Pa).
     pub fn p0_old(&self) -> [f64; 2] {
         self.p0_old
@@ -604,6 +781,10 @@ impl Variable {
             mass: self.mass,
             rho: self.rho.clone(),
             old: self.old.as_ref().map(|o| o.to_vec()).unwrap_or_default(),
+            parts: (self.parts.iter())
+                .map(|p| [p.mass, p.p0, p.p0_old[0], p.p0_old[1]])
+                .collect(),
+            gas_fraction: self.gas_fraction.clone().unwrap_or_default(),
         }
     }
 
@@ -635,6 +816,12 @@ impl Variable {
             [a, b, ..] => Some([fit(a), fit(b)]),
         };
         self.rho = fit(&r.rho);
+        self.gas_fraction = (r.gas_fraction.len() >= n).then(|| {
+            let mut e = vec![1.0; self.rho.len()];
+            e[..n].copy_from_slice(&r.gas_fraction[..n]);
+            e
+        });
+        self.gas_fraction_saved = None;
         self.old = old;
         // (the all-speed form keeps the mass of its start state there)
         if self.closed || self.compressible {
@@ -642,6 +829,17 @@ impl Variable {
         }
         self.p0 = r.p0;
         self.p0_old = r.p0_old;
+        anyhow::ensure!(
+            r.parts.len() == self.parts.len(),
+            "the restart holds {} closed fluid parts with their own pressure, the case has {}",
+            r.parts.len(),
+            self.parts.len()
+        );
+        for (p, r) in self.parts.iter_mut().zip(&r.parts) {
+            p.mass = r[0];
+            p.p0 = r[1];
+            p.p0_old = [r[2], r[3]];
+        }
         self.saved = None;
         self.moved = None;
         // the mass this solver starts with is that of the restored state
@@ -746,9 +944,7 @@ pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve,
     let env = case.env()?;
     let mut out = Vec::new();
     for (name, r) in &case.regions {
-        if r.kind != RegionKind::Fluid
-            || !(crate::energy::own_fluid(case, name) || r.temperature.is_some())
-        {
+        if r.kind != RegionKind::Fluid || !crate::fluids::a_fluid_of_its_own(case, name) {
             continue;
         }
         let mut cond = case.fluid.conditions();
@@ -784,6 +980,22 @@ pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve,
     Ok(out)
 }
 
+/// The refusal of a compressible liquid outside the all-speed form (stage
+/// AS10b).
+fn liquid_without_sound(owner: &str) -> anyhow::Error {
+    diag::err(
+        Diagnostic::new(
+            diag::VD_SETTINGS,
+            format!(
+                "the density of {owner} is a `compressible-liquid`: it belongs to the all-speed \
+                 form ([energy] density = \"compressible\"); for a liquid at low speed give the \
+                 density as a number, a table or a polynomial of T"
+            ),
+        )
+        .key("fluid.density"),
+    )
+}
+
 /// The checks of the variable density (ENE009, BUO005, ENE006).
 pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     // the keys of the all-speed form (step 33): ranges, and none of them
@@ -803,6 +1015,18 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 )
                 .key("energy.thermodynamic_pressure"),
             ));
+        }
+        // (a liquid with a speed of sound at a constant density would run
+        // without its sound and without a word)
+        if let Some(n) = &case.fluid.material {
+            use crate::materials::{Form, Property, lookup};
+            let m = lookup(n, &case.materials)?;
+            if matches!(
+                m.density,
+                Some(Property::Form(Form::CompressibleLiquid { .. }))
+            ) {
+                return Err(liquid_without_sound(&format!("materials.{n}")));
+            }
         }
         return Ok(());
     }
@@ -861,9 +1085,15 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key("fluid.density"),
         ));
     }
+    if c.stiffness() > 0.0 && !compressible {
+        return Err(liquid_without_sound(&owner));
+    }
     let closed = e.thermodynamic_pressure == ThermodynamicPressure::ClosedVolume;
     let open = case.boundary.values().any(|b| b.is_open());
-    if closed && open {
+    // several fluids: closed or open is a matter of each fluid part of the
+    // mesh ([`closed_parts`])
+    let per_part = crate::fluids::several(case) && !crate::phase::any(case);
+    if closed && open && !per_part {
         return Err(diag::err(
             Diagnostic::new(
                 diag::VD_SETTINGS,
@@ -876,7 +1106,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     }
     // (in the all-speed form the pressure of a closed domain follows its
     // mass by itself)
-    if !closed && !open && !crate::phase::any(case) && !compressible {
+    if !closed && !open && !per_part && !crate::phase::any(case) && !compressible {
         return Err(diag::err(
             Diagnostic::new(
                 diag::BUO_CLOSED,
@@ -887,7 +1117,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key("energy.thermodynamic_pressure"),
         ));
     }
-    if closed && c.ideal_gas().is_none() {
+    if closed && !per_part && c.ideal_gas().is_none() {
         return Err(diag::err(
             Diagnostic::new(
                 diag::VD_SETTINGS,
@@ -970,6 +1200,92 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     Ok(())
 }
 
+/// The closed fluid parts of a case of several fluids: those that hold an
+/// ideal gas get a p₀ of their own from their mass (D194, D151). Refused: a
+/// closed part of a gas without `thermodynamic_pressure = "closed-volume"`
+/// (BUO005: heating would change its mass), and one of a liquid whose
+/// density follows T (ENE009: in a rigid volume it has no low-Mach
+/// solution).
+fn closed_parts(
+    case: &crate::case::FlowCase,
+    mesh: &foehncraft_mesh::Mesh,
+    v: &Variable,
+) -> Result<Vec<ClosedPart>> {
+    if v.others.is_empty() || crate::phase::any(case) {
+        return Ok(Vec::new());
+    }
+    let info = crate::fluids::check(case, mesh)?;
+    let asked = (case.energy.as_ref())
+        .is_some_and(|e| e.thermodynamic_pressure == ThermodynamicPressure::ClosedVolume);
+    let of = crate::fluids::parts(mesh);
+    let mut out = Vec::new();
+    for (k, i) in info.iter().enumerate().filter(|(_, i)| i.closed) {
+        let cells: Vec<u32> = (0..mesh.n_cells as u32)
+            .filter(|&c| of.part[c as usize] as usize == k)
+            .collect();
+        let fluid = v.of_cell[cells[0] as usize] as usize;
+        let (curve, p_op) = match fluid {
+            0 => (&v.curve, v.p_op),
+            n => (&v.others[n - 1].curve, v.others[n - 1].p_op),
+        };
+        let regions = i.regions.join(", ");
+        if curve.is_constant() {
+            continue;
+        }
+        if curve.ideal_gas().is_none() {
+            return Err(diag::err(
+                Diagnostic::new(
+                    diag::VD_SETTINGS,
+                    format!(
+                        "the closed fluid part {} ({regions}) holds a liquid whose density \
+                         follows the temperature: in a rigid closed volume it has no low-Mach \
+                         solution; give it one density, or open the part to an ambient",
+                        k + 1
+                    ),
+                )
+                .key("energy.density"),
+            ));
+        }
+        if !asked {
+            return Err(diag::err(
+                Diagnostic::new(
+                    diag::BUO_CLOSED,
+                    format!(
+                        "the fluid part {} ({regions}) is closed and holds a gas of variable \
+                         density: at a constant thermodynamic pressure heating would change its \
+                         mass; set [energy] thermodynamic_pressure = \"closed-volume\" (every \
+                         closed part then takes p₀ from its own mass, the open ones keep their \
+                         operating pressure)",
+                        k + 1
+                    ),
+                )
+                .key("energy.thermodynamic_pressure"),
+            ));
+        }
+        out.push(ClosedPart {
+            regions,
+            cells,
+            p_op,
+            mass: 0.0,
+            p0: p_op,
+            p0_old: [p_op; 2],
+            saved: [p_op; 2],
+        });
+    }
+    if asked && out.is_empty() {
+        return Err(diag::err(
+            Diagnostic::new(
+                diag::VD_SETTINGS,
+                "[energy] thermodynamic_pressure = \"closed-volume\", but no closed fluid part \
+                 holds an ideal gas: p₀ of an open part is its operating pressure; remove the \
+                 key, or close the part",
+            )
+            .key("energy.thermodynamic_pressure"),
+        ));
+    }
+    Ok(out)
+}
+
 /// The variable density of `case` on the discretisation `d` (`None`
 /// without it), at the start temperatures `t` (cells) and `tb` (boundary
 /// faces).
@@ -1021,20 +1337,24 @@ pub fn setup(
     let env = case.env()?;
     let fl = crate::energy::fluid(case, &env)?;
     let cond = case.fluid.conditions();
-    let closed = e.thermodynamic_pressure == ThermodynamicPressure::ClosedVolume;
+    let asked = e.thermodynamic_pressure == ThermodynamicPressure::ClosedVolume;
+    // (several fluids: the closed parts have their own mass and p₀)
+    let closed = asked && (others.is_empty() || crate::phase::any(case));
     let pressure_work = match e.pressure_work {
         Some(PressureWork::Thermodynamic) => true,
-        Some(PressureWork::None) => false,
-        None => closed,
+        Some(PressureWork::None | PressureWork::Hydrostatic) => false,
+        None => asked,
     };
     let ni = d.n_interior;
     let mut v = Variable {
         pm_over_r: curve.ideal_gas(),
         cubic: curve.cubic(),
+        // (a stiffened gas, stage AS10b, is an ideal gas at p + π)
+        p_op: cond.pressure + curve.stiffness(),
+        p0: cond.pressure + curve.stiffness(),
+        p0_old: [cond.pressure + curve.stiffness(); 2],
+        stiffness: curve.stiffness(),
         curve,
-        p_op: cond.pressure,
-        p0: cond.pressure,
-        p0_old: [cond.pressure; 2],
         closed,
         mass: 0.0,
         mass_before: None,
@@ -1042,6 +1362,9 @@ pub fn setup(
         start_given: None,
         pressure_work,
         cp: fl.cp,
+        gas_fraction: None,
+        gas_fraction_saved: None,
+        inlet: Vec::new(),
         rho: Vec::new(),
         rho_face: Vec::new(),
         old: None,
@@ -1057,10 +1380,31 @@ pub fn setup(
         others,
         of_cell,
         of_bface,
+        parts: Vec::new(),
+        part_of_cell: Vec::new(),
+        part_of_bface: Vec::new(),
         compressible: e.density == DensityModel::Compressible,
         pressure: None,
         mass_inlets: Vec::new(),
     };
+    // the closed parts of several fluids: the mass of each is that of its
+    // start state at the operating pressure
+    if let Some(mesh) = mesh {
+        let mut parts = closed_parts(case, mesh, &v)?;
+        if !parts.is_empty() {
+            v.part_of_cell = vec![0; d.n_cells];
+            for (i, p) in parts.iter_mut().enumerate() {
+                p.mass = v.fill_mass(&p.cells, t);
+                for &c in &p.cells {
+                    v.part_of_cell[c as usize] = i as u32 + 1;
+                }
+            }
+            v.part_of_bface = (d.owner[ni..].iter())
+                .map(|&o| v.part_of_cell[o as usize])
+                .collect();
+            v.parts = parts;
+        }
+    }
     // the start state at the operating pressure: its mass is that of the
     // closed volume
     v.closed = false;
@@ -1096,11 +1440,39 @@ pub fn attach(
             v.mass = c.sum_exact(&v.mass_start);
         }
         v.mass_inlets = mass_inlets(fl, case, mesh);
+        v.inlet = inlet_faces(fl, case, mesh);
         fl.density = Some(Box::new(v));
     }
     // the all-speed form (step 33): its state, before the first density
     crate::compressible::attach(fl, case, mesh)?;
     fl.refresh_density()
+}
+
+/// Per boundary face whether it is one of an inlet of `case`.
+fn inlet_faces(
+    fl: &crate::simplec::Flow,
+    case: &crate::case::FlowCase,
+    mesh: &foehncraft_mesh::Mesh,
+) -> Vec<bool> {
+    use crate::bc::BoundaryCondition as B;
+    let (ni, nf) = (fl.disc.n_interior, fl.disc.n_faces);
+    let mut v = vec![false; nf - ni];
+    for p in &mesh.boundaries {
+        if matches!(
+            case.boundary.get(&p.name),
+            Some(
+                B::VelocityInlet { .. }
+                    | B::MassFlowInlet { .. }
+                    | B::StaticPressureInlet { .. }
+                    | B::TotalPressureInlet { .. }
+            )
+        ) && p.start >= ni
+            && p.start + p.len <= nf
+        {
+            v[p.start - ni..p.start + p.len - ni].fill(true);
+        }
+    }
+    v
 }
 
 /// The faces of the mass-flow inlets of `case` and their mass flux density
@@ -1135,6 +1507,26 @@ fn mass_inlets(
         .collect()
 }
 
+impl Summary {
+    /// The log lines: the pressure of every closed fluid part.
+    pub fn lines(&self) -> Vec<String> {
+        self.closed_parts
+            .iter()
+            .map(|c| {
+                format!(
+                    "closed part {}: thermodynamic pressure {:.6e} Pa (filled at {:.6e} Pa, \
+                     {:+.2} mbar), mass {:.6e} kg",
+                    c.regions,
+                    c.p0,
+                    c.p0_fill,
+                    (c.p0 - c.p0_fill) / 100.0,
+                    c.mass
+                )
+            })
+            .collect()
+    }
+}
+
 /// The variable density at the end of a solve (stage 7c), for the report.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Summary {
@@ -1158,6 +1550,10 @@ pub struct Summary {
     /// largest density of its cells (kg/m³).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fluids: Vec<FluidRange>,
+    /// The closed fluid parts of several fluids (D194), each with its own
+    /// thermodynamic pressure.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub closed_parts: Vec<ClosedPartSummary>,
     /// The all-speed form (step 33): the pressure range, the acoustic
     /// Courant number and the pressure solves (`None` in the low-Mach
     /// form).
@@ -1257,6 +1653,7 @@ pub(crate) fn summary_on(
                 rho_max,
             })
             .collect(),
+        closed_parts: d.closed_parts(),
         compressible,
     }))
 }

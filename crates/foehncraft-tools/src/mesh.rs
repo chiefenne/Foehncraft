@@ -78,6 +78,10 @@ impl Tool for Process {
         } else {
             MeshCase::from_file(&a.input).map_err(foehncraft_flow::diag::case_error)?
         };
+        if let Some(r) = &case.mesh.refine {
+            ctx.roots
+                .check_read(&r.result, "the result that steers the refinement")?;
+        }
         let name = a
             .input
             .file_stem()
