@@ -3234,7 +3234,7 @@ Lessons of the Spray A validation of gallery 545.
   without it. `spray_a_dense.toml` ended with a failed mass check (3.5·10⁻⁴
   of the largest boundary flow, limit 10⁻⁶) from the day it was merged. Its
   three outer iterations did not settle the density with the pressure; twelve
-  close the mass to 10⁻⁹.
+  close the mass to 10⁻⁸.
 - **One outer iteration is not enough for a spray into gas at rest.** The
   default of a transient run is `outer_iterations = 1`; the passes of the
   parcels raise it to 3. The gas then moved at up to 10 m/s everywhere in
