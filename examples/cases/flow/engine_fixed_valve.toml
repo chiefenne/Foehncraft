@@ -1,0 +1,85 @@
+# The flow that a piston draws in around a fixed open valve against
+# measured velocity profiles (engine track, L55; stage EN4 of step 32,
+# validation case V5).
+#
+#   foehn motion example target/fixed_valve/bundle --bore 0.075 --stroke 0.06 \
+#       --rod 1000 --compression-ratio 3 --period 360 --keep 12 --layers 12,20,32 --fixed-valve '{}'
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/engine_fixed_valve.toml
+#
+# (the first command writes the moving mesh, too large for the repository)
+#
+# The assembly of Morse, Whitelaw & Yianneskis (J. Fluids Eng. 101 (1979)
+# 208): a cylinder of 75 mm bore with a flat head and a flat piston that
+# moves 60 mm in simple harmonic motion at 200 rev/min, 30 mm from the head at
+# the top. A valve in the middle of the head never moves: air flows in and out
+# through the gap of 4 mm around it, which leans outwards by 30 degrees from
+# the axis; nothing is compressed. The mean piston speed is 0.4 m/s and the
+# Reynolds number with the bore 2000. The dimensions of valve and port are
+# those of the sketch in Verzicco, Mohd-Yusof, Orlandi & Haworth (Center for
+# Turbulence Research, Proc. Summer Program 1998, p. 173).
+#
+# The gap turns the inflow into a hollow jet that hits the wall and the
+# piston and rolls up into two ring vortices. The run makes four cycles; the
+# first one, which starts from rest, is left out.
+#
+# What to look at: the mean and the fluctuation of the axial velocity over
+# the radius, 10, 20 and 30 mm below the head at 36 and 144 degrees, averaged
+# around the axis and over the cycles
+# (python3 -m tools.plot.engine_fixed_valve, gallery @@PR3@@).
+
+case_format = "0.7"
+
+[mesh_motion]
+bundle = "../../../target/fixed_valve/bundle"
+
+[engine]
+speed = 200.0         # rev/min
+start_angle = 0.0     # the piston at the top
+end_angle = 1440.0    # four cycles of one revolution
+step_angle = 0.25
+fields_angles = [36.0, 90.0, 144.0, 270.0]
+
+[engine.cylinder]
+origin = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, -1.0]
+tumble_axis = [0.0, 1.0, 0.0]
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+pressure_values = "gauge"
+
+[les]
+model = "sigma"       # no eddy viscosity in pure rotation or strain
+
+[boundary.manifold]
+type = "static-pressure-outlet"   # the air also comes in through it
+pressure = 0.0
+[boundary.port]
+type = "wall"
+[boundary.valve]
+type = "wall"
+[boundary.head]
+type = "wall"
+[boundary.liner]
+type = "wall"
+[boundary.piston]
+type = "wall"
+
+[time]
+scheme = "bdf2"
+
+[solver]
+outer_iterations = 12
+outer_tolerance = 1e-5
+
+[solver.momentum]
+scheme = "central"
+blending = "wiggle"
+blending_upwind = 0.2
+
+[verification]
+require_convergence = false   # twelve outer iterations per step
+
+[output]
+wall_csv = false

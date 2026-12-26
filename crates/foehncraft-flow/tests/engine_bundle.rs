@@ -1159,6 +1159,113 @@ mod with_meshes {
         }
     }
 
+    /// A small round cylinder with a fixed open valve (the fixture of the
+    /// validation case V5 of the step 32 page).
+    fn fixed_valve_cylinder() -> ExampleSpec {
+        ExampleSpec {
+            bore: 0.075,
+            stroke: 0.06,
+            rod: 1000.0,
+            compression_ratio: 3.0,
+            period: 360.0,
+            layers: vec![3, 5, 8],
+            keep: 2,
+            fixed_valve: Some(foehncraft_flow::fixed_valve_example::FixedValveSpec {
+                around: 16,
+                gap_cells: 2,
+                cell: 0.006,
+                growth: 1.5,
+                ..Default::default()
+            }),
+            ..ExampleSpec::default()
+        }
+    }
+
+    /// The bundle of the round cylinder passes the replay with layer events,
+    /// with one mesh and over two revolutions; it has no seal, and its
+    /// largest volume is that of the cylinder of the published dimensions
+    /// and its port, less the segments between the chords and the circle.
+    #[test]
+    fn the_cylinder_with_a_fixed_valve_is_replayed() {
+        for (label, layers, period, epochs) in [
+            ("layers", vec![3, 5, 8], 360.0, 5),
+            ("two revolutions", vec![3, 5, 8], 720.0, 10),
+            ("one mesh", vec![], 360.0, 1),
+        ] {
+            let dir = scratch("fixed-valve");
+            let spec = ExampleSpec {
+                layers,
+                period,
+                ..fixed_valve_cylinder()
+            };
+            write(&dir, &spec).unwrap();
+            let b = Bundle::open(&dir).unwrap();
+            assert!(!b.has_seals(), "{label}");
+            let rep = replayed(&dir, 15.0);
+            passed(&rep, label);
+            assert_eq!(rep.epochs.len(), epochs, "{label}");
+            // the round volumes: cylinder, gap, straight port, cone; the
+            // polygon of 16 sides has 0.9745 of each
+            let pi = std::f64::consts::PI;
+            let cone = |a: f64, b: f64, h: f64| pi * h * (a * a + a * b + b * b) / 3.0;
+            let lean = 0.0065 / 60f64.to_radians().tan();
+            let (back, wall) = (0.0168 - lean, 0.0208 - lean);
+            let port = cone(0.0208, wall, 0.0065) - cone(0.0168, back, 0.0065)
+                + pi * 0.0165 * (wall * wall - 9e-6)
+                + cone(wall, 0.033, 0.04)
+                - pi * 0.04 * 9e-6;
+            let exact = pi * 0.0375 * 0.0375 * 0.09 + port;
+            let sides = 16.0 / (2.0 * pi) * (2.0 * pi / 16.0).sin();
+            let largest = (rep.rows.iter())
+                .map(|r| r.domain_volume)
+                .fold(0.0, f64::max);
+            assert!(
+                rel(largest, sides * exact) < 1e-9,
+                "{label}: {largest:e} m³, {:e}",
+                sides * exact
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A valve that cannot be built is refused with its reason, and no file
+    /// is written; so are two kinds of chamber at once.
+    #[test]
+    fn a_fixed_valve_that_does_not_fit_is_refused() {
+        type Change =
+            fn(&mut ExampleSpec, &mut foehncraft_flow::fixed_valve_example::FixedValveSpec);
+        let wrong: [(&str, Change); 9] = [
+            ("must grow in this order", |_, v| v.port_radius = 0.04),
+            ("must grow in this order", |_, v| v.stem_radius = 0.014),
+            ("is not a positive length", |_, v| v.cone_length = -1.0),
+            ("between 20 and 90 degrees", |_, v| v.seat_angle = f64::NAN),
+            ("a multiple of 4", |_, v| v.around = 18),
+            ("a multiple of 4", |_, v| v.gap_cells = 0),
+            ("too small for this fixture", |_, v| v.cell = 1e-6),
+            ("a period of 360 or 720", |s, _| s.period = 540.0),
+            ("one moving layer or more", |s, _| s.layers = vec![0]),
+        ];
+        let dir = scratch("fixed-valve-refused").join("bundle");
+        let refuse = |spec: &ExampleSpec, words: &str| {
+            let e = write(&dir, spec).unwrap_err();
+            assert_eq!(diag::of_error(&e).code, "MOV005", "{words}");
+            assert!(format!("{e:#}").contains(words), "{words}: {e:#}");
+            assert!(!dir.exists(), "{words}: a bundle was begun");
+        };
+        for (words, change) in wrong {
+            let mut spec = fixed_valve_cylinder();
+            let mut valve = spec.fixed_valve.take().unwrap();
+            change(&mut spec, &mut valve);
+            spec.fixed_valve = Some(valve);
+            refuse(&spec, words);
+        }
+        let both = ExampleSpec {
+            fixed_valve: fixed_valve_cylinder().fixed_valve,
+            ..gate_chamber()
+        };
+        refuse(&both, "different chambers");
+    }
+
     /// Check V5b of the step 32 page: a valve closes in a channel with a
     /// through-flow and opens again (constant density, a pressure
     /// difference from end to end). While it is closed nothing passes, to

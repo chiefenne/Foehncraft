@@ -138,6 +138,13 @@ pub struct ExampleSpec {
     /// `cells[0]` without `layers`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<crate::gate_example::GateSpec>,
+    /// A round cylinder with a fixed open valve (engine stage EN4,
+    /// [`crate::fixed_valve_example`]): `bore`, `stroke`, `rod`,
+    /// `compression_ratio` (the largest by the smallest distance of the
+    /// piston from the head), `period`, `layers`, `keep`, `overlap` and,
+    /// without `layers`, `cells[0]` hold for it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_valve: Option<crate::fixed_valve_example::FixedValveSpec>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -165,6 +172,7 @@ impl Default for ExampleSpec {
             ramp: false,
             valve: None,
             gate: None,
+            fixed_valve: None,
         }
     }
 }
@@ -229,16 +237,20 @@ pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
             tdc: 0.0,
         }
     };
+    let chambers = [s.valve.is_some(), s.gate.is_some(), s.fixed_valve.is_some()];
+    if chambers.iter().filter(|c| **c).count() > 1 {
+        return Err(fail(
+            "`valve`, `gate` and `fixed_valve` are different chambers: give one of them".into(),
+        ));
+    }
     if let Some(v) = &s.valve {
-        if s.gate.is_some() {
-            return Err(fail(
-                "`valve` and `gate` are two different chambers: give one of them".into(),
-            ));
-        }
         return crate::valve_example::write(dir, s, v, law);
     }
     if let Some(g) = &s.gate {
         return crate::gate_example::write(dir, s, g, law);
+    }
+    if let Some(v) = &s.fixed_valve {
+        return crate::fixed_valve_example::write(dir, s, v, law);
     }
     let motion = Motion::new(&law, s.period, "piston")?;
     if !s.layers.is_empty() {

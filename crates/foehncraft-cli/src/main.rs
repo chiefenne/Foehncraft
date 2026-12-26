@@ -682,6 +682,11 @@ struct MotionExampleArgs {
     /// they differ from the defaults, as `{"cell": 0.004}`.
     #[arg(long, value_name = "JSON", num_args = 0..=1, default_missing_value = "{}")]
     gate: Option<String>,
+    /// A round cylinder with a fixed open valve (engine stage EN4), with the
+    /// keys of `chamber.fixed_valve` as a JSON object where they differ from
+    /// the defaults, as `{"around": 64}`.
+    #[arg(long, value_name = "JSON", num_args = 0..=1, default_missing_value = "{}")]
+    fixed_valve: Option<String>,
     /// Width of the chamber (m; default 0.086).
     #[arg(long)]
     bore: Option<f64>,
@@ -1534,6 +1539,10 @@ fn motion_example(a: MotionExampleArgs, out: Out) -> Result<Done> {
     if let Some(g) = &a.gate {
         chamber["gate"] =
             serde_json::from_str(g).context("foehn motion example --gate takes a JSON object")?;
+    }
+    if let Some(v) = &a.fixed_valve {
+        chamber["fixed_valve"] = serde_json::from_str(v)
+            .context("foehn motion example --fixed-valve takes a JSON object")?;
     }
     for (name, x) in [("bore", a.bore), ("stroke", a.stroke), ("rod", a.rod)] {
         if let Some(x) = x {

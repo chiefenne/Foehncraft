@@ -45,6 +45,8 @@ pub mod bundle;
 pub mod bundle_example;
 pub mod buoyancy;
 pub mod case;
+#[cfg(feature = "hdf5")]
+mod chamber_example;
 pub mod checkpoint;
 pub mod chemistry;
 pub mod cht;
@@ -72,6 +74,7 @@ pub mod exchanger;
 pub mod explicit;
 pub mod expr;
 pub mod first_law;
+pub mod fixed_valve_example;
 pub mod fluids;
 pub mod fog;
 pub mod fog_drift;
