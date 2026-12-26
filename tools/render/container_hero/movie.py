@@ -14,7 +14,8 @@ the pictures and makes hero.mp4, hero.webm, hero.webp (900 wide,
 for the README) and the poster hero.jpg from them.
 
 The video is 1280 x 720 at 24 frames per second with 4 samples a pixel and
-denoising (VIDEO_LOOK), about two hours on 8 cores; `--fps`, `--size`,
+denoising (VIDEO_LOOK), about two hours on 8 cores (`--device gpu` uses
+NVIDIA GPUs, gpu_remote.py renders on another machine); `--fps`, `--size`,
 `--samples` and `--look` change it. `stills` are 1920 x 1080 with 256
 samples.
 
@@ -117,15 +118,17 @@ def blender(path=None):
     sys.exit("no Blender: give --blender PATH or set BLENDER (Blender 4.5 LTS)")
 
 
-def render(exe, frames, coil, jobs, work, look=None, threads=None):
+def render(exe, frames, coil, jobs, work, look=None, threads=None, device=None):
     os.makedirs(work, exist_ok=True)
     path = os.path.join(work, "jobs.json")
     with open(path, "w") as f:
         json.dump({"look": look or {}, "pictures": jobs}, f, indent=1)
-    command = [exe, "-b", "--factory-startup", "--python", os.path.join(HERE, "scene.py"), "--",
+    command = [exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python", os.path.join(HERE, "scene.py"), "--",
                "--frames", frames, "--coil", coil, "--jobs", path, "--scratch", os.path.join(work, "vdb")]
     if threads:
         command += ["--threads", str(threads)]
+    if device:
+        command += ["--device", device]
     with open(os.path.join(work, "render.log"), "a") as log:
         done = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=False)
     return done.returncode
@@ -185,6 +188,7 @@ def encode(frames, out, fps):
     titled = os.path.join(out, "titled")
     os.makedirs(titled, exist_ok=True)
     for n, j in enumerate(jobs):
+        j["out"] = os.path.join(work, os.path.basename(j["out"]))     # also when another machine rendered them
         if not os.path.isfile(j["out"]):
             sys.exit(f"picture {n} of {len(jobs)} is missing: {j['out']}")
         caption(j["out"], os.path.join(titled, f"{n:05d}.png"), j, lift(j["time"]), font)
@@ -207,7 +211,7 @@ def option(name, default=None):
 
 
 def main():
-    names = ("--blender", "--fps", "--size", "--samples", "--threads", "--look", "--still")
+    names = ("--blender", "--fps", "--size", "--samples", "--threads", "--look", "--still", "--device")
     args = []
     skip = False
     for a in sys.argv[1:]:
@@ -227,6 +231,7 @@ def main():
     size = tuple(int(v) for v in option("--size", "1280x720" if what == "video" else "1920x1080").split("x"))
     look = json.loads(option("--look", json.dumps(VIDEO_LOOK) if what == "video" else "{}"))
     threads = option("--threads")
+    device = option("--device")
     if what == "encode":
         encode(frames, out, fps)
         return
@@ -240,7 +245,7 @@ def main():
             j["out"] = os.path.join(out, "stills", name + ".png")
             jobs.append(j)
         work = os.path.join(out, "stills")
-        status = render(exe, frames, coil, jobs, work, look, threads)
+        status = render(exe, frames, coil, jobs, work, look, threads, device)
         lift, font = lifts(frames), fonts()
         for j in jobs:
             if os.path.isfile(j["out"]):
@@ -252,7 +257,7 @@ def main():
     work = os.path.join(out, "video")
     for n, j in enumerate(jobs):
         j["out"] = os.path.join(work, f"{n:05d}.png")
-    sys.exit(render(exe, frames, coil, jobs, work, look, threads))
+    sys.exit(render(exe, frames, coil, jobs, work, look, threads, device))
 
 
 if __name__ == "__main__":
