@@ -176,7 +176,7 @@ impl Law {
     }
 
     /// dA/dt of the orientation `a` in the velocity gradient `l`
-    /// (l[i][j] = ∂u_i/∂x_j, 1/s).
+    /// (`l[i][j]` = ∂u_i/∂x_j, 1/s).
     pub fn rate(&self, a: &[f64; 6], l: &[[f64; 3]; 3]) -> [f64; 6] {
         let m = matrix(a);
         let mut d = [[0.0; 3]; 3];
@@ -226,11 +226,11 @@ impl Law {
     }
 
     /// The orientation `a` after `dt` seconds in the velocity gradient `l`:
-    /// classical Runge-Kutta substeps of at most [`SUBSTEP`] of strain, the
+    /// classical Runge-Kutta substeps of at most 0.05 of strain, the
     /// trace set back to 1.
     pub fn after(&self, a: &[f64; 6], l: &[[f64; 3]; 3], dt: f64) -> [f64; 6] {
         let size = l.iter().flatten().map(|v| v * v).sum::<f64>().sqrt();
-        if !(size * dt > 0.0) || !size.is_finite() {
+        if size * dt <= 0.0 || !(size * dt).is_finite() {
             return *a;
         }
         let n = ((size * dt / SUBSTEP).ceil() as usize).clamp(1, MOST);
@@ -348,7 +348,7 @@ pub fn advance(fl: &mut Flow, dt: f64) -> Result<()> {
         return Ok(());
     };
     let law = f.law;
-    if !(dt > 0.0) {
+    if dt <= 0.0 || dt.is_nan() {
         return Ok(());
     }
     let Some(sc) = fl.scalars.as_mut() else {
