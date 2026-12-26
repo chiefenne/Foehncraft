@@ -2009,6 +2009,17 @@ jet on meshes of 171 400 and 381 500 cells.
   converged; its shock cells behind x = 0.86 m moved on for another 2000.
   (The plume had no steady state to reach: see the next point. With the
   turbulence of the entering air given the same case goes to 10⁻⁷.)
+- **A mixing-limited reaction has no reverse** (reacting afterburner,
+  2026-12-25). The eddy dissipation model without its Arrhenius cap ran both steps
+  of the CO oxidation at the mixing rate; the CO₂ of lean exhaust gas
+  then came apart at 1000 K and cooled the gas by 200 K, long before any fuel.
+  Look at a run without fuel first: nothing may happen there.
+- **Thrust does not show the flame at a fixed throat** (same case). At a
+  given total pressure the mass flow falls as 1/√T₀ and the exhaust speed
+  rises as √T₀: 89.3 kN out, 88.9 kN lit. Compare at one air flow.
+- **Total temperature from the local c_p is wrong by 2 %** when the gas
+  has cooled from 1000 to 550 K in a nozzle: c_p falls on the way. Integrate
+  c_p(T) (`total_temperature` in `tools/plot/afterburner.py`).
 - **Air that enters through an open boundary needs its own turbulence**
   (stage AS9, 2026-12-25). A jet draws surrounding air in through the
   pressure boundaries of its box. Without `k` and `omega` (or an

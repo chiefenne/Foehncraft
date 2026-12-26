@@ -112,3 +112,7 @@ examples/studies/skewed_tets/*.msh
 
 # Python wheels (a Gmsh wheel was committed by accident in #196)
 *.whl
+# the afterburner, lit and with its nozzle closed (step 33; 18 770 cells, 1.1 MB each),
+# written by afterburner.py --cells 40, read by afterburner.toml and afterburner_unlit.toml
+!examples/meshes/afterburner.su2
+!examples/meshes/afterburner_unlit.su2
