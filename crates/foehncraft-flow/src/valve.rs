@@ -77,13 +77,25 @@
 //!   2s³ (explicit blending of the classical morphing tools);
 //! - `idw`: inverse distance weighting of the body's and the fixed
 //!   boundary nodes, w = Σ φ_i w_i / Σ φ_i with φ = 1/d³ (Witteveen & Bijl
-//!   2009, there with the displacement itself).
+//!   2009, there with the displacement itself);
+//! - `column` (stage RV8), for a plate that lifts off a flat seat: every
+//!   column of cells along a takes the lift evenly. With s the coordinate
+//!   along a, s_0 the seat (the highest boundary under the body that faces
+//!   it), s_1 the first boundary above it and b_0, b_1 the ends of the body,
+//!   w = g(s) (1 − σ(r/R)): g rises linearly from 0 at s_0 to 1 at b_0 and
+//!   falls to 0 from b_1 to s_1, r is the distance from the body across a,
+//!   R the smallest r of a fixed node between s_0 and s_1, σ the smoothstep.
+//!   All nodes move along a only, so a hexahedron with edges along a turns
+//!   inside out only if such an edge vanishes; their length changes by the
+//!   factor 1 + x dw/ds, at worst 1 − x/(s_1 − b_1): the lift can be nearly
+//!   as large as the space above the body. The other methods give the cells
+//!   at the body's edge most of the stretch and fold them much earlier.
 //!
 //! The space conservation law of stage MS0 holds for every method (the
 //! swept volumes come from the node positions), and a cell that turns
 //! inside out stops the run (MOV002). `foehn flow` writes the weights as
-//! the node field of the start, and the gallery entry compares the three
-//! methods on the relief valve mesh at full lift.
+//! the node field of the start, and the gallery entry compares the first
+//! three on the relief valve mesh at full lift.
 //!
 //! # Sealing faces (MS3)
 //!
@@ -151,6 +163,9 @@ pub enum Morphing {
     Distance,
     /// Inverse distance weighting of the boundary nodes (exponent 3).
     Idw,
+    /// Every column of cells along the axis takes the lift evenly, for a
+    /// plate that lifts off a flat seat far enough to fold the others.
+    Column,
 }
 
 impl Morphing {
@@ -160,11 +175,12 @@ impl Morphing {
             Self::Harmonic => "harmonic",
             Self::Distance => "distance",
             Self::Idw => "idw",
+            Self::Column => "column",
         }
     }
 
     /// All methods, for the benchmark.
-    pub const ALL: [Morphing; 3] = [Self::Harmonic, Self::Distance, Self::Idw];
+    pub const ALL: [Morphing; 4] = [Self::Harmonic, Self::Distance, Self::Idw, Self::Column];
 }
 
 /// `[mesh_motion.seal]`: the interior faces that are walls while the body
@@ -625,6 +641,98 @@ fn harmonic(mesh: &Mesh, role: &[Role], start: &[f64]) -> Result<Vec<f64>> {
     Ok(w.into_iter().map(|v| v.clamp(0.0, 1.0)).collect())
 }
 
+/// The weights of `column`: see the module's header.
+fn column(
+    mesh: &Mesh,
+    geo: &Geometry,
+    body_faces: &[usize],
+    axis: [f64; 3],
+    r: &Roles,
+) -> Result<Vec<f64>> {
+    use rayon::prelude::*;
+    let along = |x: [f64; 3]| x[0] * axis[0] + x[1] * axis[1] + x[2] * axis[2];
+    let (mut b0, mut b1) = (f64::INFINITY, f64::NEG_INFINITY);
+    for &i in &r.body_nodes {
+        let s = along(mesh.points[i]);
+        (b0, b1) = (b0.min(s), b1.max(s));
+    }
+    // the seat and the ceiling: the boundary faces across the axis next to
+    // the body
+    let is_body: std::collections::HashSet<usize> = body_faces.iter().copied().collect();
+    let tol = 1e-9 * (b1 - b0).max(f64::MIN_POSITIVE);
+    let (mut s0, mut s1) = (f64::NEG_INFINITY, f64::INFINITY);
+    for f in mesh.n_interior_faces()..mesh.n_faces() {
+        if is_body.contains(&f) || along(geo.normal_area(f).0).abs() < 0.9 {
+            continue;
+        }
+        let s = along(geo.face_centroid[f]);
+        if s < b0 - tol {
+            s0 = s0.max(s);
+        } else if s > b1 + tol {
+            s1 = s1.min(s);
+        }
+    }
+    if s0.is_infinite() || s1.is_infinite() {
+        anyhow::bail!(
+            "[mesh_motion] morphing = \"column\" needs a boundary across the axis on both sides \
+             of the body: the seat below it and the end of the domain above it"
+        );
+    }
+    // the distance from the body across the axis
+    let across = |x: [f64; 3]| {
+        let s = along(x);
+        [x[0] - s * axis[0], x[1] - s * axis[1], x[2] - s * axis[2]]
+    };
+    let foot: Vec<[f64; 3]> = r
+        .body_nodes
+        .iter()
+        .map(|&i| across(mesh.points[i]))
+        .collect();
+    let far: Vec<f64> = mesh
+        .points
+        .par_iter()
+        .map(|&x| {
+            let s = along(x);
+            if s <= s0 || s >= s1 {
+                return f64::INFINITY; // stays whatever its distance
+            }
+            let x = across(x);
+            foot.iter()
+                .map(|&y| dist(x, y))
+                .fold(f64::INFINITY, f64::min)
+        })
+        .collect();
+    let reach = r
+        .fixed_nodes
+        .iter()
+        .map(|&i| far[i])
+        .fold(f64::INFINITY, f64::min);
+    if reach <= tol {
+        anyhow::bail!(
+            "[mesh_motion] morphing = \"column\": a boundary or a pin that holds its nodes stands \
+             between the seat and the end of the domain within the outline of the body"
+        );
+    }
+    Ok((0..mesh.points.len())
+        .map(|i| match r.role[i] {
+            Role::Body => 1.0,
+            Role::Fixed => 0.0,
+            Role::Free if far[i].is_infinite() => 0.0,
+            Role::Free => {
+                let s = along(mesh.points[i]);
+                let g = if s < b0 {
+                    (s - s0) / (b0 - s0)
+                } else if s > b1 {
+                    (s1 - s) / (s1 - b1)
+                } else {
+                    1.0
+                };
+                g * (1.0 - smoothstep(far[i] / reach))
+            }
+        })
+        .collect())
+}
+
 /// The morphing weight of every node of `mesh` (stage MS1): 1 on the body
 /// and in its rigid zone, 0 on the boundaries that must not move along
 /// `axis`, the method's weight elsewhere.
@@ -648,6 +756,7 @@ pub fn weights(
         .collect();
     let w = match method {
         Morphing::Harmonic => harmonic(mesh, &r.role, &start)?,
+        Morphing::Column => column(mesh, geo, body_faces, axis, &r)?,
         Morphing::Distance => (0..np)
             .map(|i| match r.role[i] {
                 Role::Body => 1.0,
@@ -1326,6 +1435,51 @@ mod tests {
                 assert!(q.volume_ratio > 0.1, "{}: {q:?}", m.name());
             }
         }
+    }
+
+    /// `column` spreads the lift over the space above the plate: its cells
+    /// shrink by the factor 1 − x/(s_1 − b_1) and no more, so the mesh of the
+    /// blowdown case keeps its cells up to a lift of nine tenths of that
+    /// space, where the other methods have folded long before.
+    #[test]
+    fn column_morphing_takes_a_lift_of_nine_tenths_of_the_space() {
+        let case = blowdown();
+        let (mesh, geo, _) = crate::case::mesh_for(&case, None).unwrap();
+        let faces = boundary_faces(&mesh, "plate").unwrap();
+        let axis = [0.0, 1.0, 0.0];
+        let slide = slide_boundaries(&case);
+        let w = weights(
+            &mesh,
+            &geo,
+            &faces,
+            axis,
+            0.0,
+            &slide,
+            &[],
+            Morphing::Column,
+        )
+        .unwrap();
+        let space = 1.6 - 0.871;
+        for part in [0.1, 0.5, 0.9] {
+            let q = moved_quality(&mesh, &w, axis, part * space);
+            assert_eq!(q.folded_faces, 0, "{part}: {q:?}");
+            assert!(
+                (q.volume_ratio - (1.0 - part)).abs() < 1e-6,
+                "{part}: {q:?}"
+            );
+        }
+        let w = weights(
+            &mesh,
+            &geo,
+            &faces,
+            axis,
+            0.0,
+            &slide,
+            &[],
+            Morphing::Harmonic,
+        )
+        .unwrap();
+        assert!(moved_quality(&mesh, &w, axis, 0.3 * space).folded_faces > 0);
     }
 
     /// The least-squares weights without the cells across the seal still

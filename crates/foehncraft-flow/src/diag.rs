@@ -158,6 +158,11 @@ codes! {
     CAVITATION_CONFIG = "CAV001", Error, "A `[two_fluid.cavitation]` value that does not fit (step 36, CV1): a `phase` that is no dispersed phase of the case, a vapour phase whose `[two_fluid.energy.phase.<name>]` density is not `\"if97\"` or `\"saturated\"` (`\"saturated\"` for a liquid of the library, CV2b), a `vapour_pressure` that is not > 0 or names a liquid that is neither `\"water\"` nor in the liquid library, a `nuclei_density`, `nucleus_diameter` or `maximum_diameter` that is not > 0, a `maximum_diameter` below the `nucleus_diameter`, a `condensation_floor` outside [0, 1), or a `vapour_max` outside (0, 1) (CV2).";
     CAVITATION_UNSUPPORTED = "CAV002", Error, "A `[two_fluid.cavitation]` case with a setting this version (CV1) does not have: no `[two_fluid.energy]` (cavitation needs the temperatures and densities of the phases, D473), a `[two_fluid.energy] phase_change` as well (the vapour of cavitation makes its own phase change), or `[two_fluid.boiling]`.";
     CAVITATION_RANGE = "CAV003", Error, "The vapour pressure of `[two_fluid.cavitation]` out of the range of its fit (CV1): a temperature of the liquid at the start or an inflow outside 273.15 K to 647.096 K, where IAPWS-IF97 gives the vapour pressure of water (for a liquid of the library: outside its triple point to its critical temperature, CV2b), or a constant `vapour_pressure` above the critical pressure of water (22.064 MPa).";
+    // the nuclei of cavitation as bubble parcels (step 36, CV7)
+    NUCLEI_CONFIG = "NUC001", Error, "A `[nuclei]` value that does not fit (step 36, CV7): a `concentration`, `nuclei_per_parcel`, `reference_pressure`, `surface_tension`, `vapour_pressure`, `sound_speed`, `event_diameter`, `cavity_diameter`, `tolerance` or one of the `diameters` that is not > 0, `shares` that are not one number >= 0 per diameter, a `polytropic_exponent` below 1, a `from_vapour` that is not below `to_vapour`, no `vapour_pressure` without `[two_fluid.cavitation]`, a `cavity_diameter` with `[nuclei.hybrid]`, or `[nuclei.hybrid]` without `[two_fluid.cavitation]`.";
+    NUCLEI_UNSUPPORTED = "NUC002", Error, "`[nuclei]` with a setting this version (CV7) does not have: a steady case, `[[mrf]]` or `[[sliding]]`, a moving mesh, periodic boundaries, `[vof]`, solid regions or `[energy]`.";
+    NUCLEI_BOOK = "NUC003", Error, "The book of the nuclei does not close: released and returned nuclei differ from those in the domain, left, handed to the vapour phase and lost by more than round-off.";
+    NUCLEI_FULL = "NUC004", Warning, "The domain holds more nuclei than `[nuclei] max_parcels` parcels, or some were lost (a failed walk or bubble equation): the run goes on with fewer nuclei than `concentration` asks for; raise `nuclei_per_parcel` or `max_parcels`.";
     // the exit of a nozzle for the injector of a spray (step 36, CV4)
     NOZZLE_CONFIG = "NOZ001", Error, "An `[[output.nozzle]]` table that cannot be used (step 36, CV4): a name that is used twice or has other characters than letters, digits, `_` and `-`, an `inlet`, `outlet` or `exit` that is no inlet or outlet of the case or has no faces in the mesh, the same boundary as `inlet` and `outlet`, a plane without a normal, with a `radius` that is not > 0 or without interior faces of the mesh in it, or a `flow_share` outside (0, 1].";
     NOZZLE_UNSUPPORTED = "NOZ002", Error, "`[[output.nozzle]]` with a setting this version (CV4) does not have: a sliding or moving mesh, `[regions]`, `[vof]` or a variable density of `[energy]`.";
@@ -688,7 +693,7 @@ mod tests {
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
                     "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
-                    "MEL", "NOZ",
+                    "MEL", "NOZ", "NUC",
                 ]
                 .contains(&p),
                 "{}",

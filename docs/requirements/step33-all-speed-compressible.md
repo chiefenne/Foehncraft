@@ -31,7 +31,7 @@ ENE004 already warns above Mach 0.3. The decisions:
 
 | Id | Question | Decision |
 |---|---|---|
-| D414 | Which approach leads? | Pressure-based all-speed in conservative form, as an extension of the present solver, plus the hybrid central shock flux in the first milestone (stage AS3b). A density-based solver is not built; the semi-implicit variant stays a later option |
+| D414 | Which approach leads? | Pressure-based all-speed in conservative form, as an extension of the present solver, plus the hybrid central shock flux in the first milestone (stage AS3b). A density-based solver is not built; the semi-implicit variant stays a later option. *2026-12-25:* opened by D560 for detonations and blast waves only: the explicit path of section 9.19 |
 | D415 | Which energy form? | Specific total energy in conservative form, solved for the temperature increment |
 | D416 | Which algorithms? | PISO, SIMPLEC and the coupled algorithm from the start (stage AS1b); no speed study |
 | D417 | Scope of the first milestone? | Ideal gas up to about Mach 3 and real gas (cubic equations of state, property tables; stage AS4b). Far field and hypersonic flow later |
@@ -176,7 +176,7 @@ shock, and the amount is a row of the first-law summary.
 | Static-pressure outlet | the pressure is imposed while the outflow is subsonic and extrapolated when it is supersonic (`CMP006`); backflow with total conditions |
 | Non-reflecting inlet and outlet | characteristic form (Poinsot & Lele 1992) with a relaxation length; needed for ports, since a fixed pressure reflects every wave |
 | Walls, symmetry, periodic, conjugate and sliding interfaces | unchanged in kind; a moving wall does the work p V̇_f, booked in the ledger |
-| Far field (`far-field`, stage AS10) | the waves of the cell and of the stream meet at the face; every face finds its direction and whether it is supersonic (section 9.19) |
+| Far field (`far-field`, stage AS10) | the waves of the cell and of the stream meet at the face; every face finds its direction and whether it is supersonic (section 9.22) |
 | Plenum (an outlet tied to a lumped volume) | later |
 
 ### 3.6 Moving meshes and the ledger (stage AS4)
@@ -2470,7 +2470,130 @@ the poppet valve (V9) follows when the engine mesher can make its mesh.
   is not aligned with the mesh. Ratios above 20, a laminar jet and ranks
   or a GPU were not run.
 
-### 9.19 Stage AS10, first part, as built: the far field (2026-12-25)
+### 9.19 Stage RV6 as built: the explicit path for detonations (D560, D561; 2026-12-25)
+
+The hydrogen relief valve (L52) needs a detonation: a wave at Mach 5 with a
+pressure ratio of 28 across its leading shock. The all-speed form carries
+such a shock in an inert tube (Mach 4.8 with 30 outer iterations: velocity
+within 4.8 % of the exact solution), at about 100 µs per cell and step,
+and the time step of a detonation is that of the sound anyway. So D414
+was opened for this one purpose: `[compressible] method = "explicit"`, in
+`crates/foehncraft-flow/src/explicit/`, beside the all-speed form, with
+the same case file, mesh, moving body, seal, flame-speed closure,
+probes and field files.
+
+**Equations.** The Euler equations of the mixture with
+U = (ρ, ρu, ρE, ρY_k, ρθ), E the internal energy with the enthalpy of
+formation plus ½|u|². A reaction moves mass between the species and
+leaves the rest of U alone, so the ledger of mass and energy closes to
+round-off whatever burns.
+
+- **Flux.** HLLC (Toro, Spruce & Speares 1994) with Einfeldt's wave
+  speeds; HLL on the faces of cells that touch a pressure ratio above 1.5
+  (Quirk 1994: HLLC alone lets a shock along the mesh lines grow a
+  carbuncle); the low-Mach correction of Thornber et al. (2008) elsewhere.
+- **Reconstruction.** ρ, u, p, Y and θ linear from the least-squares
+  gradients, limited by van Leer's function; two-stage Runge–Kutta of Shu &
+  Osher (1988); the step from the acoustic Courant number (`courant`,
+  default 0.5).
+- **Moving mesh.** The faces sweep the volumes that the mesh loses and
+  gains (the space conservation law of section 3.6), so a gas at rest
+  stays at rest. The body and the mesh move once every 8 steps.
+- **Seal.** A face of `[[mesh_motion.seal]]` is open by the share
+  lift/(lift + gap). The gap of the mesh can then be centimetres high,
+  and its cells do not set the time step.
+- **Open boundary.** Gas at the given pressure and the start's temperature
+  and composition stands outside; the flux between it and the cell is the
+  same HLLC flux.
+
+**Ignition (D561).** The reaction zone of a hydrogen–air detonation is
+about 0.2 mm long. The gas carries an induction progress θ that grows
+with 1/t_i(T_u, p, X_H2), a table of ignition delays of `konnov-h2` in
+constant-volume reactors (`data/detonation-konnov-h2.txt`, written by
+`examples/detonation_table.rs`); at θ = 1 the cell burns within
+`excitation_time` (after Ettner, Vollmer & Sattelmayer 2014). T_u is the
+temperature the fresh gas would have at the enthalpy of the cell, so a
+half-burnt flame cell does not ignite by its mean temperature. Complete
+burning to water made the wave 5.5 % too fast; the cell therefore
+burns to the share λ_eq(T, p, X_H2) that has the enthalpy of the full
+equilibrium with its OH, H and O, and burns on as it cools. With that the
+Chapman–Jouguet wave of the four species of the flow (1986 m/s, 16.0 bar at
+stoichiometry) lies within 0.7 % of the one of the full equilibrium
+(1975 m/s, 15.9 bar). The run prints both.
+
+**Checks.**
+
+| check | result |
+|---|---|
+| shock tube at Mach 4.8, 400 cells, exact Riemann solution | mean distance: density 0.15 %, velocity 0.42 %, pressure 0.10 % |
+| detonation tube, 2 m, 800 cells | 1992 m/s at its end, 1986 m/s exact for its gas (+0.3 %); the same speed on 100 to 1600 cells |
+| closed 1 m box of 20 % hydrogen, slow flame | all hydrogen burnt; mass and energy to 4·10⁻¹³ |
+| gas at rest on a moving mesh | stays at rest to round-off |
+| run and restart, one and several threads | the same bits |
+| container with the plate, moving mesh | mass and energy to about 10⁻¹⁵ |
+| cost | about 1 µs per cell and step on 4 cores alone, 1.8 µs while sharing them |
+
+**Limits.** No viscosity, heat conduction, turbulence model, gravity,
+radiation, liquid, GPU or ranks; at most four species; an ignition table
+from 700 K up for hydrogen in air only. The cells of centimetres do not
+resolve the cellular structure of the wave: the pattern in the peak
+pressure follows the mesh, not the 1 cm of a measured soot foil. An
+igniter must be strong and large enough: 5 cm at 30 bar and 2500 K sends
+out a shock that ignites nothing.
+
+### 9.20 Stage RV7 as built: from a flame to a detonation (D561; 2026-12-25)
+
+No new model: the flame-speed closure burns the front, all fresh gas carries
+its induction progress, and gas that the flame has compressed for long
+enough ignites by itself. `hydrogen_container_ddt.toml` puts four stacks of
+cargo into the container of RV6 and lights it with a burnt kernel of 8 cm.
+
+| event | time | plate lift |
+|---|---|---|
+| lift-off | 20.7 ms | 0 |
+| first self-ignition, in the slot under the plate's edge | 25.2 ms | 12 mm |
+| detonation in the last metre, 1979 m/s (exact Chapman–Jouguet speed 1991 m/s) | 26.3 ms | 46 mm |
+| wave at the far wall, 43 bar | 26.8 ms | 66 mm |
+| plate at its stop | 27.5 ms | 100 mm |
+
+The burning speed decides whether a detonation comes: the wrinkling factor
+of at most 16 stands for the flow between the stacks, which cells of 2 cm do
+not resolve. With at most 6, on cells of 4 cm, only the last corner ignited
+by itself. The place and the time of the ignition are therefore not a
+prediction. Open: the transition against a measured tube with obstacles
+(the owner's card 9 leaves the hero cases without a validation).
+
+### 9.21 Stage RV8 as built: the container in three dimensions (2026-12-25)
+
+The explicit path knew no dimension from the start; `hydrogen_container_3d.toml`
+is its first case in 3D: half of the container of RV7 with a width of 2.4 m,
+378 136 cells of 4 cm, a square vent and plate, two of the four stacks with
+an aisle along the middle.
+
+**The mesh for the lift.** The plan foresaw layers of cells that come and
+go under a plate that lifts far (MS1b). They are not needed for a plate that
+lifts off a flat seat: `[mesh_motion] morphing = "column"` gives every node
+the weight w = g(s)(1 − σ(r/R)), linear along the axis between seat, plate and
+the end of the domain, and falling to zero across it before the first wall.
+Nodes move along the axis only, so a hexahedron folds only when one of its
+edges along the axis vanishes, at a lift of the whole space above the plate.
+The gap cells stretch with the lift: their count stays, their resolution
+does not. The harmonic weights folded a 4 cm mesh at 3 cm of lift.
+
+**The springs.** Four conical coils of stage RV9; the case holds twice
+their table (half model). The pictures draw the wire in the shape its beam
+elements have at the lift of the plate, card 7's "visual first"; the gas does
+not see the wires.
+
+**Result.** Lift-off 24.1 ms, first self-ignition 27.7 ms, far wall 39 bar at
+29.9 ms, stop 31.0 ms; the front runs at 2080 m/s over the last 0.9 m (CJ 1991).
+7009 steps, 35 minutes on 4 cores. In 2D the same events lie about 3 ms earlier.
+Not built: tilting of the plate, cell layering (MS1b), the wires in the gas
+(card 7's second part), GPU and ranks for the explicit path. The restart file
+now carries the highest pressure and the first ignition, which a continued
+run had named again.
+
+### 9.22 Stage AS10, first part, as built: the far field (2026-12-25)
 
 `type = "far-field"` closes a box in the open: a given stream (`pressure`,
 `velocity`, `temperature`, with turbulence its values and with
@@ -2603,6 +2726,8 @@ abstracts and on the textbook form of the methods.
 - A. Kurganov & E. Tadmor, Journal of Computational Physics 160, 2000 (central scheme).
 - M. Kraposhin, A. Bovtrikova & S. Strijhak, Procedia Computer Science 66, 2015 (central flux blended with PISO; the idea of D414. The blending of section 9.5 is an own form, the paper's formulas were not used).
 - A. Jameson, W. Schmidt & E. Turkel, AIAA Paper 81-1259, 1981 (the pressure switch as a shock sensor).
+- E. F. Toro, M. Spruce & W. Speares, Shock Waves 4, 1994 (HLLC); B. Einfeldt, SIAM Journal on Numerical Analysis 25, 1988 (wave speeds); J. J. Quirk, International Journal for Numerical Methods in Fluids 18, 1994 (carbuncle); B. Thornber et al., Journal of Computational Physics 227, 2008 (low Mach); C.-W. Shu & S. Osher, Journal of Computational Physics 77, 1988 (Runge–Kutta) (section 9.19).
+- F. Ettner, K. G. Vollmer & T. Sattelmayer, Journal of Combustion 2014, 686347, doi 10.1155/2014/686347 (induction time on coarse cells, section 9.19).
 - G. A. Sod, Journal of Computational Physics 27, 1978; P. D. Lax, Communications on Pure and Applied Mathematics 7, 1954 (the shock tubes of check V2).
 - T. J. Poinsot & S. K. Lele, Journal of Computational Physics 101, 1992 (characteristic boundary conditions).
 - D. H. Rudy & J. C. Strikwerda, Journal of Computational Physics 36, 1980 (non-reflecting outflow with a relaxation of the pressure).
