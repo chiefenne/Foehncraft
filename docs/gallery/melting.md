@@ -9,7 +9,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 512 | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
 | 514 | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
 | 516 | [Ice in a store, in a pipe and on a cold wall beside warm water](#ice-water) | I1 | `[buoyancy] expansion = "curve"` |
-| NNN | [Which part of a casting does the feeder reach?](#casting) | M1 | `path`, `casting_gap`, `[energy.melting.casting]`, `casting.csv` |
+| 584 | [Which part of a casting does the feeder reach?](#casting) | M1 | `path`, `casting_gap`, `[energy.melting.casting]`, `casting.csv` |
 
 ---
 
@@ -346,7 +346,7 @@ python3 -m tools.plot.ice_water docs/figures/gallery output/ice_store output/ice
 ---
 
 <a id="casting"></a>
-## NNN. Which part of a casting does the feeder reach?
+## 584. Which part of a casting does the feeder reach?
 
 <img src="../figures/gallery/casting_boss.png" alt="A plane section through an aluminium casting in a steel mould: a feeder on the left, open at the top, a plate at the bottom, a boss on the right; the left column with a plate of 10 mm, the right with one of 34 mm. Above the temperature after 20 s: the thin plate is already dark orange between two bright yellow ends, the thick one is as bright as they are. In the middle the time at which the metal froze: the thin plate is blue, about 20 s, the boss behind it green, 50 s in its middle and less at its rim; with the thick plate the colours run from green at the far end of the boss over orange to dark red beside the feeder, which is still freezing after 120 s. Below left the pools of melt over time: two between 9 and 33 s with the thin plate, always one with the thick plate. Below right the criterion of Niyama for the thin plate: dark in the middle of the plate and in the middle of the boss, bright beside the feeder" width="800" height="747">
 

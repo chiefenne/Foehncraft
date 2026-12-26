@@ -9,7 +9,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 512 | [A sharper front for water and other pure substances](#melting-sharp-front) |
 | 514 | [Freezing that lifts the surface](#melting-surface) |
 | 516 | [Ice and water near 4 °C: tanks, pipes, stores](#ice-water) |
-| NNN | [Freeze a casting: alloy, mould gap, hot spots](#casting) |
+| 584 | [Freeze a casting: alloy, mould gap, hot spots](#casting) |
 
 ---
 
@@ -268,7 +268,7 @@ the flow by a pressure difference if that can happen.
 ---
 
 <a id="casting"></a>
-## NNN. Freeze a casting: alloy, mould gap, hot spots
+## 584. Freeze a casting: alloy, mould gap, hot spots
 
 **The alloy.** Give the freezing path that fits it. For a binary alloy the
 phase diagram has all it needs:

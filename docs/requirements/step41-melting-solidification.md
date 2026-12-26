@@ -48,7 +48,7 @@ spacing, no resolved grains.
 
 | Stage | Content | State |
 |---|---|---|
-| M1 | freezing paths of alloys, the gap to the mould, solidification times, feeding | implemented (#NNN, [gallery NNN](../gallery/melting.md#casting)) |
+| M1 | freezing paths of alloys, the gap to the mould, solidification times, feeding | implemented (#584, [gallery 584](../gallery/melting.md#casting)) |
 | M2 | the solute: segregation | go given |
 | M3 | grain size, dendrite spacing, hot-tear risk | go given |
 | R3 | creep and hardening by temperature | go given |
@@ -92,7 +92,7 @@ What M1 does:
 - **D548** Water near 4 °C by its density curve in the body force only
   (`[buoyancy] expansion = "curve"`): the flow keeps one density in every
   other term, as in the Boussinesq model with one coefficient.
-- **DNNN** Porosity by where it is to be expected, not by a pore: the
+- **D584** Porosity by where it is to be expected, not by a pore: the
   criterion of Niyama and the pools of melt that no feeder reaches. The
   growth of pores with the pressure of the melt in the mush is left out: a
   form of it is under patent, and it needs gas contents that a user seldom

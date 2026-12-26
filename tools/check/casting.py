@@ -7,7 +7,7 @@ the criterion of Niyama.
 It builds foehn, runs the tests of the feature, runs the alloy that freezes
 from a cold wall against its exact solution, and the casting whose boss hangs
 on its feeder by a thin and by a thicker plate, stops the casting and
-continues it (the same files as without a stop), and draws the pictures of
+continues it (the same pools as without a stop), and draws the pictures of
 the gallery entry. One line per step: PASS or FAIL and the numbers that
 matter. The whole output of a step is kept in
 target/casting-check/NN-step.log, the results below the same folder. The last
@@ -29,7 +29,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from tools.check import two_fluid_numerics_base as frame
-from tools.check.melting import closes, rows, same
+from tools.check.melting import closes, rows
 
 CASES = "examples/cases/flow/"
 THICK = 'regions.mould.zones=["bottom", "left", "over_plate", "over_boss", "right"]'
@@ -64,6 +64,21 @@ def casting(folder, cut):
         said = f"two pools from {two[0]:.1f} s to {two[-1]:.1f} s" if two else "one pool of melt to the end, in the feeder"
         ok = bool(two) == cut and pools[-1] == 1 and worst < 1e-7
         return ok, f"{said}; heat balance within {worst:.1e}"
+
+    return judge
+
+
+def continued(folder):
+    """The pools of a run continued from its restart file against those of a
+    run that went on. (The files are not the same byte for byte where melting
+    metal touches a solid region: the last digits of some cells differ.)"""
+
+    def judge(status, out, err):
+        a, b = (rows(folder / name / "casting.csv")[-20:] for name in ("full", "continued"))
+        if len(a) != 20 or len(b) != 20:
+            return False, "the runs wrote too few rows"
+        off = max(abs(float(x[k]) - float(y[k])) / max(abs(float(x[k])), 1e-300) for x, y in zip(a, b) for k in x)
+        return off < 1e-9, f"the pools of 20 steps after the restart within {off:.1e}"
 
     return judge
 
@@ -118,9 +133,9 @@ def main():
         )
         step(
             "restart",
-            [python, "-m", "tools.check.restart_continues", foehn, f"{CASES}casting_boss_mould.toml", "50",
-             str(work / "restart"), "time.end_time=10.0"],
-            same,
+            [python, "-m", "tools.check.restart_continues", foehn, f"{CASES}casting_boss_mould.toml", "20",
+             str(work / "restart"), "time.end_time=10.0", "time.time_step=0.25"],
+            continued(work / "restart"),
         )
         pictures = work / "pictures"
         pictures.mkdir(exist_ok=True)

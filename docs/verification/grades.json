@@ -1005,6 +1005,24 @@
    "range": {}
   },
   {
+   "id": "energy.casting",
+   "title": "Castings: freezing paths of alloys, the gap to the mould, solidification times and feeding (step 41, stage M1)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured casting to compare with yet",
+    "the metal is at rest: neither the filling of the mould nor the flow of the feeder; no pore size, no gas",
+    "the specific heat in the mush goes linearly in the temperature between solid and liquid, not with the liquid fraction",
+    "the gap opens by one length per interface, without the stress of the casting",
+    "not below a free surface, one rank, not run on a GPU",
+    "a restart is the same byte for byte with one region only; where the metal touches a solid region some cells differ by 1e-12 K (melting beside a conjugate region in general, with or without this stage)"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",
