@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**283 features: 51 verified, 231 partial, 1 unverified.**
+**287 features: 51 verified, 235 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -132,10 +132,14 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow models | [All-speed pressure equation: PISO, SIMPLEC (stage AS1); restart (stage AS4c); several ranks (stage AS4d); pressure solves chosen by the solver, GPU backends (stage AS5)](#compressible-all_speed) | partial |
 | Flow models | [All-speed form with the coupled algorithm (stage AS1b)](#compressible-coupled) | partial |
 | Flow models | [Conservative total energy of the all-speed form (stage AS2)](#compressible-total_energy) | partial |
+| Flow models | [Liquid with a speed of sound in the all-speed form: pressure waves, water hammer (stage AS10b)](#compressible-liquid) | partial |
+| Flow models | [Plenum: a vessel that is not meshed behind a pressure outlet, with an optional nozzle out of it (stage AS10b)](#bc-plenum) | partial |
+| Flow models | [Far field of the all-speed form: a stream far away whose faces find out by themselves whether gas enters or leaves, below or above the speed of sound (stage AS10a)](#bc-far-field) | partial |
 | Flow models | [Boundaries of the all-speed form: total state, mass flow, supersonic inflow and outlets, non-reflecting ends; upwind-biased face density (stages AS3, AS3c)](#compressible-boundaries) | partial |
 | Flow models | [Hybrid flux of the all-speed form: a central shock flux in the cells of a shock (stage AS3b)](#compressible-hybrid_flux) | partial |
 | Flow models | [All-speed form on deforming meshes, the work of a moving wall in the first law (stage AS4)](#compressible-moving_mesh) | partial |
 | Flow models | [All-speed form with a real gas: the cubic equations of Peng–Robinson and Soave–Redlich–Kwong (stage AS4b)](#compressible-real_gas) | partial |
+| Flow models | [Reacting flow from Mach 0.2 to an under-expanded plume on the all-speed solver: an afterburner with flame holders and nozzle, lit and unlit](#chemistry-afterburner) | partial |
 | Flow models | [Species mixtures and reacting flows in the all-speed form: the gas of the composition of every cell (stage AS7)](#compressible-species) | partial |
 | Flow models | [RANS turbulence models in the all-speed form: the static pressure, the viscous heating of the turbulent layer (stage AS8)](#compressible-turbulence) | partial |
 | Flow models | [Pseudo-time step per cell of steady all-speed runs of the coupled algorithm, with the total enthalpy on the step (stage AS9a)](#compressible-local_step) | partial |
@@ -2141,6 +2145,59 @@ Gaps:
 
 Range: mach 0 … 3.3.
 
+<a id="compressible-liquid"></a>
+
+### Liquid with a speed of sound in the all-speed form: pressure waves, water hammer (stage AS10b)
+
+**partial** (a model without reference data; gaps written) · id `compressible.liquid` · switch `[materials.<name>] density = { form = "compressible-liquid", density = ..., sound_speed = ... } with [energy] density = "compressible"` · decisions D414
+
+- exact: [`water_hammer`](../../examples/cases/flow/water_hammer.toml): water of 1 m/s stopped by a valve within 1 ms: pressure rise 1.0003 of rho c du (Joukowsky), period 0.9993 of 4 L/c, 1.1 % of the rise root mean square over two periods (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#water-hammer))
+- exact: [`a_closing_valve_raises_the_pressure_by_joukowskys_law`](../../crates/foehncraft-flow/tests/compressible.rs): the plateau at the valve on half of the cells within 1 %
+- consistency: [`compressible_liquid_settings_are_checked`](../../crates/foehncraft-flow/tests/compressible.rs): refused outside the all-speed form, with a density and a speed of sound that give no liquid, with a plenum
+
+Gaps:
+
+- thermal expansion 1/T, far too large: for pressure waves, not for heating or buoyancy
+- one phase: no cavitation where the pressure falls below that of the vapour (CMP014 names a negative pressure)
+- a front one cell wide rings; no measured water hammer, no pipe friction or elastic pipe compared
+
+<a id="bc-plenum"></a>
+
+### Plenum: a vessel that is not meshed behind a pressure outlet, with an optional nozzle out of it (stage AS10b)
+
+**partial** (a model without reference data; gaps written) · id `bc.plenum` · switch `[boundary.<name>] type = "static-pressure-outlet" with plenum = { volume = ..., temperature = ... }` · decisions D419
+
+- exact: [`plenum_resonator`](../../examples/cases/flow/plenum_resonator.toml): the standing wave of a tube with a vessel of its own volume at the end, tan(kL) = -kV/A: frequency to 1e-4, amplitude 0.9995 after two periods (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#water-hammer))
+- exact: [`nozzle_fills_vessel`](../../examples/cases/flow/nozzle_fills_vessel.toml): a choked nozzle fills a vessel: the pressure rises with 0.997 of gamma R T0 m*/V, the shock walks along its quasi-steady place (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#water-hammer))
+- exact: [`a_vessel_at_the_end_of_a_tube_sets_its_tone`](../../crates/foehncraft-flow/tests/compressible.rs): pressure and temperature of the vessel after half a period and a whole one
+- consistency: [`plenum_settings_are_checked`](../../crates/foehncraft-flow/tests/compressible.rs): values out of range, a nozzle without its pressure, non_reflecting at the same outlet, outside the all-speed form
+
+Gaps:
+
+- one ideal gas, well mixed: no species, real gas or liquid; time steps only
+- the nozzle out of the vessel is checked in unit tests only
+
+<a id="bc-far-field"></a>
+
+### Far field of the all-speed form: a stream far away whose faces find out by themselves whether gas enters or leaves, below or above the speed of sound (stage AS10a)
+
+**partial** (a model without reference data; gaps written) · id `bc.far-field` · switch `[boundary.<name>] type = "far-field" with [energy] density = "compressible"` · decisions D419
+
+- exact: [`diamond_airfoil_mach2`](../../examples/cases/flow/diamond_airfoil_mach2.toml): a diamond airfoil at Mach 2 and 3 degrees in a box of four far fields on 17 280 cells: the pressures of the four faces within 0.5 %, the lift 0.2 % below and the wave drag 0.4 % above the exact shock-expansion solution (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#far-field))
+- exact: [`pressure_pulse_far_field`](../../examples/cases/flow/pressure_pulse_far_field.toml): a round pressure pulse in a stream of Mach 0.5 leaves the box (Tam & Webb 1993): within 4 % of the pulse at every cell, 0.8 % root mean square (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#far-field))
+- consistency: [`pressure_pulse_fixed_outlets`](../../examples/cases/flow/pressure_pulse_fixed_outlets.toml): the same pulse with a velocity inlet and fixed pressures comes back: 22 % of the pulse (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#far-field))
+- exact: [`far_field_faces_take_the_waves_of_both_sides`](../../crates/foehncraft-flow/tests/compressible.rs): the face state against the Riemann invariants, a contact surface, supersonic outflow and inflow
+- exact: [`far_field_lets_the_pulse_leave`](../../crates/foehncraft-flow/tests/compressible.rs): a sound pulse leaves a tube through far fields on both ends
+- consistency: [`far_field_brings_the_stream_into_the_box`](../../crates/foehncraft-flow/tests/compressible.rs): a box starts with another state and takes the oblique stream of Mach 0.5 and 2 from its sides
+- consistency: [`far_field_settings_are_checked`](../../crates/foehncraft-flow/tests/compressible.rs): refused without the all-speed form, with a cubic equation of state, without the turbulence or the composition of the stream
+
+Gaps:
+
+- no vortex correction for the lift of a subsonic airfoil in a small box; no subsonic airfoil was run
+- no real gas; not run on several ranks or a GPU
+
+Range: mach 0 … 2.4.
+
 <a id="compressible-boundaries"></a>
 
 ### Boundaries of the all-speed form: total state, mass flow, supersonic inflow and outlets, non-reflecting ends; upwind-biased face density (stages AS3, AS3c)
@@ -2234,8 +2291,9 @@ Range: mach 0 … 4.7.
 
 ### All-speed form on deforming meshes, the work of a moving wall in the first law (stage AS4)
 
-**partial** (a model without reference data; gaps written) · id `compressible.moving_mesh` · switch `[energy] density = "compressible" with [mesh_motion]` · decisions D415, D420
+**partial** (gaps written) · id `compressible.moving_mesh` · switch `[energy] density = "compressible" with [mesh_motion]` · decisions D415, D420
 
+- reference-data: [`poppet_valve_blowdown`](../../examples/cases/flow/poppet_valve_blowdown.toml): check V9, stage AS9: a cylinder of 2 litres at 497 kPa empties through a valve that opens as at 1350 rpm (Winroth, Ford & Alfredsson 2018): the gas left in the cylinder stays on its isentrope to 0.003 %, the discharge coefficient within 2 % of the valve held at the same lift; the measured mass flow is 23 to 30 % smaller and is not met (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#exhaust-valve))
 - exact: [`compressible_moving_mesh_free_stream`](../../examples/cases/flow/compressible_moving_mesh_free_stream.toml): a uniform stream of gas at 100 m/s on a mesh that swings by 3 cm 2000 times per second (faces at up to 377 m/s, faster than sound) stays uniform (check V7a): 2·10⁻¹² m/s, 5·10⁻¹⁰ Pa and 9·10⁻¹³ K on two lines after 50 steps, the mass to 2·10⁻¹⁵ (passes in CI (set linux), not yet in the manual) ([results](../cases/flow.md#all-speed-compressible-flow))
 - exact: [`uniform_stream_on_a_swinging_mesh_stays_uniform`](../../crates/foehncraft-flow/tests/compressible.rs): velocity to 10⁻⁸ m/s, pressure to 10⁻⁷ Pa, temperature to 10⁻¹⁰ K, the swept volumes of every cell add up to 10⁻¹³; the same stream with the low-Mach variable density (the regression of a defect of stage MS0: ±90 Pa before the fix, 2·10⁻⁶ Pa now)
 - exact: [`compressible_piston_adiabatic`](../../examples/cases/flow/compressible_piston_adiabatic.toml): a closed cylinder compressed to a quarter by a crank motion and released (check V7b): 705.38 kPa and 522.12 K at the top dead centre with 100 steps per period against the isentrope 705.50 kPa and 522.21 K (1.7·10⁻⁴; 5.0·10⁻⁵ with 200 steps, second order), +6·10⁻⁵ after the period, the mass to 10⁻¹², the first law of every step to 3·10⁻¹⁰ (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#all-speed-moving-mesh))
@@ -2250,6 +2308,7 @@ Range: mach 0 … 4.7.
 
 Gaps:
 
+- the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the cause is not known
 - a piston whose velocity jumps at the start leaves the cells next to it wrong for the rest of the run: the first three cells of the piston pushed in at 200 m/s stay 13, 11 and 9 K too warm and the first is 8 m/s slower than the piston; a piston pulled away at once leaves its first cell 8 K too warm and 35 m/s too slow (wall heating; the pressure is right). Start a piston smoothly
 - a motion bundle of several epochs is refused (CMP001): the hand-over at an event does not carry the pressure and the kinetic energy of the old time level; a bundle of one epoch goes through the same code as a displacement but has no case
 - no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number
@@ -2291,6 +2350,22 @@ Gaps:
 
 Range: mach 0 … 2.
 
+<a id="chemistry-afterburner"></a>
+
+### Reacting flow from Mach 0.2 to an under-expanded plume on the all-speed solver: an afterburner with flame holders and nozzle, lit and unlit
+
+**partial** (a model without reference data; gaps written) · id `chemistry.afterburner` · switch `[energy] density = "compressible" with [species], [chemistry] interaction = "edm", [turbulence] and far-field boundaries` · decisions D414, D450
+
+- consistency: [`afterburner`](../../examples/cases/flow/afterburner.toml): methane behind two flame holders in lean exhaust gas (3.1 bar, 1000 K) and a converging-diverging nozzle into a stream of Mach 0.8, 18 770 cells, k-omega SST, eddy dissipation: converged to 1e-6 in 1068 outer iterations; carbon at the nozzle exit 0.7 % above that given (band 2 %), heat of the gas 2.1 % above that of the reactions (band 4 %), thrust 88.6, 88.9 and 89.1 kN on 9 265, 18 770 and 36 162 cells (passes in CI (set long), not yet in the manual) ([results](../gallery/species.md#reacting-afterburner))
+- consistency: [`afterburner_unlit`](../../examples/cases/flow/afterburner_unlit.toml): the same engine without fuel and with its throat closed to the same air flow: total temperature 999 K of the given 1000 K; the thrust per mass flow of the lit run is 1.416 times larger, the square root of the total temperatures 1.405 (band 3 %) (passes in CI (set long), not yet in the manual) ([results](../gallery/species.md#reacting-afterburner))
+- exact: [`edm_rates_are_mixing_limited_and_conserve_mass`](../../crates/foehncraft-flow/src/chemistry/edc.rs): without the Arrhenius cap the reverse of the CO oxidation does not run: lean burnt gas keeps its CO2
+
+Gaps:
+
+- no measurement of this geometry: a balance check, not a validation; the efficiency follows from the mixing model
+- the eddy dissipation model without its Arrhenius cap cannot tell whether a flame holds (with the cap the two-step scheme goes out here); no soot, no radiation, walls without friction or cooling
+- a mesh of 75 080 cells does not start from the rough start fields (the opening jet breaks down on the axis); it needs the start from a coarser result
+
 <a id="compressible-species"></a>
 
 ### Species mixtures and reacting flows in the all-speed form: the gas of the composition of every cell (stage AS7)
@@ -2313,7 +2388,7 @@ Gaps:
 
 - a contact of two gases of different temperatures moved at 100 m/s keeps wiggles of about ±2 % in velocity (hydrogen at 300 K, air at 560 K; ±0.2 % at one temperature): the part of the temperature, which one gas with the same density ratio shows as well (step page section 9.16)
 - the contact of the two-gas tube is smeared over about five cells (the middle of the hydrogen mass fraction 2.7 cells behind the exact place, of its mole fraction 1.8 cells ahead)
-- the stiff reactor at the local pressure runs on a GPU since G7 (kernel bitwise with the CPU threads; the GPU run of the reacting all-speed cases waits for the maintainer's gryz01 run, tools/check/chemistry_gpu.py --gpu); flame-speed, edm and table run on the CPU threads beside a GPU flow; sprays and mixtures of real gases are refused (the fog runs since stage C10, fog.compressible); species with a turbulence model (allowed since stage AS8) have no check yet
+- the stiff reactor at the local pressure runs on a GPU since G7 (kernel bitwise with the CPU threads; the GPU run of the reacting all-speed cases waits for the maintainer's gryz01 run, tools/check/chemistry_gpu.py --gpu); flame-speed, edm and table run on the CPU threads beside a GPU flow; sprays and mixtures of real gases are refused (the fog runs since stage C10, fog.compressible); species with a turbulence model are checked in chemistry.supersonic_hydrogen and chemistry.afterburner
 - a reaction faster than the time step needs BDF1: with BDF2 the closed vessel ended 159 K too hot, 9 % above its pressure
 - molecular diffusion with Schmidt or Lewis numbers per species only: mixture-averaged diffusion coefficients come with the hydrogen stage H0 (D432)
 - on a deforming mesh the species rows store ρY non-conservatively (not exactly conservative where the density changes fast), and the face density stays interpolated; rotating frames keep the interpolated face density too
@@ -2327,6 +2402,7 @@ Range: mach 0 … 1.2.
 
 **partial** (gaps written) · id `compressible.turbulence` · switch `[energy] density = "compressible" with [turbulence] model = "k-omega-sst", "k-epsilon" or "k-epsilon-zeta-f"` · decisions D414, D415, D420
 
+- reference-data: [`poppet_valve_bench`](../../examples/cases/flow/poppet_valve_bench.toml): check V9, stage AS9: an exhaust valve on the flow bench of Winroth, Ford & Alfredsson (2018), choked, 300 kPa, k-ω SST: discharge coefficient 0.965 at a lift of 4 mm against the measured 0.910, 0.964 to 0.973 against 0.903 to 0.939 at 2, 3, 5 and 6 mm, 0.960 against 0.745 at 1 mm; cylinder over seat pressure within 9 % (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#exhaust-valve))
 - consistency: [`tmr_plate_sst_compressible`](../../examples/cases/flow/tmr_plate_sst_compressible.toml): the TMR flat plate in air at Mach 0.2 with k-ω SST (low-re walls, the mesh and Re of tmr_plate_sst): C_f at x = 0.97 m 2.6579·10⁻³ against 2.6680·10⁻³ of the incompressible plate (−0.38 %), 639 iterations (passes in CI (set linux), not yet in the manual) ([results](../gallery/energy.md#all-speed-turbulence))
 - consistency: [`turbulent_plate_at_mach_0_2_has_the_friction_of_the_incompressible_plate`](../../crates/foehncraft-flow/tests/compressible.rs): C_f of the plate at Mach 0.2 within 1 % of the incompressible plate, both converged
 - reference-data: [`adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest`](../../crates/foehncraft-flow/tests/compressible.rs): the plate at Mach 0.8 (coupled algorithm, Re and Pr kept): the adiabatic wall at the recovery factor 0.8756 against Pr^⅓ = 0.896 (band 0.03; measured factors of turbulent layers in air 0.87 to 0.91), C_f/C_f,inc 0.9419 against 0.9418 of van Driest II with the wall temperature of the run (band 2 %) ([results](../requirements/step33-all-speed-compressible.md#913-stage-as8-as-built-2026-12-09))
@@ -2336,6 +2412,7 @@ Range: mach 0 … 1.2.
 
 Gaps:
 
+- the exhaust valve of check V9 passes 3 to 7 % more than measured at lifts of 2 to 6 mm and 29 % more at 1 mm, whatever the mesh, the shock settings and the turbulence model; the cause is not known; the separation bubble behind the ledge of the seat closes too early with k-ω SST
 - the comparison of the diffuser with the measured wall pressures and shock positions of Bogar, Sajben & Kroutil was not made: the data stay out of the repository and the comparison waits for the maintainer's decision (A10 of the step page)
 - the term ⅔ρk of the Boussinesq relation is left out (the all-speed form solves the static pressure, TMR variant SSTm): up to 1.6 % of the total pressure in the shear layer of the strong-shock diffuser
 - the recovery factor of the plate at Mach 0.8 is 2.3 % below Pr^⅓ (0.8756 for 0.896)
