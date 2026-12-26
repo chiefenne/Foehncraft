@@ -161,6 +161,7 @@ def test_every_tool_through_call(tmp_path):
         "post.datums": {"case": spray, "out": spray_out, "datums": ["x06", "outlet"]},
         "post.droplets": {"case": spray, "file": parcels, "datum": "nozzle_box"},
         "post.penetration": {"case": spray, "file": parcels},
+        "post.timing": {"directory": out},
         # injector devices (D346)
         "spray.devices": {"file": flow / "spray_multihole_device_injectors.toml"},
         "spray.place": {
@@ -298,6 +299,10 @@ def test_every_tool_through_call(tmp_path):
     assert results["case.estimate"]["cells"] == results["case.check"]["estimate"]["cells"]
     assert {d["name"] for d in results["post.datums"]["datums"]} == {"x06", "outlet"}
     assert results["post.penetration"]["injectors"][0]["name"] == "nozzle"
+    timing = results["post.timing"]
+    assert timing["format"] == "foehncraft-timing"
+    assert timing["count"] >= 1
+    assert abs(sum(p["share"] for p in timing["phases"]) - 1.0) < 1e-9
     assert len(results["spray.devices"]["injectors"]) == 5
     assert (tmp_path / "devices" / "spray" / "devices.vtu").exists()
     assert results["sph.run"]["summary"]["particles"] == 1250
