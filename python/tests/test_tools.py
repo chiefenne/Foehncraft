@@ -377,7 +377,7 @@ def test_every_tool_through_call(tmp_path):
     assert abs(coil["stiffness"] / coil["textbook"] - 1.0) < 0.03
     assert (tmp_path / "coil" / "spring.toml").exists()
     assert results["motion.replay"]["passed"]
-    assert len(results["motion.replay"]["report"]["checks"]) == 13
+    assert len(results["motion.replay"]["report"]["checks"]) == 14
     assert (tmp_path / "bundle" / "motion.json").exists()
     assert results["chemistry.reactor"]["failures"] == []
     assert 2690.0 < results["chemistry.equilibrium"]["state"]["temperature"] < 2705.0
