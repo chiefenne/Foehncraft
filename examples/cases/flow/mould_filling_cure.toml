@@ -5,7 +5,8 @@
 #
 # The slit of the moulding cases (40 mm by 2 mm) the other way round: the
 # mould is hot (180 °C) and the resin comes in cool (90 °C), as in the
-# moulding of thermosets and rubber. The gate pushes with 20 bar.
+# moulding of thermosets and rubber. The gate pushes with 1 bar above the
+# air, and the slit is full after 0.47 s.
 #
 # While it fills the resin is thinnest at the hot walls and has hardly
 # cured. Then the heat of the mould reaches in: the layers at the walls
@@ -90,7 +91,7 @@ initial = 363.15
 
 [boundary.xmin]
 type = "static-pressure-inlet"
-pressure = "101325 + 2.0e6*min(t/0.02, 1)"
+pressure = "101325 + 1.0e5*min(t/0.05, 1)"
 [boundary.xmin.energy]
 temperature = 363.15
 [boundary.xmax]
@@ -124,7 +125,7 @@ max_cfl = 0.5
 max_time_step = 5.0e-3
 
 [output]
-fields_every = 500
+fields_every = 100              # frames of the filling, then every half second
 derived = ["filling"]
 
 [verification]

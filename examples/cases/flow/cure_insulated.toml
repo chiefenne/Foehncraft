@@ -10,8 +10,10 @@
 #
 # as it cures, and the cure speeds itself up twice on the way: by the
 # rate that grows with the cure and by the temperature (the rates rise
-# 27 times from 380 K to 480 K). It takes 60 s to the first tenth and a
-# few seconds for the rest. The run ends at 480 K with a cure of 1.
+# 27 times from 380 K to 480 K). It takes 35 s to the first tenth, 23 s
+# more to nine tenths. The temperature of every step is the start plus
+# 100 K times the cure of the step before, to round-off; the run ends at
+# 479.99 K with a cure of 0.9999.
 
 case_format = "0.7"
 [mesh.generate]

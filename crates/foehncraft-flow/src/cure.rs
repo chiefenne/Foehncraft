@@ -572,14 +572,14 @@ mod tests {
         // k = 2e5 exp(−60000/(R 450)) 1/s
         let l = law("rate = 2.0e5\nactivation_energy = 6.0e4\n");
         let k = 2.0e5 * (-6.0e4 / (R * 450.0)).exp();
-        let (mut a, mut time) = (0.0, 0.0);
+        let (mut a, mut time) = (0.0_f64, 0.0_f64);
         let mut worst = 0.0_f64;
         for _ in 0..400 {
             (a, _) = l.after(a, 1.0, 450.0, 0.5);
             time += 0.5;
             worst = worst.max((a - (1.0 - (-k * time).exp())).abs());
         }
-        assert!(a > 0.99, "cured in the end: {a}");
+        assert!(a > 0.98, "nearly cured after 200 s: {a}");
         assert!(worst < 1e-9, "distance to 1 − exp(−k t): {worst:e}");
     }
 
@@ -587,7 +587,7 @@ mod tests {
     fn a_cure_that_speeds_itself_up_follows_the_logistic_curve() {
         let l = law("rate = 0.002\nautocatalytic_rate = 0.1\n");
         let (k1, k2) = (0.002, 0.1);
-        let (mut a, mut time) = (0.0, 0.0);
+        let (mut a, mut time) = (0.0_f64, 0.0_f64);
         let mut worst = 0.0_f64;
         let mut fastest = (0.0, 0.0);
         for _ in 0..300 {
@@ -637,7 +637,7 @@ mod tests {
         let t = 440.0;
         let ti = 1.0e-6 * (6.0e4 / (R * t)).exp();
         assert!((l.induction_time(t) - ti).abs() < 1e-12 * ti);
-        let (mut a, mut w, mut time) = (0.0, 0.0, 0.0);
+        let (mut a, mut w, mut time) = (0.0_f64, 0.0_f64, 0.0_f64);
         let dt = ti / 7.3;
         for _ in 0..40 {
             (a, w) = l.after(a, w, t, dt);

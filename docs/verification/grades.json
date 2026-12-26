@@ -4176,6 +4176,24 @@
     "`spray_sugar_spray_dryer_injectors` has no run in the verification manual or in CI"
    ],
    "range": {}
+  },
+  {
+   "id": "flow.cure",
+   "title": "Resins that cure: the degree of cure carried by the flow with the rate of Kamal and Sourour, an induction time, the heat of the cure and a viscosity that rises to the gel point (step 41, stage P7)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured cure or a measured moulding: the kinetics of the cases are round numbers; a published calorimeter fit of one compound with a measured cavity temperature is the missing reference",
+    "the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference",
+    "the heat of a step enters the next step: first order in time, the sum exact",
+    "no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver",
+    "heat.csv does not book the heat of the cure",
+    "the step that cures the cells runs on the host: no GPU kernel, one rank"
+   ],
+   "range": {}
   }
  ]
 }

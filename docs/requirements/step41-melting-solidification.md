@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562, D564, D566, D568)
+# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562, D564, D566, D568, D572)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -55,7 +55,7 @@ after the other; the special processes need their own go.
 | R2 | pressure frozen in, ejection, small warpage, relaxation | implemented (#564, D564): the melt pressure in the stress march, frozen-in pressure, `held` and `release`, relaxation time, shrinkage and small warpage; the mould lets go of the whole part at once: no ejector pins, no ejection force (maintainer decision) |
 | P6 | short-fibre orientation | implemented (#566, D566): `[fibres]`, the law of Folgar and Tucker for the orientation tensor with a hybrid, quadratic or linear closure, six transported scalars; no slowed kinetics, no effect on the viscosity |
 | R4 | large deflection, buckling, fibre direction | implemented (#568, D568): stiffness and expansion of solids by fibre orientation (`fibres`, `[[fibre_fields]]`), `[analysis] buckling`, `large_deflection` with `imperfection`; solids only, not yet together with the stress march of R2 |
-| P7 | thermosets, rubber and resins that cure | planned |
+| P7 | thermosets, rubber and resins that cure | implemented (#572, D572): `[vof.phase.cure]`, the rate of Kamal and Sourour, an induction time for rubber, the heat of the cure, the viscosity up to the gel point; no measured case, no diffusion control, no cure shrinkage |
 
 ### P1: the viscosity law
 
@@ -219,6 +219,23 @@ the user's: the material database has no polymer grades yet.
   where the first phase is, and the other phase keeps `initial`. The
   orientation does not act back on the flow. The reduced strain closure
   and its successors are left out.
+- **D572** A resin that cures (`[vof.phase.cure]`; stage P7) carries its
+  degree of cure α as a transported scalar without diffusion (`cure`).
+  The rate is that of Kamal and Sourour (1973),
+  dα/dt = (k₁ + k₂ αᵐ)(1 − α)ⁿ with k_i = A_i exp(−E_i/(R T)); without
+  k₂ the reaction of order n. A resin with an induction time
+  t_i = t₀ exp(E_i/(R T)) (Claxton and Liska 1964) starts to cure when
+  the scalar `cure_induction` = ∫ dt/t_i(T) reaches 1 (Isayev and Deng
+  1988). The flow moves the scalars; after every time step every cell
+  cures for the step at its temperature (classical Runge-Kutta, substeps
+  of at most 0.02 of cure; a step in which the wait ends cures for the
+  rest of it). The heat ρ ΔH Δα/Δt of a step is a source of the energy
+  equation in the next step. The viscosity of the phase is its law times
+  (α_g/(α_g − α))^(C₁ + C₂ α) (Castro and Macosko 1982) below the gel
+  point α_g and the largest value of the law from there on. In a filling
+  the law acts where the phase is. Left for later: diffusion control near
+  the glass transition, the specific volume by the degree of cure, the
+  cure in the stress march of the structure solver.
 
 ## Limits of C1, C2 and C4
 

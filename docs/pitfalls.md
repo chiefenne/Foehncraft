@@ -2820,6 +2820,22 @@ plane, or three dimensions. (5) A fluid of 10 Pa s on
 0.5 mm cells diverged with the default corrector within 13 steps, as the
 thick melts of P2 did: `corrector = "simplec"`.
 
+**Resins that cure (P7, #572).** (1) The cure is advanced after the
+step, cell by cell, like the fibres: its rate depends on the cure
+itself, so it is no source that is a function of the temperature alone,
+as the Nakamura integral of P4 is. (2) The heat of a step enters the
+energy equation of the next step. The sum is exact (an insulated resin
+ends ΔH/c_p warmer), but the temperature lags the cure by one step: keep
+the step well below the time of the fastest cure. (3) `heat.csv` does
+not book this heat (nor the heat of crystallisation of P4): its
+imbalance column carries it. (4) A power-law resin of 200 Pa sⁿ with
+n = 0.6 filled the 40 mm slit in 20 ms at 20 bar; shear thinning makes
+the fill time go with the pressure to the power −1/n. 1 bar gives the
+0.47 s of the case. (5) The probe at the wall sits in hot air until the
+resin arrives: its first rows show the wall temperature, not the resin.
+(6) After a restart the viscosity factor of the cure is 1 for the first
+step (it is renewed when the cells cure at the end of a step).
+
 ## Cavitation runs: the sheet onset and the cavity pressure
 
 - **The first steps of a sheet are the hardest of a cavitation run.**
