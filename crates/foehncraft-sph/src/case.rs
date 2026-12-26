@@ -112,6 +112,16 @@ pub struct Sph {
     /// Gravity (m/s²).
     #[serde(default)]
     pub gravity: [f64; 3],
+    /// Reference density of the pressure (kg/m³, default 0: none), for a
+    /// container full of fluids: the pressure of the run is counted from
+    /// the weight of a fluid of this density at rest, so every fluid feels
+    /// its weight less that of the reference, and the loads on the walls
+    /// get the weight of the reference back. Give the density of the
+    /// lightest fluid: it then stands under no pressure of its own weight,
+    /// and waves between two fluids of similar weight keep their height.
+    /// Not with a free surface.
+    #[serde(default)]
+    pub reference_density: f64,
 }
 
 impl Sph {
@@ -168,6 +178,11 @@ pub enum StartSpec {
     Lattice,
     /// The lattice relaxed onto the shapes.
     Packed,
+    /// As `packed`, after every particle of the liquid was moved off its
+    /// place on the lattice by up to 0.2 spacings: the particles then lie
+    /// without rows, as they do in a flow. The first shear of the rows of
+    /// a lattice costs a slow wave a tenth of its height.
+    Shaken,
 }
 
 /// Precision of the pair sums.
@@ -619,6 +634,37 @@ impl Case {
         }
         if !not_neg(self.fluid.pressure) {
             return bad("`fluid.pressure` must not be negative");
+        }
+        let lightest = (self.materials().iter())
+            .map(|m| m.density)
+            .fold(f64::INFINITY, f64::min);
+        if !(s.reference_density >= 0.0 && s.reference_density <= lightest) {
+            return bad(
+                "`sph.reference_density` lies between 0 and the density of the lightest fluid",
+            );
+        }
+        if s.reference_density > 0.0 && self.fluid.pressure == 0.0 {
+            // the fluid at the reference density has no weight that keeps it
+            // under pressure: under tension its particles are hurled apart
+            let all = self.materials();
+            let heaviest = all.iter().map(|m| m.density).fold(0.0, f64::max);
+            let bears = all
+                .iter()
+                .filter(|m| m.density == lightest)
+                .any(|m| match m.tension {
+                    Some(t) => t > 0.0,
+                    None => all.len() == 1 || crate::solve::GAS * m.density >= heaviest,
+                });
+            if bears {
+                return bad(
+                    "with `sph.reference_density` the lightest fluid has no weight that keeps it under pressure: give the start pressure of the full container, `fluid.pressure` (about the density of that fluid times the square of the speeds of the flow), or `tension = 0.0` for that fluid",
+                );
+            }
+        }
+        if s.reference_density > 0.0 && self.materials().iter().any(|m| m.surface_tension > 0.0) {
+            return bad(
+                "`sph.reference_density` is for a container full of fluids: not with a `surface_tension`, which needs a free surface",
+            );
         }
         if self.fluid.tension.is_some_and(|t| !not_neg(t)) {
             return bad("`fluid.tension` must not be negative");

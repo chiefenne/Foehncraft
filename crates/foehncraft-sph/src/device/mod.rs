@@ -403,6 +403,7 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     shifting: bool,
     limits: crate::solve::Limits,
     gravity: [f64; 3],
+    reference: [f64; 2],
     listed_at: f64,
     /// Largest way of a particle since the last list.
     gone: f64,
@@ -529,6 +530,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             shifting: h.shifting,
             limits: h.limits,
             gravity: h.gravity,
+            reference: h.reference,
             listed_at: h.listed_at,
             gone: h.gone(),
             time: h.listed_at,
@@ -1130,7 +1132,9 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             poses: self.poses.raw(walls),
             mass: self.mass,
             out: shares,
-            g: accel.map_or([0.0; 3], |a| a.0),
+            // (also without the accelerations: the weight of a reference
+            // density on the walls)
+            g: self.gravity,
             accel: accel.map_or(Raw::EMPTY, |a| a.1),
         };
         self.launch::<R::Loads>(n, &a)?;
@@ -1207,12 +1211,18 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             k.map_or(self.rho0, |k| k.rho0)
         };
         let m = l.m.get(e, l.masses(n))?;
+        let x = l.x.get(e, n)?;
+        let whole = |i: usize| {
+            let p = c2 * (rho[i] - rest(i));
+            crate::solve::whole_pressure(self.reference, self.gravity, &x[i], p)
+        };
+        let p = (0..n).map(whole).collect();
         let mut f = Frame {
             step: self.step,
             time: self.time,
-            x: l.x.get(e, n)?,
+            x,
             v: l.v.get(e, n)?,
-            p: (0..n).map(|i| c2 * (rho[i] - rest(i))).collect(),
+            p,
             rho,
             surface: flags.iter().map(|f| f & k::SURFACE != 0).collect(),
             id: l.id.get(e, n)?,
@@ -1268,6 +1278,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             fluids: self.kinds.len(),
             loads: self.mean.clone(),
             level: self.level,
+            reference: self.reference[0],
         };
         let own = |n: usize| if l.several { n } else { 0 };
         let e = &mut self.e;

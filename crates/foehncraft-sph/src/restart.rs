@@ -60,10 +60,18 @@ pub struct Head {
     /// Mean density of a container full of liquid (kg/m³).
     #[serde(default)]
     pub level: Option<f64>,
+    /// Reference density of the pressure (kg/m³; 0: none): the densities of
+    /// the file hold the pressure less the weight of that density.
+    #[serde(default, skip_serializing_if = "is_nought")]
+    pub reference: f64,
 }
 
 fn is_zero(n: &usize) -> bool {
     *n == 0
+}
+
+fn is_nought(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// The numbers of a run with particles of several sizes.

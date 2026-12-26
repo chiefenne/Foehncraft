@@ -247,7 +247,8 @@ impl Mode {
 /// heavy as the water and with air. Under air the wave keeps 85 % of its
 /// height over a period. Under the heavy gas only the period is checked:
 /// there the wave loses 28 %, a limit of the method that step 40 states
-/// (maintainer's choice of 2026-12-25; its cure is stage S11).
+/// (maintainer's choice of 2026-12-25; its cure is stage S11, the test
+/// `sloshing_under_a_heavy_gas_keeps_its_height`).
 #[test]
 fn sloshing_under_a_gas_keeps_the_period() {
     let (g, k) = (9.81, std::f64::consts::PI);
@@ -274,6 +275,223 @@ fn sloshing_under_a_gas_keeps_the_period() {
             assert!(height > 0.85, "{name}: {height}");
         }
     }
+}
+
+/// Water sloshes under a gas a fifth as heavy and keeps its wave (stage
+/// S11): over a reference density, which counts the pressure from the weight
+/// of the gas, and from a start without the rows of the lattice
+/// (`sloshing_heavy_gas.toml`) the first mode keeps 85 % of its height over
+/// a period, with the period of the linear theory. Without both it keeps
+/// 72 %. With the reference density alone it keeps 84 %: the steady loss is
+/// halved, and what is left is the loss of the first half period of a start
+/// on the lattice; that part is held above 80 % here.
+#[test]
+fn sloshing_under_a_heavy_gas_keeps_its_height() {
+    let (g, k, light) = (9.81, std::f64::consts::PI, 200.0);
+    let w2: f64 = g * k * (1000.0 - light) / ((1000.0 + light) / (0.5 * k).tanh());
+    let exact = 2.0 * std::f64::consts::PI / w2.sqrt();
+    for (name, start, least) in [
+        (
+            "reference density, shaken start",
+            "start = \"shaken\"\n",
+            0.85,
+        ),
+        ("reference density alone", "", 0.80),
+    ] {
+        let c = case(
+            "sloshing_heavy_gas.toml",
+            &[("start = \"shaken\"\n", start)],
+        );
+        assert_eq!(c.sph.reference_density, light);
+        let mut m = Mode::default();
+        let s = run(&c, &mut m).unwrap();
+        assert_eq!(s.lost, 0);
+        let (period, height) = m.period_and_height();
+        println!(
+            "{name}: period {period:.4} s, exact {exact:.4} s ({:+.2} %), height after a period {height:.3}, fastest {:.3} m/s",
+            100.0 * (period / exact - 1.0),
+            m.fastest
+        );
+        assert!((m.rows[0].1 - 0.03).abs() < 1e-3, "{}", m.rows[0].1);
+        assert!((period / exact - 1.0).abs() < 0.03, "{name}: {period}");
+        assert!(height > least && height < 1.02, "{name}: {height}");
+    }
+}
+
+/// Fluids at rest in a full tank over a reference density: the particle
+/// files hold the whole pressure, that of the weight above and the start
+/// pressure of the tank, the tank carries the whole weight although the
+/// particles feel only theirs less that of the reference, and the surface
+/// between two fluids stays in place. Water under oil over the density of
+/// the oil, from the lattice and from a shaken start; water under air over
+/// that of the air; one liquid over its own density, which then has no
+/// weight at all, and over half of it.
+#[test]
+fn layers_rest_over_a_reference_density() {
+    let air = "[fluids.air]\ndensity = 1.2\nviscosity = 1.8e-5\n";
+    let oil = "[fluids.air]\ndensity = 900.0\nviscosity = 0.03\n";
+    let none = "";
+    let named = "fluid = \"air\"\n";
+    let shaken = "start = \"shaken\"\n";
+    for (light, fluid, reference, pressure, extra) in [
+        (900.0, oil, 900.0, 100.0, ""),
+        (900.0, oil, 900.0, 100.0, shaken),
+        (1.2, air, 1.2, 0.0, ""),
+        (1000.0, none, 1000.0, 100.0, ""),
+        (1000.0, none, 500.0, 100.0, shaken),
+    ] {
+        let c = case(
+            "two_layers.toml",
+            &[
+                (
+                    "spacing = 0.01\n",
+                    &format!("spacing = 0.01\nreference_density = {reference:?}\n{extra}"),
+                ),
+                (
+                    "viscosity = 1.0e-3\n",
+                    &format!("viscosity = 1.0e-3\npressure = {pressure:?}\n"),
+                ),
+                (air, fluid),
+                (named, if fluid.is_empty() { "" } else { named }),
+            ],
+        );
+        assert_eq!(c.fluids.is_empty(), fluid.is_empty());
+        let (k, _) = go(&c);
+        let f = k.last.unwrap();
+        let g = 9.81;
+        let bottom = g * 0.25 * (1000.0 + light);
+        let exact = |y: f64| {
+            pressure
+                + if y > 0.25 {
+                    g * light * (0.5 - y)
+                } else {
+                    g * (light * 0.25 + 1000.0 * (0.25 - y))
+                }
+        };
+        let (mut square, mut high, mut low) = (0.0, 0.0f64, 1.0f64);
+        for i in 0..f.liquid {
+            square += ((f.p[i] - exact(f.x[i][1])) / bottom).powi(2);
+            match f.fluid.get(i) {
+                Some(0) => high = high.max(f.x[i][1]),
+                Some(_) => low = low.min(f.x[i][1]),
+                None => (high, low) = (0.25, 0.25),
+            }
+        }
+        let rms = (square / f.liquid as f64).sqrt();
+        let b = k.rows.last().unwrap();
+        let weight = b.loads[0].force[1] / -(g * 0.125 * (1000.0 + light));
+        println!(
+            "{light} over {reference} {extra:?}: pressure {rms:.5}, speed {:.4}, weight {weight:.4}, water up to {high:.4}, the other down to {low:.4}",
+            b.max_speed
+        );
+        // of the pressure at the bottom, of 2 √(g H) = 4.4 m/s, one spacing:
+        // the bands of the layers without a reference density
+        assert!(rms < 0.02, "{light} {extra}: {rms}");
+        assert!(b.max_speed < 0.13, "{light} {extra}: {}", b.max_speed);
+        assert!((weight - 1.0).abs() < 0.03, "{light} {extra}: {weight}");
+        assert!(high < 0.26 && low > 0.24, "{light} {extra}: {high} {low}");
+    }
+}
+
+/// A reference density is for a container full of fluids: a free surface, a
+/// lightest fluid that bears tension without a start pressure, a surface
+/// tension and a density above that of the lightest fluid are refused, each
+/// with what to give instead.
+#[test]
+fn a_reference_density_needs_a_full_container() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/sph");
+    let read = |file: &str, change: &[(&str, &str)]| {
+        let mut text = std::fs::read_to_string(dir.join(file))
+            .unwrap()
+            .replace("\r\n", "\n");
+        for (a, b) in change {
+            assert!(text.contains(a), "{file}: no `{a}`");
+            text = text.replacen(a, b, 1);
+        }
+        Case::from_toml(&text, &dir)
+    };
+    let spacing = "spacing = 0.01\n";
+    let viscosity = "viscosity = 1.0e-3\n";
+    let air = "[fluids.air]\ndensity = 1.2\nviscosity = 1.8e-5\n";
+    let oil = "[fluids.air]\ndensity = 900.0\nviscosity = 0.03\n";
+    let over = |density: f64| format!("{spacing}reference_density = {density:?}\n");
+    // oil at the reference density has no weight that keeps it under pressure
+    let e = read("two_layers.toml", &[(spacing, &over(900.0)), (air, oil)]).unwrap_err();
+    assert!(e.message.contains("fluid.pressure"), "{e:?}");
+    // (air bears no tension, and an oil that is told so neither)
+    read("two_layers.toml", &[(spacing, &over(1.2))]).unwrap();
+    let slack = format!("{oil}tension = 0.0\n");
+    read("two_layers.toml", &[(spacing, &over(900.0)), (air, &slack)]).unwrap();
+    // heavier than the lightest fluid
+    let e = read("two_layers.toml", &[(spacing, &over(1.3))]).unwrap_err();
+    assert!(e.message.contains("lightest"), "{e:?}");
+    // a surface tension needs a free surface
+    let tense = format!("{viscosity}pressure = 100.0\nsurface_tension = 0.072\n");
+    let none = "# a further fluid: every fill names the fluid it holds\n[fluids.air]\ndensity = 1.2\nviscosity = 1.8e-5\n";
+    let e = read(
+        "two_layers.toml",
+        &[
+            (spacing, &over(1000.0)),
+            (viscosity, &tense),
+            (none, ""),
+            ("fluid = \"air\"\n", ""),
+        ],
+    )
+    .unwrap_err();
+    assert!(e.message.contains("surface_tension"), "{e:?}");
+    // water with a free surface: the case reads, the start refuses it
+    let pressed = format!("{viscosity}pressure = 100.0\n");
+    let c = read(
+        "still_water.toml",
+        &[
+            (
+                "spacing = 0.02\n",
+                "spacing = 0.02\nreference_density = 1000.0\n",
+            ),
+            (viscosity, &pressed),
+        ],
+    )
+    .unwrap();
+    let e = run(&c, &mut Keep::default()).unwrap_err();
+    assert!(e.message.contains("free surface"), "{e}");
+}
+
+/// A shaken start leaves the rows of the lattice, keeps the density of the
+/// packed start, and is the same in every run.
+#[test]
+fn a_shaken_start_has_no_rows() {
+    let start = |s: &str| {
+        // (with its line end: the head of the file names the key too)
+        let c = case("sloshing_heavy_gas.toml", &[("start = \"shaken\"\n", s)]);
+        fill::start(&c).unwrap()
+    };
+    // the share of the particles within a hundredth of a spacing of a row
+    let rows = |x: &[[f64; 3]]| {
+        let on = x
+            .iter()
+            .filter(|p| {
+                let r = p[1] / 0.01 - 0.5;
+                (r - r.round()).abs() < 0.01
+            })
+            .count();
+        on as f64 / x.len() as f64
+    };
+    let shaken = "start = \"shaken\"\n";
+    let (shaken, again, lattice) = (start(shaken), start(shaken), start(""));
+    println!(
+        "{:?}\n{:?}\non rows: {:.3} and {:.3}",
+        shaken.quality,
+        lattice.quality,
+        rows(&shaken.x),
+        rows(&lattice.x)
+    );
+    assert_eq!(shaken.x, again.x);
+    assert_eq!(shaken.fluid, again.fluid);
+    assert_eq!(shaken.x.len(), lattice.x.len());
+    assert!(rows(&lattice.x) > 0.99);
+    assert!(rows(&shaken.x) < 0.3);
+    assert!(shaken.quality.density_rms < 0.015);
+    assert!(shaken.quality.gradient_rms < 0.03);
 }
 
 /// The torque on two cylinders with liquid between them against the exact
@@ -418,7 +636,8 @@ end = 0.6283
 
 /// A run that stops and goes on from its restart file has the bits of a run
 /// that does not stop, on the CPU and with the GPU kernels, with walls that
-/// turn and with two fluids; the file goes through the disk.
+/// turn, with two fluids and over a reference density; the file goes through
+/// the disk.
 #[test]
 fn a_restart_keeps_the_bits() {
     struct K(Keep, Vec<Checkpoint>);
@@ -445,6 +664,8 @@ fn a_restart_keeps_the_bits() {
         (Backend::CpuKernels, "full"),
         (Backend::Cpu, "fluids"),
         (Backend::CpuKernels, "fluids"),
+        (Backend::Cpu, "reference"),
+        (Backend::CpuKernels, "reference"),
     ] {
         let time = "\n[time]\n";
         let mut c = if more == "full" {
@@ -453,6 +674,12 @@ fn a_restart_keeps_the_bits() {
             // (the fluid of a particle and its mass go through the file)
             case(
                 "sloshing_two_fluids.toml",
+                &[("spacing = 0.01", "spacing = 0.02")],
+            )
+        } else if more == "reference" {
+            // (the reference density too)
+            case(
+                "sloshing_heavy_gas.toml",
                 &[("spacing = 0.01", "spacing = 0.02")],
             )
         } else {
@@ -479,6 +706,12 @@ fn a_restart_keeps_the_bits() {
             assert_eq!(ma.loads, mb.loads);
         }
         // another case is refused, a file cut off too
+        if more == "reference" {
+            c.sph.reference_density = 100.0;
+            let e = resume(&c, Some(a.1[0].clone()), &mut Keep::default()).unwrap_err();
+            assert!(e.message.contains("reference density"), "{e}");
+            c.sph.reference_density = 200.0;
+        }
         c.sph.max_speed = Some(3.0);
         let e = resume(&c, Some(a.1[0].clone()), &mut Keep::default()).unwrap_err();
         assert!(e.message.contains("speed of sound"), "{e}");
@@ -578,6 +811,7 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
         ("water_column.toml", 0.12, Some(0.004)),
         ("disc_in_housing.toml", 0.01, Some(0.0125)),
         ("sloshing_two_fluids.toml", 0.4, Some(0.02)),
+        ("sloshing_heavy_gas.toml", 0.4, Some(0.02)),
         ("drop_on_wall.toml", 0.004, None),
         ("drop_swings_3d.toml", 0.01, Some(0.0002)),
         ("full", 0.1, None),
@@ -609,7 +843,8 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
         if file.starts_with("water") {
             c.sph.stabilisation = StabilisationSpec::Delta;
         }
-        assert_eq!(file.contains("two"), !c.fluids.is_empty());
+        assert_eq!(file.contains("sloshing"), !c.fluids.is_empty());
+        assert_eq!(file.contains("heavy"), c.sph.reference_density > 0.0);
         c.sph.precision = Precision::F64;
         c.output.particles_every = 0.0;
         let (a, sa) = go(&c);

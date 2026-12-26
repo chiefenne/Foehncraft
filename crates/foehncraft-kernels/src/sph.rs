@@ -204,6 +204,17 @@ pub struct Params<R> {
     /// C² Δ² ρ₀/μ of the σ model with Δ the particle spacing; 0: no eddy
     /// viscosity.
     pub eddy: R,
+    /// Reference density of the pressure (0: none). The pressure of the run
+    /// is counted from the weight of a fluid of this density at rest,
+    /// p = p' + ρ_ref (g·x − [`Self::datum`]): gravity pulls at a particle
+    /// with [`Self::heft`] of itself, and the walls get the weight of the
+    /// reference back in their loads. For a container full of fluids, where
+    /// the lightest would else stand under the weight of itself.
+    pub reference: R,
+    /// 1 − ρ_ref/ρ₀: the share of gravity that the fluid feels.
+    pub heft: R,
+    /// g·x where the pressure of the reference weight is zero.
+    pub datum: R,
 }
 
 /// Eddy viscosity over the viscosity beside a wall, κ (y⁺ − 11.81): zero in
@@ -444,7 +455,32 @@ pub fn own_params<R: Real>(p: &Params<R>, f: [R; 2]) -> Params<R> {
         viscosity2: two * f[1],
         wall_law: p.wall_law * thin,
         eddy: p.eddy * thin,
+        heft: R::ONE - p.reference / f[0],
         ..*p
+    }
+}
+
+/// The pressure of the reference weight at the place `x` of a particle,
+/// ρ_ref (g·x − datum): what a wall bears beside the pressure of the run.
+/// Zero without a reference density.
+#[inline(always)]
+pub fn reference_pressure<R: Real>(p: &Params<R>, g: [f64; 3], x: [f64; 3]) -> R {
+    if p.reference > R::ZERO {
+        let gx = g[0] * x[0] + g[1] * x[1] + g[2] * x[2];
+        R::from_f64(p.reference.to_f64() * (gx - p.datum.to_f64()))
+    } else {
+        R::ZERO
+    }
+}
+
+/// The share of gravity that particle `i` feels over the reference density
+/// of the pressure: [`Params::heft`] of its fluid.
+#[inline(always)]
+pub fn heft_of<R: Real>(p: &Params<R>, s: &View<'_, R>, i: usize) -> R {
+    if s.fluid.is_empty() {
+        p.heft
+    } else {
+        R::ONE - p.reference / s.fluid[i][0]
     }
 }
 
@@ -876,7 +912,8 @@ fn liquid_density<R: PairReal, const RIEMANN: bool, const SHIFT: bool, const MUL
         let (a, b) = (p.rho0, other[0]);
         let half = R::from_f64(0.5);
         let s = R::from_f64(2.0) / (a + b);
-        let jump = pi - pj - half * (a + b) * dot(p.g, d);
+        // (less the weight of the reference, which the pressure leaves out)
+        let jump = pi - pj - (half * (a + b) - p.reference) * dot(p.g, d);
         let w = seen(a, b);
         let t = if SHIFT {
             -gw * w * clump(p, f)
@@ -892,7 +929,7 @@ fn liquid_density<R: PairReal, const RIEMANN: bool, const SHIFT: bool, const MUL
             t * d[2],
         ];
     }
-    let jump = pi - pj - p.rho0 * dot(p.g, d);
+    let jump = pi - pj - p.rho0 * p.heft * dot(p.g, d);
     let t = if SHIFT { -gw * clump(p, f) } else { R::ZERO };
     [
         -gw * dot(dv, d),
@@ -1156,10 +1193,13 @@ fn walls_beside<R: PairReal, const LANED: bool, const ADAPT: bool>(
 /// its density; `drift` the velocity of its shifting, against which the
 /// velocity field is carried (the particle samples the field, it does not
 /// take its velocity along). `wall(j, a)` gets the share of every wall
-/// particle, for the forces on the bodies. `RIEMANN` is the stabilisation,
-/// `LANED` the vector form for CPUs, `STRESS` the viscous force with the
-/// rates of strain of the view.
+/// particle, for the forces on the bodies; with a reference density of the
+/// pressure those shares hold the weight of the reference too, whose
+/// pressure at the particle is `lift` ([`reference_pressure`]). `RIEMANN`
+/// is the stabilisation, `LANED` the vector form for CPUs, `STRESS` the
+/// viscous force with the rates of strain of the view.
 #[inline(always)]
+#[allow(clippy::too_many_arguments)]
 pub fn momentum<
     R: PairReal,
     const RIEMANN: bool,
@@ -1174,6 +1214,7 @@ pub fn momentum<
     rho: R,
     surface: bool,
     drift: [R; 3],
+    lift: R,
     mut wall: impl FnMut(usize, [R; 3]),
 ) -> [R; 3] {
     let half = R::from_f64(0.5);
@@ -1258,7 +1299,9 @@ pub fn momentum<
         let (vj, n, aw) = (s.wv[j], s.wn[j], s.wa[j]);
         let nn = facing(d, n, beside.to);
         let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
-        let mut rel = [p.g[0] - aw[0], p.g[1] - aw[1], p.g[2] - aw[2]];
+        // (gravity as the fluid feels it over a reference density)
+        let own_g = [p.g[0] * p.heft, p.g[1] * p.heft, p.g[2] * p.heft];
+        let mut rel = [own_g[0] - aw[0], own_g[1] - aw[1], own_g[2] - aw[2]];
         // with the law of the wall: the wall goes on as a solid body up to
         // the particle, and the liquid slips along it
         let (w, slip) = if p.wall_law > R::ZERO {
@@ -1279,7 +1322,7 @@ pub fn momentum<
             let free = [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
             let off = dot([free[0] - aw[0], free[1] - aw[1], free[2] - aw[2]], nn);
             for m in 0..3 {
-                rel[m] = p.g[m] - (free[m] - off * nn[m]);
+                rel[m] = own_g[m] - (free[m] - off * nn[m]);
             }
         }
         // the pressure at the wall particle: hydrostatic from particle i
@@ -1347,6 +1390,15 @@ pub fn momentum<
                 through * nn[m]
             };
             a[m] += share[m] + carry * jump;
+        }
+        if p.reference > R::ZERO {
+            // the wall bears the weight of the reference too, which the
+            // pressure of the run leaves out: `lift` at the particle, and
+            // its change to the wall particle
+            let change = half * p.reference * dot(p.g, d);
+            for m in 0..3 {
+                share[m] += press * (lift * dot(beside.across[m], d) - change * d[m]);
+            }
         }
         wall(j, share);
     }
@@ -2200,14 +2252,15 @@ pub fn acceleration<R: PairReal, const LANED: bool>(
     rho: R,
     surface: bool,
     drift: [R; 3],
+    lift: R,
     wall: impl FnMut(usize, [R; 3]),
 ) -> [R; 3] {
     macro_rules! go {
         ($a:literal, $b:literal, $c:literal) => {
             if s.fluid.is_empty() {
-                momentum::<R, $a, LANED, $b, $c, false>(i, p, s, rho, surface, drift, wall)
+                momentum::<R, $a, LANED, $b, $c, false>(i, p, s, rho, surface, drift, lift, wall)
             } else {
-                momentum::<R, $a, LANED, $b, $c, true>(i, p, s, rho, surface, drift, wall)
+                momentum::<R, $a, LANED, $b, $c, true>(i, p, s, rho, surface, drift, lift, wall)
             }
         };
     }
@@ -2382,6 +2435,9 @@ mod tests {
             grad_unit: 5.0 / 0.8_f64.powi(5),
             wall_law: 0.0,
             eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
         };
         let list: [u32; N - 1] = core::array::from_fn(|j| pack(j as u32 + 1, 13));
         for n in [N as u32 - 1, 1] {
@@ -2454,6 +2510,9 @@ mod tests {
             grad_unit: 3.0 / 0.8_f64.powi(5),
             wall_law: 0.0,
             eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
         };
         let list: [u32; N - 1] = core::array::from_fn(|j| pack(j as u32 + 1, 13));
         let ptr = [0, N as u32 - 1, N as u32 - 1];
@@ -2486,8 +2545,26 @@ mod tests {
         let q = &p;
         let force = |a: &View<'_, f64>| {
             [
-                momentum::<f64, true, false, false, true, false>(0, q, a, 1.2, false, d, |_, _| {}),
-                momentum::<f64, true, true, false, true, false>(0, q, a, 1.2, false, d, |_, _| {}),
+                momentum::<f64, true, false, false, true, false>(
+                    0,
+                    q,
+                    a,
+                    1.2,
+                    false,
+                    d,
+                    0.0,
+                    |_, _| {},
+                ),
+                momentum::<f64, true, true, false, true, false>(
+                    0,
+                    q,
+                    a,
+                    1.2,
+                    false,
+                    d,
+                    0.0,
+                    |_, _| {},
+                ),
             ]
         };
         let a = momentum::<f64, true, false, false, false, false>(
@@ -2497,6 +2574,7 @@ mod tests {
             1.2,
             false,
             d,
+            0.0,
             |_, _| {},
         );
         let b = momentum::<f64, true, true, false, false, false>(
@@ -2506,6 +2584,7 @@ mod tests {
             1.2,
             false,
             d,
+            0.0,
             |_, _| {},
         );
         let [c, e] = force(&of(&same));
@@ -2702,6 +2781,9 @@ mod tests {
             grad_unit: 66.8,
             wall_law: 0.0,
             eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
         };
         let x = [[0.0, 0.1, 0.0, 3.0], [0.4, -0.2, 0.3, 5.0]];
         let v = [[1.0, 0.0, 0.2, 0.5], [-1.0, 0.3, 0.0, 0.1]];
@@ -2732,6 +2814,7 @@ mod tests {
                 rho[i],
                 true,
                 [0.0; 3],
+                0.0,
                 |_, _| {},
             )
             .map(|a| a * rho[i] * v[i][3])
@@ -2769,6 +2852,9 @@ mod tests {
             grad_unit: grad * (2.0 * h).powi(4),
             wall_law: 0.0,
             eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
         };
         // 17 columns of 12 particles below y = 0
         let (columns, rows) = (17, 12);
@@ -2858,6 +2944,9 @@ mod tests {
             grad_unit: 66.8,
             wall_law: 0.0,
             eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
         };
         let x = [[0.0, 0.1, 0.0, 3.0], [0.4, -0.2, 0.3, 5.0]];
         let v = [[1.0, 0.0, 0.2, 0.5], [-1.0, 0.3, 0.0, 0.1]];
@@ -2896,6 +2985,7 @@ mod tests {
                         rho[i],
                         true,
                         d,
+                        0.0,
                         |_, _| {},
                     )
                 } else {
@@ -2906,6 +2996,7 @@ mod tests {
                         rho[i],
                         true,
                         d,
+                        0.0,
                         |_, _| {},
                     )
                 };
@@ -2935,6 +3026,7 @@ mod tests {
                 1.2,
                 false,
                 d,
+                0.0,
                 |_, _| {},
             );
             let g = momentum::<f64, true, false, true, false, false>(
@@ -2944,6 +3036,7 @@ mod tests {
                 1.2,
                 false,
                 d,
+                0.0,
                 |_, _| {},
             );
             let h = momentum::<f64, false, true, false, false, true>(
@@ -2953,6 +3046,7 @@ mod tests {
                 1.2,
                 false,
                 d,
+                0.0,
                 |_, _| {},
             );
             let k = momentum::<f64, false, true, false, false, false>(
@@ -2962,6 +3056,7 @@ mod tests {
                 1.2,
                 false,
                 d,
+                0.0,
                 |_, _| {},
             );
             for m in 0..3 {
@@ -2999,5 +3094,45 @@ mod tests {
         close(q.rho0, 0.002);
         close(q.shear, 0.01);
         close(q.viscosity2, 0.002);
+        // over a reference density every fluid has its weight less that of
+        // the reference, and the reference bears on a wall with its weight
+        // below the datum; without one nothing is taken off
+        let g = [0.0, -9.81, 0.0];
+        let at = [3.0, 0.5, 1.0];
+        assert_eq!(q.heft, 1.0);
+        assert_eq!(heft_of(&p, &of(&two), 1), 1.0);
+        assert_eq!(reference_pressure(&p, g, at), 0.0);
+        let over = Params {
+            reference: 0.002,
+            heft: 0.998,
+            datum: 1.0,
+            ..p
+        };
+        close(own_params(&over, [0.002, 0.001]).heft, 0.0);
+        close(heft_of(&over, &of(&two), 0), 0.998);
+        close(heft_of(&over, &of(&two), 1), 0.0);
+        close(heft_of(&over, &of(&[]), 1), 0.998);
+        close(
+            reference_pressure(&over, g, at),
+            0.002 * (-9.81 * 0.5 - 1.0),
+        );
+        // the pair forces of two fluids stay equal and opposite
+        let view = of(&two);
+        let f = [0, 1].map(|i| {
+            momentum::<f64, false, true, false, false, true>(
+                i,
+                &over,
+                &view,
+                rho[i],
+                true,
+                [0.0; 3],
+                0.3,
+                |_, _| {},
+            )
+            .map(|a| a * rho[i] * v[i][3])
+        });
+        for m in 0..3 {
+            assert!(f[0][m] != 0.0 && (f[0][m] + f[1][m]).abs() < 1e-12, "{f:?}");
+        }
     }
 }

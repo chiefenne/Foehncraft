@@ -235,5 +235,20 @@ fn refusals() {
     )
     .unwrap();
     fails(zone, time, "surface_tension");
+    // nor a reference density, which is for a container full of particles
+    std::fs::write(
+        d.join("water.toml"),
+        FALLING
+            .replace(
+                "spacing = 0.01\n",
+                "spacing = 0.01\nreference_density = 500.0\n",
+            )
+            .replace(
+                "viscosity = 1.0e-3\n",
+                "viscosity = 1.0e-3\npressure = 100.0\n",
+            ),
+    )
+    .unwrap();
+    fails(zone, time, "inside a finite-volume flow");
     let _ = std::fs::remove_dir_all(d);
 }

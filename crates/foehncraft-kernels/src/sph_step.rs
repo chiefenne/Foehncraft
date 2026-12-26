@@ -1125,7 +1125,9 @@ pub struct ForceArgs<R> {
     pub accel: Raw<V3>,
 }
 
-/// The acceleration of particle `i` without gravity.
+/// The acceleration of particle `i` without gravity; `lift` is the pressure
+/// of the reference weight at the particle, for the shares of the walls
+/// ([`sph::reference_pressure`]; zero where `wall` does nothing).
 ///
 /// # Safety
 /// As [`Entry::run`].
@@ -1134,6 +1136,7 @@ unsafe fn force<R: PairReal>(
     i: usize,
     p: &Pairs<R>,
     s: &State,
+    lift: R,
     mut wall: impl FnMut(usize, [R; 3]),
 ) -> [R; 3] {
     // SAFETY: guaranteed by the caller.
@@ -1144,8 +1147,9 @@ unsafe fn force<R: PairReal>(
         let drift = s.drift.get()[i].map(R::from_f64);
         let riemann = p.riemann != 0;
         let c = &p.params;
-        let mut a =
-            sph::acceleration::<R, false>(riemann, i, c, &view, rho, surface, drift, &mut wall);
+        let mut a = sph::acceleration::<R, false>(
+            riemann, i, c, &view, rho, surface, drift, lift, &mut wall,
+        );
         let film = p.film.get();
         if !film.is_empty() {
             let tension = p.tension.at(!view.fluid.is_empty());
@@ -1237,8 +1241,9 @@ entry2!(
     "force_f32",
     "force_f64",
     |i, a| {
-        let f = force::<R>(i, &a.pairs, &a.s, |_, _| {});
-        *a.accel.out().add(i) = [0, 1, 2].map(|d| f[d].to_f64() + a.g[d]);
+        let f = force::<R>(i, &a.pairs, &a.s, R::ZERO, |_, _| {});
+        let heft = sph::heft_of(&a.pairs.params, &a.pairs.view(), i).to_f64();
+        *a.accel.out().add(i) = [0, 1, 2].map(|d| f[d].to_f64() + a.g[d] * heft);
     }
 );
 
@@ -1490,7 +1495,8 @@ entry2!(
         if !all && ptr[2 * i] == ptr[2 * i + 1] {
             return;
         }
-        let f = force::<R>(i, &a.pairs, &a.s, |j, share| {
+        let lift = sph::reference_pressure(&a.pairs.params, a.g, x[i]);
+        let f = force::<R>(i, &a.pairs, &a.s, lift, |j, share| {
             let m = wall[j] as usize;
             let f = share.map(|v| -mass(&a.s, i, a.mass) * v.to_f64());
             let t = cross([0, 1, 2].map(|d| x[i][d] - poses[m].at[d]), f);
@@ -1501,7 +1507,8 @@ entry2!(
             }
         });
         if all {
-            *a.accel.out().add(i) = [0, 1, 2].map(|d| f[d].to_f64() + a.g[d]);
+            let heft = sph::heft_of(&a.pairs.params, &a.pairs.view(), i).to_f64();
+            *a.accel.out().add(i) = [0, 1, 2].map(|d| f[d].to_f64() + a.g[d] * heft);
         }
     }
 );

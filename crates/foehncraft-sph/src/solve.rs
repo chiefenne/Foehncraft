@@ -674,6 +674,9 @@ pub struct Solver<R> {
     pub(crate) c0: f64,
     pub(crate) kernel: Kernel,
     pub(crate) gravity: [f64; 3],
+    /// Reference density of the pressure and g·x where the pressure of its
+    /// weight is zero (`sph.reference_density`).
+    pub(crate) reference: [f64; 2],
     pub(crate) shifting: bool,
     pub(crate) riemann: bool,
     /// The viscous force from corrected gradients.
@@ -1021,10 +1024,16 @@ impl<R: PairReal> Solver<R> {
         } else {
             Vec::new()
         };
+        // over a reference density the pressure leaves out the weight of
+        // that density, which is zero half a spacing above the highest
+        // particle; every fluid weighs its density less that
+        let reference = s.reference_density;
+        let heft = 1.0 - reference / rho0;
+        let datum = -(top + 0.5 * g * s.spacing);
         let rho: Vec<f64> = if several_fluids {
             let rest = |i: usize| kinds[start.fluid[i] as usize].rho0;
             let volume = |i: usize| start.volumes.get(i).copied().unwrap_or(start.volume);
-            let weight = weights(&start.x, &bodies, s, rest, volume);
+            let weight = weights(&start.x, &bodies, s, |i| rest(i) - reference, volume);
             (0..n)
                 .map(|i| rest(i) + (c.fluid.pressure + weight[i]) / (c0 * c0))
                 .collect()
@@ -1034,7 +1043,12 @@ impl<R: PairReal> Solver<R> {
                     let (top, highest) = tops[*b];
                     let first = start.volumes.get(highest);
                     let first = first.map_or(s.spacing, |v| v.powf(1.0 / dim));
-                    rho0 * (1.0 + (above + top - head(x) + 0.5 * g * first) / (c0 * c0))
+                    if reference > 0.0 {
+                        let weight = heft * (top - head(x) + 0.5 * g * first);
+                        rho0 * (1.0 + (above + weight) / (c0 * c0))
+                    } else {
+                        rho0 * (1.0 + (above + top - head(x) + 0.5 * g * first) / (c0 * c0))
+                    }
                 })
                 .collect()
         };
@@ -1086,6 +1100,9 @@ impl<R: PairReal> Solver<R> {
                 }
             }),
             grad_unit: r(kernel.grad() * (2.0 * kernel.h).powi(s.dimension as i32 + 2)),
+            reference: r(reference),
+            heft: r(heft),
+            datum: r(datum),
         };
         let size = 2.0 * kernel.h + SKIN * fine_h;
         // the walls reach one kernel out of the domain; liquid that enters
@@ -1195,6 +1212,7 @@ impl<R: PairReal> Solver<R> {
             c0,
             kernel,
             gravity: s.gravity,
+            reference: [reference, datum],
             shifting: s.shifting,
             riemann: s.stabilisation == StabilisationSpec::Riemann,
             stress: s.viscous() == ViscousSpec::Stress
@@ -1251,6 +1269,24 @@ impl<R: PairReal> Solver<R> {
         out.offsets();
         out.velocities();
         out.density_pass();
+        if reference > 0.0 {
+            // at a free surface the pressure of the reference weight would
+            // be missing
+            let free = if out.kinds.is_empty() {
+                &out.liquid.surface
+            } else {
+                &out.free
+            };
+            let n = free.iter().filter(|f| **f).count();
+            if n > 0 {
+                return Err(Error::new(
+                    codes::CASE,
+                    format!(
+                        "`sph.reference_density` is for a container full of fluids: {n} particles lie at a free surface at the start"
+                    ),
+                ));
+            }
+        }
         if let Some(k) = from {
             out.resume(k)?;
         }
@@ -1266,6 +1302,7 @@ impl<R: PairReal> Solver<R> {
             ("spacing", h.spacing, self.limits.spacing),
             ("smoothing length", h.smoothing_length, self.limits.h),
             ("density", h.density, self.rho0),
+            ("reference density", h.reference, self.reference[0]),
             ("speed of sound", h.sound_speed, self.c0),
             (
                 "number of sizes",
@@ -1405,6 +1442,7 @@ impl<R: PairReal> Solver<R> {
             fluids: self.kinds.len(),
             loads: self.loads.clone(),
             level: self.level,
+            reference: self.reference[0],
         }
     }
 
@@ -2078,7 +2116,9 @@ impl<R: PairReal> Solver<R> {
         let rho = R::from_f64(l.rho[i]);
         let (p, at) = (&self.params, l.surface[i]);
         let drift = l.drift[i].map(R::from_f64);
-        let a = sph::acceleration::<R, true>(self.riemann, i, p, view, rho, at, drift, &mut wall);
+        let lift = sph::reference_pressure(p, g, l.x[i]);
+        let a =
+            sph::acceleration::<R, true>(self.riemann, i, p, view, rho, at, drift, lift, &mut wall);
         let film = &self.pack.film;
         let b = if film.is_empty() {
             [R::ZERO; 3]
@@ -2086,7 +2126,8 @@ impl<R: PairReal> Solver<R> {
             let curve = &self.pack.curve;
             sph::film_pull::<R>(i, p, view, film, curve, rho, tension, &mut wall)
         };
-        [0, 1, 2].map(|d| a[d].to_f64() + b[d].to_f64() + g[d])
+        let heft = sph::heft_of(p, view, i).to_f64();
+        [0, 1, 2].map(|d| a[d].to_f64() + b[d].to_f64() + g[d] * heft)
     }
 
     /// The accelerations with gravity.
@@ -2220,7 +2261,12 @@ impl<R: PairReal> Solver<R> {
             time: self.time,
             x: l.x.clone(),
             v: l.v.clone(),
-            p: (0..n).map(|i| c2 * (l.rho[i] - self.rest(i))).collect(),
+            p: (0..n)
+                .map(|i| {
+                    let p = c2 * (l.rho[i] - self.rest(i));
+                    whole_pressure(self.reference, self.gravity, &l.x[i], p)
+                })
+                .collect(),
             rho: l.rho.clone(),
             surface: l.surface.clone(),
             id: l.id.clone(),
@@ -2250,6 +2296,17 @@ impl<R: PairReal> Solver<R> {
             f.id.extend((0..w.x.len()).map(|i| (n + i) as u32));
         }
         f
+    }
+}
+
+/// The pressure at `x` (Pa) from that of the densities, `p`: with
+/// `sph.reference_density` those leave out the weight of the reference,
+/// ρ_ref (g·x − datum), which the particle files have again.
+pub(crate) fn whole_pressure(reference: [f64; 2], gravity: [f64; 3], x: &[f64; 3], p: f64) -> f64 {
+    if reference[0] > 0.0 {
+        p + reference[0] * (dot(gravity, *x) - reference[1])
+    } else {
+        p
     }
 }
 

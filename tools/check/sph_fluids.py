@@ -21,7 +21,8 @@ that their densities weigh (Rezavand, Zhang & Hu 2020, J. Comput. Phys. 402).
   w^2 = g k (r1 - r2) / ((r1 + r2) / tanh(k h)), and under air the height
   after one period above 85 % of that at the start. Under the heavy gas the
   wave loses 28 % in its first period: a stated limit of the method, printed
-  but not judged.
+  but not judged. Its cure, a reference density, has its own check
+  (tools/check/sph_reference.py).
 - With `--gear SECONDS`: the gear of the rig of Changenet & Velex in oil,
   with the rest of the housing full of air (gear_in_oil_and_air.toml) and
   without (gear_in_oil.toml), `--size` mm at the teeth: no particle lost,
@@ -147,7 +148,8 @@ def sloshing(out, light, name):
     exact = 2 * math.pi / math.sqrt(G * k * (1000.0 - light) / ((1000.0 + light) / math.tanh(0.5 * k)))
     period, height = mode(out)
     # under the heavy gas only the period counts: the loss there is a stated
-    # limit of the method (step 40, findings of S8; its cure is stage S11)
+    # limit of the method (step 40, findings of S8); stage S11 cures it with
+    # a reference density, checked by tools/check/sph_reference.py
     air = light < 100.0
     ok = abs(period / exact - 1) < PERIOD and height < 1.02 and (height > HEIGHT or not air)
     band = f"at least {100 * HEIGHT:.0f} %" if air else "no band: a stated limit of the method"

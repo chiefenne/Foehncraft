@@ -17,6 +17,12 @@
     python3 -m tools.plot.sph layers OUT.png RUN     two fluids at rest: the pressure against the exact one
     python3 -m tools.plot.sph wave OUT.png RUN [FLOW]  sloshing of two fluids as particles against the exact mode
                                                      (FLOW: the run of sph_sloshing.toml, drawn beside it)
+    python3 -m tools.plot.sph heavy OUT.png RUN [ALONE] [BEFORE]  sloshing under a heavy gas over a reference density: the
+                                                     pressures that the particles carry and the height of the wave
+                                                     (ALONE: the run from a lattice start, BEFORE: without the density)
+    python3 -m tools.plot.sph shaken OUT.png RUN LATTICE [BEFORE]  the particles of a shaken start and of a lattice start
+                                                     at the surface between two fluids, and what the wave keeps of
+                                                     its height from one turning point to the next
     python3 -m tools.plot.sph air OUT.png RUN [OIL]  the gear in oil and air (OIL: the run without air, for its torque)
     python3 -m tools.plot.sph swing OUT.png RUN [RUN3D]  a drop swings by its surface tension, against the exact period
     python3 -m tools.plot.sph wetting OUT.png ANGLE=RUN...  drops on a wall against the cap of their contact angle
@@ -581,6 +587,118 @@ def wave(out, run, flow=""):
     fig.savefig(out, dpi=DPI)
 
 
+def reference_of(run):
+    """The reference density (kg/m³) of a run of `sph.run`, from the head of
+    its restart file; 0 without one."""
+    path = os.path.join(run, "restart.sph")
+    if not os.path.exists(path):
+        return 0.0
+    with open(path, "rb") as f:
+        f.readline()
+        return float(json.loads(f.readline()).get("reference", 0.0))
+
+
+def heavy(out, run, alone="", before=""):
+    """Water sloshes under a heavy gas over a reference density: the pressure
+    that the particles carry at half a period, without the reference density
+    (`before`) and with it, and the height of the first mode of the runs
+    against the linear theory of two fluids (`alone`: the reference density
+    from a lattice start)."""
+    files = frames(run)
+    x, liquid, fluid, rho = fluid_of(files[0][1])
+    k = np.pi
+    light = round(rho[1])
+    w = np.sqrt(9.81 * k * (rho[0] - light) / ((rho[0] + light) / np.tanh(k / 2)))
+    period = 2 * np.pi / w
+    fig = plt.figure(figsize=(12, 6.6), layout="constrained")
+    grid = fig.add_gridspec(2, 2, width_ratios=[1, 1.25])
+    panels = [(before, "without a reference density")] if before else []
+    panels.append((run, f"over the reference density of {reference_of(run):.0f} kg/m³"))
+    for n, (folder, name) in enumerate(panels):
+        a = fig.add_subplot(grid[n if before else slice(None), 0])
+        t, path = min(frames(folder), key=lambda f: abs(f[0] - 0.5 * period))
+        x, liquid, fluid, _ = fluid_of(path)
+        _, _, p = read(path, "pressure")
+        # the files hold the whole pressure: the particles carry it less the
+        # weight of the reference below the top of the tank
+        top = x[liquid, 1].max() + 0.5 / np.sqrt(liquid.sum())
+        carried = p - reference_of(folder) * 9.81 * (top - x[:, 1])
+        m = a.scatter(x[liquid, 0], x[liquid, 1], c=carried[liquid], s=3, lw=0, cmap=RAINBOW, vmin=0, vmax=6000)
+        water = liquid & (fluid == 0)
+        strip = np.minimum((x[water, 0] / 0.02).astype(int), 49)
+        level = np.array([x[water, 1][strip == s].max() for s in range(50)])
+        a.plot(0.02 * (np.arange(50) + 0.5), level + 0.005, "k-", lw=1)
+        # the gas of the two rows of particles above the water
+        gas = liquid & (fluid == 1)
+        near = gas & (x[:, 1] < np.interp(x[:, 0], 0.02 * (np.arange(50) + 0.5), level) + 0.03)
+        a.set(xlim=(0, 1), ylim=(0, 1), aspect="equal", title=f"{name}:\nthe gas lies on the water with {carried[near].mean():.0f} Pa (t = {t:.2f} s)")
+        a.title.set_fontsize(10)
+        fig.colorbar(m, ax=a, label="pressure the particles carry (Pa)")
+    a = fig.add_subplot(grid[:, 1])
+    time, height = first_mode(run)
+    t = np.linspace(0, time[-1], 400)
+    a.plot(t, height[0] * np.cos(w * t), "k-", lw=1, label=f"linear theory, no friction (period {period:.3f} s)")
+
+    def kept(time, height):
+        return 100 * height[np.abs(time - period) < 0.25 * period].max() / height[0]
+
+    if before:
+        tb, hb = first_mode(before)
+        a.plot(tb, hb, "s-", ms=3, lw=1, color="0.55", label=f"without a reference density: keeps {kept(tb, hb):.0f} %")
+    if alone:
+        ta, ha = first_mode(alone)
+        a.plot(ta, ha, "^-", ms=3, lw=1, color="#e0a020", label=f"reference density, lattice start: {kept(ta, ha):.0f} %")
+    a.plot(time, height, "o-", ms=3, lw=1.2, color="#1f6fd0", label=f"reference density, shaken start: {kept(time, height):.0f} %")
+    a.plot([0.8 * period, 1.2 * period], [0.85 * height[0]] * 2, "-", color="#c0392b", lw=1.5, label="85 % of the height of the start, after one period")
+    top = 1.1 * abs(height[0])
+    a.set(xlabel="time (s)", ylabel="height of the first mode, from the centre of mass (mm)", xlim=(0, time[-1]),
+          ylim=(-top, 1.75 * top), title=f"water under a gas of {light:.0f} kg/m³")
+    a.grid(alpha=0.3)
+    a.legend(loc="upper right")
+    fig.savefig(out, dpi=DPI)
+
+
+def turning_points(run):
+    """The heights of the first mode at its turning points over that of the
+    start, the start first."""
+    _, h = first_mode(run)
+    peaks = [abs(h[i]) for i in range(1, len(h) - 1) if abs(h[i]) > abs(h[i - 1]) and abs(h[i]) >= abs(h[i + 1])]
+    return np.array([abs(h[0]), *peaks]) / abs(h[0])
+
+
+def shaken(out, run, lattice, before=""):
+    """The particles of two fluids at the surface between them at a lattice
+    start and at a shaken start, and what the wave keeps of its height from
+    one turning point to the next (`before`: the lattice start without a
+    reference density)."""
+    fig = plt.figure(figsize=(11.5, 7.2), layout="constrained")
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 1.15])
+    box = (0.38, 0.62, 0.44, 0.56)
+    for n, (folder, name) in enumerate(((lattice, 'start = "lattice"'), (run, 'start = "shaken"'))):
+        a = fig.add_subplot(grid[0, n])
+        x, liquid, fluid, _ = fluid_of(frames(folder)[0][1])
+        of = liquid & (x[:, 0] > box[0] - 0.01) & (x[:, 0] < box[1] + 0.01) & (x[:, 1] > box[2] - 0.01) & (x[:, 1] < box[3] + 0.01)
+        a.scatter(x[of, 0], x[of, 1], c=np.where(fluid[of] == 0, "#1f6fd0", "#e07020"), s=42, lw=0)
+        a.set(xlim=box[:2], ylim=box[2:], aspect="equal", xlabel="x (m)", ylabel="y (m)", title=f"{name}: water (blue) under the gas at the start")
+    a = fig.add_subplot(grid[1, :])
+    rows = [(run, "o-", "#1f6fd0", "reference density, shaken start"), (lattice, "^-", "#e0a020", "reference density, lattice start")]
+    if before:
+        rows.append((before, "s-", "0.55", "no reference density, lattice start"))
+    for folder, mark, colour, name in rows:
+        kept = turning_points(folder)
+        a.semilogy(0.5 * np.arange(len(kept)), kept, mark, color=colour, ms=6, lw=1.2,
+                   label=f"{name}: {100 * (1 - kept[1]):.0f} % lost in the first half period, {100 * (1 - (kept[-1] / kept[1]) ** (1 / (len(kept) - 2))):.1f} % in each later one")
+    a.axhline(0.85, color="#c0392b", lw=1.2)
+    a.text(0.02, 0.855, "85 %", color="#c0392b", va="bottom")
+    a.set(xlabel="periods of the wave", ylabel="height at the turning points over that of the start", xlim=(0, 2.05), ylim=(0.58, 1.02))
+    ticks = [0.6, 0.7, 0.8, 0.9, 1.0]
+    a.set_yticks(ticks, [f"{t:.1f}" for t in ticks], minor=False)
+    a.set_yticks([], minor=True)
+    a.grid(alpha=0.3)
+    a.legend(loc="lower left")
+    fig.savefig(out, dpi=DPI)
+
+
 def air(out, run, oil=""):
     """The gear in oil and air, both as particles: the speed of the two in
     the middle of the width at the end of the run, the two fluids at the
@@ -961,9 +1079,10 @@ if __name__ == "__main__":
     pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
                 "gear": gear, "rig": rig, "sizes": sizes, "disc": disc, "torques": torques, "pool": pool,
                 "sloshing": sloshing, "layers": layers, "wave": wave, "air": air, "swing": swing, "wetting": wetting,
-                "search": search}
+                "search": search, "heavy": heavy, "shaken": shaken}
     if len(sys.argv) < 4 or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
-    if len(sys.argv) > (4 if sys.argv[1] not in ("disc", "wave", "air", "swing", "wetting", "search") else 5) and sys.argv[1] != "wetting":
+    most = {"disc": 5, "wave": 5, "air": 5, "swing": 5, "search": 5, "shaken": 6, "heavy": 6}.get(sys.argv[1], 4)
+    if len(sys.argv) > most and sys.argv[1] != "wetting" or sys.argv[1] == "shaken" and len(sys.argv) < 5:
         raise SystemExit(__doc__)
     pictures[sys.argv[1]](*sys.argv[2:])
