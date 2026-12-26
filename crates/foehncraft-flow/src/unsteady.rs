@@ -2184,6 +2184,9 @@ fn run_one<F: FnMut(&str)>(
             // the all-speed form (stage AS4c): the density of the loaded
             // pressure, and the shock flux that the face memory leaves out
             fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, path, true)?;
+            // the dispersed phases, of which a steady file knows nothing,
+            // start with the liquid (as after an initial condition)
+            crate::twofluid::start_with_liquid(&mut fl)?;
             af.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
             tv.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
             if let Some(sy) = sy.as_mut() {
