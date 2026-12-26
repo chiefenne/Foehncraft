@@ -2,6 +2,7 @@
 
 use crate::{Action, Category, Ctx, Tool};
 use anyhow::Result;
+use foehncraft_mesh::surface::file::{self, Source};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -139,16 +140,18 @@ impl Tool for Process {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SurfaceInput {
-    /// Triangle surface (STL, ASCII or binary).
+    /// The surface: STL (ASCII or binary), a surface file of MurmelCraft or
+    /// STEP, told apart by the content.
     pub input: PathBuf,
-    /// Factor from the file's length unit to metres (1e-3 for a file in
-    /// millimetres).
-    #[serde(default = "one")]
-    pub scale: f64,
-}
-
-fn one() -> f64 {
-    1.0
+    /// Factor from the file's length unit to metres (default 1e-3, a file in
+    /// millimetres; STEP states its unit, the factor comes on top, default
+    /// 1).
+    #[serde(default)]
+    pub scale: Option<f64>,
+    /// How finely the faces of a STEP file are cut into triangles, as in
+    /// `[[immersed.body]] resolution`.
+    #[serde(default)]
+    pub resolution: file::Resolution,
 }
 
 /// One item of the list of what is wrong with a surface: the same list,
@@ -211,13 +214,20 @@ fn listed(
 /// Output of `mesh.surface`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SurfaceOutput {
+    /// What the file is: `STL`, `surface file` or `STEP`.
+    pub file: String,
+    /// The factor from its coordinates to metres (STEP: on its metres).
+    pub scale: f64,
+    /// The patch names of the file, for `patches = "solids"` of a body
+    /// (empty for a binary STL).
+    pub patches: Vec<String>,
     /// Closed, outward, no self-intersections, no degenerate or duplicate
     /// triangles: usable as a solid body as it is.
     pub clean: bool,
     /// The report (counts, first defects, findings IMM001 to IMM009).
     pub report: foehncraft_mesh::surface::SurfaceReport,
     /// What `mesh.heal` can repair, the items that break the solid first
-    /// (at most 200), in the unit of the file.
+    /// (at most 200), in the unit of the file (STEP: in metres).
     pub items: Vec<SurfaceItem>,
     /// Items beyond those listed.
     pub items_not_listed: usize,
@@ -229,7 +239,7 @@ pub struct SurfaceCheck;
 impl Tool for SurfaceCheck {
     const ID: &'static str = "mesh.surface";
     const VERSION: u32 = 2;
-    const SUMMARY: &'static str = "Check a triangle surface (STL) before it becomes an immersed body: closed, orientation, holes, non-manifold edges, self-intersections, degenerate and duplicate triangles, cavities wound the wrong way, units (exact predicates, nothing changed). Lists what `mesh.heal` can repair.";
+    const SUMMARY: &'static str = "Check a surface (STL, surface file of MurmelCraft or STEP) before it becomes an immersed body: closed, orientation, holes, non-manifold edges, self-intersections, degenerate and duplicate triangles, cavities wound the wrong way, units (exact predicates, nothing changed). Lists what `mesh.heal` can repair.";
     const CATEGORY: Category = Category::Mesh;
     const ACTION: Action = Action::Read;
     type Input = SurfaceInput;
@@ -237,13 +247,14 @@ impl Tool for SurfaceCheck {
 
     fn call(a: SurfaceInput, ctx: &mut Ctx<'_>) -> Result<SurfaceOutput> {
         ctx.roots.check_read(&a.input, "the surface")?;
-        if !(a.scale.is_finite() && a.scale > 0.0) {
-            return Err(bad("scale: a positive number"));
-        }
-        let stl = foehncraft_mesh::format::stl::read_tagged(&a.input).map_err(|e| bad(&e))?;
-        let report = checked(&stl, a.scale);
+        let file = file::read(&a.input, a.scale, a.resolution)
+            .map_err(|e| bad(&e))?;
+        ctx.line(&file.words());
+        let (kind, scale) = (file.source, file.scale);
+        let stl = &file.tagged;
+        let report = checked(stl, scale);
         let (items, items_not_listed) = listed(
-            &foehncraft_mesh::surface::heal::Broken::new(&stl)
+            &foehncraft_mesh::surface::heal::Broken::new(stl)
                 .map_err(|e| bad(&e))?
                 .check(&Default::default())?,
         )?;
@@ -260,9 +271,16 @@ impl Tool for SurfaceCheck {
             ctx.line(&format!("{} {}", f.code, f.message));
         }
         if !report.clean() && !items.is_empty() {
-            ctx.line("`mesh.heal` repairs a copy: see `items`");
+            ctx.line(match kind {
+                Source::Stl => "`mesh.heal` repairs a copy: see `items`",
+                Source::SurfaceFile => "MurmelCraft's Heal step repairs it: see `items`",
+                Source::Step => "the CAD program repairs it: see `items`",
+            });
         }
         Ok(SurfaceOutput {
+            file: file.source.words().into(),
+            scale,
+            patches: file.tagged.solids.clone(),
             clean: report.clean(),
             report,
             items,
@@ -294,7 +312,8 @@ fn checked(
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HealInput {
-    /// Triangle surface (STL, ASCII or binary). It is never changed.
+    /// Triangle surface (STL, ASCII or binary, or a surface file of
+    /// MurmelCraft). It is never changed.
     pub input: PathBuf,
     /// The new file (ASCII STL, a solid per patch, in the unit of the
     /// input).
@@ -364,7 +383,7 @@ pub struct Heal;
 impl Tool for Heal {
     const ID: &'static str = "mesh.heal";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Repair a triangle surface (STL) into a new file: join near points, remove duplicates, wind every shell the right way; with `all` also remove fins and small loose pieces, fill holes and cut crossings; or one repair on chosen items of `mesh.surface`. The input stays as it is.";
+    const SUMMARY: &'static str = "Repair a triangle surface (STL or surface file of MurmelCraft) into a new file: join near points, remove duplicates, wind every shell the right way; with `all` also remove fins and small loose pieces, fill holes and cut crossings; or one repair on chosen items of `mesh.surface`. The input stays as it is.";
     const CATEGORY: Category = Category::Mesh;
     const ACTION: Action = Action::WriteFiles;
     type Input = HealInput;
@@ -403,7 +422,14 @@ impl Tool for Heal {
             cell_size: a.cell_size,
             weld_tol: a.weld_tol,
         };
-        let input = stl::read_tagged(&a.input).map_err(|e| bad(&e))?;
+        // in the unit of the file
+        let input = file::read(&a.input, Some(1.0), Default::default()).map_err(|e| bad(&e))?;
+        if input.source == Source::Step {
+            return Err(bad(
+                "a STEP file holds exact faces: repair it in the CAD program, or save it as an STL",
+            ));
+        }
+        let input = input.tagged;
         let mut b = heal::Broken::new(&input).map_err(|e| bad(&e))?;
         if !a.items.is_empty() {
             b.apply(&a.items, repair, &sizes)?;

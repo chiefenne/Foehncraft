@@ -7,13 +7,17 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// Version of the case format.
-pub const CASE_FORMAT: &str = "sph-0.1";
+pub const CASE_FORMAT: &str = "sph-0.2";
+/// The format before: a surface file without `scale` is in metres, not in
+/// millimetres (D589).
+const CASE_FORMAT_METRES: &str = "sph-0.1";
 
 /// An SPH case.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
-    /// Format of the file: `sph-0.1`.
+    /// Format of the file: `sph-0.2` (`sph-0.1` is read too: there a surface
+    /// file without `scale` is in metres).
     pub case_format: String,
     /// The method.
     pub sph: Sph,
@@ -440,12 +444,20 @@ fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
 
 impl Case {
     /// Reads and checks a case from its text; `base` is the folder of the
-    /// file, for the STL files.
+    /// file, for the surface files.
     pub fn from_toml(text: &str, base: &Path) -> Result<Self, Error> {
         let broken = |e: toml::de::Error| Error::new(codes::CASE, e.to_string());
         let mut c: Self = toml::from_str(text).map_err(broken)?;
         unknown_keys(&toml::from_str(text).map_err(broken)?)?;
         c.base = base.to_path_buf();
+        if c.case_format == CASE_FORMAT_METRES {
+            c.case_format = CASE_FORMAT.into();
+            for s in c.shapes_mut() {
+                if let ShapeSpec::Surface { scale, .. } = s {
+                    scale.get_or_insert(1.0);
+                }
+            }
+        }
         c.check()?;
         Ok(c)
     }
@@ -562,14 +574,21 @@ impl Case {
         Ok(())
     }
 
-    /// The STL files of the case.
+    fn shapes_mut(&mut self) -> impl Iterator<Item = &mut ShapeSpec> {
+        let shapes = self.fill.iter_mut().map(|f| &mut f.shape);
+        shapes
+            .chain(self.wall.iter_mut().map(|w| &mut w.shape))
+            .chain(self.refine.iter_mut().filter_map(|r| r.shape.as_mut()))
+    }
+
+    /// The surface files of the case.
     pub fn files(&self) -> Vec<PathBuf> {
         let shapes = self.fill.iter().map(|f| &f.shape);
         shapes
             .chain(self.wall.iter().map(|w| &w.shape))
             .chain(self.refine.iter().filter_map(|r| r.shape.as_ref()))
             .filter_map(|s| match s {
-                ShapeSpec::Stl { file, .. } => Some(self.base.join(file)),
+                ShapeSpec::Surface { file, .. } => Some(self.base.join(file)),
                 _ => None,
             })
             .collect()

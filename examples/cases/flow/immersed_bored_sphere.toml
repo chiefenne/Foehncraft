@@ -1,0 +1,68 @@
+# Air through and around a bored sphere, straight from its STEP file (D589).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_bored_sphere.toml
+#
+# The body (immersed_bored_sphere.step, made for KoflCraft's tests, MIT) is a
+# sphere of 20 mm diameter with a bore of 6 mm along x. The STEP file states
+# its unit (millimetres), so the body needs no `scale`. Its exact faces are
+# cut into triangles within 1/10000 of its size (`resolution = "fine"`, the
+# default), and the triangles cut the body out of a box mesh of 1 mm cells,
+# halved once near it.
+#
+# Laminar flow at Re = U D / nu = 40.
+#
+# Result: see gallery entry "step-body".
+
+case_format = "0.8"
+
+[mesh.generate]
+type = "hex"
+lower = [-0.025, -0.02, -0.02]
+upper = [0.045, 0.02, 0.02]
+cells = [70, 40, 40]
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+
+[immersed]
+method = "cut"
+[immersed.refine]
+levels = 1
+distance = 2e-3
+
+[[immersed.body]]
+name = "sphere"
+shape = "surface"
+file = "immersed_bored_sphere.step"
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.03, 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[boundary.sphere]
+type = "wall"
+
+[solver]
+max_iterations = 1500
+tolerance = 1e-6
+log_every = 50
+
+[verification]
+require_convergence = true
+
+[output]
+wall_csv = true

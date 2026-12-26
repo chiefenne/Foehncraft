@@ -21,7 +21,7 @@ use toml_edit::{DocumentMut, Item, Table};
 pub const KEY: &str = "case_format";
 
 /// The format written by this version of the code.
-pub const CURRENT: &str = "0.7";
+pub const CURRENT: &str = "0.8";
 
 /// The format of a file without `case_format`.
 pub const UNVERSIONED: &str = "0.5";
@@ -115,23 +115,89 @@ pub const RULES: &[Rename] = &[
 pub struct ChangedDefault {
     /// The format that introduced the new default.
     pub since: &'static str,
-    /// The key (dotted path from the top of the file).
+    /// The key (dotted path from the top of the file); `name[]` stands for
+    /// every table of a list.
     pub key: &'static str,
-    /// The value of older files (a TOML string).
-    pub old: &'static str,
+    /// The tables it applies to: a key next to it with one of these values
+    /// (`None`: always).
+    pub only: Option<(&'static str, &'static [&'static str])>,
+    /// The value of older files.
+    pub old: Old,
     /// What the change means, for the note.
     pub why: &'static str,
 }
 
+/// The value of a changed default in older files.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(untagged)]
+pub enum Old {
+    /// A string.
+    Text(&'static str),
+    /// A number.
+    Number(f64),
+}
+
+impl std::fmt::Display for Old {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Old::Text(s) => write!(f, "\"{s}\""),
+            Old::Number(x) => write!(f, "{x:?}"),
+        }
+    }
+}
+
+impl Old {
+    fn value(self) -> toml::Value {
+        match self {
+            Old::Text(s) => toml::Value::String(s.to_string()),
+            Old::Number(x) => toml::Value::Float(x),
+        }
+    }
+
+    fn edit(self) -> toml_edit::Value {
+        match self {
+            Old::Text(s) => s.into(),
+            Old::Number(x) => x.into(),
+        }
+    }
+}
+
+const MILLIMETRES: &str = "a surface file is in millimetres by default from format 0.8 (D589); \
+                           this file's surfaces are in metres";
+
 /// Every changed default since format 0.5, oldest first. They apply to
 /// flow cases only (see [`is_flow_case`]).
-pub const DEFAULTS: &[ChangedDefault] = &[ChangedDefault {
-    since: "0.7",
-    key: "fluid.pressure_values",
-    old: "gauge",
-    why: "pressure values are absolute by default from format 0.7 (D239); \
-          this file's values are gauge values",
-}];
+pub const DEFAULTS: &[ChangedDefault] = &[
+    ChangedDefault {
+        since: "0.7",
+        key: "fluid.pressure_values",
+        only: None,
+        old: Old::Text("gauge"),
+        why: "pressure values are absolute by default from format 0.7 (D239); \
+              this file's values are gauge values",
+    },
+    ChangedDefault {
+        since: "0.8",
+        key: "immersed.body[].scale",
+        only: Some(("shape", &["surface", "stl"])),
+        old: Old::Number(1.0),
+        why: MILLIMETRES,
+    },
+    ChangedDefault {
+        since: "0.8",
+        key: "datum[].scale",
+        only: Some(("type", &["surface"])),
+        old: Old::Number(1.0),
+        why: MILLIMETRES,
+    },
+    ChangedDefault {
+        since: "0.8",
+        key: "spray.device[].scale",
+        only: Some(("geometry", &["stl"])),
+        old: Old::Number(1.0),
+        why: MILLIMETRES,
+    },
+];
 
 /// True for the table of a flow case: not a scalar case (`[problem]`), not
 /// a Poisson case (`[linear]`) and not a mesh case (only `[mesh]`,
@@ -146,9 +212,15 @@ pub fn is_flow_case(has_key: impl Fn(&str) -> bool, keys: &[&str]) -> bool {
 
 fn default_note(file: &str, d: &ChangedDefault) -> String {
     format!(
-        "case format {file}: {} (`{} = \"{}\"`; `foehn case upgrade` writes it into the file)",
+        "case format {file}: {} (`{} = {}`; `foehn case upgrade` writes it into the file)",
         d.why, d.key, d.old
     )
+}
+
+/// The parts of the key of a changed default: the path of its list with the
+/// key in each table, or the path alone.
+fn listed(key: &'static str) -> Option<(&'static str, &'static str)> {
+    key.split_once("[].")
 }
 
 /// `major.minor` of a format string.
@@ -246,6 +318,55 @@ fn applies(r: &Rename, has_key: impl Fn(&str) -> bool) -> bool {
     !(r.from.starts_with("solver.") && (has_key("problem") || has_key("linear")))
 }
 
+/// True for a case written before format 0.8, whose surface files without
+/// `scale` are in metres (D589); for the files a case includes, which state
+/// no format of their own.
+pub fn surfaces_in_metres(t: &toml::Table) -> bool {
+    let file = t
+        .get(KEY)
+        .and_then(toml::Value::as_str)
+        .unwrap_or(UNVERSIONED);
+    older(file, "0.8")
+}
+
+/// Puts the old value of a changed default where the case leaves the key
+/// out; true when it did.
+fn set_old_default(t: &mut toml::Table, d: &ChangedDefault) -> Result<bool, String> {
+    let Some((list, key)) = listed(d.key) else {
+        if has(t, d.key) {
+            return Ok(false);
+        }
+        put(t, d.key, d.old.value())?;
+        return Ok(true);
+    };
+    let mut at = Some(&mut *t);
+    let (dirs, name) = list.rsplit_once('.').unwrap_or(("", list));
+    for dir in dirs.split('.').filter(|s| !s.is_empty()) {
+        at = at
+            .and_then(|t| t.get_mut(dir))
+            .and_then(toml::Value::as_table_mut);
+    }
+    let mut any = false;
+    let tables = at
+        .and_then(|t| t.get_mut(name))
+        .and_then(toml::Value::as_array_mut);
+    for row in tables.into_iter().flatten() {
+        let Some(row) = row.as_table_mut() else {
+            continue;
+        };
+        let applies = d.only.is_none_or(|(k, values)| {
+            row.get(k)
+                .and_then(toml::Value::as_str)
+                .is_some_and(|v| values.contains(&v))
+        });
+        if applies && !row.contains_key(key) {
+            row.insert(key.to_string(), d.old.value());
+            any = true;
+        }
+    }
+    Ok(any)
+}
+
 /// Reads the format of a case table, maps its old keys to the current ones
 /// and states the current format in it. Returns one note per mapped key.
 pub fn migrate(t: &mut toml::Table) -> Result<Vec<String>, String> {
@@ -275,8 +396,7 @@ pub fn migrate(t: &mut toml::Table) -> Result<Vec<String>, String> {
     let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
     if is_flow_case(|k| t.contains_key(k), &keys) {
         for d in DEFAULTS.iter().filter(|d| older(&file, d.since)) {
-            if !has(t, d.key) {
-                put(t, d.key, toml::Value::String(d.old.to_string()))?;
+            if set_old_default(t, d)? {
                 notes.push(default_note(&file, d));
             }
         }
@@ -334,7 +454,7 @@ fn has_item(t: &Table, path: &str) -> bool {
 
 /// Puts a changed default into the text: into its table when the file has
 /// one, else into a new table at the end.
-fn put_default(root: &mut Table, path: &str, v: &str) -> Result<(), String> {
+fn put_default(root: &mut Table, path: &str, v: toml_edit::Value) -> Result<(), String> {
     let (head, key) = path.rsplit_once('.').unwrap_or(("", path));
     if head.is_empty() {
         root.insert(key, toml_edit::value(v));
@@ -351,6 +471,46 @@ fn put_default(root: &mut Table, path: &str, v: &str) -> Result<(), String> {
         t = sub;
     }
     Ok(())
+}
+
+/// Writes the old value of a changed default into the text where the file
+/// leaves the key out; true when it did.
+fn write_old_default(root: &mut Table, d: &ChangedDefault) -> Result<bool, String> {
+    let Some((list, key)) = listed(d.key) else {
+        if has_item(root, d.key) {
+            return Ok(false);
+        }
+        put_default(root, d.key, d.old.edit())?;
+        return Ok(true);
+    };
+    let mut at: Option<&mut dyn toml_edit::TableLike> = Some(root);
+    let (dirs, name) = list.rsplit_once('.').unwrap_or(("", list));
+    for dir in dirs.split('.').filter(|s| !s.is_empty()) {
+        at = at
+            .and_then(|t| t.get_mut(dir))
+            .and_then(Item::as_table_like_mut);
+    }
+    let mut any = false;
+    let mut row = |t: &mut dyn toml_edit::TableLike| {
+        let applies = d.only.is_none_or(|(k, values)| {
+            t.get(k)
+                .and_then(Item::as_str)
+                .is_some_and(|v| values.contains(&v))
+        });
+        if applies && !t.contains_key(key) {
+            t.insert(key, toml_edit::value(d.old.edit()));
+            any = true;
+        }
+    };
+    match at.and_then(|t| t.get_mut(name)) {
+        Some(Item::ArrayOfTables(a)) => a.iter_mut().for_each(|t| row(t)),
+        Some(Item::Value(toml_edit::Value::Array(a))) => a
+            .iter_mut()
+            .filter_map(toml_edit::Value::as_inline_table_mut)
+            .for_each(|t| row(t)),
+        _ => {}
+    }
+    Ok(any)
 }
 
 /// The text of a case file in the current format, with its comments, and
@@ -388,10 +548,9 @@ pub fn upgrade_text(text: &str) -> Result<(String, Vec<String>), String> {
         let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
         if is_flow_case(|k| root.contains_key(k), &keys) {
             for d in DEFAULTS.iter().filter(|d| older(&file, d.since)) {
-                if !has_item(root, d.key) {
-                    put_default(root, d.key, d.old)?;
+                if write_old_default(root, d)? {
                     notes.push(format!(
-                        "case format {file}: {} (`{} = \"{}\"` written)",
+                        "case format {file}: {} (`{} = {}` written)",
                         d.why, d.key, d.old
                     ));
                 }
@@ -488,7 +647,7 @@ mod tests {
     #[test]
     fn a_current_file_keeps_its_old_keys_for_the_unknown_key_error() {
         let mut t: toml::Table =
-            toml::from_str("case_format = \"0.7\"\n[solver]\nrelaxation_velocity = 0.5\n").unwrap();
+            toml::from_str("case_format = \"0.8\"\n[solver]\nrelaxation_velocity = 0.5\n").unwrap();
         assert!(migrate(&mut t).unwrap().is_empty());
         assert!(
             t["solver"]
@@ -516,7 +675,7 @@ mod tests {
         // two renames and the changed default of D239
         assert_eq!(notes.len(), 3);
         assert!(out.starts_with("# A case.\n# More.\n"));
-        assert!(out.contains("case_format = \"0.7\""));
+        assert!(out.contains("case_format = \"0.8\""));
         assert!(out.contains("pressure_values = \"gauge\""), "{out}");
         assert!(out.contains("# alpha"));
         assert!(out.contains("[mesh.boundaries]"));
@@ -564,6 +723,26 @@ mod tests {
             toml::from_str("case_format = \"0.7\"\n[fluid]\ndensity = 1.0\n").unwrap();
         assert!(migrate(&mut t).unwrap().is_empty());
         assert!(t["fluid"].get("pressure_values").is_none());
+        // surfaces of older files are in metres, also in inline tables;
+        // other shapes and stated scales stay as they are
+        let bodies = "case_format = \"0.7\"\n[[immersed.body]]\nshape = \"stl\"\n# mine\nfile = \"a.stl\"\n\
+                      [[immersed.body]]\nshape = \"box\"\n\
+                      [[immersed.body]]\nshape = \"stl\"\nscale = 0.5\n\
+                      [[datum]]\ntype = \"surface\"\n[spray]\ndevice = [{ geometry = \"stl\" }]\n";
+        let mut t: toml::Table = toml::from_str(bodies).unwrap();
+        assert!(surfaces_in_metres(&t));
+        assert_eq!(migrate(&mut t).unwrap().len(), 3);
+        let (out, notes) = upgrade_text(bodies).unwrap();
+        assert_eq!(notes.len(), 3, "{notes:?}");
+        assert!(out.contains("# mine"), "{out}");
+        assert_eq!(toml::from_str::<toml::Table>(&out).unwrap(), t);
+        let scale = |k: usize| t["immersed"]["body"][k].get("scale").cloned();
+        assert_eq!(scale(0), Some(1.0.into()));
+        assert_eq!(scale(1), None);
+        assert_eq!(scale(2), Some(0.5.into()));
+        assert_eq!(t["datum"][0]["scale"].as_float(), Some(1.0));
+        assert_eq!(t["spray"]["device"][0]["scale"].as_float(), Some(1.0));
+        assert!(!surfaces_in_metres(&t));
         // mesh, scalar and Poisson cases have no pressure values
         for text in ["[mesh]\nfile = \"a.msh\"\n", "[problem]\n", "[linear]\n"] {
             let mut t: toml::Table = toml::from_str(text).unwrap();

@@ -21,6 +21,7 @@
 
 pub mod body;
 pub mod check;
+pub mod file;
 pub mod heal;
 pub mod moments;
 
@@ -54,38 +55,6 @@ impl Surface {
             tris,
             rayon::current_num_threads(),
         ))
-    }
-
-    /// Reads an STL file (ASCII or binary) and scales its coordinates by
-    /// `scale` (for example 1e-3 for a file in millimetres).
-    pub fn read_stl(path: &std::path::Path, scale: f64) -> Result<Self, String> {
-        let mut tris = crate::format::stl::read(path)?;
-        if scale != 1.0 {
-            for t in &mut tris {
-                for p in t.iter_mut() {
-                    *p = p.map(|x| x * scale);
-                }
-            }
-        }
-        Ok(Surface::new(&tris))
-    }
-
-    /// Reads an STL file as [`Self::read_stl`] and returns the tags of its
-    /// triangles too (the solids of an ASCII file, the attributes of a
-    /// binary one: [`crate::format::stl::Tagged`]).
-    pub fn read_stl_tagged(
-        path: &std::path::Path,
-        scale: f64,
-    ) -> Result<(Self, Vec<u32>, Vec<String>), String> {
-        let mut t = crate::format::stl::read_tagged(path)?;
-        if scale != 1.0 {
-            for tri in &mut t.triangles {
-                for p in tri.iter_mut() {
-                    *p = p.map(|x| x * scale);
-                }
-            }
-        }
-        Ok((Surface::new(&t.triangles), t.tags, t.solids))
     }
 
     /// The winding numbers of many points (parallel, deterministic).

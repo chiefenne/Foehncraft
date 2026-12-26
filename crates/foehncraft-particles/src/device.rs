@@ -37,7 +37,8 @@ pub enum Geometry {
     /// The standard diesel tip of `assets/injectors/` (7 holes, 77.5°,
     /// 0.11 mm on a sac cone; our drawing).
     StandardDiesel,
-    /// The user's own STL, `file`.
+    /// The user's own surface, `file` (STL, a surface file of MurmelCraft or
+    /// STEP).
     Stl,
 }
 
@@ -168,16 +169,18 @@ pub struct Device {
     /// standard tip without holes of its own brings its holes.
     #[serde(default, skip_serializing_if = "is_none_geometry")]
     pub geometry: Geometry,
-    /// The STL of `geometry = "stl"` (ASCII or binary), relative to the file
+    /// The surface of `geometry = "stl"` (STL, a surface file of MurmelCraft
+    /// or STEP, told apart by the content), relative to the file
     /// that names it. Drawn in its own frame: the tip at the origin, the
     /// injector axis along +z into the chamber, the azimuth zero along +x
     /// (or as `stl_origin`, `stl_axis`, `stl_reference` say).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<PathBuf>,
-    /// Factor on the coordinates of `file` (default 1; 1e-3 for a file in
-    /// millimetres).
-    #[serde(default = "one", skip_serializing_if = "is_one")]
-    pub scale: f64,
+    /// Factor from the coordinates of `file` to metres (default 1e-3, a file
+    /// in millimetres; STEP states its unit, the factor comes on top, default
+    /// 1). For a standard tip a factor on its size (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
     /// The tip point in the coordinates of `file` (default the origin).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stl_origin: Option<[f64; 3]>,
@@ -195,14 +198,6 @@ pub struct Device {
 
 fn is_none_geometry(g: &Geometry) -> bool {
     *g == Geometry::None
-}
-
-fn one() -> f64 {
-    1.0
-}
-
-fn is_one(x: &f64) -> bool {
-    *x == 1.0
 }
 
 fn is_zero(x: &f64) -> bool {
@@ -451,9 +446,9 @@ impl Device {
                 let Some(p) = &self.file else {
                     bail!("[[device]] {n}: geometry = \"stl\" needs file");
                 };
-                let t = foehncraft_mesh::format::stl::read(p)
+                let s = foehncraft_mesh::surface::file::read(p, self.scale, Default::default())
                     .map_err(|e| anyhow::anyhow!("[[device]] {n}: {e}"))?;
-                (t, self.scale)
+                (s.tagged.triangles, s.scale)
             }
             g => {
                 if self.file.is_some() {
@@ -465,7 +460,7 @@ impl Device {
                 let t = foehncraft_mesh::format::stl::parse(st.stl)
                     .map_err(|e| anyhow::anyhow!("[[device]] {n}: standard tip: {e}"))?;
                 // the standard files are in millimetres
-                (t, 1e-3 * self.scale)
+                (t, 1e-3 * self.scale.unwrap_or(1.0))
             }
         };
         if !(scale.is_finite() && scale > 0.0) {
@@ -570,7 +565,7 @@ mod tests {
             }],
             geometry: Geometry::None,
             file: None,
-            scale: 1.0,
+            scale: None,
             stl_origin: None,
             stl_axis: None,
             stl_reference: None,
@@ -630,7 +625,7 @@ mod tests {
         let mut e = d.clone();
         e.geometry = Geometry::Stl;
         e.file = Some(path);
-        e.scale = 1e-3;
+        e.scale = None; // millimetres
         e.stl_origin = Some([5.0, 6.0, 7.0]);
         e.stl_axis = Some([0.0, -1.0, 0.0]);
         e.stl_reference = Some([0.0, 0.0, 1.0]);

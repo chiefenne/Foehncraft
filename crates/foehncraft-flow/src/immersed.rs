@@ -51,9 +51,9 @@
 //!
 //! [[immersed.body]]
 //! name = "part"
-//! shape = "stl"              # a triangle surface (L13 stage 2)
-//! file = "part.stl"          # ASCII or binary, relative to the case file
-//! scale = 1e-3               # factor on the coordinates (a file in mm)
+//! shape = "surface"          # a surface from a file (L13 stage 2, D589)
+//! file = "part.stl"          # STL, surface file of MurmelCraft or STEP
+//! scale = 1e-3               # to metres (default: a file in mm; STEP knows)
 //! ```
 //!
 //! **STL bodies.** The surface is checked when the case is read (IMM001 to
@@ -67,6 +67,8 @@
 
 use crate::diag::{self, Diagnostic};
 use anyhow::Result;
+pub use foehncraft_mesh::surface::file::Resolution;
+use foehncraft_mesh::surface::file;
 use foehncraft_mesh::{Geometry, Mesh};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -86,8 +88,10 @@ pub enum Shape {
     /// expression, D53): a smooth density, as in the manufactured solution
     /// of the penalised equations or a design density.
     Field,
-    /// A closed triangle surface from an STL file (`file`, `scale`).
-    Stl,
+    /// A closed surface from a file (`file`, `scale`, `resolution`): STL, a
+    /// surface file of MurmelCraft or STEP. `stl` is its older name.
+    #[serde(alias = "stl")]
+    Surface,
     /// A half-space: the solid lies behind the plane through `centre`
     /// with the unit `normal` pointing into the fluid (an inclined wall
     /// across the mesh, L13 stage 2c).
@@ -129,14 +133,22 @@ pub struct BodySection {
     /// x, y, z and the case constants, clipped to [0, 1]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fraction: Option<crate::expr::Scalar>,
-    /// The STL file of an `stl` body (ASCII or binary), relative to the
-    /// case file.
+    /// The file of a `surface` body, relative to the case file: STL (ASCII
+    /// or binary), a surface file of MurmelCraft (`.vtkhdf`) or STEP, told
+    /// apart by the content.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<std::path::PathBuf>,
-    /// Factor on the coordinates of the STL file (default 1; 1e-3 for a
-    /// file in millimetres).
+    /// Factor from the coordinates of the file to metres (default 1e-3, a
+    /// file in millimetres; 1 for a file in metres, the default before case
+    /// format 0.8). STEP states its unit, the factor comes on top (default
+    /// 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<f64>,
+    /// How finely the faces of a STEP file are cut into triangles: `coarse`,
+    /// `normal` or `fine` (default), within 1/500, 1/2000 or 1/10000 of the
+    /// diagonal of its box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<Resolution>,
     /// The fluid lies inside the shape and the solid outside it: a pipe or
     /// the outer cylinder of a gap cut out of a box mesh (cylinder, sphere
     /// and box; L13 stage 2e).
@@ -150,9 +162,11 @@ pub struct BodySection {
     /// stage 2e).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omega: Option<f64>,
-    /// Named surface patches of an `stl` body (L13 stage 2e): `"solids"`
-    /// takes the solids of an ASCII file, a table `{ <patch> = <tag> }` the
-    /// 16-bit attributes of a binary file. The wall faces of the cut become
+    /// Named surface patches of a `surface` body (L13 stage 2e): `"solids"`
+    /// takes the names in the file (the solids of an ASCII STL, the patches
+    /// of a surface file, the named faces of STEP, other faces after their
+    /// part), a table `{ <patch> = <tag> }` the 16-bit attributes of a
+    /// binary STL. The wall faces of the cut become
     /// one boundary per patch, `<body>-<patch>`, each with any condition of
     /// `[boundary.<name>]`; faces of triangles of no listed tag stay in the
     /// boundary `<body>`. A face takes the patch of the triangle closest to
@@ -161,21 +175,21 @@ pub struct BodySection {
     pub patches: Option<Patches>,
 }
 
-/// The named surface patches of an `stl` body.
+/// The named surface patches of a `surface` body.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum Patches {
-    /// `"solids"`: one patch per solid of an ASCII file, named after it.
+    /// `"solids"`: one patch per name in the file.
     Solids(PatchSource),
-    /// The patches of a binary file: patch name to attribute value.
+    /// The patches of a binary STL: patch name to attribute value.
     Tags(std::collections::BTreeMap<String, u16>),
 }
 
-/// Where the patches of an `stl` body come from.
+/// Where the patches of a `surface` body come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PatchSource {
-    /// The solids of an ASCII STL file.
+    /// The names in the file.
     Solids,
 }
 
@@ -412,7 +426,7 @@ pub fn refine_mesh(case: &crate::case::FlowCase, mesh: &Mesh) -> Result<(Mesh, V
     Ok((r.mesh, vec![note]))
 }
 
-/// Resolves the STL files of the bodies against the case directory.
+/// Resolves the surface files of the bodies against the case directory.
 pub fn resolve_paths(s: &mut ImmersedSection, dir: &std::path::Path) {
     for b in &mut s.body {
         if let Some(f) = &mut b.file {
@@ -499,7 +513,9 @@ impl Rotation {
 #[derive(Debug, Clone)]
 struct StlBody {
     surface: std::sync::Arc<foehncraft_mesh::surface::Surface>,
-    /// The tag of every triangle and the solid names of an ASCII file.
+    /// What was read, in words.
+    origin: std::sync::Arc<str>,
+    /// The tag of every triangle and the patch names of the file.
     tags: std::sync::Arc<(Vec<u32>, Vec<String>)>,
     /// Closed, oriented outward and free of self-intersections: its
     /// enclosed volume and area are exact references.
@@ -780,11 +796,13 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
     for (i, b) in s.body.iter().enumerate() {
         let key = format!("immersed.body[{i}]");
         let mut findings = Vec::new();
-        if b.shape != Shape::Stl && (b.file.is_some() || b.scale.is_some()) {
+        if b.shape != Shape::Surface
+            && (b.file.is_some() || b.scale.is_some() || b.resolution.is_some())
+        {
             return Err(bad(
                 format!("{key}.file"),
                 format!(
-                    "immersed body {}: `file` and `scale` belong to shape = \"stl\"",
+                    "immersed body {}: `file`, `scale` and `resolution` belong to shape = \"surface\"",
                     b.name
                 ),
             ));
@@ -870,7 +888,7 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
                     &format!("{key}.fraction"),
                 )?)
             }
-            Shape::Stl => {
+            Shape::Surface => {
                 let (st, f) = stl_body(b, &key)?;
                 findings = f;
                 Kind::Stl(st)
@@ -897,7 +915,7 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
                 format!("{key}.invert"),
                 format!(
                     "immersed body {}: `invert` is for a cylinder, sphere or box (turn the \
-                     normal of a plane; an STL surface is inverted in its file)",
+                     normal of a plane; a surface is inverted in its file)",
                     b.name
                 ),
             ));
@@ -969,9 +987,9 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
                             return Err(bad(
                                 format!("{key}.patches"),
                                 format!(
-                                    "immersed body {}: patches = \"solids\" needs an ASCII STL \
-                                     file (a binary file tags its triangles: give \
-                                     patches = {{ <name> = <attribute> }})",
+                                    "immersed body {}: patches = \"solids\" needs a file with \
+                                     names; a binary STL tags its triangles: give \
+                                     patches = {{ <name> = <attribute> }}",
                                     b.name
                                 ),
                             ));
@@ -1002,7 +1020,7 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
                                 format!("{key}.patches"),
                                 format!(
                                     "immersed body {}: attribute tags need a binary STL file \
-                                     (an ASCII file names its solids: give patches = \"solids\")",
+                                     (this one has names: give patches = \"solids\")",
                                     b.name
                                 ),
                             ));
@@ -1051,7 +1069,7 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
                 return Err(bad(
                     format!("{key}.patches"),
                     format!(
-                        "immersed body {}: `patches` belong to shape = \"stl\"",
+                        "immersed body {}: `patches` belong to shape = \"surface\"",
                         b.name
                     ),
                 ));
@@ -1069,7 +1087,7 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
     Ok(out)
 }
 
-/// Reads and checks the surface of an `stl` body (IMM001 is an error, the
+/// Reads and checks the surface of a `surface` body (IMM001 is an error, the
 /// other findings of the check are reported).
 fn stl_body(
     b: &BodySection,
@@ -1079,13 +1097,13 @@ fn stl_body(
         bad(
             format!("{key}.file"),
             format!(
-                "immersed body {}: an stl body needs `file`, the STL file",
+                "immersed body {}: a surface body needs `file` (STL, surface file of \
+                 MurmelCraft or STEP)",
                 b.name
             ),
         )
     })?;
-    let scale = b.scale.unwrap_or(1.0);
-    if !(scale > 0.0 && scale.is_finite()) {
+    if b.scale.is_some_and(|s| !(s > 0.0 && s.is_finite())) {
         return Err(bad(
             format!("{key}.scale"),
             format!("immersed body {}: `scale` must be > 0", b.name),
@@ -1096,7 +1114,8 @@ fn stl_body(
     let meta = std::fs::metadata(file).ok();
     let id: StlKey = (
         file.clone(),
-        scale.to_bits(),
+        b.scale.map(f64::to_bits),
+        b.resolution.unwrap_or_default(),
         meta.as_ref().map_or(0, |m| m.len()),
         meta.and_then(|m| m.modified().ok()),
     );
@@ -1106,16 +1125,15 @@ fn stl_body(
     {
         return Ok(hit.clone());
     }
-    let (surface, tags, solids) = foehncraft_mesh::surface::Surface::read_stl_tagged(file, scale)
-        .map_err(|e| {
+    let loaded = file::read(file, b.scale, b.resolution.unwrap_or_default()).map_err(|e| {
         diag::err(
-            Diagnostic::new(
-                diag::CASE_FILE,
-                format!("immersed body {}: {}: {e}", b.name, file.display()),
-            )
-            .key(format!("{key}.file")),
+            Diagnostic::new(diag::CASE_FILE, format!("immersed body {}: {e}", b.name))
+                .key(format!("{key}.file")),
         )
     })?;
+    let origin = loaded.words();
+    let t = loaded.into_metres();
+    let surface = foehncraft_mesh::surface::Surface::new(&t.triangles);
     let report = foehncraft_mesh::surface::check(&surface);
     if let Some(f) = report
         .findings
@@ -1133,7 +1151,8 @@ fn stl_body(
     let out = (
         StlBody {
             surface: std::sync::Arc::new(surface),
-            tags: std::sync::Arc::new((tags, solids)),
+            tags: std::sync::Arc::new((t.tags, t.solids)),
+            origin: origin.into(),
             clean: report.clean(),
             volume: report.volume,
             area: report.area,
@@ -1149,8 +1168,14 @@ fn stl_body(
     Ok(out)
 }
 
-/// File, scale, length and modification time of a read STL body.
-type StlKey = (std::path::PathBuf, u64, u64, Option<std::time::SystemTime>);
+/// File, scale, resolution, length and modification time of a read surface.
+type StlKey = (
+    std::path::PathBuf,
+    Option<u64>,
+    Resolution,
+    u64,
+    Option<std::time::SystemTime>,
+);
 
 /// The STL bodies read in this process.
 #[allow(clippy::type_complexity)]
@@ -2337,11 +2362,22 @@ fn norm(a: [f64; 3]) -> f64 {
     dot(a, a).sqrt()
 }
 
-/// The findings of the surface check of the STL bodies (IMM002 to IMM009),
-/// for the log.
+/// What was read for every surface body (IMM010) and the findings of its
+/// check (IMM002 to IMM009), for the log.
 fn surface_notes(bs: &[Body]) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for b in bs {
+        if let Kind::Stl(s) = &b.kind {
+            let (lo, hi) = s.surface.bounding_box();
+            let [x, y, z] = [0, 1, 2].map(|k| hi[k] - lo[k]);
+            out.push(Diagnostic::new(
+                diag::IMM_SURFACE_READ,
+                format!(
+                    "immersed body {}: {}; its box is {x:.4e} by {y:.4e} by {z:.4e} m",
+                    b.name, s.origin
+                ),
+            ));
+        }
         for f in &b.findings {
             out.push(Diagnostic::new(
                 f.code,
@@ -2376,6 +2412,7 @@ mod tests {
                 fraction: None,
                 file: None,
                 scale: None,
+                resolution: None,
                 invert: None,
                 omega: None,
                 patches: None,

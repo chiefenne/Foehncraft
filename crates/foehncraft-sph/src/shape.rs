@@ -1,7 +1,7 @@
 //! Shapes as signed distances: negative inside.
 
 use crate::{Error, codes};
-use foehncraft_mesh::surface::Surface;
+use foehncraft_mesh::surface::{Surface, file};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -37,21 +37,22 @@ pub enum ShapeSpec {
         #[serde(default)]
         length: Option<f64>,
     },
-    /// A closed triangle surface.
-    Stl {
-        /// The STL file, relative to the case file.
+    /// A closed surface from a file (`stl` is the older name).
+    #[serde(alias = "stl")]
+    Surface {
+        /// The file, relative to the case file: STL, a surface file of
+        /// MurmelCraft or STEP, told apart by the content.
         file: PathBuf,
-        /// Factor from the units of the file to metres.
-        #[serde(default = "one")]
-        scale: f64,
+        /// Factor from the unit of the file to metres (default 1e-3, a file
+        /// in millimetres; STEP states its unit, the factor comes on top,
+        /// default 1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scale: Option<f64>,
     },
 }
 
 fn z_axis() -> [f64; 3] {
     [0.0, 0.0, 1.0]
-}
-fn one() -> f64 {
-    1.0
 }
 
 /// A shape ready for distances.
@@ -119,14 +120,13 @@ impl Shape {
                     length.filter(|_| !planar).unwrap_or(f64::INFINITY) * 0.5,
                 )
             }
-            ShapeSpec::Stl { file, scale } => {
+            ShapeSpec::Surface { file, scale } => {
                 if planar {
-                    return Err(bad("an STL surface needs a 3D case"));
+                    return Err(bad("a surface from a file needs a 3D case"));
                 }
-                if !(scale.is_finite() && *scale > 0.0) {
-                    return Err(bad("the `scale` of an STL surface must be positive"));
-                }
-                let s = Surface::read_stl(&base.join(file), *scale).map_err(bad)?;
+                let s = file::read(&base.join(file), *scale, Default::default())
+                    .map_err(bad)?
+                    .into_surface();
                 if s.is_empty() {
                     return Err(bad(format!("{}: no triangles", file.display())));
                 }
