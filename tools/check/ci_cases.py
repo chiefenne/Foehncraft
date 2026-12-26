@@ -275,6 +275,8 @@ FLOW = {
         "ice_store", "freezing_pipe", "ice_front_convection",
         "casting_eutectic_front", "casting_boss_mould",
         "segregation_feeding", "segregation_lead_tin",
+        # viscosity laws of melts (step 41, P1)
+        "power_law_slit", "power_law_slit_heating", "melt_slit_die",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
