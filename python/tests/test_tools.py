@@ -170,6 +170,11 @@ def test_every_tool_through_call(tmp_path):
         "mesh.surface": {
             "input": ROOT / "examples/cases/flow/spray_datums_section.stl",
         },
+        # (a closed body: an open surface is written too, as a failed check)
+        "mesh.heal": {
+            "input": ROOT / "examples/cases/flow/immersed_sphere.stl",
+            "output": tmp_path / "healed.stl",
+        },
         "flow.run": {"case": case, "out": out},
         "result.read": {"dir": out},
         "result.page": {"dir": out, "series": "residuals", "limit": 5},

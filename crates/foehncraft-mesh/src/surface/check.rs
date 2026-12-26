@@ -5,19 +5,24 @@
 //! Every decision is exact: corners are the same vertex only when their
 //! coordinates are bitwise equal; a triangle is degenerate when its corners
 //! are exactly collinear, and two triangles intersect when the exact
-//! orientation predicates of D225 (Shewchuk 1997) say so. Self-intersection
-//! candidates come from the surface hierarchy (box overlap), so the check
-//! costs O(n log n).
+//! orientation predicates of D225 (Shewchuk 1997) say so
+//! ([`mesh_query::meet`]). Self-intersection candidates come from the
+//! surface hierarchy (box overlap), so the check costs O(n log n).
 //!
 //! Two triangles that share an edge intersect only when they fold onto
 //! each other (coplanar, the third corners on the same side); two that
 //! share a corner intersect when they meet anywhere else. Touching counts
 //! as intersecting (a corner on another triangle is a defect of a solid).
+//!
+//! Whether a closed piece is wound the right way is decided as KoflCraft
+//! and MurmelCraft do ([`mesh_features::check`]): outward where it lies in
+//! no other piece or in two, inward where it is the cavity of one. The
+//! total volume does not show it: a cavity wound like the outside only
+//! makes the volume larger, and the winding number 2 there reads as solid.
 
 use super::Surface;
 use crate::geometry::{cross, dot, sub};
-use foehncraft_core::predicates::{orient2d, orient3d};
-use rayon::prelude::*;
+use mesh_query::meet::degenerate;
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -54,6 +59,9 @@ pub struct SurfaceReport {
     pub volume: f64,
     /// Connected pieces (triangles joined by edges).
     pub components: usize,
+    /// Closed pieces wound the wrong way: a body with inward normals, or a
+    /// cavity wound like the outside (it counts as solid).
+    pub inward_shells: usize,
     /// Every edge has exactly two triangles that run it in opposite
     /// directions: a closed, consistently oriented 2-manifold.
     pub closed: bool,
@@ -84,11 +92,12 @@ pub struct SurfaceReport {
 
 impl SurfaceReport {
     /// The surface can be used as a solid body as it is: closed, oriented
-    /// outward, no self-intersections, no degenerate or duplicate
-    /// triangles.
+    /// outward (its cavities inward), no self-intersections, no degenerate
+    /// or duplicate triangles.
     pub fn clean(&self) -> bool {
         self.closed
             && self.volume > 0.0
+            && self.inward_shells == 0
             && self.n_intersecting == 0
             && self.n_degenerate == 0
             && self.n_duplicates == 0
@@ -114,7 +123,7 @@ pub fn check(s: &Surface) -> SurfaceReport {
     }
 
     // degenerate triangles: repeated corner or exactly collinear corners
-    let degenerate_all: Vec<usize> = (0..n).filter(|&t| degenerate(s, t)).collect();
+    let degenerate_all: Vec<usize> = (0..n).filter(|&t| degenerate(&s.corners(t))).collect();
 
     // duplicate triangles: the same set of corners
     let mut by_set: HashMap<[u32; 3], usize> = HashMap::new();
@@ -187,7 +196,16 @@ pub fn check(s: &Surface) -> SurfaceReport {
     let components = (0..n).filter(|&t| find(&mut parent, t) == t).count();
 
     let closed = n > 0 && boundary == 0 && non_manifold == 0 && flipped == 0;
-    let intersecting_all = self_intersections(s, &degenerate_all, &dup_all);
+    let mut skip = vec![false; n];
+    for &t in degenerate_all.iter().chain(dup_all.iter().map(|d| &d[1])) {
+        skip[t] = true;
+    }
+    let intersecting_all = s.meeting_pairs(|t| skip[t], rayon::current_num_threads());
+    let inward = if components > 1 {
+        inward_shells(s)
+    } else {
+        usize::from(closed && volume < 0.0)
+    };
     let near = near_duplicates(s, 1e-9 * diagonal);
 
     let mut findings = Vec::new();
@@ -258,6 +276,14 @@ pub fn check(s: &Surface) -> SurfaceReport {
             ),
         });
     }
+    if inward > 0 && !(closed && volume < 0.0) {
+        findings.push(Finding {
+            code: "IMM008",
+            message: format!(
+                "{inward} closed pieces of {components} are wound the wrong way (inward normals, or a cavity wound like the outside, which counts as solid)"
+            ),
+        });
+    }
     if diagonal > 20.0 {
         findings.push(Finding {
             code: "IMM009",
@@ -284,6 +310,7 @@ pub fn check(s: &Surface) -> SurfaceReport {
         area,
         volume,
         components,
+        inward_shells: inward,
         closed,
         boundary_edges: boundary,
         non_manifold_edges: non_manifold,
@@ -299,239 +326,17 @@ pub fn check(s: &Surface) -> SurfaceReport {
     }
 }
 
-/// Repeated or exactly collinear corners.
-fn degenerate(s: &Surface, t: usize) -> bool {
-    let [i, j, k] = s.triangles[t];
-    if i == j || j == k || k == i {
-        return true;
-    }
-    let [a, b, c] = s.corners(t);
-    // collinear in 3D ⇔ collinear in all three coordinate projections
-    (0..3).all(|drop| orient2d(proj(a, drop), proj(b, drop), proj(c, drop)) == 0.0)
-}
-
-/// The point without coordinate `drop`.
-fn proj(p: [f64; 3], drop: usize) -> [f64; 2] {
-    match drop {
-        0 => [p[1], p[2]],
-        1 => [p[2], p[0]],
-        _ => [p[0], p[1]],
-    }
-}
-
-/// The coordinate to drop for a 2D view of the plane of `t` that keeps it
-/// non-degenerate: the one where the projected triangle is not collinear
-/// (largest normal component first).
-fn drop_axis(t: &[[f64; 3]; 3]) -> usize {
-    let nrm = cross(sub(t[1], t[0]), sub(t[2], t[0]));
-    let mut order = [0usize, 1, 2];
-    order.sort_by(|&a, &b| nrm[b].abs().total_cmp(&nrm[a].abs()));
-    for d in order {
-        if orient2d(proj(t[0], d), proj(t[1], d), proj(t[2], d)) != 0.0 {
-            return d;
-        }
-    }
-    order[0]
-}
-
-fn sign(x: f64) -> i8 {
-    if x > 0.0 {
-        1
-    } else if x < 0.0 {
-        -1
-    } else {
-        0
-    }
-}
-
-/// Closed segments `p q` and `r s` in 2D intersect.
-fn seg_seg_2d(p: [f64; 2], q: [f64; 2], r: [f64; 2], s: [f64; 2]) -> bool {
-    let d1 = sign(orient2d(p, q, r));
-    let d2 = sign(orient2d(p, q, s));
-    let d3 = sign(orient2d(r, s, p));
-    let d4 = sign(orient2d(r, s, q));
-    if d1 * d2 < 0 && d3 * d4 < 0 {
-        return true;
-    }
-    let on = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
-        // c on the closed segment a b, given collinear
-        a[0].min(b[0]) <= c[0]
-            && c[0] <= a[0].max(b[0])
-            && a[1].min(b[1]) <= c[1]
-            && c[1] <= a[1].max(b[1])
+/// The closed pieces wound the wrong way for where they lie, of a surface
+/// in several pieces.
+fn inward_shells(s: &Surface) -> usize {
+    let options = mesh_features::HealOptions {
+        // the corners as they are welded here, and only the topology
+        weld: false,
+        self_intersections: false,
+        ..Default::default()
     };
-    (d1 == 0 && on(p, q, r))
-        || (d2 == 0 && on(p, q, s))
-        || (d3 == 0 && on(r, s, p))
-        || (d4 == 0 && on(r, s, q))
-}
-
-/// Point `p` in the closed 2D triangle `t`.
-fn point_in_tri_2d(p: [f64; 2], t: &[[f64; 2]; 3]) -> bool {
-    let a = sign(orient2d(t[0], t[1], p));
-    let b = sign(orient2d(t[1], t[2], p));
-    let c = sign(orient2d(t[2], t[0], p));
-    !((a < 0 || b < 0 || c < 0) && (a > 0 || b > 0 || c > 0))
-}
-
-/// Closed segment `p q` and closed triangle `t` in 3D.
-fn seg_tri(p: [f64; 3], q: [f64; 3], t: &[[f64; 3]; 3]) -> bool {
-    let op = sign(orient3d(t[0], t[1], t[2], p));
-    let oq = sign(orient3d(t[0], t[1], t[2], q));
-    if op * oq > 0 {
-        return false;
-    }
-    if op == 0 && oq == 0 {
-        let d = drop_axis(t);
-        let t2 = t.map(|v| proj(v, d));
-        let (p2, q2) = (proj(p, d), proj(q, d));
-        return point_in_tri_2d(p2, &t2)
-            || point_in_tri_2d(q2, &t2)
-            || (0..3).any(|k| seg_seg_2d(p2, q2, t2[k], t2[(k + 1) % 3]));
-    }
-    let wa = sign(orient3d(p, q, t[1], t[2]));
-    let wb = sign(orient3d(p, q, t[2], t[0]));
-    let wc = sign(orient3d(p, q, t[0], t[1]));
-    !((wa < 0 || wb < 0 || wc < 0) && (wa > 0 || wb > 0 || wc > 0))
-}
-
-/// Exactly coplanar triangles.
-fn coplanar(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> bool {
-    b.iter().all(|&p| orient3d(a[0], a[1], a[2], p) == 0.0)
-}
-
-/// The direction from `v` to `p` lies in the closed wedge of the 2D
-/// triangle (v, b1, b2) at v, or along one of its sides.
-fn in_wedge(v: [f64; 2], b1: [f64; 2], b2: [f64; 2], p: [f64; 2]) -> bool {
-    let s = sign(orient2d(v, b1, b2));
-    if s == 0 {
-        return false;
-    }
-    let o1 = sign(orient2d(v, b1, p)) * s;
-    let o2 = sign(orient2d(v, p, b2)) * s;
-    let same_dir = |b: [f64; 2]| {
-        // p collinear with v b: on the same side of v
-        (0..2).any(|k| (b[k] - v[k]) * (p[k] - v[k]) > 0.0)
-    };
-    (o1 > 0 && o2 > 0) || (o1 == 0 && same_dir(b1)) || (o2 == 0 && same_dir(b2))
-}
-
-/// Exact intersection of triangles `i` and `j` (both non-degenerate,
-/// not duplicates).
-fn intersect(s: &Surface, i: usize, j: usize) -> bool {
-    let (ti, tj) = (s.triangles[i], s.triangles[j]);
-    let (a, b) = (s.corners(i), s.corners(j));
-    let shared: Vec<(usize, usize)> = (0..3)
-        .flat_map(|x| (0..3).map(move |y| (x, y)))
-        .filter(|&(x, y)| ti[x] == tj[y])
-        .collect();
-    match shared.len() {
-        0 => {
-            if coplanar(&a, &b) {
-                let d = drop_axis(&a);
-                let (a2, b2) = (a.map(|v| proj(v, d)), b.map(|v| proj(v, d)));
-                (0..3).any(|x| {
-                    (0..3).any(|y| seg_seg_2d(a2[x], a2[(x + 1) % 3], b2[y], b2[(y + 1) % 3]))
-                }) || point_in_tri_2d(a2[0], &b2)
-                    || point_in_tri_2d(b2[0], &a2)
-            } else {
-                (0..3).any(|x| seg_tri(a[x], a[(x + 1) % 3], &b))
-                    || (0..3).any(|y| seg_tri(b[y], b[(y + 1) % 3], &a))
-            }
-        }
-        1 => {
-            let (x, y) = shared[0];
-            let (a1, a2) = (a[(x + 1) % 3], a[(x + 2) % 3]);
-            let (b1, b2) = (b[(y + 1) % 3], b[(y + 2) % 3]);
-            if coplanar(&a, &b) {
-                let d = drop_axis(&a);
-                let v = proj(a[x], d);
-                let (a1, a2, b1, b2) = (proj(a1, d), proj(a2, d), proj(b1, d), proj(b2, d));
-                in_wedge(v, b1, b2, a1)
-                    || in_wedge(v, b1, b2, a2)
-                    || in_wedge(v, a1, a2, b1)
-                    || in_wedge(v, a1, a2, b2)
-            } else {
-                seg_tri(a1, a2, &b) || seg_tri(b1, b2, &a)
-            }
-        }
-        2 => {
-            // shared edge: a fold when coplanar with the third corners on
-            // the same side of it
-            if !coplanar(&a, &b) {
-                return false;
-            }
-            let xa = (0..3)
-                .find(|&x| shared.iter().all(|&(sx, _)| sx != x))
-                .unwrap_or(0);
-            let yb = (0..3)
-                .find(|&y| shared.iter().all(|&(_, sy)| sy != y))
-                .unwrap_or(0);
-            let (u, w) = (a[shared[0].0], a[shared[1].0]);
-            let d = drop_axis(&a);
-            let (u, w) = (proj(u, d), proj(w, d));
-            let sa = sign(orient2d(u, w, proj(a[xa], d)));
-            let sb = sign(orient2d(u, w, proj(b[yb], d)));
-            sa * sb >= 0
-        }
-        _ => false,
-    }
-}
-
-/// Pairs of intersecting triangles, sorted, skipping degenerate and
-/// duplicate triangles (reported on their own).
-fn self_intersections(s: &Surface, degenerate: &[usize], dups: &[[usize; 2]]) -> Vec<[usize; 2]> {
-    let n = s.len();
-    let mut skip = vec![false; n];
-    for &t in degenerate {
-        skip[t] = true;
-    }
-    for d in dups {
-        skip[d[1]] = true;
-    }
-    let bvh = &s.bvh;
-    if bvh.nodes.is_empty() {
-        return Vec::new();
-    }
-    let mut pairs: Vec<[usize; 2]> = (0..n)
-        .into_par_iter()
-        .filter(|&i| !skip[i])
-        .flat_map_iter(|i| {
-            let t = s.corners(i);
-            let mut lo = [f64::INFINITY; 3];
-            let mut hi = [f64::NEG_INFINITY; 3];
-            for p in t {
-                for k in 0..3 {
-                    lo[k] = lo[k].min(p[k]);
-                    hi[k] = hi[k].max(p[k]);
-                }
-            }
-            let mut out = Vec::new();
-            let mut stack = vec![0u32];
-            while let Some(nd) = stack.pop() {
-                let node = bvh.nodes[nd as usize];
-                let bx = node.bx;
-                if (0..3).any(|k| bx.hi[k] < lo[k] || bx.lo[k] > hi[k]) {
-                    continue;
-                }
-                if node.count > 0 {
-                    let st = node.first as usize;
-                    for &j in &bvh.order[st..st + node.count as usize] {
-                        let j = j as usize;
-                        if j > i && !skip[j] && intersect(s, i, j) {
-                            out.push([i, j]);
-                        }
-                    }
-                } else {
-                    stack.push(node.first);
-                    stack.push(node.first + 1);
-                }
-            }
-            out
-        })
-        .collect();
-    pairs.sort_unstable();
-    pairs
+    // it refuses corners that are not finite, which are IMM001
+    mesh_features::check(&s.vertices, &s.triangles, &options).map_or(0, |r| r.inward_shells.len())
 }
 
 /// Pairs of distinct corners closer than `tol` (grid hashing).

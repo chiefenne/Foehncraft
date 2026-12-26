@@ -11,6 +11,7 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 | 392c | [Design an extruded part, the same cross-section along an axis](#topology-extrusion-recipe) |
 | 313 | [Cut a body out of a mesh](#cut-body) |
 | 310 | [Check an STL surface before it becomes a body](#surface-check) |
+| 589 | [Repair a broken STL surface](#surface-repair) |
 | 315 | [Cut a mesh exactly by an STL surface](#cut-moments) |
 | 322 | [Put an STL body into the flow](#stl-body) |
 | 357 | [Run a turbulent flow with wall functions on a cut body](#cut-wall-functions) |
@@ -147,22 +148,45 @@ No permeability is needed. The log has the cut report (IMM203): cells cut, remov
 echo '{"input": "body.stl", "scale": 1e-3}' | target/release/foehn call mesh.surface --input -
 ```
 
-It prints the counts (triangles, distinct corners, pieces, area, enclosed volume, closed or open) and one line per finding; with `--json` the whole report (`clean`, the counts and the first 20 defective triangles or pairs of each kind). Nothing is repaired.
+It prints the counts (triangles, distinct corners, pieces, area, enclosed volume, closed or open) and one line per finding; with `--json` the whole report (`clean`, the counts and the first 20 defective triangles or pairs of each kind) and `items`, the list of what [recipe 589](#surface-repair) can repair. The check changes nothing.
 
 | Code | What | What to do |
 |---|---|---|
 | IMM001 | no triangles, non-finite corners | export again |
-| IMM002 | holes (edges with one triangle) | small holes are fine for inside/outside (the winding number closes them); close large ones in CAD |
+| IMM002 | holes (edges with one triangle) | small holes are fine for inside/outside (the winding number closes them); close large ones ([recipe 589](#surface-repair) or CAD) |
 | IMM003 | edges with more than two triangles | separate touching bodies |
-| IMM004 | inconsistent orientation | fix the normals in CAD; a few flipped triangles only dent the inside test locally |
+| IMM004 | inconsistent orientation | [recipe 589](#surface-repair); a few flipped triangles only dent the inside test locally |
 | IMM005 | self-intersections | tolerated by the winding number; a cut (stage 2) needs a clean surface |
-| IMM006, IMM007 | degenerate, duplicate triangles | remove in CAD |
-| IMM008 | inward normals (negative volume) | flip all triangles |
-| IMM009 | box larger than 20 m, near-duplicate corners | set `scale`; weld in CAD |
+| IMM006, IMM007 | degenerate, duplicate triangles | [recipe 589](#surface-repair) |
+| IMM008 | pieces wound the wrong way: inward normals (negative volume), or a cavity wound like the outside, which counts as solid | [recipe 589](#surface-repair) |
+| IMM009 | box larger than 20 m, near-duplicate corners | set `scale`; join them ([recipe 589](#surface-repair)) |
 
 **In code** (Rust, `foehncraft_mesh::surface`): `Surface::read_stl(path, scale)`, `check(&s)`, `s.winding_number(x)` (fast, β = 2) or `winding_number_exact(x)`, `s.inside(x)`, `s.signed_distance(x)` and `signed_distances(&points, Some(band))` (negative inside, ±band beyond the band), `s.crossings(p, q)` and `first_crossing(p, q)` (the exact points where a segment enters or leaves the body: the root along a mesh edge for the cut of stage 2).
 
 **Limits.** The fast winding number is within about 4e-3 of the exact sum next to the surface, which decides inside and outside except within a hair of the surface (there `inside` re-evaluates more precisely). The signed distance of a self-overlapping surface counts the buried triangles (its sign is right, its magnitude inside is the distance to the nearest triangle). The signed-distance benchmark and the exact cut followed in [recipe 315](#cut-moments).
+
+<a id="surface-repair"></a>
+## 589. Repair a broken STL surface
+
+**Repair a copy** with `mesh.heal`. The input stays as it is, and a flow run never repairs a body by itself:
+
+```sh
+echo '{"input": "body.stl", "output": "body_healed.stl", "all": true}' | target/release/foehn call mesh.heal --input -
+```
+
+| Call | What it does |
+|---|---|
+| without `all` | what keeps the shape: near points joined (a millionth of the box diagonal, or `weld_tol`), duplicates and triangles without area out, every piece wound the right way, cavities inward |
+| `"all": true` | also fins and small loose pieces removed, holes filled, crossings cut so that only the outer skin stays |
+| `"items": [3], "repair": {"repair": "remove_pieces"}` | one repair on items of the list of `mesh.surface`, by their `number`; `repair` is one of their `choices` (left out: the first) |
+
+It prints each repair and says whether the new file is a clean solid (exit status 0; otherwise 2, and `items` lists what is left). `cell_size` and `weld_tol` are in the unit of the file, like the coordinates it writes.
+
+**Patches stay.** The new file is an ASCII STL with the solids of the input, so `patches = "solids"` still works; the attributes of a binary file become solids `tag_<n>`. A hole closed with a flat cap is a solid `opening`, which can carry an inlet or outlet.
+
+**Look before you trust it.** A hole that is an inlet is closed as well, and a cut keeps the outer skin only. Compare the volume before and after, or look at the file in MurmelCraft, whose Heal step does the same repairs one place at a time. KoflCraft's `kofl heal` is the same code.
+
+**Limits.** STL only. Edges of more than two triangles that no fin explains stay in the list, and so do needles: thin triangles do no harm to a cut.
 
 <a id="cut-moments"></a>
 ## 315. Cut a mesh exactly by an STL surface

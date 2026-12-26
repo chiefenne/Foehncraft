@@ -64,7 +64,7 @@ impl CellTree {
             .iter()
             .map(|b| std::array::from_fn(|d| 0.5 * (b.lo[d] + b.hi[d])))
             .collect();
-        let (nodes, order) = build_nodes(&cent, &boxes);
+        let (nodes, order) = build_nodes(&cent, &boxes, rayon::current_num_threads());
         CellTree {
             nodes,
             order,

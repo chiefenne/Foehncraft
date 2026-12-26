@@ -3,8 +3,8 @@
 //! coordinates are integers times a power of two (scaling by a power of two
 //! is exact in binary64 and does not change a sign).
 
-use foehncraft_core::predicates::{orient2d, orient2d_exact, orient3d, orient3d_exact};
 use foehncraft_core::rng;
+use foehncraft_mesh::query::predicates::{orient2d, orient2d_exact, orient3d, orient3d_exact};
 
 fn sign_f(x: f64) -> i32 {
     if x > 0.0 {

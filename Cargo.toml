@@ -52,6 +52,12 @@ foehncraft-bench = { path = "crates/foehncraft-bench", version = "2.3.0" }
 foehncraft-cuda = { path = "crates/foehncraft-cuda", version = "2.3.0" }
 foehncraft-hip = { path = "crates/foehncraft-hip", version = "2.3.0" }
 foehncraft-tools = { path = "crates/foehncraft-tools", version = "2.3.0", default-features = false }
+# The geometry queries on triangle surfaces (exact orientation, search trees,
+# rays, winding number, signed distance, STL) and the checks and repairs of
+# broken surfaces: the crates KoflCraft and MurmelCraft use too, so all three
+# judge a surface the same way. MIT; one commit for both.
+mesh-query = { git = "https://github.com/chiefenne/KoflCraft", rev = "e21bbee37366b1451c8602a0f02121129f6617a6" }
+mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "e21bbee37366b1451c8602a0f02121129f6617a6" }
 # The plane block grids and the variational smoother of the relief valve
 # block grid (stage BV2): KoflCraft's shared crate, MIT, no dependencies,
 # pinned to the KoflCraft commit of tag block-smoother-v0.1.0 (#219).

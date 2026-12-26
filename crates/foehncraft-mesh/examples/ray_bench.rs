@@ -24,7 +24,7 @@
 
 use foehncraft_core::rng;
 use foehncraft_mesh::generate::{BoxSpec, Kind};
-use foehncraft_mesh::query::{Bvh, End, SurfaceFaces, segment_triangle};
+use foehncraft_mesh::query::{Bvh, End, MeshFaces, SurfaceFaces, segment_triangle};
 use foehncraft_mesh::{Geometry, Mesh};
 use std::collections::HashMap;
 use std::hint::black_box;

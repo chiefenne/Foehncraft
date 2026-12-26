@@ -22,6 +22,8 @@ mpi = ["foehncraft-parallel/mpi"]
 
 [dependencies]
 block-smoother.workspace = true
+mesh-features.workspace = true
+mesh-query.workspace = true
 foehncraft-core.workspace = true
 foehncraft-kernels.workspace = true
 foehncraft-parallel.workspace = true

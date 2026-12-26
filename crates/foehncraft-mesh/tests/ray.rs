@@ -4,7 +4,7 @@
 
 use foehncraft_core::rng;
 use foehncraft_mesh::generate::{BoxSpec, Kind, RemoveBox};
-use foehncraft_mesh::query::{Bvh, SurfaceFaces};
+use foehncraft_mesh::query::{Bvh, MeshFaces, SurfaceFaces};
 use foehncraft_mesh::{Geometry, Mesh};
 
 fn point(seed: u64, i: u64, lo: [f64; 3], hi: [f64; 3]) -> [f64; 3] {

@@ -444,6 +444,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<expression::Eval>(),
         entry::<mesh::Process>(),
         entry::<mesh::SurfaceCheck>(),
+        entry::<mesh::Heal>(),
         entry::<motion::Replay>(),
         entry::<motion::Example>(),
         entry::<flow::Run>(),

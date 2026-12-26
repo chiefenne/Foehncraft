@@ -524,6 +524,8 @@ dependencies = [
  "foehncraft-kernels",
  "foehncraft-parallel",
  "hdf5-metno",
+ "mesh-features",
+ "mesh-query",
  "metis",
  "ndarray",
  "rayon",
@@ -872,6 +874,20 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "mesh-features"
+version = "1.0.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=e21bbee37366b1451c8602a0f02121129f6617a6#e21bbee37366b1451c8602a0f02121129f6617a6"
+dependencies = [
+ "mesh-query",
+ "serde",
+]
+
+[[package]]
+name = "mesh-query"
+version = "1.0.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=e21bbee37366b1451c8602a0f02121129f6617a6#e21bbee37366b1451c8602a0f02121129f6617a6"
 
 [[package]]
 name = "metis"

@@ -1,6 +1,6 @@
 # Immersed bodies
 
-Part of the [Example gallery](../gallery.md): bodies in the flow without a body-fitted mesh (L13; [staged plan](../requirements/l13-immersed-boundary-plan.md), D225 to D234).
+Part of the [Example gallery](../gallery.md): bodies in the flow without a body-fitted mesh (L13; [staged plan](../requirements/l13-immersed-boundary-plan.md), D225 to D234, D589).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
@@ -11,6 +11,7 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 | 392c | [Topology search of an extruded part: one cross-section along an axis](#topology-extrusion) | step 30 T1c | `extrusion_axis` |
 | 313 | [A cylinder cut out of a box mesh: sharp walls on cut cells](#cut-cylinder) | L13 stage 2 | `[immersed] method = "cut"`, `[immersed.cut]`, cut and merged cells, body walls as boundaries, cut benchmark (marching cubes, exact crossings, dual-contouring wall point) |
 | 310 | [A dirty STL body: surface check, winding number and signed distance](#dirty-stl-winding) | L13 stage 0 | `mesh.surface`, IMM001 to IMM009, `foehncraft_mesh::surface` (winding number, signed distance, crossings) |
+| 589 | [A dirty STL body repaired](#surface-heal) | L13 stage 0 | `mesh.heal`, IMM008 for wrongly wound cavities, crates `mesh-query` and `mesh-features` shared with KoflCraft and MurmelCraft |
 | 315 | [Signed distance by three methods, and a sphere cut exactly out of a mesh](#sdf-benchmark-cut) | L13 stage 0 | signed-distance benchmark (ours, fast sweeping, heat method), `Surface::cut_moments` (volume fractions, apertures, wall pieces) |
 | 322 | [STL bodies cut out of a mesh: sharp edges, face points and the Stokes sphere array](#stl-cut) | L13 stage 2 | `shape = "stl"` (`file`, `scale`), `[immersed.cut] face_point`, dual-contouring wall points on sharp edges, the per-cell fallback, STL cut benchmark against the exact moments |
 | 357 | [A turbulent plate tilted against the mesh: wall functions on cut cells](#cut-plate) | L13 stage 2c | `shape = "plane"` (`normal`), wall functions with the exact first-cell distance, `[immersed.cut] wall_sample`, y⁺ per body (LIM011) |
@@ -377,6 +378,61 @@ echo '{"input": "output/surface/body.stl"}' | target/release/foehn call mesh.sur
 ```
 
 Recipe: [310](../recipes/immersed.md#surface-check).
+
+<a id="surface-heal"></a>
+## 589. A dirty STL body repaired
+
+<img src="../figures/gallery/immersed_surface_heal.png" alt="Four panels of a slice through the lumpy body of example 310, above as given, below after mesh.heal. Left: the winding number; above it is two (red) where the second lump overlaps, and it dips at the hole in the top and at the flipped triangles on the lower left; below it is one everywhere inside and zero outside. Right: the signed distance; above its zero line also runs through the body along the buried lump and bends around the flipped patch; below its contour lines follow the outer skin only, down to 0.9 m inside." width="800" height="625">
+
+The body of [example 310](#dirty-stl-winding) (hole, flipped triangles, a
+second lump that overlaps it) after `mesh.heal` with `all`:
+
+```text
+Wound every shell outward.
+Filled holes smoothly with 147 triangles.
+Cut the surface along its crossings: 25590 triangles before, 22588 after (1 places cut, 0 filled, 0 left).
+wrote healed.stl: 22588 triangles, a clean solid
+```
+
+**What the solver sees** changes in two ways. The winding number is 1 in all
+of the body, also at the former hole and flips, so inside and outside no
+longer depend on how gracefully it degrades. And the buried part of the
+second lump is gone, so the signed distance inside (right) is the distance to
+the outer skin, not to a triangle in the middle of the solid.
+
+**The same list in three programs.** The checks and repairs are those of
+KoflCraft's `kofl heal` and MurmelCraft's Heal step (crate `mesh-features`),
+and the search tree, exact tests, winding number and signed distance, first
+written here, are the crate `mesh-query` that all three use. The move changed
+no bit that was compared: the 118 400 points of the slice of example 310 and
+the residuals and forces of the Stokes sphere array of
+[example 322](#stl-cut) are the same files byte for byte, so are our signed
+distances of the benchmark of example 315 (12 grids), and the cut benchmark
+of example 322 gives the same errors.
+
+**A fault it uncovered.** A cavity whose triangles are wound like those of
+the outside passed the check before: every edge is closed and the enclosed
+volume is positive, only too large. The winding number in it is 2, so the
+solver took the cavity as solid. The check now asks for each closed piece
+whether it lies in another one (IMM008), and `mesh.heal` turns it.
+
+Verification (`crates/foehncraft-mesh/tests/heal.rs`): ten made-up broken
+files that KoflCraft and MurmelCraft are tested with too, each with its IMM
+codes, its list and a clean solid after the default repairs, judged on the
+written file; the cavity is solid before and open after; the solids of a file
+survive a repair and a flat cap is a solid of its own.
+
+Reproduce:
+
+```sh
+cargo run --release -p foehncraft-mesh --example surface_slice -- output/surface
+echo '{"input": "output/surface/body.stl", "output": "output/healed.stl", "all": true}' | target/release/foehn call mesh.heal --input -
+cargo run --release -p foehncraft-mesh --example surface_slice -- output/healed output/healed.stl
+python3 -m tools.plot.surface_heal output/surface output/healed docs/figures/gallery/immersed_surface_heal.png
+python3 tools/check/surface_repair.py      # all of it with one command
+```
+
+Recipe: [589](../recipes/immersed.md#surface-repair).
 
 <a id="sdf-benchmark-cut"></a>
 ## 315. Signed distance by three methods, and a sphere cut exactly out of a mesh
