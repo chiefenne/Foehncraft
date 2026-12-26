@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**291 features: 51 verified, 239 partial, 1 unverified.**
+**294 features: 51 verified, 242 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -184,6 +184,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Buoyancy | [Gravity and the Boussinesq buoyancy (balanced force)](#buoyancy-boussinesq) | partial |
 | Buoyancy | [Reduced and static pressure at pressure boundaries](#buoyancy-pressure-kind) | verified |
 | Buoyancy | [Low-Mach variable density ρ(T, p₀)](#buoyancy-variable-density) | partial |
+| Buoyancy | [Rising gas cools: the work of the hydrostatic pressure (D570)](#buoyancy-hydrostatic-work) | partial |
 | Buoyancy | [Thermodynamic pressure of a closed volume](#buoyancy-closed-volume) | verified |
 | Rotating machinery | [Moving reference frame (steady frozen rotor)](#rotating-mrf) | partial |
 | Rotating machinery | [Transient frozen rotor](#rotating-mrf-transient) | partial |
@@ -289,6 +290,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Numerics base of the two-fluid model: bounded second-order transport of the fractions in the mixture form with exact sum, virtual mass, restart, timing line (L3, MP5a)](#multiphase-two-fluid-numerics-base) | partial |
 | Multiphase | [Blending of the continuous phase in the two-fluid model: every phase continuous by its own fraction, drag of every pair of phases, N x N drag solve per cell, forces of bubbles faded with the liquid's weight, hydrostatic rows of walls across gravity (L3, MP5e)](#multiphase-two-fluid-blending) | partial |
 | Multiphase | [Face-based pressure force of the two-fluid model: layers at rest stay at rest at every density ratio; start fractions as expressions (L3, D555)](#multiphase-two-fluid-face-force) | partial |
+| Multiphase | [Rotating zones and turned periodic pairs in the two-fluid model: relative fluxes, Coriolis force and added mass per phase (step 36, CV5, part of MP5f)](#multiphase-two-fluid-rotating-zones) | partial |
 | Multiphase | [Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)](#multiphase-two-fluid-phase-turbulence) | partial |
 | Multiphase | [Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)](#multiphase-two-fluid-energy) | partial |
 | Multiphase | [Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)](#multiphase-two-fluid-cavitation) | partial |
@@ -303,6 +305,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D497)](#fog-optics) | partial |
 | Multiphase | [Compressible fog and wet steam: the fog in the all-speed form, droplet-temperature growth, Kantrowitz's non-isothermal rate (C10, D499)](#fog-compressible) | partial |
 | Multiphase | [Fog of vapours other than water, and fog in a reacting gas (C11, D551)](#fog-vapours) | partial |
+| Multiphase | [The visible plume of a cooling tower in the measured air (C12, D570)](#fog-towers) | partial |
 | Multiphase | [Fog droplets above a radius handed over to spray parcels (C3, D400)](#fog-handover) | partial |
 | Turbulence | [Numerics for large-eddy simulation: kinetic-energy-preserving convection and the transient Rhie-Chow form (LES0a)](#les-numerics) | partial |
 | Turbulence | [Per-face convection blend and kinetic-energy-preserving LES on polyhedra (D174)](#les-blend) | partial |
@@ -1112,6 +1115,7 @@ Gaps:
 
 **partial** (gaps written) · id `turbulence.sst` · switch `turbulence.model = "k-omega-sst"` · decisions D130
 
+- contract (diagnostics): [`a_cap_that_acts_at_the_end_warns`](../../crates/foehncraft-flow/tests/turbulence.rs): an eddy viscosity that still sits on max_viscosity_ratio at the end of the run warns (TURB008); the default cap is silent in the same channel
 - manufactured: [`sst_manufactured_solution_orders`](../../crates/foehncraft-flow/src/turbulence/mms.rs): orders 2.04 to 2.17 of k and ω on hexahedra, polyhedra and tetrahedra ([results](stage6.md#manufactured-solutions-of-every-model-spec-92-pr-148))
 - reference-data: [`tmr_plate_sst`](../../examples/cases/flow/tmr_plate_sst.toml): flat plate: C_f(0.97) +1.45 % from the Coles–Fernholz fit, GCI 1.76 % ([results](stage6.md#tmr-flat-plate-re_l--510⁶))
 - reference-data: [`channel_sst`](../../examples/cases/flow/channel_sst.toml): channel at Re_τ 395: U_b⁺ −1.3 % from the DNS of Moser, Kim & Mansour (1999) ([results](stage6.md#channel-re_τ--395))
@@ -3334,6 +3338,19 @@ Gaps:
 - no reference-data case (a measured flow with a large temperature difference)
 - not yet with passive scalars, a restart of a steady run, a periodic pair with a driving or in the heat-flux mode (a pair without a driving, the sides of a channel, runs since 2026-12-09), convective outlets, wall mass fluxes or rotating zones (ENE006)
 - the turbulence outlet value ⅔ρk uses the reference density
+
+<a id="buoyancy-hydrostatic-work"></a>
+
+### Rising gas cools: the work of the hydrostatic pressure (D570)
+
+**partial** (gaps written) · id `buoyancy.hydrostatic-work` · switch `[energy] pressure_work = "hydrostatic"` · decisions D570
+
+- exact: [`a_rising_gas_cools_by_the_dry_adiabatic_rate`](../../crates/foehncraft-flow/tests/variable_density.rs): a gas that rises 1000 m in a shaft without heat: the work is ṁ g L to 1e-8, the outlet cools by g/c_p per metre within 0.03 K of 9.7 K; without [gravity] it is refused
+
+Gaps:
+
+- one thermodynamic pressure in the whole domain: density and saturation do not see the lower pressure aloft (1.2 % per 100 m)
+- not on ranks yet (MPI step W7)
 
 <a id="buoyancy-closed-volume"></a>
 
@@ -5572,6 +5589,23 @@ Gaps:
 - drops that fall through more than about one cell per step break a run at the density ratio of air and water (1 mm drops, 1 ms, 2.5 mm cells); explicit transport of the fractions
 - tested on orthogonal meshes only in the runs (unequal cell heights in the kernel tests); transient BDF1, one process; the GPU (PTX) entries are built but were never run on a GPU
 
+<a id="multiphase-two-fluid-rotating-zones"></a>
+
+### Rotating zones and turned periodic pairs in the two-fluid model: relative fluxes, Coriolis force and added mass per phase (step 36, CV5, part of MP5f)
+
+**partial** (gaps written) · id `multiphase.two-fluid-rotating-zones` · switch `[[mrf]] with [two_fluid]` · decisions D477
+
+- exact: [`bubbles_drift_inward_in_a_rotating_zone`](../../crates/foehncraft-flow/tests/twofluid.rs): water in solid-body rotation: the inward drift of the bubbles where the drag holds (rho_l - rho_g) Omega^2 r, and with the virtual mass the sideways drift of the Coriolis force ([results](../gallery/multiphase.md#two-fluid-rotating-zone))
+- exact: [`bubbles_cross_the_sides_of_a_turning_sector`](../../crates/foehncraft-flow/tests/twofluid.rs): a sector of 72 degrees with a turned pair: the same drift on rays in the middle and next to the cut sides ([results](../gallery/multiphase.md#two-fluid-rotating-zone))
+- exact: [`a_turned_sector_runs_as_the_whole_ring`](../../crates/foehncraft-flow/tests/periodic.rs): one fluid in time with k-omega SST in a rotating zone, five waves around the ring: velocities and k of the sector equal those of the ring to 1e-5 (found 2e-10) ([results](../gallery/multiphase.md#two-fluid-rotating-zone))
+- exact: [`restart_continues_a_rotating_zone`](../../crates/foehncraft-flow/tests/twofluid.rs): two halves from restart.h5 against one run
+- exact: [`two_fluid_turning_box`](../../examples/cases/flow/two_fluid_turning_box.toml): water within 0.2 % of Omega r, the drift of 0.2 mm bubbles within 1 % of the drag balance (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#two-fluid-rotating-zone))
+
+Gaps:
+
+- no measurement is compared: the aerated vessel is a slab without gravity
+- sliding interfaces, a turning domain (flow.frame_rotation), driven periodic pairs and the face pressure force with a turned pair are refused (TWF002); one process; the GPU (PTX) entries are built but were never run on a GPU
+
 <a id="multiphase-two-fluid-phase-turbulence"></a>
 
 ### Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)
@@ -5942,6 +5976,22 @@ Gaps:
 - the nozzle of the n-heptane case is rebuilt from the paper's numbers (half angle, density ratio): throat height, inlet shape and total temperature are assumed, slip walls, 2D
 - methanol, ammonia, n-dodecane and iso-octane: no measured nucleation rates compared; associating vapours can be off by many decades
 - liquid density is one number per case, not a function of the temperature
+
+<a id="fog-towers"></a>
+
+### The visible plume of a cooling tower in the measured air (C12, D570)
+
+**partial** (no exact or manufactured solution; gaps written) · id `fog.towers` · switch `[fog] with [fog.boundary] in an open domain, [energy] pressure_work = "hydrostatic"` · decisions D570
+
+- reference-data: [`fog_tower_luenen`](../../examples/cases/flow/fog_tower_luenen.toml): the cooling tower of Lünen, 30 November 1972: visible (0.1 g/kg) to 174 m downwind against 226 m on averaged photographs (EPRI CS-1683, 1981), its upper edge 22 m too high on average; nothing fitted, the liquid at the exit assumed (passes in CI (set long), not yet in the manual) ([results](../gallery/fog.md#fog-towers))
+- reference-data: [`fog_tower_gardanne`](../../examples/cases/flow/fog_tower_gardanne.toml): the cooling tower of Gardanne, 9 December 1975: the upper edge of the visible plume right on average against photogrammetry up to 278 m downwind (28 m r.m.s.); the plume stays above 0.1 g/kg to the end of the domain (880 m) where the photograph ends near 330 m (passes in CI (set long), not yet in the manual) ([results](../gallery/fog.md#fog-towers))
+
+Gaps:
+
+- the droplets at the exit were not measured on these days and decide the length of the plume: without them the plume of Lünen ends at 70 m
+- in nearly saturated air (Gardanne, 90 %) the end of the visible plume is not predicted: it hangs on 0.1 g/kg of liquid over hundreds of metres
+- no production of turbulence by buoyancy, one thermodynamic pressure over the height, a closed tower body
+- the turbulent jet of dibutyl phthalate of Lesniewski and Friedlander (1998) is not compared: its measured points are not at hand as numbers
 
 <a id="fog-handover"></a>
 
