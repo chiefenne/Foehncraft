@@ -29,6 +29,7 @@ mod melting;
 mod monitors;
 mod mrf;
 mod nuclei;
+mod packing;
 mod periodic;
 mod porous;
 mod porous_pm3;
