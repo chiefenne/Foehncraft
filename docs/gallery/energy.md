@@ -49,6 +49,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 403d | [An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive](#all-speed-jet-start) | step 33 | `[solver.pseudo_time]` `courant`, `courant_acoustic`, `courant_start`, `energy`, `[solver.limits]`, expressions in `[initial]` `velocity` and `pressure`, steady `fields_at`, `flow.json` `local_step`, CMP013, `examples/meshes/jet_plume.py`, `tools/plot/jet_start.py` |
 | 524 | [The Mach disk of a round under-expanded jet against its measured place](#mach-disk) | step 33, V10 | `[mesh] wedge`, `[compressible] blending_threshold`, `k` and `omega` of open boundaries, `examples/meshes/round_jet.py`, `tools/plot/round_jet.py` |
 | 536 | [A far field: an airfoil at Mach 2 in a box of one boundary type, and a sound pulse that leaves without an echo](#far-field) | step 33 | `type = "far-field"`, `examples/meshes/diamond_airfoil.py`, `tools/plot/diamond_airfoil.py`, `tools/plot/pressure_pulse.py` |
+| 552 | [An exhaust valve: choked in its gap, supersonic in the port, held open and opening while the cylinder empties](#exhaust-valve) | step 33, V9 | `examples/meshes/poppet_valve.py`, `[mesh_motion] displacement`, `[mesh] wedge`, `tools/plot/poppet_valve.py` |
 | 539 | [Water hammer, and a vessel that is not meshed](#water-hammer) | step 33 | `density = { form = "compressible-liquid" }`, `plenum` of an outlet, `tools/plot/water_hammer.py`, `tools/plot/plenum.py` |
 | 403g | [Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed](#low-mach-contact) | step 33 | `[species]` with `properties = "mixture"`, `[solver.scalar] limiter = "barth-jespersen"`, `examples/cases/flow/hydrogen_air_contact.toml`, `tools/plot/hydrogen_air_contact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
@@ -3416,6 +3417,66 @@ target/release/foehn flow examples/cases/flow/underexpanded_round_jet.toml --out
 python3 -m tools.plot.round_jet --disk output/jet_10 output/jet_15
 pip install matplotlib h5py numpy
 python3 -m tools.plot.round_jet docs/figures/gallery output/jet_10 output/jet_15
+```
+
+---
+
+<a id="exhaust-valve"></a>
+## 552. An exhaust valve: choked in its gap, supersonic in the port, and opening while the cylinder empties
+
+<img src="../figures/gallery/poppet_valve_bench.png" alt="Three rows for lifts of 1, 4 and 6 mm, Mach number on the left and pressure on the right, in a cut through the axis. At 1 mm a thin jet with shock cells clings to the back of the valve; at 4 mm a supersonic jet fills the lower two thirds of the pipe with slow gas above it; at 6 mm the whole pipe is supersonic, with a fan and an oblique shock from the seat." width="800" height="679">
+
+<img src="../figures/gallery/poppet_valve_blowdown.png" alt="Four pictures of the Mach number while the valve moves away from its seat, at 2.0, 4.0, 6.0 and 7.1 mm and 4.9 to 4.1 bar in the cylinder: first a jet along the valve's back, then a flow of up to Mach 3 that reaches the pipe's wall and fills the pipe." width="800" height="429">
+
+<img src="../figures/gallery/poppet_valve_curve.png" alt="Left: the discharge coefficient over the lift, computed values on a nearly flat line at 0.96 to 0.97, measured points at 0.90 to 0.94 and one at 0.75 for the smallest lift. Right: cylinder pressure over seat pressure, both rising from 1.5 to 2.5, the computed line up to 0.16 below the points." width="800" height="322">
+
+<img src="../figures/gallery/poppet_valve_mass_flow.png" alt="Left: mass flow over the lift, the computed line just below the line of a flow without losses, the measured points a quarter to a third lower. Right: the pressure in the cylinder falls from 4.97 to 4.06 bar while the valve opens." width="800" height="322">
+
+**The first milliseconds of an exhaust stroke (step 33, stage AS9, check
+V9).** When an exhaust valve opens, the gas in the cylinder still has
+several bar. The gap between valve and seat is choked, and behind it the
+gas shoots into the port at Mach 2 to 3. Both cases repeat a bench of
+Winroth, Ford & Alfredsson (2018): a valve of 41 mm between a cylinder of
+2 litres and a pipe, without an engine around it.
+
+- **Held open at 1 to 6 mm, 3 bar.** The jet first clings to the valve's
+  back and fills the pipe from 5 to 6 mm on. The mass flow over that of a flow without
+  losses is 0.96 to 0.97, measured are 0.90 to 0.94 from 2 mm up: 3 to
+  7 % too much. At 1 mm the bench gives 0.745, and the run 29 % more.
+  Finer and coarser meshes, other shock settings and even no turbulence
+  model change the computed number by half a percent. A lift 0.13 to
+  0.22 mm smaller than the nominal one would explain all six points; the
+  paper does not say so. This is a comparison with a known difference,
+  not a validation.
+- **Opening while a cylinder of 5 bar empties**, from 1 to 7.1 mm in
+  4.7 ms, as at 1350 rpm. The run passes at every lift what the valve
+  held at that lift passes, less up to 2 % (0.94 to 0.97 of the flow without losses): the flow
+  follows the valve at once. The bench measured 23 to 30 % less than the run,
+  and less than its own values at fixed lifts; its authors conclude that
+  the discharge is not quasi-steady. This run does not show that, and
+  the cause of the difference is open. The gas in the cylinder keeps
+  to its exact isentrope within 0.003 %.
+- **The mesh** is one block of quadrilaterals from a script, for any lift
+  from 1 to 8 mm. In the second case it moves with the valve by one
+  formula in the case file. The paper has no dimensioned drawing: the
+  shape of valve and seat is read off a sketch in it, to about 0.05 mm,
+  which is 5 % of the gap at 1 mm of lift and 1 % at 4 mm.
+
+How to set it up: [recipe 552](../recipes/energy.md#exhaust-valve).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/poppet_valve_bench.toml
+for lift in 1 2 3 5 6; do
+  python3 examples/meshes/poppet_valve.py examples/meshes/poppet_valve_$lift.su2 --lift $lift
+  target/release/foehn flow examples/cases/flow/poppet_valve_bench.toml --out output/valve_$lift \
+    --set mesh.file="\"../../meshes/poppet_valve_$lift.su2\""
+done
+target/release/foehn flow examples/cases/flow/poppet_valve_blowdown.toml
+pip install matplotlib h5py numpy
+python3 -m tools.plot.poppet_valve --numbers output/poppet_valve_bench --blowdown output/poppet_valve_blowdown
+python3 -m tools.plot.poppet_valve docs/figures/gallery output/valve_1 output/valve_2 output/valve_3 \
+  output/poppet_valve_bench output/valve_5 output/valve_6 --blowdown output/poppet_valve_blowdown
 ```
 
 ---

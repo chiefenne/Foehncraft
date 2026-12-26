@@ -1608,10 +1608,10 @@
    "title": "All-speed form on deforming meshes, the work of a moving wall in the first law (stage AS4)",
    "grade": "partial",
    "why": [
-    "a model without reference data",
     "gaps written"
    ],
    "gaps": [
+    "the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the cause is not known",
     "a piston whose velocity jumps at the start leaves the cells next to it wrong for the rest of the run: the first three cells of the piston pushed in at 200 m/s stay 13, 11 and 9 K too warm and the first is 8 m/s slower than the piston; a piston pulled away at once leaves its first cell 8 K too warm and 35 m/s too slow (wall heating; the pressure is right). Start a piston smoothly",
     "a motion bundle of several epochs is refused (CMP001): the hand-over at an event does not carry the pressure and the kinetic energy of the old time level; a bundle of one epoch goes through the same code as a displacement but has no case",
     "no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number",
@@ -1699,6 +1699,7 @@
     "gaps written"
    ],
    "gaps": [
+    "the exhaust valve of check V9 passes 3 to 7 % more than measured at lifts of 2 to 6 mm and 29 % more at 1 mm, whatever the mesh, the shock settings and the turbulence model; the cause is not known; the separation bubble behind the ledge of the seat closes too early with k-ω SST",
     "the comparison of the diffuser with the measured wall pressures and shock positions of Bogar, Sajben & Kroutil was not made: the data stay out of the repository and the comparison waits for the maintainer's decision (A10 of the step page)",
     "the term ⅔ρk of the Boussinesq relation is left out (the all-speed form solves the static pressure, TMR variant SSTm): up to 1.6 % of the total pressure in the shear layer of the strong-shock diffuser",
     "the recovery factor of the plate at Mach 0.8 is 2.3 % below Pr^⅓ (0.8756 for 0.896)",

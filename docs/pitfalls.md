@@ -2050,6 +2050,22 @@ jet on meshes of 171 400 and 381 500 cells.
   volume had the right sign by luck; a mesh of several blocks ended in
   BC023 ("the wedge boundary is not planar"). The faces are turned
   outward now; a test revolves a shuffled mesh.
+- **A step of 0.3 mm decides the pressure on a valve's seat** (stage AS9,
+  check V9). The first mesh of the exhaust valve smoothed its corners and
+  turned the ledge ahead of the seat into a ramp: no separation behind it
+  and the wrong pressure on the seat, with residuals that looked the same. Put a
+  mesh line on every corner of the drawing, and look at the wall of the
+  mesh, not only at its quality.
+- **Take the flow of a valve at the valve** (stage AS9). Behind a choked
+  gap the shocks in the pipe settle last. After 1500 iterations the flow at the
+  end of the pipe differed by 0.4 % from that through the gap while the net
+  mass flow printed at the end was 10⁻⁶: that number includes what the
+  pseudo-time step stores in the cells. After 2000 the two agreed.
+- **A sudden pressure step in a narrow gap fails at once** (stage AS9).
+  5 bar against 1 bar between two cells of a gap of 1 mm ended the first
+  time step with a negative temperature (CMP003), at any step size. Let pressure and
+  temperature fall together over the length of the gap
+  (`examples/cases/flow/poppet_valve_blowdown.toml`).
 - **A valve that shuts at once rings** (stage AS10b): a front one cell
   wide overshoots the pressure of a water hammer by half after its first
   reflection. Shut it within some cells of travel (c Δt_valve ≥ 20 Δx);
