@@ -14,6 +14,9 @@
 //!   nitrogen at 6 MPa, frozen (one phase of the equation of state),
 //!   equilibrium (Peng-Robinson flash) and ideal (ideal gas, Raoult's law),
 //!   with the energy-balance error of every point;
+//! - `jet_line.csv`: the same of n-dodecane at 700 K, the two streams of
+//!   `examples/cases/flow/fuel_jet_supercritical.toml` (SA5), frozen and
+//!   ideal;
 //! - `liquid_length.csv`: the saturation mixture fraction of each model
 //!   and the liquid length of Siebers (1999) from it at the measured
 //!   conditions, with the measured liquid lengths.
@@ -40,6 +43,31 @@ const RHO_FUEL: f64 = 703.71;
 /// SAE 2011-01-0901 (C_a = 0.95).
 const D: f64 = 0.090e-3;
 const CA: f64 = 0.95;
+
+/// The mixing line of `line` with each of `models` as a CSV table, and its
+/// largest energy-balance error over the enthalpy difference of the streams.
+fn table(line: &Streams, models: &[(&str, Mixing)]) -> Result<(String, f64)> {
+    let mut s = String::from("model,Z,T,liquid,rho,split,residual\n");
+    let mut worst: f64 = 0.0;
+    for &(name, model) in models {
+        let (hf, hg) = line.stream_enthalpies(model);
+        for k in 0..=200 {
+            let z = f64::from(k) / 200.0;
+            let pt = line.point(z, model);
+            worst = worst.max(pt.residual.abs() / (hg - hf).abs());
+            writeln!(
+                s,
+                "{name},{z},{},{:e},{},{},{:e}",
+                pt.t,
+                pt.liquid,
+                pt.rho,
+                u8::from(pt.split),
+                pt.residual
+            )?;
+        }
+    }
+    Ok((s, worst))
+}
 
 fn main() -> Result<()> {
     let out = std::env::args()
@@ -72,26 +100,15 @@ fn main() -> Result<()> {
         ("equilibrium", Mixing::Equilibrium),
         ("ideal", Mixing::Ideal),
     ];
-    let mut s = String::from("model,Z,T,liquid,rho,split,residual\n");
-    let mut worst: f64 = 0.0;
-    for (name, model) in models {
-        let (hf, hg) = line.stream_enthalpies(model);
-        for k in 0..=200 {
-            let z = f64::from(k) / 200.0;
-            let pt = line.point(z, model);
-            worst = worst.max(pt.residual.abs() / (hg - hf).abs());
-            writeln!(
-                s,
-                "{name},{z},{},{:e},{},{},{:e}",
-                pt.t,
-                pt.liquid,
-                pt.rho,
-                u8::from(pt.split),
-                pt.residual
-            )?;
-        }
-    }
+    let (s, mut worst) = table(&line, &models)?;
     std::fs::write(format!("{out}/line.csv"), s)?;
+    let jet = Streams {
+        t_fuel: 700.0,
+        ..line
+    };
+    let (s, w) = table(&jet, &[models[0], models[2]])?;
+    worst = worst.max(w);
+    std::fs::write(format!("{out}/jet_line.csv"), s)?;
     println!("largest energy-balance error over (h_gas - h_fuel): {worst:.1e}");
 
     let mut l = String::from("model,T_gas,rho_gas,p_MPa,Z_sat,B,L_mm,theta_deg,measured_mm\n");
@@ -124,6 +141,6 @@ fn main() -> Result<()> {
         }
     }
     std::fs::write(format!("{out}/liquid_length.csv"), l)?;
-    println!("wrote {out}/line.csv, liquid_length.csv");
+    println!("wrote {out}/line.csv, jet_line.csv, liquid_length.csv");
     Ok(())
 }

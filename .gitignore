@@ -36,6 +36,8 @@ examples/meshes/*.su2
 !examples/meshes/pipe_gmsh_raw.msh
 # the coarse T-junction of gallery 196 (4 852 polyhedra, 0.9 MB), the CI case
 !examples/meshes/tjunction_gci_coarse.msh
+# the stack of corrugated plates (D194, MF-D): case, CI and gallery
+!examples/meshes/plate_stack.msh
 # the coarse diffuser meshes of gallery 199 (6 960 cells, 0.49 MB, and 8 400
 # cells with sharp corners, 0.6 MB), the CI cases
 !examples/meshes/diffuser_coarse.su2
@@ -58,6 +60,14 @@ examples/meshes/*.su2
 # the round nozzle and its box of the Mach-disk check V10 (step 33, stage AS9; 21 280 cells,
 # 1.5 MB), written by round_jet.py --cells 40, read by underexpanded_round_jet.toml
 !examples/meshes/round_jet.su2
+# the exhaust valve of check V9 (step 33, stage AS9), written by poppet_valve.py: at a lift of
+# 4 mm (19 432 cells, 1.2 MB, poppet_valve_bench.toml) and with its whole cylinder (8 928 cells,
+# 0.5 MB, poppet_valve_blowdown.toml)
+!examples/meshes/poppet_valve.su2
+!examples/meshes/poppet_valve_cylinder.su2
+# the diamond airfoil of the far field (step 33, stage AS10a; 17 280 cells, 1.0 MB),
+# written by diamond_airfoil.py, read by diamond_airfoil_mach2.toml
+!examples/meshes/diamond_airfoil.su2
 # the vessel in front of that nozzle of the all-speed check V8 (stage AS4c; 180 cells,
 # 19 kB), read by vessel_emptying_nozzle.toml
 !examples/meshes/nozzle_vessel.su2
@@ -66,6 +76,9 @@ examples/meshes/*.su2
 # nozzle.py), read by fog_steam_nozzle_barschdorff.toml and fog_humid_air_nozzle.toml
 !examples/meshes/arc_nozzle_barschdorff.su2
 !examples/meshes/nozzle_plane_fog.su2
+# the nozzle of the n-heptane fog of fog stage C11 (1 200 cells, 85 kB, arc_nozzle.py),
+# read by fog_heptane_nozzle.toml
+!examples/meshes/heptane_nozzle.su2
 # the corner meshes of the all-speed check V5 (step 33, stage AS3c; 5 400 cells, 0.35 MB each),
 # read by wedge_mach2.toml and expansion_corner_mach2.toml
 !examples/meshes/wedge_10.su2
@@ -104,3 +117,7 @@ examples/studies/skewed_tets/*.msh
 
 # Python wheels (a Gmsh wheel was committed by accident in #196)
 *.whl
+# the afterburner, lit and with its nozzle closed (step 33; 18 770 cells, 1.1 MB each),
+# written by afterburner.py --cells 40, read by afterburner.toml and afterburner_unlit.toml
+!examples/meshes/afterburner.su2
+!examples/meshes/afterburner_unlit.su2

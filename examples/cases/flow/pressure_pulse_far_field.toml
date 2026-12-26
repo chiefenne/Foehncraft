@@ -1,0 +1,91 @@
+# A round pressure pulse in a stream leaves a small box through a far
+# field (step 33, stage AS10a): the benchmark of Tam & Webb (1993) for
+# open boundaries. A Gaussian pulse of 100 Pa in air at 300 K that moves
+# at Mach 0.5 along the diagonal of the box spreads as a ring; the ring
+# reaches the sides obliquely and must leave without a wave coming back.
+# The exact solution of linear acoustics is an integral
+# (tools/plot/pressure_pulse.py); every cell stays within 4 % of the
+# pulse. pressure_pulse_fixed_outlets.toml is the same pulse with the
+# usual conditions, which send it back.
+#
+#   target/release/foehn flow examples/cases/flow/pressure_pulse_far_field.toml
+#   python3 -m tools.plot.pressure_pulse --errors output/pressure_pulse_far_field
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [-0.5, -0.5, 0.0]
+upper = [0.5, 0.5, 0.01]
+cells = [100, 100, 1]
+
+[constants]
+u0 = 122.753                # m/s along each axis: Mach 0.5 along the diagonal
+width = 0.06                # m: the pulse falls to half its height there
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = ["u0", "u0", 0.0]
+pressure = "101325 + 100*exp(-log(2)*(x^2 + y^2)/width^2)"
+
+[energy]
+initial = "300*((101325 + 100*exp(-log(2)*(x^2 + y^2)/width^2))/101325)^0.28563"
+density = "compressible"
+
+[boundary.xmin]
+type = "far-field"
+pressure = 101325.0
+temperature = 300.0
+velocity = ["u0", "u0", 0.0]
+[boundary.xmax]
+type = "far-field"
+pressure = 101325.0
+temperature = 300.0
+velocity = ["u0", "u0", 0.0]
+[boundary.ymin]
+type = "far-field"
+pressure = 101325.0
+temperature = 300.0
+velocity = ["u0", "u0", 0.0]
+[boundary.ymax]
+type = "far-field"
+pressure = 101325.0
+temperature = 300.0
+velocity = ["u0", "u0", 0.0]
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 1.0e-5
+end_time = 2.0e-3
+
+[solver]
+outer_iterations = 4
+outer_tolerance = 1e-9
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
+fields_every = 20

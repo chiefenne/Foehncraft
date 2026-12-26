@@ -24,6 +24,8 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | 406k | [Follow one solid fuel particle as it dries, releases its volatiles and burns its char](#fuel-particle) |
 | 406o | [Hold a fluidized bed at its preset temperature and couple it to the freeboard](#bed-reduced) |
 | 406u | [Use our CO burnout fit, or fit a global mechanism to a detailed one](#fuel-gas-refit) |
+| 540 | [Give a species mixture a real-gas equation of state](#real-gas-mixture) |
+| 538 | [Burn fuel in a duct with a supersonic nozzle: an afterburner, a ramjet, a burner with a choked exit](#reacting-afterburner) |
 
 ---
 
@@ -1225,7 +1227,9 @@ rate is ρ κ (Y* − Y) with κ = γ*/(τ* (1 − γ*)). The constants are keys
 Magnussen & Hjertager (1977) burns every reaction at the mixing rate
 A ε/k min(reactants, B · products), A = 4, B = 0.5 (`edm.a`, `edm.b`),
 capped by its Arrhenius rate (`edm.kinetic_limit`); it needs a mechanism
-whose reactions run one way, such as `westbrook-dryer-2`.
+whose reactions run one way, such as `westbrook-dryer-2` (of a
+reaction and its reverse, the pair takes the net rate; without the cap
+the first one runs alone).
 
 **Run it.**
 
@@ -1592,3 +1596,115 @@ python3 tools/data/fuel_gas_refit.py --foehn target/release/foehn --shift --h2o-
 Edit `CASE` in the script to fit another fuel or matrix. Keep the reverse steps from K_c (the script does) and keep orders non-negative for species that can vanish: the kernel regularises orders below 1 so that the rate goes to zero with the concentration.
 
 [Gallery 406u](../gallery/species.md#fuel-gas-refit).
+
+---
+
+<a id="real-gas-mixture"></a>
+## 540. Give a species mixture a real-gas equation of state
+
+**One key.** At several megapascals a heavy vapour is far from an ideal gas:
+n-dodecane at 700 K and 6 MPa is twice as dense as p M/(R T) says. The
+Peng-Robinson equation of state gives the mixture its density, its
+enthalpy and its c_p:
+
+```toml
+[fluid]
+material = "gas"                       # any ideal gas; the mixture replaces it
+operating_pressure = 6.0e6
+
+[energy]
+density = "variable"
+
+[species]
+names = ["NC12H26", "N2"]
+properties = "mixture"                 # the default with a variable density
+equation_of_state = "peng-robinson"    # default "ideal-gas"
+# k_ij = { "NC12H26-N2" = 0.205 }      # the default of this pair
+```
+
+- **Species**: N2, O2, CO2, H2O, AR and NC12H26 (n-dodecane), at most six.
+- **The gas stays one phase.** The mixture takes the vapour root. Keep the
+  streams above the critical mixing temperature (651 K for n-dodecane and
+  nitrogen at 6 MPa), or bring the fuel in as a spray, whose surface then
+  has the same equation of state
+  (`[spray.evaporation] equilibrium = "peng-robinson"`).
+- The low-Mach solver at a constant pressure level only: the all-speed form,
+  chemistry, fog and volume sources are refused.
+- Viscosity and conductivity stay those of the dilute gas mixture.
+- The scalars cost about three times as much, a whole run about twice.
+- **Start a dense jet as a steady run.** The sudden start in time of a jet
+  16 times denser than the gas in front of it diverges within the outer
+  iterations of a step, with the second-order transport of the species and
+  the energy; smaller steps and relaxation do not cure it. If you need the
+  start, take `[solver.scalar] scheme = "upwind"` and `[solver.energy]
+  scheme = "upwind"` with `outer_iterations = 20`. A spray is not concerned:
+  its vapour enters the gas gradually.
+
+Compare with the ideal gas in one line, and check the feature in one command:
+
+```bash
+target/release/foehn flow examples/cases/flow/fuel_jet_supercritical.toml --set species.equation_of_state=ideal-gas
+python3 tools/check/real_gas_mixture.py
+```
+
+See the [gallery entry](../gallery/species.md#real-gas-mixture).
+<a id="reacting-afterburner"></a>
+## 538. Burn fuel in a duct with a supersonic nozzle: an afterburner, a ramjet, a burner with a choked exit
+
+**When.** Slow flow with a flame and a nozzle that chokes, in one steady
+run ([gallery 538](../gallery/species.md#reacting-afterburner)).
+
+**How.** Copy `examples/cases/flow/afterburner.toml`. What matters:
+
+```toml
+[energy]
+density = "compressible"         # one solver from Mach 0.1 to the plume
+
+[compressible]
+flux = "hybrid"
+blending_threshold = 0.001
+
+[species]
+names = ["CH4", "O2", "CO", "CO2", "H2O", "AR", "N2"]   # the balance gas last
+properties = "mixture"
+
+[chemistry]
+mechanism = "westbrook-dryer-2"
+interaction = "edm"
+min_temperature = 800.0          # no reaction in the cold air outside
+edm = { kinetic_limit = false }  # mixing alone sets the rate
+
+[boundary.exhaust]
+type = "total-pressure-inlet"    # the state behind the turbine
+
+[boundary.fuel]
+type = "mass-flow-inlet"         # fuel is metered, whatever the pressure
+```
+
+Mind:
+
+- **Start hot.** The eddy dissipation model needs products to burn: start
+  the pipe behind the flame holders with burnt gas (expressions of x in
+  `[initial]`, `[energy] initial` and `[species] initial`), and the
+  pressure and velocity with the rough course of the nozzle.
+- **With or without the Arrhenius cap.** With it (the default) the
+  two-step scheme goes out in the wakes at 1000 K, because its ignition is far
+  too slow there. Without it the model cannot tell you whether a flame
+  holds: that takes the partially stirred reactor and a detailed scheme.
+- **The wakes.** Look at the fuel in the wake of the flame holder: far
+  above the stoichiometric 5.5 % (in air) it is too rich and stays cold.
+  Move the fuel sideways, not up.
+- **Compare at the same air flow.** At a fixed pressure and throat the
+  mass flow falls with 1/√T₀ and the thrust hardly changes when the flame
+  is lit. Close the throat for the unlit run (`--throat` of the mesh
+  script): area ratio ≈ √(T₀ unlit/T₀ lit), less the fuel.
+- **A finer mesh does not start from this rough guess**: with 80 cells
+  across the pipe the jet that opens broke down on its axis. Start it from the
+  result of the coarser mesh ([recipe 403h](energy.md#start-from-coarse)).
+
+**Check it.** `python3 -m tools.plot.afterburner --check LIT UNLIT` prints
+mass flow, total temperature, thrust, the share of the heat released and
+the balances of carbon and heat; `python3 tools/check/all_speed.py --only
+afterburner` runs both cases and judges them.
+
+[Gallery 538](../gallery/species.md#reacting-afterburner).

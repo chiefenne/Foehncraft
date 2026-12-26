@@ -1,0 +1,92 @@
+# A nozzle fills a vessel: the shock walks back to the throat (step 33,
+# stage AS10b).
+#
+#   target/release/foehn flow examples/cases/flow/nozzle_fills_vessel.toml
+#   python3 -m tools.plot.plenum --filling output/nozzle_fills_vessel
+#
+# The nozzle of nozzle_shock.toml (A/A* = 1 + 2.2 (x/l - 1.5)^2, throat
+# 1 mm, one row of 120 cells between axis and wall) draws air of 1.01325
+# bar and 300 K into a vessel of 0.6 litres that starts at half that
+# pressure. The vessel is not meshed: `plenum` on the outlet. It is so
+# large that the nozzle always has the steady flow of the pressure in the
+# vessel: choked, with a normal shock that stands where the pressure of
+# the vessel wants it. The total enthalpy of the gas is that of the
+# reservoir, so with the choked mass flow m* the pressure rises evenly,
+#
+#   dp/dt = gamma R T0 m*/V = 2.375 bar/s,
+#
+# until the shock reaches the throat at p = 0.97 p0.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/nozzle_row.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant properties, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = ["if(x < 0.15, 60 + 1700*x, 315*max(0.3, 1 - 5*(x - 0.15)))", 0.0, 0.0]
+pressure = "if(x < 0.15, 100000 - 320000*x, 50662.5)"
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 101325.0
+total_temperature = 300.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 50662.5         # Pa, the vessel at the start
+plenum = { volume = 6.0e-4, temperature = 300.0 }   # m3, K
+[boundary.wall]
+type = "slip-wall"
+[boundary.axis]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 1.0e-5
+end_time = 0.2
+
+[solver]
+outer_iterations = 25
+outer_tolerance = 1e-7
+
+[solver.momentum]
+relaxation = 0.7
+
+[verification]
+require_convergence = false
+
+[[output.probes]]
+name = "vessel"
+point = [0.29875, 0.0002, 0.005]
+
+[output]
+wall_csv = false
+fields_every = 200

@@ -105,6 +105,9 @@ pub struct Variable {
     pm_over_r: Option<f64>,
     /// The operating pressure (Pa) the curve was built for.
     p_op: f64,
+    /// The pressure π (Pa) of a stiffened gas in `p_op`, `p0` and the
+    /// pressure factor; 0 for a gas.
+    stiffness: f64,
     /// The thermodynamic pressure p₀ (Pa) of the last refresh.
     pub p0: f64,
     /// p₀ at the old time levels n and n − 1.
@@ -441,7 +444,15 @@ impl Variable {
         self.compressible
     }
 
-    /// The operating pressure p_op (Pa) of the density curve.
+    /// The pressure π (Pa) of a stiffened gas (a liquid with a speed of
+    /// sound, stage AS10b), 0 for a gas: every absolute pressure of the
+    /// all-speed form is p + π ([`Self::operating_pressure`]).
+    pub fn stiffness(&self) -> f64 {
+        self.stiffness
+    }
+
+    /// The operating pressure p_op (Pa) of the density curve, with the π of
+    /// a stiffened gas.
     pub fn operating_pressure(&self) -> f64 {
         self.p_op
     }
@@ -923,9 +934,7 @@ pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve,
     let env = case.env()?;
     let mut out = Vec::new();
     for (name, r) in &case.regions {
-        if r.kind != RegionKind::Fluid
-            || !(crate::energy::own_fluid(case, name) || r.temperature.is_some())
-        {
+        if r.kind != RegionKind::Fluid || !crate::fluids::a_fluid_of_its_own(case, name) {
             continue;
         }
         let mut cond = case.fluid.conditions();
@@ -961,6 +970,22 @@ pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve,
     Ok(out)
 }
 
+/// The refusal of a compressible liquid outside the all-speed form (stage
+/// AS10b).
+fn liquid_without_sound(owner: &str) -> anyhow::Error {
+    diag::err(
+        Diagnostic::new(
+            diag::VD_SETTINGS,
+            format!(
+                "the density of {owner} is a `compressible-liquid`: it belongs to the all-speed \
+                 form ([energy] density = \"compressible\"); for a liquid at low speed give the \
+                 density as a number, a table or a polynomial of T"
+            ),
+        )
+        .key("fluid.density"),
+    )
+}
+
 /// The checks of the variable density (ENE009, BUO005, ENE006).
 pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     // the keys of the all-speed form (step 33): ranges, and none of them
@@ -980,6 +1005,18 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 )
                 .key("energy.thermodynamic_pressure"),
             ));
+        }
+        // (a liquid with a speed of sound at a constant density would run
+        // without its sound and without a word)
+        if let Some(n) = &case.fluid.material {
+            use crate::materials::{Form, Property, lookup};
+            let m = lookup(n, &case.materials)?;
+            if matches!(
+                m.density,
+                Some(Property::Form(Form::CompressibleLiquid { .. }))
+            ) {
+                return Err(liquid_without_sound(&format!("materials.{n}")));
+            }
         }
         return Ok(());
     }
@@ -1037,6 +1074,9 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             )
             .key("fluid.density"),
         ));
+    }
+    if c.stiffness() > 0.0 && !compressible {
+        return Err(liquid_without_sound(&owner));
     }
     let closed = e.thermodynamic_pressure == ThermodynamicPressure::ClosedVolume;
     let open = case.boundary.values().any(|b| b.is_open());
@@ -1299,10 +1339,12 @@ pub fn setup(
     let mut v = Variable {
         pm_over_r: curve.ideal_gas(),
         cubic: curve.cubic(),
+        // (a stiffened gas, stage AS10b, is an ideal gas at p + π)
+        p_op: cond.pressure + curve.stiffness(),
+        p0: cond.pressure + curve.stiffness(),
+        p0_old: [cond.pressure + curve.stiffness(); 2],
+        stiffness: curve.stiffness(),
         curve,
-        p_op: cond.pressure,
-        p0: cond.pressure,
-        p0_old: [cond.pressure; 2],
         closed,
         mass: 0.0,
         mass_before: None,

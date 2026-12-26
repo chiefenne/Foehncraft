@@ -53,6 +53,7 @@ instead.
 - [Volume sources and species next to a turbulent inlet](#volume-sources)
 - [Premixed flames by their speed on coarse meshes](#flame-speed)
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
+- [A light structure in a liquid, and its contacts](#structure-in-a-liquid)
 - [CI caches and case sets](#ci-caches-case-sets)
 - [Moving host loops onto the device bit for bit](#host-loops-to-device)
 - [Melting: the front cell](#melting-front-cell)
@@ -61,6 +62,7 @@ instead.
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
 - [Judging the closures of two fluids](#two-fluid-closures)
+- [Supercritical jets and dense sprays](#real-gas-and-dense-sprays)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -2007,6 +2009,17 @@ jet on meshes of 171 400 and 381 500 cells.
   converged; its shock cells behind x = 0.86 m moved on for another 2000.
   (The plume had no steady state to reach: see the next point. With the
   turbulence of the entering air given the same case goes to 10⁻⁷.)
+- **A mixing-limited reaction has no reverse** (reacting afterburner,
+  2026-12-25). The eddy dissipation model without its Arrhenius cap ran both steps
+  of the CO oxidation at the mixing rate; the CO₂ of lean exhaust gas
+  then came apart at 1000 K and cooled the gas by 200 K, long before any fuel.
+  Look at a run without fuel first: nothing may happen there.
+- **Thrust does not show the flame at a fixed throat** (same case). At a
+  given total pressure the mass flow falls as 1/√T₀ and the exhaust speed
+  rises as √T₀: 89.3 kN out, 88.9 kN lit. Compare at one air flow.
+- **Total temperature from the local c_p is wrong by 2 %** when the gas
+  has cooled from 1000 to 550 K in a nozzle: c_p falls on the way. Integrate
+  c_p(T) (`total_temperature` in `tools/plot/afterburner.py`).
 - **Air that enters through an open boundary needs its own turbulence**
   (stage AS9, 2026-12-25). A jet draws surrounding air in through the
   pressure boundaries of its box. Without `k` and `omega` (or an
@@ -2016,6 +2029,12 @@ jet on meshes of 171 400 and 381 500 cells.
   stood 10 to 19 % too far downstream. Nothing fails and the residuals
   look normal; look at `nu_t` in the still gas. Give every outside
   boundary its values (`examples/cases/flow/underexpanded_round_jet.toml`).
+- **A scalar that enters with the value of the cell has no level**
+  (stage AS10a). Where fluid enters through an outlet without a value for
+  its scalars, nothing outside fixes them, and a steady solve can grow
+  until the numbers overflow. Such a run once passed as converged,
+  because a finite residual over an infinite scale is zero. Give the
+  value at the outlet (`[boundary.<name>.scalar.<scalar>]`).
 - **Friction heat on a symmetry or wedge plane** (stage AS9). The energy
   source took τ·u from every boundary face, also from planes without
   shear: their face velocity lags the pressure correction by an
@@ -2031,6 +2050,32 @@ jet on meshes of 171 400 and 381 500 cells.
   volume had the right sign by luck; a mesh of several blocks ended in
   BC023 ("the wedge boundary is not planar"). The faces are turned
   outward now; a test revolves a shuffled mesh.
+- **A step of 0.3 mm decides the pressure on a valve's seat** (stage AS9,
+  check V9). The first mesh of the exhaust valve smoothed its corners and
+  turned the ledge ahead of the seat into a ramp: no separation behind it
+  and the wrong pressure on the seat, with residuals that looked the same. Put a
+  mesh line on every corner of the drawing, and look at the wall of the
+  mesh, not only at its quality.
+- **Take the flow of a valve at the valve** (stage AS9). Behind a choked
+  gap the shocks in the pipe settle last. After 1500 iterations the flow at the
+  end of the pipe differed by 0.4 % from that through the gap while the net
+  mass flow printed at the end was 10⁻⁶: that number includes what the
+  pseudo-time step stores in the cells. After 2000 the two agreed.
+- **A sudden pressure step in a narrow gap fails at once** (stage AS9).
+  5 bar against 1 bar between two cells of a gap of 1 mm ended the first
+  time step with a negative temperature (CMP003), at any step size. Let pressure and
+  temperature fall together over the length of the gap
+  (`examples/cases/flow/poppet_valve_blowdown.toml`).
+- **A valve that shuts at once rings** (stage AS10b): a front one cell
+  wide overshoots the pressure of a water hammer by half after its first
+  reflection. Shut it within some cells of travel (c Δt_valve ≥ 20 Δx);
+  the plateaus are the same. And give `compressible-liquid` the speed of
+  the pressure waves in the pipe, not of sound in the free liquid.
+- **Gas that enters through an outlet keeps the composition of the cell
+  behind it** (stage AS10a) unless the outlet says otherwise: beside a
+  burning jet the box slowly fills with burnt gas, with small residuals.
+  Give `[boundary.<name>.species]` on every pressure outlet that can draw
+  gas in; a far field asks for it.
 - **ω stuck at its floor where air enters** (stage AS9). In SST a
   negative cross diffusion is a sink C/ω. Air with a small k and a large
   ω that enters a cell with more k makes C negative; once ω of the cell
@@ -2106,6 +2151,23 @@ Barschdorff nozzle and humid air in a slender plane nozzle, transient
   and its shock stops converging at about 2.45 ms (Mach 1.5 to 1.9 ahead
   of it), with and without fog, on the 120 × 8 mesh: open; the case
   stops at 2.25 ms.
+- **Fully supersonic to the outlet: the time step is set by the outlet
+  cells** (stage C11, gallery 523). Where the gas leaves faster than sound,
+  a time step above an acoustic Courant number (|u| + c) Δt/Δx of about 0.3
+  in the outlet cells ends in a negative pressure within a few steps, with
+  12 or 40 outer iterations, with either flux, with under-relaxation, with
+  the outlet pressure extrapolated from the cell or held at its value; at
+  0.2 the n-heptane nozzle runs to its end. This is what blew up the
+  isentropic start above. The one-dimensional expansion of the carrier gas
+  as the start field, with the vapour only before the throat, then starts
+  such a nozzle in one flow-through: the vapour front condenses as it is
+  blown through.
+- **More outer iterations alone do not close such a step.** In the same
+  nozzle the net mass flow of the last step stayed between 10⁻⁵ and 10⁻⁴ of
+  the inflow with 8, 16, 30 or 60 plain outer iterations and with 2 to 10
+  correctors. With `solver.momentum.relaxation = 0.7` and 60 iterations it
+  fell to 10⁻¹¹. A `[[schedule]]` that switches to these for the last 20
+  steps costs little and changes the fields by less than the plot shows.
 - **Outer iterations.** With 8 outer iterations per step the continuity of
   the last step stayed at 2·10⁻⁶ to 2·10⁻⁵ of the largest boundary flow,
   above the run check of 10⁻⁶; 12 pass. Test such a change on a restart of
@@ -2385,6 +2447,34 @@ Relief valve stage RV6 (PR #530).
 - **A generated sector to the axis switches the mesh remediation on**
   (its wedge cells have skewness 1.9): test turned pairs with the
   remediated schemes, not only the plain ones.
+
+<a id="structure-in-a-liquid"></a>
+## A light structure in a liquid, and its contacts
+
+Stage MS6 (#529): a steel reed in water, whose added mass is many times its
+own.
+
+- **Solve the contact with the added mass in it.** In a pass of the coupling
+  the reed alone, light and under a force that was computed for another
+  position, hit 40 to 50 nodes of its seat, others in every pass, and 30
+  passes did not agree on the first step of the landing; a contact penalty a
+  thousand times softer brought it to 12. With what the passes show of the
+  flow's answer to the motion in the contact solve, as a low-rank stiffness,
+  it takes 6 with the full penalty.
+- **The answer of the flow is not symmetric.** The symmetric part alone
+  (added mass) stalls at a residual of some 10⁻³, because the pressure drop
+  of the narrow gap depends on the tip and acts on the whole reed. Keep the
+  rest of the secants too.
+- **A mesh stiffness by the distance from the moving wall folds a closing
+  gap.** It leaves the whole squeeze to the layer at the seat, which is gone
+  when a third of the gap is. Use the distance from the moving wall plus that
+  from the nearest wall that stays: in a gap it is constant.
+- **A coupling that cannot reach its solution looks like a stiff flow.** The
+  solver shortens a displacement that folds the mesh. The shortened first
+  guess stopped the whole reed, and the water answered with 7 kN instead of
+  50 N. When the force jumps, compare the displacement of the pass with the
+  one asked for before you touch the flow or the contact; `MOV014` now says
+  when the mesh was the reason.
 
 <a id="ci-caches-case-sets"></a>
 ## CI caches and case sets
@@ -2987,3 +3077,25 @@ Lessons of the 84 runs of gallery 522.
 - **Half upwind at the interface** gives the best energy at ratio 6 in the
   turbulence and takes half of the small scales away. Look at the spectrum.
 
+<a id="real-gas-and-dense-sprays"></a>
+## Supercritical jets and dense sprays
+
+Lessons of the real-gas mixture of gallery 540.
+
+- **The sudden start of a dense jet needs first-order scalars.** The first
+  setup of the case started a jet of 351 kg/m³ into gas of 22 kg/m³ at rest.
+  The run went to its end, and yet its velocity field was wrong: gas flowed
+  back at 20 m/s ahead of the jet and the Courant number peaked at 9. The
+  sign was in `history.csv`: the residuals of the outer iterations did not
+  fall within a step, and with 20 instead of 5 outer iterations the run
+  diverged. Relaxation, other limiters, smaller steps and a ramp of the
+  inlet did not help; upwind for the species and the energy did. With the
+  ideal gas (ratio 8) the second-order run converges. Always repeat a
+  variable-density start with more outer iterations before you trust it.
+- **Scalars on the exact line do not prove the flow.** In the same wrong
+  run every cell lay on the exact mixing line, because mass and heat mix
+  alike in any velocity field. Look at the velocity too.
+- **The steady jet stays unsettled for a long time and then converges at
+  once.** Its residuals stand near 10⁻³ until the old gas has left the
+  domain (1400 of 1635 iterations). A picture taken before that shows cells
+  far below the mixing line.
