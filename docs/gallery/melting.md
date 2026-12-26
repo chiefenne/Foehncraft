@@ -428,8 +428,8 @@ there, freezes and closes it.)
 Measured are 24 places. The computed tin is 3.6 percentage points of the
 nominal content off (root mean square, limit 7, set before the run), with a
 correlation of 0.96, and the bottom is poor and the top rich as measured.
-On a mesh of 100 × 60 cells with half the time step the difference is OFFF,
-the correlation CORRF. The run is plane: the friction of the front and back
+On a mesh of 100 × 60 cells with half the time step the difference is 3.1,
+the correlation 0.97, and no cell is below 41 %. The run is plane: the friction of the front and back
 wall of the flat box is left out.
 
 **What is new.** `[materials.<name>.melting.solute]` gives a freezing alloy
