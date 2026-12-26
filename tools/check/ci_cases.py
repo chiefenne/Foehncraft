@@ -273,6 +273,7 @@ FLOW = {
         "freezing_front_neumann", "wax_fins_melting", "freezing_channel", "octadecane_melting",
         "freezing_column", "ice_cup", "stress_lattice_cooling",
         "ice_store", "freezing_pipe", "ice_front_convection",
+        "casting_eutectic_front", "casting_boss_mould",
         # viscosity laws of melts (step 41, P1)
         "power_law_slit", "power_law_slit_heating", "melt_slit_die",
         # mould filling (step 41, P2): the pin on a quarter of its steps (ARGS)
@@ -511,6 +512,7 @@ ARGS = {
     F + "stress_lattice_cooling.toml": ["--set", "time.end_time=100.0"],
     F + "fibres_diverging_flow.toml": ["--set", "time.end_time=0.5"],
     F + "ice_store.toml": ["--set", "time.end_time=20.0"],
+    F + "casting_boss_mould.toml": ["--set", "time.end_time=10.0"],
     F + "freezing_pipe.toml": ["--set", "time.end_time=20.0"],
     F + "ice_front_convection.toml": ["--set", "time.end_time=20.0"],
     F + "vof_hydraulic_jump.toml": ["--set", "time.steps=100"],
