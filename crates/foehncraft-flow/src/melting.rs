@@ -412,9 +412,7 @@ impl Model {
         let r = self.liquidus - self.solidus;
         if r > 0.0 && t > self.solidus {
             self.along(t.min(self.liquidus))
-        } else if r > 0.0 {
-            0.0
-        } else if t < self.solidus {
+        } else if r > 0.0 || t < self.solidus {
             0.0
         } else if t > self.solidus {
             1.0
