@@ -59,6 +59,7 @@ viscosity_ratio = 10.0
 [turbulence]
 model = "k-omega-sst"
 wall_treatment = "automatic"
+max_viscosity_ratio = 1e7    # the wide plume needs 2e5; the default cap of 1e5 acted in 14 % of the cells (TURB008)
 
 [energy]
 initial = 300.0

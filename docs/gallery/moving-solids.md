@@ -1460,7 +1460,7 @@ Recipe: [533](../recipes/moving-solids.md#relief-valve-3d).
 
 <img src="../../assets/readme/hero_container.webp" alt="Video of 18.6 seconds: the closed container, whose near wall fades away; a small flame at the left end grows over the first stack in fast forward; in slow motion it turns into a detonation that runs to the far wall while the plate on the roof lifts; then the same milliseconds again from close to the plate, its four springs pressed flat as pale shells of the pressure wave and reddish gas stream out from under it." width="800" height="450">
 
-[MP4, 1280 x 720](../../assets/readme/hero_container.mp4).
+[MP4, 1920 x 1080](../../assets/readme/hero_container.mp4).
 
 The run of [533](#relief-valve-3d), rendered. **The gas is the result of the
 run and nothing else:** its light grows with its density and temperature
