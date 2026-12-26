@@ -1,0 +1,94 @@
+# Water hammer: a valve at the end of a pipe closes in a millisecond
+# (step 33, stage AS10b, check V11).
+#
+#   target/release/foehn flow examples/cases/flow/water_hammer.toml
+#   python3 -m tools.plot.water_hammer --check output/water_hammer
+#
+# Water flows with 1 m/s through a pipe of 10 m from a reservoir of
+# 20 bar; from t = 0 to 1 ms the valve at xmax shuts. The water in front
+# of it stops, its pressure rises by the law of Joukowsky (1898),
+#
+#   dp = rho c du = 998.2 * 1482 * 1 = 14.79 bar,
+#
+# and the front runs to the reservoir and back with the speed of sound.
+# The reservoir sends it back with its sign turned, so the pressure at the
+# valve is a square wave of the period 4 L/c = 27.0 ms between 34.8 and
+# 5.2 bar. No friction: the walls slip. (A valve that shuts at once makes
+# the same plateaus with a front one cell wide, which rings: the reflected
+# front overshoots by half of the rise.)
+#
+# The water is a `compressible-liquid`: a density and a speed of sound at
+# the operating pressure. In an elastic pipe, give the speed of its
+# pressure waves instead of 1482 m/s.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [10.0, 0.025, 0.025]
+cells = [400, 1, 1]
+
+[materials.water]
+kind = "liquid"
+description = "water at 20 degrees C that carries sound"
+density = { form = "compressible-liquid", density = 998.2, sound_speed = 1482.0, source = "water at 20 degrees C" }
+specific_heat = 4184.0
+conductivity = 0.6
+viscosity = 1.0e-3
+
+[fluid]
+material = "water"
+temperature = 293.15
+operating_pressure = 2.0e6
+
+[flow]
+convection = true
+
+[energy]
+initial = 293.15
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+pressure = 2.0e6
+
+[boundary.xmin]
+type = "static-pressure-outlet"
+pressure = 2.0e6
+[boundary.xmax]            # the valve: 1 m/s out, shut within 1 ms
+type = "velocity-inlet"
+velocity = ["max(0, 1 - t/0.001)", 0.0, 0.0]
+[boundary.xmax.energy]
+temperature = 293.15
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 8.0e-6
+end_time = 0.054
+
+[solver]
+outer_iterations = 5
+outer_tolerance = 1e-9
+
+[verification]
+require_convergence = false
+
+[[output.probes]]
+name = "valve"
+point = [9.99, 0.0125, 0.0125]
+
+[output]
+wall_csv = false
+fields_every = 40
