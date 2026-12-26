@@ -23,7 +23,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Boundary conditions](gallery/boundary-conditions.md) | slip walls, axisymmetric wedges, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute pressure values (D239) | 21, 67, 425, 426, 220 |
 | [Lagrangian sprays](gallery/sprays.md) | droplets as Lagrangian parcels in the gas flow: injectors, drag, gravity, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 306b, 318, 314, 319, 320, 321, 325, 324, 323, 326, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d, 527, 545, 549 |
 | [Porous regions](gallery/porous.md) | flow through porous matrices with a direction-dependent Darcy–Forchheimer resistance: a ceramic honeycomb, the exact pressure drop of a block | 273, 275, 407p, 392d |
-| [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502, 526, 558, 554, 551 |
+| [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502, 526, 558, 554, 551, 561 |
 | [Particles without a mesh](gallery/particles.md) | liquids that splash and break up as particles (smoothed particle hydrodynamics): a collapsing column, a stirred drum, water on a block | 471, 497, 499a, 499b, 521 |
 | [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510, 512, 514, 516 |
 | [Structures](gallery/structure.md) | the linear structural solver for reeds and other parts the flow moves: beams, MITC shells and quadratic solids, clamp springs and their fit to a measured frequency, contact with a seat and a stop, static, modal and transient analyses, thermal loads, temperatures mapped from a flow case (MS5, MS6) | 295, 297, 299, 300, 302, 308, 515, 532 |
@@ -38,7 +38,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Adjoint](gallery/adjoint.md) | derivatives of a result by the numbers of its case, and maps of what a force, an obstacle or a wall flow at each point changes: the pressure drop of a laminar bend | 537 |
 | [Verification](gallery/verification.md) | the discretisation uncertainty of mesh sweeps (grid convergence index) and the generated verification manual | 25, 170, 271 |
 | [Post-processing](gallery/post-processing.md) | derived fields: vorticity, Q, λ₂, wall shear stress, y⁺, from the run or a restart file | 22, 108, 110 |
-| [Run control, health and adjoint readiness](gallery/runs.md) | adjoint-ready kernels, runs that a program drives, balances and the divergence report, the log, the table columns, scheduled changes, iteration budgets, the tool registry and journal, the MCP server, the control port and an assistant's study | 17, 18, 19, 27, 28, 29, 166, 171, 172, 175, 177, 181, 316, 402, 535 |
+| [Run control, health and adjoint readiness](gallery/runs.md) | adjoint-ready kernels, runs that a program drives, balances and the divergence report, the log, the table columns, scheduled changes, iteration budgets, the tool registry and journal, the MCP server, the control port and an assistant's study | 17, 18, 19, 27, 28, 29, 166, 171, 172, 175, 177, 181, 316, 402, 550, 535 |
 
 ## All examples by number
 
@@ -385,11 +385,13 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="spray-a-validation"></a>545 | [ECN Spray A against its measurements](gallery/sprays.md#spray-a-validation) | [Lagrangian sprays](gallery/sprays.md) |
 | <a id="tube-fin-cell"></a>548 | [Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell](gallery/energy.md#tube-fin-cell) | [Energy equation and heat transfer](gallery/energy.md) |
 | <a id="sugar-fluid-bed"></a>549 | [A sugar fluid bed dryer-cooler: dense particle flow (MP-PIC)](gallery/sprays.md#sugar-fluid-bed) | [Lagrangian sprays](gallery/sprays.md) |
+| <a id="run-timing"></a>550 | [Where the time goes: a run that says why it is slow](gallery/runs.md#run-timing) | [Run control, health and adjoint readiness](gallery/runs.md) |
 | <a id="two-fluid-rotating-zone"></a>551 | [Bubbles in a rotating zone: a stirred vessel with air, and one blade in place of all](gallery/multiphase.md#two-fluid-rotating-zone) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="exhaust-valve"></a>552 | [An exhaust valve: choked in its gap, supersonic in the port, and opening while the cylinder empties](gallery/energy.md#exhaust-valve) | [Energy equation and heat transfer](gallery/energy.md) |
 | <a id="cavitation-erosion"></a>554 | [Where a cavitating flow erodes its walls](gallery/multiphase.md#cavitation-erosion) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="refine-by-result"></a>557 | [Cells where the last run asks for them: a block mesh refined by pressure gradient and turbulent kinetic energy](gallery/meshes.md#refine-by-result) | [Meshes](gallery/meshes.md) |
 | <a id="cavitation-nuclei"></a>558 | [The nuclei decide which water cavitates](gallery/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
+| <a id="cavitating-propeller"></a>561 | [A propeller that cavitates](gallery/multiphase.md#cavitating-propeller) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="fog-towers"></a>569 | [The plumes of two cooling towers against photographs](gallery/fog.md#fog-towers) | [Fog in the gas](gallery/fog.md) |
 
 ## Adding a feature

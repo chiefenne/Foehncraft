@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**294 features: 51 verified, 242 partial, 1 unverified.**
+**296 features: 51 verified, 244 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -213,6 +213,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Runs and results | [Mass and kinetic-energy ledgers, divergence report](#run-ledgers) | partial |
 | Runs and results | [Log columns and JSON records for scripts and agents](#run-log-records) | verified |
 | Runs and results | [Iteration budget, diagnosis of steady runs, study budgets](#run-budgets) | verified |
+| Runs and results | [Run time analysis: seconds per phase of every iteration, slow iterations, findings](#run-timing) | partial |
 | Runs and results | [Settings search: the fastest solver settings with the same answer, Pareto front, check on a finer mesh](#run-settings-search) | partial |
 | Runs and results | [Grid convergence index of every mesh sweep](#run-gci) | verified |
 | Backends and interfaces | [Flow loop on NVIDIA GPUs](#backend-cuda) | partial |
@@ -291,6 +292,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Blending of the continuous phase in the two-fluid model: every phase continuous by its own fraction, drag of every pair of phases, N x N drag solve per cell, forces of bubbles faded with the liquid's weight, hydrostatic rows of walls across gravity (L3, MP5e)](#multiphase-two-fluid-blending) | partial |
 | Multiphase | [Face-based pressure force of the two-fluid model: layers at rest stay at rest at every density ratio; start fractions as expressions (L3, D555)](#multiphase-two-fluid-face-force) | partial |
 | Multiphase | [Rotating zones and turned periodic pairs in the two-fluid model: relative fluxes, Coriolis force and added mass per phase (step 36, CV5, part of MP5f)](#multiphase-two-fluid-rotating-zones) | partial |
+| Multiphase | [Cavitating pumps and propellers: one blade passage in the frame of the blade, frame fluxes that close in twisted cells, a two-fluid run that starts from a steady run of the liquid (step 36, CV5)](#multiphase-cavitating-propeller) | partial |
 | Multiphase | [Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)](#multiphase-two-fluid-phase-turbulence) | partial |
 | Multiphase | [Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)](#multiphase-two-fluid-energy) | partial |
 | Multiphase | [Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)](#multiphase-two-fluid-cavitation) | partial |
@@ -3741,6 +3743,25 @@ Contracts: `schema`, `equivalence`, `bitwise`.
 - consistency: [`study_budget_stops_and_refuses`](../../crates/foehncraft-cli/tests/budgets.rs): the study ledger: a run stops at the budget, the next one does not start
 - exact: [`trends_of_model_histories`](../../crates/foehncraft-flow/src/budget.rs): trend classes and the projected iteration of model residual histories
 
+<a id="run-timing"></a>
+
+### Run time analysis: seconds per phase of every iteration, slow iterations, findings
+
+**partial** (gaps written) · id `run.timing` · switch `timing.csv, timing.json, foehn post timing DIR` · decisions D198
+
+- consistency: [`duct_run_timing`](../../examples/cases/flow/duct_run_timing.toml): a duct with its cells in random order is told so, with the setting that helps (passes in CI (set linux), not yet in the manual) ([results](../gallery/runs.md#run-timing))
+- contract (diagnostics): [`each_cause_is_named`](../../crates/foehncraft-flow/src/run_timing.rs): every finding for a history made for it, none for a healthy one
+- contract (diagnostics): [`a_slow_iteration_names_its_phase`](../../crates/foehncraft-flow/src/run_timing.rs): RUN029 names the phase and the pressure iterations of a slow iteration
+- contract (diagnostics): [`the_clock_of_a_run_and_the_simplec_cause`](../../crates/foehncraft-flow/tests/health.rs): one row per iteration whose phases add up to the wall time, also after a divergence; DIV007 for SIMPLEC with the pressure solver at its limit
+
+Gaps:
+
+- busy cores and pages read from the disk are measured on Linux only
+- the finding on refreshed multigrids is tested with made histories; no case of the catalogue shows it
+- not measured on more than 4 cores
+
+Contracts: `diagnostics`.
+
 <a id="run-settings-search"></a>
 
 ### Settings search: the fastest solver settings with the same answer, Pareto front, check on a finer mesh
@@ -5605,6 +5626,23 @@ Gaps:
 
 - no measurement is compared: the aerated vessel is a slab without gravity
 - sliding interfaces, a turning domain (flow.frame_rotation), driven periodic pairs and the face pressure force with a turned pair are refused (TWF002); one process; the GPU (PTX) entries are built but were never run on a GPU
+
+<a id="multiphase-cavitating-propeller"></a>
+
+### Cavitating pumps and propellers: one blade passage in the frame of the blade, frame fluxes that close in twisted cells, a two-fluid run that starts from a steady run of the liquid (step 36, CV5)
+
+**partial** (gaps written) · id `multiphase.cavitating-propeller` · switch `[[mrf]] with [two_fluid.cavitation], --restart of a steady run` · decisions D477
+
+- exact: [`the_relative_flux_closes_in_twisted_cells`](../../crates/foehncraft-flow/tests/mrf.rs): the flux of the turning frame sums to zero in cells with warped faces, to 1e-14; the centroid rule misses there
+- consistency: [`a_steady_run_of_the_liquid_starts_a_two_fluid_run`](../../crates/foehncraft-flow/tests/twofluid.rs): liquid and bubbles start with the velocities of the steady run
+- reference-data: recorded run (examples/studies/pptc_propeller, steady.toml and cavitation.toml, 104 104 cells, 1 200 steps): Potsdam propeller VP1304 at J = 1.019 (SVA Potsdam, smp'11 case 2.3.1): K_T without cavitation 0.393 on 104 000 cells and 0.387 on 152 000 (measured 0.387); with cavitation K_T -0.4 % and K_Q -0.8 % (measured -1.8 % and -0.7 %), mean of 22 to 30 ms ([results](../gallery/multiphase.md#cavitating-propeller))
+
+Gaps:
+
+- one operating point of three; the shapes of the cavities are not compared with the photographs of the tunnel
+- the thrust falls by a fifth of the measured loss; no finer mesh run with cavitation
+- 104 000 cells for one passage: the tip vortex is thick and its vapour ends soon behind the blade
+- uniform inflow; no sliding mesh, so no wake of a ship and no inclined shaft
 
 <a id="multiphase-two-fluid-phase-turbulence"></a>
 
