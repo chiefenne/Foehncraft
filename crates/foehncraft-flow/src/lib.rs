@@ -136,6 +136,7 @@ pub mod start;
 pub mod start_from;
 pub mod statistics;
 pub mod steam;
+pub mod strand;
 pub mod synthetic;
 pub mod topology;
 pub mod transient;

@@ -1,0 +1,92 @@
+# Continuous casting in one dimension: the front that stands still in a
+# strand that moves (step 41, stage M5).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/strand_front_exact.toml
+#
+# Melt enters at x = 0 with 973.15 K, solid leaves at x = 0.2 m with 500 K,
+# all of it at U = 1 mm/s. In the steady state the front stands at X and
+#
+#   T = T0 + (Tm - T0) (exp(al x) - 1)/(exp(al X) - 1)              x < X
+#   T = Tm + (T1 - Tm) (exp(as (x - X)) - 1)/(exp(as (l - X)) - 1)  x > X
+#
+# with a = rho c_p U/k of the melt and of the solid. X follows from the heat
+# of the front, rho U L - k_l T'(X-) + k_s T'(X+) = 0: 142.918 mm.
+# The run starts from other values and marches in time until it stands still.
+#
+# The mesh sweep: --set 'mesh.generate.cells=[400, 1, 1]'
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.2, 0.001, 0.001]
+cells = [200, 1, 1]
+
+[fluid]
+material = "metal"
+
+[materials.metal]
+kind = "liquid"
+description = "aluminium with rounded constants"
+density = 2550.0
+viscosity = 1.3e-3
+specific_heat = 1080.0
+conductivity = 95.0
+[materials.metal.melting]
+temperature = 933.5
+latent_heat = 3.9e5
+solid = { specific_heat = 1000.0, conductivity = 210.0 }
+
+[constants]
+T0 = 973.15
+Tm = 933.5
+T1 = 500.0
+l = 0.2
+al = "2550.0 * 1080.0 * 0.001 / 95.0"
+as = "2550.0 * 1000.0 * 0.001 / 210.0"
+X = 0.1429184953492256
+
+[energy]
+initial = "if(x < 0.1, 973.15, 500.0)"
+exact = "if(x < X, T0 + (Tm - T0) * (exp(al * x) - 1) / (exp(al * X) - 1), Tm + (T1 - Tm) * (exp(as * (x - X)) - 1) / (exp(as * (l - X)) - 1))"
+
+[energy.melting]
+strand_velocity = [0.001, 0.0, 0.0]
+
+[initial]
+velocity = [0.001, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.001, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = "T0"
+[boundary.xmax]
+type = "velocity-inlet"             # the strand is drawn out
+velocity = [0.001, 0.0, 0.0]
+[boundary.xmax.energy]
+temperature = "T1"
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 0.5
+end_time = 1000.0
+
+[solver.energy]
+tolerance = 1e-12
+max_iter = 300
+
+[verification]
+scalar_max_error = 4.7               # L2 error of the temperature (K), 1 % of T0 - T1
+
+[output]
+wall_csv = false

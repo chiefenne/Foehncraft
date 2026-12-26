@@ -48,6 +48,7 @@ mod sph;
 mod stage5;
 mod statistics;
 mod steam;
+mod strand;
 mod thermal;
 mod thin_walls;
 mod turbulence_derived;

@@ -1890,6 +1890,9 @@ pub struct Flow {
     /// The pull of the surface tension on a melt pool per cell (N; step 41,
     /// stage M4).
     surface_pull: Option<Buf3>,
+    /// The push of the solid of a strand on the melt per cell, its drag
+    /// times its velocity (N; step 41, stage M5).
+    strand_push: Option<Buf3>,
     /// The variable density ρ(T, p₀) of stage 7c.
     pub density: Option<Box<crate::density::Variable>>,
     /// Two fluids by the volume-of-fluid method (L3, MP1).
@@ -2621,6 +2624,7 @@ impl Flow {
             immersed: None,
             buoyancy_source: None,
             surface_pull: None,
+            strand_push: None,
             density: None,
             vof: None,
             two_fluid: None,
@@ -3580,7 +3584,7 @@ impl Flow {
                 }
             }
         }
-        if let Some(src) = self.surface_pull {
+        for src in [self.surface_pull, self.strand_push].into_iter().flatten() {
             for (r, q) in w.rhs.all().into_iter().zip(src.all()) {
                 self.dev.lincomb(r, 1.0, r, 1.0, q)?;
             }
@@ -5643,6 +5647,25 @@ impl Flow {
             .map(|c| self.phys.rho_at(c) * self.disc.cell_volume[c].powf(2.0 / 3.0))
             .fold(f64::INFINITY, f64::min)
             * 1e-18;
+        let strand = match self.cht.as_deref() {
+            Some(c) => c.fe.scalars.as_ref(),
+            None => self.scalars.as_ref(),
+        }
+        .and_then(|s| s.strand_velocity());
+        if let Some(v) = strand {
+            let to = match self.strand_push {
+                Some(b) => b,
+                None => *self.strand_push.insert(Buf3 {
+                    x: self.dev.alloc(drag.len())?,
+                    y: self.dev.alloc(drag.len())?,
+                    z: self.dev.alloc(drag.len())?,
+                }),
+            };
+            for (b, v) in to.all().into_iter().zip(v) {
+                let push: Vec<f64> = drag.iter().map(|d| d * v).collect();
+                self.dev.upload(b, &push)?;
+            }
+        }
         self.set_immersed(&drag)
     }
 

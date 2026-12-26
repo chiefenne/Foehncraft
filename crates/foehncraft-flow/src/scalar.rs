@@ -3509,6 +3509,11 @@ impl Scalars {
             .is_some_and(|p| p.pulls())
     }
 
+    /// The velocity of the solid that is drawn away (stage M5).
+    pub(crate) fn strand_velocity(&self) -> Option<[f64; 3]> {
+        Some(self.melt()?.strand.as_deref()?.velocity)
+    }
+
     /// The end of a time step for `[energy.melting.casting]` (stage M1).
     pub(crate) fn casting_step(
         &mut self,
@@ -6962,6 +6967,12 @@ impl Scalars {
             melt.pool = (sec.melting.as_ref())
                 .and_then(|s| s.pool.clone())
                 .map(|s| Box::new(crate::melt_pool::Pool::new(s, mesh, geo)));
+            melt.strand = (sec.melting.as_ref())
+                .and_then(|s| s.strand_velocity)
+                .map(|v| {
+                    let geo = crate::melting_front::Geometry::new(disc, &mat_cell);
+                    Box::new(crate::strand::Strand::new(v, geo))
+                });
             if mats
                 .iter()
                 .any(|m| m.melting.as_ref().is_some_and(|x| x.solute.is_some()))
@@ -8465,6 +8476,16 @@ fn refresh_energy(
         // radiation of the accounts
         if let Some(p) = e.melt.as_deref().and_then(|m| m.pool.as_deref()) {
             e.radiation_heat = Some(p.heat(t, &tv));
+        }
+        // the latent heat that the solid of a strand does not carry (M5)
+        if let Some(ml) = e.melt.as_deref()
+            && let Some(s) = ml.strand.as_deref()
+        {
+            let model = |c: usize| {
+                let m = &e.mats[e.mat_cell[c] as usize];
+                Some((m.melting.as_ref().filter(|_| m.fluid)?, m.rho))
+            };
+            e.radiation_heat = Some(s.heat(&ml.f, &model));
         }
         // the latent heat of melting materials (step 41, C1)
         if let (Some(ml), Some((st, _, _))) = (e.melt.as_deref_mut(), step) {
