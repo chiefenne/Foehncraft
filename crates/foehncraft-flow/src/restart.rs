@@ -380,6 +380,9 @@ pub struct ChtRestart {
     /// The liquid fraction of melting materials (step 41) and its level
     /// before.
     pub liquid: Option<(Vec<f64>, Vec<f64>)>,
+    /// The records of a casting ([`crate::casting`]): each field and what
+    /// goes with it; empty without.
+    pub casting: Vec<Vec<f64>>,
 }
 
 /// Point coordinates and cell volumes of the time levels (D91): optional
@@ -812,6 +815,9 @@ mod io {
                 if let Some((f, o)) = &c.liquid {
                     ds(&g, "cht_liquid_fraction", f)?;
                     ds(&g, "cht_liquid_fraction_old", o)?;
+                }
+                for (i, v) in c.casting.iter().enumerate() {
+                    ds(&g, &format!("cht_casting_{i}"), v)?;
                 }
             }
             if let Some(b) = &r.spray {
@@ -1385,6 +1391,11 @@ mod io {
                 } else {
                     None
                 },
+                casting: (0..2 * crate::casting::FIELDS.len())
+                    .map(|i| format!("cht_casting_{i}"))
+                    .take_while(|n| g.link_exists(n))
+                    .map(|n| rd(&g, &n))
+                    .collect::<Result<_>>()?,
             })
         } else {
             None

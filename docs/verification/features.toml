@@ -1270,6 +1270,57 @@ gaps = [
 ]
 
 [[feature]]
+id = "energy.casting"
+area = "Energy"
+title = "Castings: freezing paths of alloys, the gap to the mould, solidification times and feeding (step 41, stage M1)"
+switch = "[materials.<name>.melting] path, [interfaces.<name>] casting_gap, [energy.melting.casting]"
+decisions = ["D584"]
+model = true
+evidence = [
+  { kind = "exact", case = "casting_eutectic_front", test = "crates/foehncraft-flow/tests/casting.rs::an_alloy_freezes_with_two_fronts", what = "an alloy that freezes from a cold wall with a tenth of the melt left for the eutectic (Tien & Geiger 1967): L2 error of T 0.115, 0.037, 0.011 K on 100, 400 and 1600 cells; local solidification time and criterion of Niyama within 1.3 and 4.0 % of their closed forms on 1600 cells (6 and 8 % on 400)", doc = "docs/gallery/melting.md#casting" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/casting.rs::a_cell_follows_the_freezing_path", what = "one cell that loses heat at a constant rate follows the lever rule, Scheil's curve and a table to 1e-4 K, on the eutectic and below it too" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/casting.rs::the_gap_of_a_casting_opens", what = "a block that shrinks away from its mould cools as the closed formula of its growing resistance says, within 0.001 K after 40 s" },
+  { kind = "consistency", case = "casting_boss_mould", what = "a boss behind a plate of 10 mm: two pools of melt from 9 to 33 s and a hot spot in its middle; behind one of 34 mm one pool and none", doc = "docs/gallery/melting.md#casting" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/melting.rs::the_paths_and_their_inverse_agree", what = "f(T), T(f) and the slope of the four paths" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/casting.rs::a_cell_keeps_its_times_its_rate_and_the_criterion", what = "the records of three cells by hand, taking a step back, melting again" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/casting.rs::melt_that_is_cut_off_is_a_pool_of_its_own", what = "two pools in a row of six cells and the melt of the larger" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/casting.rs::a_hot_spot_freezes_after_all_its_neighbours", what = "hot spots of one and of several cells, none beside melt" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/casting.rs::a_restart_keeps_the_solidification_times", what = "the records of a run continued from its restart file are those of an uninterrupted one" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/casting.rs::casting_refuses_what_it_does_not_have", what = "paths without their values, tables that do not fit and wrong gaps end in MEL001 or CHT004" },
+]
+gaps = [
+  "no measured casting to compare with yet",
+  "the metal is at rest: neither the filling of the mould nor the flow of the feeder; no pore size, no gas",
+  "the specific heat in the mush goes linearly in the temperature between solid and liquid, not with the liquid fraction",
+  "the gap opens by one length per interface, without the stress of the casting",
+  "not below a free surface, one rank, not run on a GPU",
+  "a restart is the same byte for byte with one region only; where the metal touches a solid region some cells differ by 1e-12 K (melting beside a conjugate region in general, with or without this stage)",
+]
+
+[[feature]]
+id = "flow.rheology"
+area = "Flow"
+title = "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)"
+switch = "[materials.<name>.rheology]"
+decisions = ["D550"]
+model = true
+evidence = [
+  { kind = "exact", case = "power_law_slit", test = "crates/foehncraft-flow/tests/rheology.rs::a_thinning_fluid_takes_its_exact_slit_profile", what = "a power-law fluid with the index 0.5 between two plates against its exact profile on meshes with randomly moved points: L2 error of the velocity 3.63e-3, 9.53e-4, 2.55e-4 on 512 to 8192 cells, observed orders 1.93 and 1.90", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thickening_fluid_takes_its_exact_slit_profile", what = "the index 1.5: observed orders 1.85 and 1.95" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/rheology.rs::the_index_one_is_newtonian", what = "a power law with the index 1 gives the flow of the same constant viscosity" },
+  { kind = "exact", case = "power_law_slit_heating", test = "crates/foehncraft-flow/tests/rheology.rs::friction_heats_a_thinning_fluid_as_the_exact_profile", what = "the friction heat of the thinning fluid between two cold walls against the exact temperature: L2 error 6.50e-3, 1.46e-3, 3.60e-4 K at a rise of 0.283 K, observed orders 2.15 and 2.02", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "consistency", case = "melt_slit_die", what = "a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thick_fluid_runs_in_time", what = "a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/rheology.rs::a_law_refuses_what_it_does_not_have", what = "the settings that do not work with a law yet end in RHE001 or RHE002" },
+]
+gaps = [
+  "no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop",
+  "the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case",
+  "laminar single-phase flows without regions, one rank, steady or implicit transient runs",
+  "evaluated on the host in every outer iteration; not run on a GPU yet",
+]
+
+[[feature]]
 id = "energy.volume_sources"
 area = "Energy"
 title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"
@@ -1514,7 +1565,6 @@ evidence = [
 ]
 gaps = ["a case without solid regions radiates through radiation.single_fluid (BFB-3a)", "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)", "one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; the coupled runs ran on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads", "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)", "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))", "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case", "the error estimate of the controller comes from unstratified batches (conservative)"]
 
-
 [[feature]]
 id = "radiation.single_fluid"
 area = "Radiation"
@@ -1560,6 +1610,7 @@ evidence = [
   { kind = "consistency", case = "cht_flue_gas_channel_wsgg", what = "RA2: a flue-gas pass (x_H2O 0.18, x_CO2 0.09, 1500 K inlet, steel walls cooled at 600 K), steady, converged in 698 iterations, radiation ledger closed: 210 kW/m into both walls with WSGG (88 % by radiation) against 211 kW/m with a grey gas at the mean beam length of the same set, 277 kW/m at its Planck mean and 23 kW/m without radiation", doc = "docs/gallery/radiation.md#radiation-wsgg" },
 ]
 gaps = ["one uniform composition unless composition = \"local\" (radiation.wsgg_local, BFB-3c); one pressure", "Bordbar 2021 only at its ten pressures (no interpolation between the fits)", "no soot, no scattering", "no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)"]
+
 [[feature]]
 id = "radiation.lbl"
 area = "Radiation"
@@ -3347,7 +3398,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/spray_evaporation.rs::the_dense_duct_closes_its_books", what = "an evaporating duct with both terms: pairs of vapour, momentum and heat zero to the bit, the parcel accounts to 1e-12, the gas mass of every step to 1e-5 with twelve outer iterations" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/spray_evaporation.rs::the_dense_duct_gives_the_same_bits_on_any_number_of_threads", what = "the same spray.csv bitwise on 1 and 4 threads" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/spray_evaporation.rs::both_surface_laws_cool_the_gas_alike", what = "a box where all of the liquid evaporates ends at one gas temperature with the Peng-Robinson surface and with Raoult's law (0.2 K); before #527 the Peng-Robinson one ended 19 K too hot" },
-  { kind = "contract", property = "diagnostics", case = "spray_a_dense", what = "ECN Spray A as a dense spray to 0.1 ms on a 0.5 and a 0.25 mm mesh: the liquid length 5 % and the vapour penetration 4 % apart with the exchange over a sphere of 0.5 mm; in the own cell both runs diverge", doc = "docs/gallery/sprays.md#spray-dense" },
+  { kind = "contract", property = "diagnostics", case = "spray_a_dense", what = "ECN Spray A as a dense spray to 0.1 ms on a 0.5 and a 0.25 mm mesh: the liquid length 6 % and the vapour penetration 9 % apart with the exchange over a sphere of 0.5 mm; in the own cell both runs diverge", doc = "docs/gallery/sprays.md#spray-dense" },
   { kind = "contract", property = "schema", case = "spray_a_dense_injectors", what = "the included injector file of spray_a_dense", doc = "docs/cases/flow.md#lagrangian-sprays" },
   { kind = "reference-data", case = "spray_a", what = "VA.8, VA.9: ECN Spray A (900 K, 22.8 kg/m3, 1.4 ms): liquid length 10.4 mm against 10.0 mm (Mie) and 11.1 mm (projected liquid volume), c_rt fitted to it; vapour penetration 31.8 mm at 0.5 ms and 54.1 mm at 1.4 ms against 33.6/32.3 and 55.1/53.8 mm (two sets of schlieren images); mixture fraction on the axis 0.135 at 20 mm and 0.061 at 40 mm against 0.144 and 0.080 (Rayleigh); liquid length at 700 and 1200 K 19.3 and 5.6 mm against 16.3 and 7.4 mm", doc = "docs/gallery/sprays.md#spray-a-validation" },
   { kind = "contract", property = "schema", case = "spray_a_injectors", what = "the included injector file of spray_a (ECN nozzle 210677, recommended rate of injection)", doc = "docs/cases/flow.md#lagrangian-sprays" },
@@ -6166,4 +6217,3 @@ gaps = [
   "no static friction (a heap has no angle of repose), no heat conduction through contacts, no heat transfer to immersed plates, no cohesion of moist crystals, no rotating drum",
   "a crowded cell passes close packing by some per cent for a few steps (single cells up to 0.78 in a violently bubbling bed); CPU only",
 ]
-
