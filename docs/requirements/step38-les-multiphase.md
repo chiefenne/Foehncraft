@@ -9,8 +9,9 @@ D376, D380 to D383, step 36). Method sources are the cited papers only
 (D201); other codes are not named.
 
 **LM3, LES with VOF, implemented 2026-12-24** on the maintainer's go of the
-same day (#507): see [LM3 as built](#lm3-as-built). LM0, LM1 and LM4 to
-LM7 are open.
+same day (#507): see [LM3 as built](#lm3-as-built). **LM5, comparison of its
+closures in runs, implemented 2026-12-25** (#522): see
+[LM5 as built](#lm5-as-built). LM0, LM1, LM4, LM6 and LM7 are open.
 
 Contents
 
@@ -97,6 +98,25 @@ or FAIL line per step.
   fluids, the α flux with `[energy]` (it would have to carry the enthalpy).
   Without that flux the heat of the two fluids gets the subgrid flux
   ρ c_p ν_sgs/Pr_t of the mixture.
+
+### LM5 as built
+
+- `foehn call post.aposteriori` filters a fine run to the mesh of coarse ones
+  and compares energy, subgrid energy, spectra, interface area, mixed volume,
+  thickness of the layer and drops at every common time.
+- 84 runs: 12 closure variants at mesh ratios 3, 4 and 6, six of them at 2, in
+  Rayleigh–Taylor mixing (fine run 72 × 72 × 144 cells) and in turbulence that
+  decays around two flat interfaces (72³ cells, new case
+  `les_vof_decaying_turbulence.toml`).
+- Results, [gallery 522](../gallery/les.md#les-vof-closures): in the turbulence the k
+  equation keeps the resolved energy 11 to 21 % above the fine run (no model
+  28 to 187 %), and no interface term adds to that. In the mixing a coarse mesh
+  starts late; the flux of the volume fraction wins back a part of the layer,
+  best with twice its constant, and feeds the k equation. The subgrid surface
+  tension, the damping and the upwind cap at the interface do not help.
+- The defaults of `[les.interface]` stay as they are (all off).
+- Open: a subgrid model for the energy that goes into interface below the
+  mesh; the comparison at the density ratio of air and water.
 
 Later, without a size yet: geometric VOF with PLIC and height functions;
 the dual-scale interface; learned subgrid interfacial area (only with
