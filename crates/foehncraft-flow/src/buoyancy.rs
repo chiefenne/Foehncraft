@@ -249,7 +249,7 @@ pub(crate) fn own_law(
     r: &crate::materials::RegionSection,
 ) -> bool {
     r.kind == crate::materials::RegionKind::Fluid
-        && (crate::energy::own_fluid(case, name) || r.temperature.is_some() || r.buoyancy.is_some())
+        && (crate::fluids::a_fluid_of_its_own(case, name) || r.buoyancy.is_some())
 }
 
 /// What the value of a pressure boundary means when gravity is set

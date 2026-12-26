@@ -5,7 +5,8 @@
 //! halved in each of its three reference directions (in a planar mesh, one
 //! cell thick, the direction across the layer stays whole). A cell is
 //! refined where the caller's marking function asks for it, up to
-//! [`RefineOptions::levels`] times; then the tree is balanced, 2:1 across
+//! [`RefineOptions::levels`] times (cells on a wall also along the wall only,
+//! [`refine_keeping_height`]); then the tree is balanced, 2:1 across
 //! faces, edges and corners, so that a face of a cell meets at most four
 //! (planar mesh: two) faces of its neighbour and an edge holds at most one
 //! hanging node. Cells that are not hexahedra are kept as they are.
@@ -259,6 +260,11 @@ struct Tree<'a> {
 }
 
 impl Tree<'_> {
+    /// Hexahedron c is halved in at least one direction.
+    fn splits(&self, c: usize) -> bool {
+        self.split[c].contains(&true)
+    }
+
     /// The name of the point p (units of 1/r) of hexahedron c.
     fn cell_key(&self, c: usize, p: [u32; 3]) -> Key {
         let h = self.hex[c].as_ref().expect("a hexahedron");
@@ -392,6 +398,66 @@ impl Tree<'_> {
     }
 }
 
+/// The direction of hexahedron `h` across one of its faces.
+fn across(h: &[u32; 8], face: &[u32]) -> Option<usize> {
+    let at = |n: u32| h.iter().position(|&x| x == n);
+    let first = at(face[0])?;
+    let mut same = [true; 3];
+    for &n in &face[1..] {
+        let i = at(n)?;
+        for (d, s) in same.iter_mut().enumerate() {
+            *s &= (i ^ first) >> d & 1 == 0;
+        }
+    }
+    same.iter().position(|&s| s)
+}
+
+/// Turns off the halving across the faces of `walls`. Two cells that then
+/// halve the face between them in different directions would need a node
+/// where the lines cross; both keep that face whole instead.
+fn keep_height(mesh: &Mesh, hex: &[Option<[u32; 8]>], walls: &[usize], split: &mut [[bool; 3]]) {
+    for &w in walls {
+        for f in mesh.boundaries[w].range() {
+            let c = mesh.owner[f] as usize;
+            if let Some(d) = hex[c].as_ref().and_then(|h| across(h, mesh.face(f))) {
+                split[c][d] = false;
+            }
+        }
+    }
+    // the direction of a hexahedron along the edge from node a to node b
+    let along = |c: usize, a: u32, b: u32| -> Option<usize> {
+        let h = hex[c].as_ref()?;
+        let at = |n: u32| h.iter().position(|&x| x == n);
+        (0..3).find(|&d| Some(1 << d) == at(a).zip(at(b)).map(|(i, j)| i ^ j))
+    };
+    loop {
+        let mut changed = false;
+        for f in 0..mesh.n_interior_faces() {
+            let face = mesh.face(f);
+            if face.len() != 4 {
+                continue;
+            }
+            let (p, n) = (mesh.owner[f] as usize, mesh.neighbour[f] as usize);
+            // both cells halve the two pairs of edges of the face as u and v
+            let uv = |c: usize| along(c, face[0], face[1]).zip(along(c, face[1], face[2]));
+            let (Some((pu, pv)), Some((nu, nv))) = (uv(p), uv(n)) else {
+                continue;
+            };
+            let (a, b) = ((split[p][pu], split[p][pv]), (split[n][nu], split[n][nv]));
+            if a.0 != a.1 && b.0 != b.1 && a != b {
+                split[p][pu] = false;
+                split[p][pv] = false;
+                split[n][nu] = false;
+                split[n][nv] = false;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
 fn register(maxlev: &mut HashMap<Key, u8>, keys: &[Key], level: u8) {
     for k in keys {
         let e = maxlev.entry(*k).or_insert(level);
@@ -405,6 +471,18 @@ fn register(maxlev: &mut HashMap<Key, u8>, keys: &[Key], level: u8) {
 pub fn refine(
     mesh: &Mesh,
     opt: &RefineOptions,
+    mark: impl Fn(&Candidate) -> bool,
+) -> Result<Refined, String> {
+    refine_keeping_height(mesh, opt, &[], mark)
+}
+
+/// [`refine`], with the height of the cells on the boundaries `walls`
+/// (indices into [`Mesh::boundaries`]) kept: such a cell is halved along the
+/// wall only, so that the distance of its centre from the wall stays.
+pub fn refine_keeping_height(
+    mesh: &Mesh,
+    opt: &RefineOptions,
+    walls: &[usize],
     mark: impl Fn(&Candidate) -> bool,
 ) -> Result<Refined, String> {
     if opt.levels == 0 || opt.levels > MAX_LEVELS {
@@ -450,6 +528,9 @@ pub fn refine(
             }
         }
     }
+    if !walls.is_empty() {
+        keep_height(mesh, &hex, walls, &mut split);
+    }
     let root = Leaf {
         lo: [0; 3],
         n: [r; 3],
@@ -478,7 +559,7 @@ pub fn refine(
             let old = std::mem::take(&mut tree.leaves[c]);
             let mut new = Vec::with_capacity(old.len());
             for l in old {
-                if l.level == level && mark(&tree.candidate(c, &l)) {
+                if l.level == level && tree.splits(c) && mark(&tree.candidate(c, &l)) {
                     for ch in tree.children(c, &l) {
                         let k = tree.corners(c, &ch);
                         register(&mut maxlev, &k, ch.level);
@@ -505,7 +586,7 @@ pub fn refine(
             let mut i = 0;
             while i < tree.leaves[c].len() {
                 let l = tree.leaves[c][i];
-                let needs = (l.level as u32) + 1 < opt.levels && {
+                let needs = (l.level as u32) + 1 < opt.levels && tree.splits(c) && {
                     let mut hit = false;
                     'scan: for mk in 0..3u32 {
                         for mj in 0..3u32 {

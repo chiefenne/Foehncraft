@@ -167,7 +167,13 @@ pub struct HeatStep<T> {
 /// Biot number small).
 #[inline]
 pub fn heat_step<T: Real>(i: &HeatInput<T>) -> HeatStep<T> {
-    let nu = nusselt(i.re, i.pr);
+    heat_step_nu(i, nusselt(i.re, i.pr))
+}
+
+/// As [`heat_step`] with the Nusselt number `nu` (a particle in a bed,
+/// [`crate::dense_bed::gunn`]).
+#[inline]
+pub fn heat_step_nu<T: Real>(i: &HeatInput<T>, nu: T) -> HeatStep<T> {
     let tau = i.rho_p * i.cp_p * i.d * i.d / (T::from_f64(6.0) * nu * i.k_g);
     let decay = (-(i.dt / tau)).exp_of();
     HeatStep {

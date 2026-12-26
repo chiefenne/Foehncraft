@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the whole quick start (docs/quickstart.md) without a window and says
-# for every step whether it worked. About 13 minutes on 4 cores.
+# for every step whether it worked. About 15 minutes on 4 cores.
 # The refined meshes need python3 with numpy, scipy and h5py.
 #
 #   examples/quickstart/check.sh [WORK]
@@ -44,6 +44,11 @@ plan() {
 }
 blocks() { fresh mesh_block && "$KOFL" mesh plan_block/blocks.json mesh_block --confirm && cells mesh_block; }
 refine() { fresh "mesh_$1" && python3 refine.py run_coarse mesh_coarse.json "mesh_$1.json" --by "$2" && mesh "$1"; }
+run_split() {  # the block mesh again, its cells split where run_block asks for it
+  fresh run_hex && "$FOEHN" flow t_junction.toml --set 'mesh.file="mesh_block/foehncraft.vtkhdf"' $coupled --set "$refine_hex" --out run_hex || return 1
+  tail -n 1 run_hex/monitors.csv | awk -F, '{ d = $2 - 306.51; if (d < 0) d = -d
+    printf "%d iterations, outlet %.2f K, pressure drop %.0f Pa\n", $1, $2, $3 - 101325; exit !(d < 0.05) }'
+}
 look() { "$MURMEL" run --script look.json && [ -s temperature.png ] && [ -s streamlines.png ] && echo "temperature.png, streamlines.png"; }
 
 step "name the patches (MurmelCraft)" name.log name_patches
@@ -60,5 +65,7 @@ step "refine by pressure gradient (KoflCraft)" mesh_p.log refine p pressure-grad
 step "its run (Foehncraft)" run_p.log run p $coupled
 step "refine by turbulence intensity (KoflCraft)" mesh_ti.log refine ti turbulence-intensity
 step "its run (Foehncraft)" run_ti.log run ti $coupled
+refine_hex='mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep_height=["walls"], keep={inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}'
+step "split the hexahedra by both, run (Foehncraft)" run_hex.log run_split
 echo "logs and results: $work"
 if [ "$failed" -eq 0 ]; then echo "ALL $steps STEPS PASSED"; else echo "$failed OF $steps STEPS FAILED"; exit 1; fi
