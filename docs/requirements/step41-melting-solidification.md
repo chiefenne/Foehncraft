@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562, D564, D566, D568, D572)
+# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562, D564, D566, D568, D572, D579)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -236,6 +236,17 @@ the user's: the material database has no polymer grades yet.
   the law acts where the phase is. Left for later: diffusion control near
   the glass transition, the specific volume by the degree of cure, the
   cure in the stress march of the structure solver.
+- **D579** The two fluids of a filling keep their heat. The surface moves
+  at the start of a step with the fluxes of the step before; the energy
+  equation takes the same fluxes (`m_moved`) and the heat capacity of the
+  time level n, so that Σ Ċ_f = −Δ(ρc_p) V/Δt in every cell and the step
+  ((ρc_p)ⁿ (Tⁿ⁺¹ − Tⁿ)) V/Δt + Σ Ċ_f (T_f − Tⁿ⁺¹) = … is the conservative
+  one. Every scalar beside the temperature moves the same way. `heat.csv`
+  books the heat that crystals and cure set free (`released`) and the
+  heat of the volume a phase with a `pvt` table gives up or takes in
+  (`volume_heat`). Cases with `[vof.phase_change]` and with ice below a
+  free surface keep the old rows: their front cells are held at the
+  temperature of the change.
 
 ## Limits of C1, C2 and C4
 

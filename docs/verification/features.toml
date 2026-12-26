@@ -1275,7 +1275,7 @@ id = "flow.mould_filling"
 area = "Flow"
 title = "Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)"
 switch = "[[vof.phase]] rheology, [vof.venting]"
-decisions = ["D551"]
+decisions = ["D551", "D579"]
 model = true
 evidence = [
   { kind = "exact", case = "mould_filling_slit", test = "crates/foehncraft-flow/tests/rheology.rs::a_melt_fills_a_slit_at_its_exact_pressure", what = "a power-law melt fills a slit under air: the pressure gradient behind the front against the exact one, -2.9 %, -1.4 % and -0.8 % on 8, 12 and 16 cells across; the front within its cell of the place the mean speed gives; the volume of the melt that of the inflow to 1e-6", doc = "docs/gallery/plastics.md#mould-filling" },
@@ -1286,7 +1286,7 @@ evidence = [
 gaps = [
   "no measured case yet: the published filling experiments found rest on material data of commercial libraries",
   "the stress of a filling has no transposed part (every form tried diverged at the front)",
-  "the heat balance of the report does not close in a filling (about half of the heat flows in the cold slit: the ledger counts storage and inflow with the heat capacity of the gas): the temperatures are not checked against an exact solution",
+  "the temperatures of a filling are not checked against an exact solution, only the books of its heat",
   "the front stays nearly flat across a slit: the angle at which a front meets the wall is not modelled",
   "the mass balance warns because the vented air is not in it",
   "one rank; evaluated on the host in every outer iteration; not run on a GPU yet",
@@ -1304,7 +1304,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::fronts_that_meet_leave_their_angle", what = "weld_angle and air_trap on fill times with a known answer: 120 degrees for two fronts closing at 30 degrees each, 0 degrees and the last cells for fronts that meet head-on, nothing where no melt came" },
   { kind = "consistency", case = "mould_filling_two_gates", what = "two gates fill a closed slit: a weld line one cell wide in the middle, 9 degrees at mid-height and 162 degrees at the walls, the air traps at the walls of that column, the cavity full to ten digits and the melt at rest", doc = "docs/gallery/plastics.md#weld-lines-short-shots" },
   { kind = "consistency", case = "mould_filling_pin", what = "the weld line behind the core pin: 34 degrees behind the pin, past 135 degrees after 4 mm, 171 degrees and more from 7 mm on; nothing below 135 degrees away from that line", doc = "docs/gallery/plastics.md#weld-lines-short-shots" },
-  { kind = "consistency", case = "mould_filling_short_shot", what = "a Cross-WLF melt in a cold slit 1 mm high stops short: 10.5, 18.5 and 29.4 mm of 40 mm at 15, 40 and 80 bar, the fronts creeping by less than 1 % in the last 0.1 s", doc = "docs/gallery/plastics.md#weld-lines-short-shots" },
+  { kind = "consistency", case = "mould_filling_short_shot", what = "a Cross-WLF melt in a cold slit 1 mm high stops short: 10.5, 18.6 and 30.2 mm of 40 mm at 15, 40 and 80 bar, the fronts creeping by less than 1 % in the last 0.1 s", doc = "docs/gallery/plastics.md#weld-lines-short-shots" },
 ]
 gaps = [
   "no measured case: no short-shot or weld-line experiment with free material data found yet",
@@ -1330,7 +1330,7 @@ evidence = [
   { kind = "exact", case = "melt_heated_cavity", what = "the case as it is and with the temperatures swapped: 9.998 bar against beta dT/kappa of the temperature in the middle (3e-4), and a void of 0.0999 % of the volume at the pressure of the air; tools/check/mould_packing.py", doc = "docs/gallery/plastics.md#packing-holding" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/packing.rs::a_holding_pressure_presses_more_melt_into_the_full_cavity", what = "fill, hold and let go (cut short): the cavity full before the hold, 2 to 6 % more weight under 400 bar, the end of the cavity below the gate, melt running back when the gate lets go" },
   { kind = "consistency", case = "mould_packing_slit", what = "the cycle at 200, 400 and 600 bar holding pressure: weight gains of 4.7, 5.8 and 6.7 %, the pressure at the end of the cavity 118, 320 and 532 bar at 3 s, no pressure below the air after the release, voids of 0.2 to 0.4 % at 4 s; the density field against the weight, the shrinkage largest in the hot core", doc = "docs/gallery/plastics.md#packing-holding" },
-  { kind = "consistency", case = "mould_packing_gate", what = "a gate 0.6 mm high cut out of the mesh freezes after 0.7 s: the weight at 4 s 78.74, 80.83 and 80.89 mg for a release at 0.45, 0.9 and 3 s (the last two within 0.2 %), the cavity pressure at 2 s below a quarter of that at 0.5 s under a held gate pressure, no backflow at the release, voids of 1.3 %; tools/check/mould_packing.py", doc = "docs/gallery/plastics.md#packing-holding" },
+  { kind = "consistency", case = "mould_packing_gate", what = "a gate 0.6 mm high cut out of the mesh freezes after 0.7 s: the weight at 4 s 78.72, 80.83 and 80.89 mg for a release at 0.45, 0.9 and 3 s (the last two within 0.2 %), the cavity pressure at 2 s below a quarter of that at 0.5 s under a held gate pressure, no backflow at the release, voids of 1.3 %; tools/check/mould_packing.py", doc = "docs/gallery/plastics.md#packing-holding" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/packing.rs::a_pvt_table_refuses_what_it_does_not_have", what = "PVT001 for a negative compressibility, PVT002 for a table in both phases and for a volume that follows the temperature without [energy]" },
 ]
 gaps = [
@@ -1379,22 +1379,22 @@ id = "flow.mould_cycle"
 area = "Flow"
 title = "Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)"
 switch = "[mould] walls, thickness, layers, conductivity, density, specific_heat, coolant_temperature, coolant_coefficient, initial, start_from, open_time, ejection_temperature, ejection_share"
-decisions = ["D562"]
+decisions = ["D562", "D579"]
 model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/mould.rs::a_steady_wall_stands_at_the_temperature_of_its_resistances", what = "a steady heat flow through 2 mm of melt, 10 mm of steel and the coolant film: the first steel layer against the three resistances in a row to 1e-6 K, the heat flows into the mould and to the coolant to 1e-8" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/mould.rs::a_closed_mould_keeps_the_books_of_its_heat", what = "a closed slab of melt between two mould halves: part + mould heat equal the heat of the start, and mould heat = held + coolant, in every row to 1e-9 of the whole" },
   { kind = "exact", test = "crates/foehncraft-flow/src/mould.rs::a_plate_under_a_steady_flux_ends_on_the_line_of_its_resistances", what = "the plate alone under a given flux: every layer on the exact line to 1e-7 K, and one step keeps the heat (stored change = (in - out) dt)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/mould.rs::a_filling_keeps_the_books_of_its_heat", what = "a slit that fills with melt against a mould: what comes in through the gate goes into the mould or stays in the part (D579), and heat.csv closes in every row" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/mould.rs::the_next_cycle_starts_with_the_mould_of_the_last", what = "a second run starts with the heat the steel held at the end of the first; a pause with the mould open moves heat to the coolant alone; a walls file with another number of layers is refused (MLD003)" },
   { kind = "exact", case = "mould_wall_steady", what = "the first steel layer at 331.979114 K and the heat flow 0.085443 W, both exact; tools/check/mould_cycle.py", doc = "docs/gallery/plastics.md#mould-cycle" },
   { kind = "exact", case = "mould_cooled_box", what = "the books of the heat over 1500 steps to 1e-9 of the 3.6 J; tools/check/mould_cycle.py", doc = "docs/gallery/plastics.md#mould-cycle" },
-  { kind = "consistency", case = "mould_cycle_slit", what = "six chained cycles of the crystallising slit: the steel's books (held before + got - coolant = held) to 1e-9 in every cycle, the cavity side within 3 % (found 1.3 %), the heat the steel holds at the end within 2 % of the cycle before (periodic state), the coolant then takes what the mould gets within 2 %, the wall peak rises from cycle to cycle (51.5 to 58.2 C); tools/check/mould_cycle.py", doc = "docs/gallery/plastics.md#mould-cycle" },
+  { kind = "consistency", case = "mould_cycle_slit", what = "six chained cycles of the crystallising slit: the steel's books (held before + got - coolant = held) to 1e-9 in every cycle, the cavity side within 0.5 % (found 0.11 %), the heat the steel holds at the end within 2 % of the cycle before (periodic state), the coolant then takes what the mould gets within 2 %, the wall peak rises from cycle to cycle (51.6 to 58.3 C); tools/check/mould_cycle.py", doc = "docs/gallery/plastics.md#mould-cycle" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/mould.rs::a_mould_refuses_what_it_cannot_do", what = "MLD001 for a thickness of 0, no layers, a name that is no wall, a name twice, a pause without a run before and a wall with a thermal table of its own; MLD002 with a restart" },
 ]
 gaps = [
   "no measured mould temperature or measured cycle to compare with: the stage is checked against exact conduction and its own heat account only",
-  "the cavity side of the heat account misses 1.3 % of the heat that comes in (1.2 % without the compressible melt): lost while the cavity fills, cause not found; the band of 3 % was set after the first runs",
-  "with a pvt table the energy equation carries heat by volume with the constant density: the heat of the volume the melt gives up (5.6 % of a cycle in the slit) leaves its books, shown as shrinkage_heat; the part cools as if it were lighter by that share",
+  "with a pvt table the energy equation carries heat by volume with the constant density: the heat of the volume the melt gives up (6.2 % of a cycle in the slit) leaves its books, shown as shrinkage_heat; the part cools as if it were lighter by that share",
   "no heat along the steel: one plate per wall face, so no spreading towards cooling channels and no hot corners; no cooling channels as geometry, one coolant temperature and coefficient for all walls",
   "the gate is a boundary at the melt temperature and never cools; the ejection rule leaves it out by a volume share",
   "the ejection is a time: no ejector pins, no ejection force, no stress in the part (stage R2)",
@@ -5278,8 +5278,8 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-structure/tests/growing.rs::a_moulded_block_keeps_the_pressure_it_set_at", what = "a whole case through field files (temperature, absolute pressure, crystallinity): the block is born at the pressure and the temperature of the moment its crystallinity passes the threshold to 1e-9, is free of stress when the mould has let go, and its size follows alpha (T_end - T_s) + (1 - 2 nu) p_s / E to 1e-8" },
   { kind = "exact", test = "crates/foehncraft-structure/tests/growing.rs::a_point_is_born_at_the_pressure_of_the_melt", what = "a melt point has the stress -p; a point that sets within a step starts from the pressure at that share of the step" },
   { kind = "exact", test = "crates/foehncraft-structure/tests/growing.rs::a_held_shear_stress_relaxes_by_its_time", what = "a held shear stress falls by exp(-t/lambda) for any number of steps, and the strain it gave up is kept" },
-  { kind = "consistency", case = "mould_cycle_slit", what = "structure case moulded_strip, the strip of the moulding cycle (mould_cycle_slit with a field file every 0.2 s): compression at the skin (-4.9 MPa), tension in the core (+2.5 MPa), the stress along adds up to nothing over the thickness and nothing acts across (both within 2 % of the largest stress), the change of length (-84.7 um, 0.21 %) within 5 % of the sum of its layers read from the result (found 2 %); with a relaxation time the stress in the held mould falls (27.1 to 18.9 MPa); tools/check/moulding_stress.py", doc = "docs/gallery/plastics.md#moulding-stress" },
-  { kind = "consistency", case = "mould_crystallisation_slit", what = "structure case moulded_strip_warped: the strip moulded with one wall 30 K warmer bows towards the warm side, 161 um over 40 mm: curvature 0.838 1/m against 0.843 1/m of a beam with the layers of the result (band 10 %, found 0.5 %); tools/check/moulding_stress.py", doc = "docs/gallery/plastics.md#moulding-stress" },
+  { kind = "consistency", case = "mould_cycle_slit", what = "structure case moulded_strip, the strip of the moulding cycle (mould_cycle_slit with a field file every 0.2 s): compression at the skin (-4.9 MPa), tension in the core (+2.6 MPa), the stress along adds up to nothing over the thickness and nothing acts across (both within 2 % of the largest stress), the change of length (-85.8 um, 0.21 %) within 5 % of the sum of its layers read from the result (found 2 %); with a relaxation time the stress in the held mould falls (27.1 to 18.9 MPa); tools/check/moulding_stress.py", doc = "docs/gallery/plastics.md#moulding-stress" },
+  { kind = "consistency", case = "mould_crystallisation_slit", what = "structure case moulded_strip_warped: the strip moulded with one wall 30 K warmer bows towards the warm side, 162 um over 40 mm: curvature 0.842 1/m against 0.845 1/m of a beam with the layers of the result (band 10 %, found 0.3 %); tools/check/moulding_stress.py", doc = "docs/gallery/plastics.md#moulding-stress" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-structure/tests/growing.rs::solidification_refuses_what_does_not_fit", what = "STR001 for a release without held surfaces, set_field with initial, a negative cool_time, a relaxation time of zero and a held surface that is not there" },
 ]
 gaps = [
@@ -5841,7 +5841,7 @@ evidence = [
   { kind = "exact", case = "cure_isothermal", what = "1000 rows against the exact logistic curve: off by at most 1e-10 (band 1e-8 set before the run); tools/check/cure.py", doc = "docs/gallery/plastics.md#cure" },
   { kind = "exact", case = "cure_insulated", what = "the temperature of every step against 380 K + 100 K times the cure of the step before: 5e-11 K (band 1e-6 K set before the run); ends at 479.99 K; tools/check/cure.py", doc = "docs/gallery/plastics.md#cure" },
   { kind = "exact", case = "rubber_scorch_isothermal", what = "600 rows against 0 during the induction time and the exponential after it: 2e-12; tools/check/cure.py", doc = "docs/gallery/plastics.md#cure" },
-  { kind = "consistency", case = "mould_filling_cure", what = "a hot slit filled with cool resin: full at 0.47 s, gel point at the wall 9.3 s before the core 12.0 s, core 39 K above the mould at 13.2 s (rule: more than 20 K), no flow in the core after its gel point (below 1e-6 m/s), cure within 0 and 1, mean 0.97 at 30 s; tools/check/cure.py", doc = "docs/gallery/plastics.md#cure" },
+  { kind = "consistency", case = "mould_filling_cure", what = "a hot slit filled with cool resin: full at 0.50 s, gel point at the wall 9.3 s before the core 12.0 s, core 39 K above the mould at 13.3 s (rule: more than 20 K), no flow in the core after its gel point (below 1e-6 m/s), cure within 0 and 1, mean 0.97 at 30 s; tools/check/cure.py", doc = "docs/gallery/plastics.md#cure" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/cure.rs::a_cure_table_refuses_what_it_does_not_have", what = "CUR001 for a negative rate and a gel point without viscosity_c1; CUR002 for a case without [energy] and for a cure table in both phases" },
 ]
 gaps = [
@@ -5849,6 +5849,5 @@ gaps = [
   "the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference",
   "the heat of a step enters the next step: first order in time, the sum exact",
   "no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver",
-  "heat.csv does not book the heat of the cure",
   "the step that cures the cells runs on the host: no GPU kernel, one rank",
 ]

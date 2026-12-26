@@ -491,6 +491,18 @@ const HEAT: &[Rule] = &[
     ),
     ("source", "W", "Heat sources", "heat"),
     (
+        "released",
+        "W",
+        "Heat set free by crystals and curing",
+        "heat",
+    ),
+    (
+        "volume_heat",
+        "W",
+        "Heat of the volume that vents or shrinks away (negative)",
+        "heat",
+    ),
+    (
         "storage",
         "W",
         "Heat stored in the step, all regions",

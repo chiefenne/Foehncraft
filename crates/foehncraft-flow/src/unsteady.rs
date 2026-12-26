@@ -2392,8 +2392,18 @@ fn run_one<F: FnMut(&str)>(
     } else {
         None
     };
+    // two fluids: what crystals and curing set free, and what leaves with
+    // the volume that a phase gives up
+    let heat_released = fl.crystallisation.is_some() || fl.cure.is_some();
+    let heat_volume = fl.vof.as_deref().is_some_and(|v| v.keeps_heat());
     let mut heat_csv = if last && !heat_regions.is_empty() {
         let mut head = String::from("step,time,conduction,convection,source,storage");
+        if heat_released {
+            head.push_str(",released");
+        }
+        if heat_volume {
+            head.push_str(",volume_heat");
+        }
         for r in &heat_regions {
             let _ = write!(head, ",{r}_storage");
         }
@@ -3549,6 +3559,11 @@ fn run_one<F: FnMut(&str)>(
                     e.source,
                     e.storage.unwrap_or(0.0)
                 );
+                for (on, x) in [(heat_released, e.released), (heat_volume, e.volume_heat)] {
+                    if on {
+                        let _ = write!(row, ",{:e}", x.unwrap_or(0.0));
+                    }
+                }
                 for r in &heat_regions {
                     let v = e
                         .storage_regions

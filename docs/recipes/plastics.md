@@ -221,9 +221,8 @@ fronts are those of a deep channel, round and far ahead in the middle.
 
 **Not yet.** The transposed part of the stress in a filling, a melt that
 can be compressed (packing, the next stage), several ranks. Weld lines,
-trapped air and short shots: [recipe 547](#weld-lines-short-shots). The
-heat balance of the report does not close in a filling yet; the mass
-balance warns (`BAL001`, `BAL002`) because the air that the vents take is
+trapped air and short shots: [recipe 547](#weld-lines-short-shots). The mass
+balance of the report warns (`BAL001`, `BAL002`) because the air that the vents take is
 not in it.
 
 Cases: `mould_filling_slit.toml`, `mould_filling_cold_slit.toml`,
@@ -297,9 +296,9 @@ its angle is that of the fill times of the neighbours.
 the pressure of the machine, for longer than the filling should take.
 `vof.csv` has the volume of the melt per step: if it stops rising before
 it reaches the volume of the cavity, the part is short; `fill_time` is −1
-in what stays empty. `mould_filling_short_shot.toml` stops at 18.5 mm of
+in what stays empty. `mould_filling_short_shot.toml` stops at 18.6 mm of
 40; `--set 'boundary.xmin.pressure="101325 + 8.0e6*min(t/0.02, 1)"'`
-carries it to 29.4 mm. The volume account of the run counts the gas that
+carries it to 30.2 mm. The volume account of the run counts the gas that
 the open vents take; the mass balance of `[balance]` does not and warns
 (`BAL001`, `BAL002`), as in 544.
 
@@ -605,7 +604,7 @@ coolant against the exact wall temperature) and `mould_cooled_box.toml`
 
 **Limits.** See [gallery 562](../gallery/plastics.md#mould-cycle): no
 heat along the steel, one coolant for all walls, no channels as geometry;
-the cavity side of the account misses about 1 % from the filling; with a
+the cavity side of the account misses about 0.1 %; with a
 `pvt` table the heat of the make-up melt leaves the books
 (`shrinkage_heat`); host terms (no GPU run yet), one rank. Refused
 (MLD002): no `[energy]`, `[time]` or `[vof]`, `[run] restart`,
@@ -877,8 +876,7 @@ initial = 0.0                  # the cure at the start and at the inlets
    the case).
 
 **Limits.** See [gallery 572](../gallery/plastics.md#cure): no early
-stop at the glass transition, no cure shrinkage, `heat.csv` without the
-heat of the cure, host step (no GPU kernel), one rank. Refused: a case
+stop at the glass transition, no cure shrinkage, host step (no GPU kernel), one rank. Refused: a case
 without `[energy]` or `[time]`, a `gel` point without `rheology`, both
 phases with a `cure` table, a `crystallisation` table of the same phase,
 `[vof.phase_change]` (CUR002); a table with a mistake (CUR001).

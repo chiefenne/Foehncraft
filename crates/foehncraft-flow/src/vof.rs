@@ -2044,6 +2044,27 @@ impl Vof {
         ))
     }
 
+    /// True where the energy equation moves with the fluxes that moved α and
+    /// stores the ρ c_p of level n, so that a step keeps the heat of the two
+    /// fluids: every case without a phase that boils or freezes below a free
+    /// surface (the rows of those hold the cells of the surface at the
+    /// temperature of the change).
+    pub fn keeps_heat(&self) -> bool {
+        self.thermal.is_some() && self.pc.is_none() && self.melt.is_none()
+    }
+
+    /// ρ c_p per own cell at level n, before the present step moved α.
+    pub(crate) fn capacity_before(&self) -> Option<Vec<f64>> {
+        let (cp, _) = self.thermal?;
+        let [r1, r2] = self.rho;
+        let a = &self.saved.as_ref()?.alpha;
+        Some(
+            (a.iter().take(self.volume.len()))
+                .map(|&a| a * r1 * cp[0] + (1.0 - a) * r2 * cp[1])
+                .collect(),
+        )
+    }
+
     /// ρ c_p per cell of the last mix (MP2).
     fn capacity(&self) -> Option<Vec<f64>> {
         let (cp, _) = self.thermal?;

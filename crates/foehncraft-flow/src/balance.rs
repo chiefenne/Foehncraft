@@ -1355,6 +1355,16 @@ pub fn thermal_account(
         a.terms
             .push(Term::volume("outside heat", TermKind::Source, r));
     }
+    // two fluids: what crystals and curing set free, and the heat of the
+    // volume that a phase gave up inside the cells (venting, shrinkage)
+    if let Some(x) = e.released {
+        a.terms
+            .push(Term::volume("crystals and curing", TermKind::Source, x));
+    }
+    if let Some(x) = e.volume_heat {
+        a.terms
+            .push(Term::volume("volume given up", TermKind::Source, x));
+    }
     if let Some(r) = e.radiation {
         // what leaves by boundary as boundary rows (RA1), the rest (the
         // statistics of the running mean and the linearised change of the

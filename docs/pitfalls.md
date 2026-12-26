@@ -2826,15 +2826,29 @@ itself, so it is no source that is a function of the temperature alone,
 as the Nakamura integral of P4 is. (2) The heat of a step enters the
 energy equation of the next step. The sum is exact (an insulated resin
 ends ΔH/c_p warmer), but the temperature lags the cure by one step: keep
-the step well below the time of the fastest cure. (3) `heat.csv` does
-not book this heat (nor the heat of crystallisation of P4): its
-imbalance column carries it. (4) A power-law resin of 200 Pa sⁿ with
+the step well below the time of the fastest cure. (3) `heat.csv` books
+this heat, and that of the crystals of P4, in its column `released`, as
+the solve of the step took it. (4) A power-law resin of 200 Pa sⁿ with
 n = 0.6 filled the 40 mm slit in 20 ms at 20 bar; shear thinning makes
 the fill time go with the pressure to the power −1/n. 1 bar gives the
-0.47 s of the case. (5) The probe at the wall sits in hot air until the
+0.50 s of the case. (5) The probe at the wall sits in hot air until the
 resin arrives: its first rows show the wall temperature, not the resin.
 (6) After a restart the viscosity factor of the cure is 1 for the first
 step (it is renewed when the cells cure at the end of a step).
+
+**The heat of two fluids (#579).** The surface and the temperature must
+move with the same flux. α moves at the start of a step with the fluxes
+of the step before; until #579 the energy equation took the fluxes after
+the pressure solve, and it stored the ρ c_p of the new α. A front cell
+that goes from air (ρ c_p = 1.2 kJ/(m³ K)) to melt (2 MJ/(m³ K)) then
+gets melt that is too cold: a filling lost 1.3 % of its heat, 6 % in its
+first milliseconds. The rows now take the fluxes that moved α (`m_moved`)
+and the ρ c_p of level n, ((ρc_p)ⁿ(Tⁿ⁺¹ − Tⁿ))V/Δt + Σ Ċ_f (T_f − Tⁿ⁺¹):
+with Σ Ċ_f = −Δ(ρc_p)V/Δt this is the conservative step, as the passive
+scalars had it before. A scalar that runs beside the temperature (cure,
+crystals, fibres) moves the same way now. Cases with `[vof.phase_change]`
+or with ice below a free surface keep the old rows: their front cells are
+held at the temperature of the change.
 
 ## Cavitation runs: the sheet onset and the cavity pressure
 
