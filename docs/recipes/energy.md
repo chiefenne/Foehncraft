@@ -3188,6 +3188,8 @@ max_iterations = 1000
   (`[initial] pressure = "if(x < 0.0, 303975.0, 101325.0)"`).
 - Without a turbulence model the edge of the jet flaps and a steady run
   does not settle.
+- TURB002 (k at its floor) is expected here: with this production the core
+  of the jet and the gas ahead of the hole stay free of turbulence.
 
 **Check it.** `python3 -m tools.plot.orifice --numbers RUN` prints the
 flow coefficient of a run beside its reference, `--exact 1.5` the exact

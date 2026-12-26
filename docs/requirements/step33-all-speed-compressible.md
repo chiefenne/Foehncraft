@@ -2899,6 +2899,11 @@ seat at an edge, and nothing had tested that by itself.
   +1.1 % on N = 24. Kato & Launder's ν_t S Ω removes it. Without a
   model the jet's edge does not settle. The round hole hardly
   notices the choice (0.689 and 0.690 at the ratio 1.5, N = 48).
+- **Two warnings stay.** TURB002: k sits at its floor in the core of the jet and
+  ahead of the hole, where nothing makes it. BAL004: the first law of the
+  end state is open by 14 % (slot) and 6 % (hole) of its largest term, on
+  every mesh, as in the other jets into still air of this step; the cause was not
+  looked for. The gas ahead of the hole keeps its total enthalpy.
 - **For the valve.** At an edge the solver gives a jet 0 to 3 % too
   wide on meshes like that of the valve. Of its +3 to +7 % at lifts of 2 to 6 mm a part can
   be ours; +29 % at 1 mm and +29 to +43 % of the opening valve cannot.
