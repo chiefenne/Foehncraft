@@ -40,6 +40,31 @@ equation stores ρ(h_s(T) + L f).
 | I1 | ice in pipes, tanks and heat stores | implemented |
 | R1 | residual stress, first laws | implemented |
 
+## Stages of the metals
+
+Maintainer go of 2026-12-26. Casting first, then melt pools, then continuous
+casting; porosity, segregation, hot-tear risk, mean grain size and dendrite
+spacing, no resolved grains.
+
+| Stage | Content | State |
+|---|---|---|
+| M1 | freezing paths of alloys, the gap to the mould, solidification times, feeding | implemented (#NNN, [gallery NNN](../gallery/melting.md#casting)) |
+| M2 | the solute: segregation | go given |
+| M3 | grain size, dendrite spacing, hot-tear risk | go given |
+| R3 | creep and hardening by temperature | go given |
+| M4 | melt pools of welding and additive manufacturing | go given |
+| M5 | continuous casting | go given |
+
+What M1 does:
+
+| Part | Choice |
+|---|---|
+| Freezing path | f(T) between liquidus and solidus: linear, lever rule 1 − (T_l − T)/((1 − k)(T_m − T)), Scheil ((T_m − T)/(T_m − T_l))^(−1/(1 − k)), or points. The solve uses the inverse T(f) and the true slope ∂f/∂T; what is left at the solidus changes there as a pure substance does. A step of the solve ends at the corner of the path, for steps across it went to and fro |
+| Specific heat in the mush | between that of solid and liquid linearly in T, not in f; the stored heat is a function of T alone and closes |
+| Gap | resistance 1/h between h of the liquid and of the solid by the fraction of the metal cell, plus β L (T_s − T)/k_gas below the solidus |
+| Criterion of Niyama | G/√(−∂T/∂t) when a cell passes T_s + 0.1 (T_l − T_s), G by least squares over the neighbours of the same metal; the rate is the mean between 1.5 and 0.5 of that height above the solidus, for the rate of one step gets worse on finer meshes (the temperature of a cell falls in stairs as its neighbours freeze) |
+| Feeding | pools of cells with f above 0.3 that hang together; hot spots are cells (or groups) that froze after all their neighbours |
+
 ## Decisions
 
 - **D540** Enthalpy method on the fixed mesh as the base for all media, and
@@ -67,6 +92,11 @@ equation stores ρ(h_s(T) + L f).
 - **D548** Water near 4 °C by its density curve in the body force only
   (`[buoyancy] expansion = "curve"`): the flow keeps one density in every
   other term, as in the Boussinesq model with one coefficient.
+- **DNNN** Porosity by where it is to be expected, not by a pore: the
+  criterion of Niyama and the pools of melt that no feeder reaches. The
+  growth of pores with the pressure of the melt in the mush is left out: a
+  form of it is under patent, and it needs gas contents that a user seldom
+  has.
 - **D549** The residual stress is computed after the flow, on the mesh of the
   structure: a march through the field files of the run. A point carries no
   stress above the solidus and starts with its shape of the moment it falls

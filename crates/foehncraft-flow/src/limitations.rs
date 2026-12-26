@@ -334,7 +334,7 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
     if case
         .interfaces
         .values()
-        .any(|i| i.contact_resistance.is_some() || i.thin_wall.is_some())
+        .any(|i| i.contact_resistance.is_some() || i.thin_wall.is_some() || i.casting_gap.is_some())
     {
         f.push("cht.contact-thin-wall");
     }

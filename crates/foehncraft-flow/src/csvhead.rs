@@ -566,6 +566,23 @@ const MOISTURE: &[Rule] = &[
     ),
 ];
 
+const CASTING: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "*_pools",
+        "",
+        "Pools of melt in {} that do not touch (liquid fraction above feeding_limit)",
+        "casting",
+    ),
+    (
+        "*_largest_pool",
+        "m³",
+        "Melt in the largest pool of {}",
+        "casting",
+    ),
+];
+
 const MELTING: &[Rule] = &[
     INDEX_STEP,
     TIME,
@@ -1803,6 +1820,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "forces" => vec![FORCES],
         "heat" => vec![HEAT],
         "moisture" => vec![MOISTURE],
+        "casting" => vec![CASTING],
         "melting" => vec![MELTING],
         "spray" => vec![SPRAY],
         "spray-histogram" => vec![SPRAY_HISTOGRAM],

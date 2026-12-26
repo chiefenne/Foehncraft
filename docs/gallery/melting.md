@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 512 | [A sharp front inside the cell, against the enthalpy method](#melting-sharp-front) | C4 | `[energy.melting] front = "sharp"` |
 | 514 | [Ice that needs more room than its water](#melting-surface) | C3 | `[[vof.phase]] melting`, `solid.density` |
 | 516 | [Ice in a store, in a pipe and on a cold wall beside warm water](#ice-water) | I1 | `[buoyancy] expansion = "curve"` |
+| NNN | [Which part of a casting does the feeder reach?](#casting) | M1 | `path`, `casting_gap`, `[energy.melting.casting]`, `casting.csv` |
 
 ---
 
@@ -341,3 +342,67 @@ C=examples/cases/flow; F="target/release/foehn flow"
 for c in ice_store ice_front_convection freezing_pipe; do $F $C/$c.toml --out output/$c; done
 python3 -m tools.plot.ice_water docs/figures/gallery output/ice_store output/ice_front_convection output/freezing_pipe
 ```
+
+---
+
+<a id="casting"></a>
+## NNN. Which part of a casting does the feeder reach?
+
+<img src="../figures/gallery/casting_boss.png" alt="A plane section through an aluminium casting in a steel mould: a feeder on the left, open at the top, a plate at the bottom, a boss on the right; the left column with a plate of 10 mm, the right with one of 34 mm. Above the temperature after 20 s: the thin plate is already dark orange between two bright yellow ends, the thick one is as bright as they are. In the middle the time at which the metal froze: the thin plate is blue, about 20 s, the boss behind it green, 50 s in its middle and less at its rim; with the thick plate the colours run from green at the far end of the boss over orange to dark red beside the feeder, which is still freezing after 120 s. Below left the pools of melt over time: two between 9 and 33 s with the thin plate, always one with the thick plate. Below right the criterion of Niyama for the thin plate: dark in the middle of the plate and in the middle of the boss, bright beside the feeder" width="800" height="747">
+
+**A boss that its feeder cannot reach.** Metal shrinks as it freezes, and
+a feeder has to make up for it with melt. `casting_boss_mould.toml` is a
+plane section through a casting of aluminium with 4.5 % copper in a steel
+mould: a heavy boss hangs on its feeder by a plate of 10 mm. The plate
+freezes first. From 9 s to 33 s there are two pools of melt that do not touch
+(`casting.csv`), and the log names the middle of the boss as a hot spot, a
+place that froze later than all around it, after 50 s: pores are to be
+expected there. With a plate of 34 mm the melt stays one pool, the metal
+freezes from the far end of the boss towards the feeder, and there is no hot
+spot. A plate of 24 mm is not enough: the boss is cut off for 8 s.
+
+Each run takes about 20 s.
+
+**What is new.**
+
+| Part | Choice |
+|---|---|
+| Freezing path | how much is liquid at which temperature: `path = "lever"` (the lever rule), `"scheil"` (no diffusion in the solid; Gulliver 1913, Scheil 1942) or the points of a `"table"`. What is left at the solidus freezes there, as the eutectic: 9 % here |
+| Gap to the mould | `[interfaces.<name>] casting_gap`: a coefficient while the metal at the wall is liquid, one for its first skin, and the gas in the gap β L (T_s − T) that opens as the casting shrinks away |
+| Records | the time at which each cell froze, how long it took, its cooling rate, and the criterion of Niyama et al. (1982), the temperature gradient over the root of the cooling rate near the end of freezing: where it is low, melt does not get through the mush |
+
+<img src="../figures/gallery/casting_front.png" alt="Left the temperature over the distance from a cold wall after 10 s: the cells lie on the exact curve, with a kink at the eutectic front at 17 mm and a weak one at the liquidus at 33 mm. Right the liquid fraction of aluminium with 4.5 % copper over the temperature: the straight line of the linear path, the lever rule that reaches zero at 848 K, and the curve of Scheil, which keeps 9 % of melt down to the eutectic temperature" width="800" height="274">
+
+**An exact solution.** `casting_eutectic_front.toml`: melt at 973 K beside
+a wall that goes to 600 K. Two fronts leave it, that of the first crystals
+and that of the eutectic, where the last tenth of the melt freezes at once
+(Tien & Geiger, J. Heat Transfer 89 (1967) 230). After 10 s they are at
+32.7 and 17.1 mm; the L2 error of the temperature is 0.115, 0.054, 0.037, 0.034 and
+0.011 K on 100, 200, 400, 800 and 1600 cells. The time that a place takes to
+freeze and the number of Niyama also have closed forms there, and the run
+meets them between 5 and 15 mm within 1.3 and 4.0 % on 1600 cells. On 400
+cells the time is off by 6 % and the criterion by 8 %: near the wall its
+temperature lies less than a cell from the front.
+Further tests: one cell that loses heat at a constant rate follows the lever
+rule, Scheil's curve and a table to 10⁻⁴ K, and a block that shrinks away
+from its mould cools as the closed formula says.
+
+**What it does not do.** The metal is at rest: the filling of the mould and
+the melt that the feeder gives are not computed, only where it could get to.
+The pore itself, its size and the gas in it are not modelled; the critical
+value of the criterion of Niyama belongs to the alloy and comes from
+measurements. The gap opens by one length per interface, without the stress
+of the casting. The solute stays where it is (segregation is stage M2). Not
+below a free surface, one rank, not run on a GPU. No measured casting yet.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/casting_boss_mould.toml --out output/boss
+$F/casting_boss_mould.toml --out output/boss_thick \
+    --set 'regions.mould.zones=["bottom", "left", "over_plate", "over_boss", "right"]'
+$F/casting_eutectic_front.toml --out output/front
+python3 -m tools.plot.casting docs/figures/gallery output/boss output/boss_thick output/front
+```
+
+One command checks all of it: `python3 tools/check/casting.py`.

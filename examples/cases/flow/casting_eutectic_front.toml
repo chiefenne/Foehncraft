@@ -1,0 +1,102 @@
+# An alloy that freezes from a cold wall, with an exact solution: melting and
+# solidification stage M1 (step 41).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/casting_eutectic_front.toml
+#
+# Melt at rest at 973.15 K fills x > 0; at t = 0 the wall x = 0 goes to 600 K.
+# Two fronts leave the wall: at the liquidus (919 K) the first crystals form,
+# and at the eutectic temperature (821.4 K) the last tenth of the melt freezes
+# at once. Between them the liquid fraction is linear in the temperature
+# (`path = "table"` with two points), so that the mush is a substance with a
+# larger heat capacity, c + L (1 - f_e)/(T_l - T_e), and the problem has a
+# similarity solution (Tien & Geiger, J. Heat Transfer 89 (1967) 230): the
+# fronts at 2 a √t and 2 b √t, an erf profile in each of the three zones, and
+# a and b the roots of the two balances
+#
+#   k T_s' - k T_m' = ρ L f_e a/√t  at the eutectic,  T_m' = T_l'  at the liquidus.
+#
+# After 10 s the eutectic front is at 17.079 mm, the liquidus at 32.695 mm.
+# The local solidification time at the place x is (x/2)² (1/a² - 1/b²), and
+# the number of Niyama G/√(-∂T/∂t) is the same everywhere but for the start:
+# x falls out of T_m'/√(x T_m'/(2 t)) = √(2 T_m' t/x).
+#
+# The mesh sweep: --set 'mesh.generate.cells=[800, 1, 1]' --set time.time_step=0.0125
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.2, 0.001, 0.001]
+cells = [400, 1, 1]
+
+[fluid]
+material = "alloy"
+
+[materials.alloy]
+kind = "liquid"
+description = "an aluminium alloy with rounded constants, one set for solid and melt"
+density = 2550.0
+viscosity = 1.3e-3
+specific_heat = 1050.0
+conductivity = 150.0
+[materials.alloy.melting]
+solidus = 821.4
+liquidus = 919.0
+path = "table"
+table = [[821.4, 0.1], [919.0, 1.0]]
+latent_heat = 3.9e5
+
+[constants]
+Tw = 600.0                           # the wall (K)
+Te = 821.4                           # the eutectic
+Tl = 919.0                           # the liquidus
+T0 = 973.15                          # the melt at t = 0
+as = "150.0 / (2550.0 * 1050.0)"     # diffusivity of solid and melt (m²/s)
+am = "150.0 / (2550.0 * (1050.0 + 3.9e5 * 0.9 / (919.0 - 821.4)))"  # of the mush
+a = 0.0027004177607970192            # the roots (m/√s)
+b = 0.0051695904935145
+
+[energy]
+initial = "T0"
+exact = "if(x < 2 * a * sqrt(t), Tw + (Te - Tw) * erf(x / (2 * sqrt(as * t))) / erf(a / sqrt(as)), if(x < 2 * b * sqrt(t), Te + (Tl - Te) * (erf(x / (2 * sqrt(am * t))) - erf(a / sqrt(am))) / (erf(b / sqrt(am)) - erf(a / sqrt(am))), T0 - (T0 - Tl) * (1 - erf(x / (2 * sqrt(as * t)))) / (1 - erf(b / sqrt(as)))))"
+
+[energy.melting.casting]
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = "Tw"
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.025
+end_time = 10.0
+
+[solver.energy]
+tolerance = 1e-12
+max_iter = 300
+
+[verification]
+scalar_max_error = 0.5               # L2 error of the temperature (K)
+
+[output]
+wall_csv = false
+lines = [
+  { name = "profile", from = [0.00025, 0.0005, 0.0005], to = [0.09975, 0.0005, 0.0005], points = 200 },
+]

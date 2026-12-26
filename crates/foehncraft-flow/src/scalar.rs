@@ -3490,6 +3490,49 @@ impl Scalars {
         Some(e.mat_cell.iter().map(from).collect())
     }
 
+    /// The end of a time step for `[energy.melting.casting]` (stage M1).
+    pub(crate) fn casting_step(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        time: f64,
+        dt: f64,
+    ) -> Result<()> {
+        for f in &mut self.fields {
+            let (phi, old) = (f.phi, f.old);
+            let Some(e) = f.energy.as_deref_mut() else {
+                continue;
+            };
+            let Some(ml) = e.melt.as_deref_mut().filter(|m| m.casting.is_some()) else {
+                continue;
+            };
+            let Some((o1, _, _)) = old else { continue };
+            let (t, told) = (dev.download(phi)?, dev.download(o1)?);
+            let (mats, cell) = (&e.mats, &e.mat_cell);
+            ml.casting_step([&t, &told], (time, dt), &|c| {
+                mats[cell[c] as usize].melting.as_ref()
+            });
+        }
+        Ok(())
+    }
+
+    /// The pools of melt per region of [`Self::melting_report`], and the hot
+    /// spots so far; `None` without `[energy.melting.casting]`.
+    pub(crate) fn casting_report(
+        &self,
+    ) -> Option<(Vec<crate::casting::Pools>, Vec<crate::casting::HotSpot>)> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        let ml = e.melt.as_deref()?;
+        let k = ml.casting.as_deref()?;
+        let n = e.regions.len();
+        let pools = k.pools(&ml.f, &ml.cells, &|c| e.mat_cell[c] as usize, n);
+        let mut has = vec![false; n];
+        for &c in &ml.cells {
+            has[e.mat_cell[c as usize] as usize] = true;
+        }
+        let pools = pools.into_iter().zip(has).filter(|x| x.1).map(|x| x.0);
+        Some((pools.collect(), k.hot_spots(&ml.cells)))
+    }
+
     /// The solid and the liquid of every region that melts (step 41).
     pub(crate) fn melting_report(&self) -> Vec<crate::melting::RegionMelt> {
         let Some(e) = self.fields.iter().find_map(|f| f.energy.as_deref()) else {
@@ -3534,6 +3577,18 @@ impl Scalars {
                 psi: None,
                 wall: None,
             });
+            // what [energy.melting.casting] keeps (stage M1)
+            if let Some(k) = ml.casting.as_deref() {
+                out.extend(crate::casting::FIELDS.iter().enumerate().map(|(i, name)| {
+                    ScalarState {
+                        name: name.to_string(),
+                        phi: k.field(i),
+                        old: Some(k.way(i)),
+                        psi: None,
+                        wall: None,
+                    }
+                }));
+            }
         }
         // the matrix temperature of the porous regions (D271): its rows on
         // the energy cells, the gas temperature elsewhere
@@ -3660,6 +3715,14 @@ impl Scalars {
             match states.iter().find(|s| s.name == crate::melting::FIELD) {
                 Some(s) => ml.load(&s.phi, s.old.as_deref()),
                 None => missing.push(crate::melting::FIELD.to_string()),
+            }
+            if let Some(k) = ml.casting.as_deref_mut() {
+                for (i, name) in crate::casting::FIELDS.iter().enumerate() {
+                    match states.iter().find(|s| s.name == *name) {
+                        Some(s) => k.load(i, &s.phi, s.old.as_deref().unwrap_or(&s.phi)),
+                        None => missing.push(name.to_string()),
+                    }
+                }
             }
         }
         if let Some(pm) = self.porous_matrix_mut() {
@@ -6766,6 +6829,15 @@ impl Scalars {
             if melt.wants_front() {
                 melt.set_front(crate::melting_front::Geometry::new(disc, &mat_cell));
             }
+            melt.casting = sec
+                .melting
+                .as_ref()
+                .and_then(|s| s.casting.clone())
+                .map(|s| {
+                    let geo = crate::melting_front::Geometry::new(disc, &mat_cell);
+                    let centre = (0..nc).map(|c| disc.cell_centroid.get(c)).collect();
+                    Box::new(crate::casting::Casting::new(s, geo, centre))
+                });
             Box::new(melt)
         });
         let su = if source.is_some()
@@ -7569,7 +7641,15 @@ fn refresh_energy(
                     kn = mean_k(n, ti) * xn;
                 }
             }
-            let rc = spec.map_or(0.0, |i| cd.specs[i].at(tt(mo, 0.5 * (tv[o] + tv[n]))));
+            let rc = spec.map_or(0.0, |i| {
+                let metal = |c: usize, m: &crate::energy::Material| {
+                    let x = m.melting.as_ref()?;
+                    let f = e.melt.as_deref().map_or(1.0, |ml| ml.f[c]);
+                    Some([f, tv[c], x.solidus])
+                };
+                let of = metal(o, mo).or_else(|| metal(n, mn));
+                cd.specs[i].at(tt(mo, 0.5 * (tv[o] + tv[n])), of)
+            });
             let (mut r_p, mut r_n) = ((1.0 - w) * dn / kp, w * dn / kn);
             // (a thin wall between two fluids has one on each side)
             for i in e.iface.as_ref().map_or([u32::MAX; 2], |(_, slot)| slot[f]) {
