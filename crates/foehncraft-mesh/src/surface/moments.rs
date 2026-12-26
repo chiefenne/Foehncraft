@@ -49,7 +49,7 @@
 use super::Surface;
 use crate::Mesh;
 use crate::geometry::{Geometry, add, cell_apex, cross, dot, node_average, norm, scale, sub};
-use foehncraft_core::predicates::orient3d;
+use mesh_query::predicates::orient3d;
 use rayon::prelude::*;
 
 /// A piece of the surface inside one cell.
@@ -360,7 +360,7 @@ impl Surface {
 /// triangles that share an edge lying in a mesh face then give that face
 /// one segment, not two.
 fn straddles(t: &[[f64; 3]; 3], f: &[[f64; 3]; 3]) -> bool {
-    use foehncraft_core::predicates::orient2d;
+    use mesh_query::predicates::orient2d;
     let yz = |p: [f64; 3]| [p[1], p[2]];
     let zx = |p: [f64; 3]| [p[2], p[0]];
     let xy = |p: [f64; 3]| [p[0], p[1]];

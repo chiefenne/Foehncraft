@@ -1141,6 +1141,12 @@ Found with the circuits behind the walls (SF7c, #356):
   gives a condition (older cases list conditions for them, and BC002 then
   refused the missing boundary).
 
+- **A closed surface with a positive volume can still be wrong.** A cavity
+  wound like the outside only makes the enclosed volume larger, and every
+  edge has its two triangles in opposite directions. Its winding number is 2,
+  so inside ≥ ½ takes it as solid. Judge every closed piece for itself: how
+  many others hold it (#589).
+
 <a id="refine"></a>
 ## Near-body refinement
 

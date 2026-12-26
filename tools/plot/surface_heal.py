@@ -29,7 +29,8 @@ def main(before, after, png):
     for row, (run, when) in enumerate(((before, "as given"), (after, "after mesh.heal"))):
         d = np.loadtxt(os.path.join(run, "slice.csv"), delimiter=",", skiprows=1)
         tr = np.loadtxt(os.path.join(run, "trace.csv"), delimiter=",", skiprows=1)
-        n = json.load(open(os.path.join(run, "summary.json")))["triangles"]
+        with open(os.path.join(run, "summary.json")) as summary:
+            n = json.load(summary)["triangles"]
         xs, zs = np.unique(d[:, 0]), np.unique(d[:, 1])
         shape = (len(zs), len(xs))
         w, phi = d[:, 2].reshape(shape), d[:, 4].reshape(shape)

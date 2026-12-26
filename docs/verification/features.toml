@@ -4210,6 +4210,28 @@ gaps = [
 ]
 
 [[feature]]
+id = "immersed.surface-check"
+area = "Immersed bodies"
+title = "Broken STL surfaces: check, geometry queries and repair (L13 stage 0)"
+switch = "tools mesh.surface, mesh.heal"
+decisions = ["D93", "D225", "D589"]
+model = false
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/predicates.rs::orient3d_random_and_nearly_coplanar", what = "the orientation signs against 128-bit integers on random and nearly coplanar points" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/surface.rs::fast_winding_numbers_match_the_exact_sum", what = "the fast winding number within 0.005 of the exact sum at 2000 points, 1 inside and 0 outside a torus" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/surface.rs::signed_distance_converges_to_the_sphere", what = "the signed distance of icospheres converges to the sphere at second order and equals the brute-force closest point" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/surface.rs::degenerate_contacts_are_exact", what = "touching triangles decided exactly: a corner on a face or 1e-300 above it, an edge through an edge, folds, coplanar overlap" },
+  { kind = "consistency", test = "crates/foehncraft-mesh/tests/surface.rs::narrow_band_and_threads", what = "the band and the number of threads change no bit of the distance" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/heal.rs::a_cavity_wound_like_the_outside_is_found_and_turned", what = "a cavity wound like the outside has winding number 2 and counts as solid; the check names it and the repair makes it a cavity" },
+  { kind = "consistency", test = "crates/foehncraft-mesh/tests/heal.rs::the_shared_test_set_is_found_and_mended", what = "ten made-up broken files, those of KoflCraft and MurmelCraft: the IMM codes, the shared list, and a clean solid after the default repairs, judged on the written file", doc = "docs/gallery/immersed.md#surface-heal" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/heal.rs::a_repair_keeps_the_solids_of_the_file", what = "every triangle stays in its solid, a hole closed flat becomes a solid of its own" },
+]
+gaps = [
+  "`mesh.heal` reads STL only; a repair is not compared with the shape the CAD system meant, so holes that are inlets are closed too",
+  "edges of more than two triangles that no fin explains are listed and not repaired",
+]
+
+[[feature]]
 id = "immersed.cut"
 area = "Immersed bodies"
 title = "Immersed bodies as cut cells, primitive shapes (L13 stage 2a, 2b)"

@@ -3129,6 +3129,19 @@
    "range": {}
   },
   {
+   "id": "immersed.surface-check",
+   "title": "Broken STL surfaces: check, geometry queries and repair (L13 stage 0)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "`mesh.heal` reads STL only; a repair is not compared with the shape the CAD system meant, so holes that are inlets are closed too",
+    "edges of more than two triangles that no fin explains are listed and not repaired"
+   ],
+   "range": {}
+  },
+  {
    "id": "immersed.cut",
    "title": "Immersed bodies as cut cells, primitive shapes (L13 stage 2a, 2b)",
    "grade": "partial",

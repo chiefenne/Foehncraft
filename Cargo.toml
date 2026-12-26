@@ -56,8 +56,8 @@ foehncraft-tools = { path = "crates/foehncraft-tools", version = "2.3.0", defaul
 # rays, winding number, signed distance, STL) and the checks and repairs of
 # broken surfaces: the crates KoflCraft and MurmelCraft use too, so all three
 # judge a surface the same way. MIT; one commit for both.
-mesh-query = { git = "https://github.com/chiefenne/KoflCraft", rev = "b90f3c4084c53c1dc707caaf09eeacd572bbd9d0" }
-mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "b90f3c4084c53c1dc707caaf09eeacd572bbd9d0" }
+mesh-query = { git = "https://github.com/chiefenne/KoflCraft", rev = "e21bbee37366b1451c8602a0f02121129f6617a6" }
+mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "e21bbee37366b1451c8602a0f02121129f6617a6" }
 # The plane block grids and the variational smoother of the relief valve
 # block grid (stage BV2): KoflCraft's shared crate, MIT, no dependencies,
 # pinned to the KoflCraft commit of tag block-smoother-v0.1.0 (#219).

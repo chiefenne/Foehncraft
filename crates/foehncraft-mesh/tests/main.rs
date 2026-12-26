@@ -30,6 +30,7 @@ mod joined_boundary;
 mod locate;
 mod multizone;
 mod openfoam;
+mod predicates;
 mod ray;
 mod refine;
 mod stl_cut;

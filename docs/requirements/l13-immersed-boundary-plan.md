@@ -147,6 +147,11 @@ per dimension, 40 to 2500 times more accurate than a linear level-set cut
 on a sphere). Open: polygon pieces with implicit points (for a cut that
 builds a mesh) and ties of surfaces lying flat in mesh faces.
 
+**Status (#589).** The queries and predicates are the crate `mesh-query`,
+shared with KoflCraft and MurmelCraft (D589). The check also finds a cavity
+that is wound like the outside, and `mesh.heal` repairs a surface into a new
+file when asked; the run itself still repairs nothing (Q2).
+
 Sizing: surface check and predicates 2 PRs, winding numbers 1 PR, SDF 1 PR,
 surface–polygon intersection 2 to 3 PRs; code about 30 to 60 min per PR,
 CI separate. Gallery: none (core), except a **geometry page** with an image
