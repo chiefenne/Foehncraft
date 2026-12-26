@@ -1,0 +1,76 @@
+# Two melts that flow in layers, each with its own viscosity law: the exact
+# profile (step 41, stage P8, D-NEW)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_melts_layers.toml
+#
+# A periodic piece of a slit 2 mm high (half of it is computed). A core of
+# 1 mm between two skins, driven by 200 bar per metre. The shear stress grows
+# with the distance y from the middle, G y, in both melts; each answers with
+# its own power law, so that
+#
+#   u(y) = (G/K2)^(1/n2) (H^m2 - y^m2)/m2                         in the skin,
+#   u(y) = u(h) + (G/K1)^(1/n1) (h^m1 - y^m1)/m1                  in the core,
+#
+# with m = 1 + 1/n.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.001, 0.001, 0.001]
+cells = [2, 40, 1]
+
+[fluid]
+density = 1000.0
+viscosity = 100.0
+
+[vof]
+scheme = "thinc"
+[[vof.phase]]
+name = "core"
+density = 1000.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 5000.0                 # Pa s^n
+index = 0.4
+[[vof.phase]]
+name = "skin"
+density = 1000.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 2000.0
+index = 0.6
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 0.0005, 1.0]
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+pressure_gradient = 2.0e7
+[boundary.xmax]
+type = "periodic"
+partner = "xmin"
+[boundary.ymin]                      # the middle of the slit
+type = "symmetry"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-3
+steps = 100
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+log_every = 10
+
+[output]
+wall_csv = false

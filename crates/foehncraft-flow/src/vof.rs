@@ -3470,6 +3470,9 @@ fn attach_with(
         fl.vof.as_deref_mut(),
     ) {
         v.mu[i] = mu;
+        if let Some(mu) = crate::rheology::second_viscosity(case)? {
+            v.mu[1 - i] = mu;
+        }
         v.thick = true;
         v.thick_phase = i;
         if let Some((phase, law)) = crate::pvt::phase(case)? {

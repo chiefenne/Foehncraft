@@ -1353,6 +1353,23 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.two_melts"
+area = "Flow"
+title = "Two melts, each with its viscosity law: co-injection and layers (step 41, stage P8)"
+switch = "[vof.phase.rheology] in both phases"
+decisions = ["DNEW"]
+model = true
+evidence = [
+  { kind = "exact", case = "two_melts_layers", what = "@FEAT1@", doc = "docs/gallery/plastics.md#two-melts" },
+  { kind = "exact", case = "two_melts_core", what = "@FEAT2@", doc = "docs/gallery/plastics.md#two-melts" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/rheology.rs::two_melts_have_two_laws", what = "both laws are read; an under-relaxation beside two laws ends in RHE002" },
+]
+gaps = [
+  "no measured part; no air in the same run, so a mould that is not full yet cannot be computed",
+  "one melt only with cure, crystallisation, packing and venting; one rank; not run on a GPU yet",
+]
+
+[[feature]]
 id = "flow.mould_packing"
 area = "Flow"
 title = "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)"

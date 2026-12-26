@@ -3109,6 +3109,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 relax,
                 limit,
                 mixed,
+                both,
                 last,
                 cells,
                 rate,
@@ -3118,16 +3119,31 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     .chain(u.all())
                     .chain(ub.all())
                     .chain(
-                        [t.0, p.0, grown, cured, mixed.map(|m| m.0)]
-                            .into_iter()
-                            .flatten(),
+                        [
+                            t.0,
+                            p.0,
+                            grown,
+                            cured,
+                            mixed.map(|m| m.0),
+                            both.map(|b| b.1),
+                        ]
+                        .into_iter()
+                        .flatten(),
                     )
                     .collect();
                 check(&[out, last, cells, rate], &ins)?;
                 sized(
                     self,
                     self.nc,
-                    &[t.0, p.0, grown, cured, Some(cells), Some(rate)],
+                    &[
+                        t.0,
+                        p.0,
+                        grown,
+                        cured,
+                        both.map(|b| b.1),
+                        Some(cells),
+                        Some(rate),
+                    ],
                 )?;
                 sized(self, self.nf, &[mixed.map(|m| m.0), Some(last), Some(out)])?;
                 let mut args = e::MeltViscosityArgs {
@@ -3149,6 +3165,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     alpha: o(self, mixed.map(|m| m.0)),
                     phase: mixed.map_or(0, |m| m.1 as u64),
                     other: mixed.map_or(0.0, |m| m.2),
+                    both: u64::from(both.is_some()),
+                    other_law: both.map_or(law, |b| b.0),
+                    share: o(self, both.map(|b| b.1)),
                     out: self.r(cells),
                     rate: self.r(rate),
                 };

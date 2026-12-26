@@ -1,0 +1,88 @@
+# Co-injection: a core melt that is pushed into a slit full of skin melt
+# (step 41, stage P8, D-NEW)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_melts_core.toml
+#
+# In co-injection a second melt follows the first through the same gate and
+# stays inside: cheap or foamed material in the core, good material outside.
+# How far the core comes before it breaks through the skin depends on the two
+# viscosities. With the same viscosity the boundary between the melts moves
+# with the flow of one melt and is known exactly,
+#
+#   x = U (1 - y^2/H^2) t,
+#
+# with the speed U in the middle. The constants K1 and K2 give the core and
+# the skin another viscosity.
+#
+# The densities are 200 times the real ones, as in gas_assist_slit.toml: the
+# Reynolds number stays at 0.02.
+
+case_format = "0.7"
+
+[constants]
+U = 0.1                              # speed in the middle at the gate (m/s)
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.012, 0.001, 0.001]
+cells = [144, 20, 1]
+
+[fluid]
+density = 200000.0
+viscosity = 1000.0
+
+[vof]
+scheme = "thinc"
+full_stress = true
+[[vof.phase]]
+name = "core"
+density = 200000.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0                 # Pa s
+index = 1.0
+[[vof.phase]]
+name = "skin"
+density = 200000.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0                 # Pa s
+index = 1.0
+[vof.inflow]
+xmin = 1.0
+
+[initial]
+velocity = ["U*(1 - (y/0.001)^2)", 0.0, 0.0]
+
+[boundary.xmin]                      # the gate, behind it the same melt
+type = "velocity-inlet"
+velocity = ["U*(1 - (y/0.001)^2)", 0.0, 0.0]
+[boundary.xmax]                      # on into the rest of the mould
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-4
+steps = 900
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+log_every = 100
+
+[output]
+fields_every = 150
+wall_csv = false
+
+[verification]
+require_convergence = false

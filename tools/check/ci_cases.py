@@ -263,6 +263,8 @@ FLOW = {
         "gas_assist_slit", "gas_assist_tube",
         # resin infusion (step 41, P8)
         "infusion_strip", "infusion_radial", "infusion_plate",
+        # two melts (step 41, P8)
+        "two_melts_layers", "two_melts_core",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -437,6 +439,7 @@ ARGS = {
     F + "gas_assist_slit.toml": ["--set", "time.steps=40"],
     F + "gas_assist_tube.toml": ["--set", "time.steps=40"],
     F + "infusion_plate.toml": ["--set", "time.end_time=5.0"],
+    F + "two_melts_core.toml": ["--set", "time.steps=40"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here

@@ -292,3 +292,6 @@ been run on a GPU yet.
   the volume mean of the two viscosities, which is exact for a front across
   the flow; the surface moves with the step Δt/φ. No heat, no cure, no
   capillary pull, no direction in the permeability yet.
+- **DNEW** Two melts (stage P8): both phases of `[vof]` may carry a viscosity
+  law. Not together with cure, crystallisation, packing or venting, which
+  know one melt; no third fluid, so no air in front of the two melts.
