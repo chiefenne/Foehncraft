@@ -2099,7 +2099,9 @@ jet on meshes of 171 400 and 381 500 cells.
   residual looked settled: the first law stayed open by 14 % of its
   largest term (BAL004), 0.4 % after 4000 iterations. With 1.0 it closes
   to 0.1 % in 1000. A BAL004 at the end of a steady run is a reason
-  to look, not a property of jets.
+  to look, not a property of jets. A run that converges closes with 0.9
+  too, and 1.0 is not safe everywhere: the lit afterburner diverges
+  with it from a cold start. Start such a case with the default.
 - **One value after 1000 iterations is not a result** (stage AS9, check V17).
   The flow of a slot stood at one value for 700 iterations, then moved by 1.3 %, and
   on a finer mesh never settled: the edge of the jet had next to no
