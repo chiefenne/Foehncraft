@@ -29,7 +29,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
-| [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533 |
+| [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
 | [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p, 507, 522 |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u, 540, 538 |
 | [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z, 450, 504, 523, 569 |
@@ -369,6 +369,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="melting-surface"></a>514 | [Freezing that lifts the surface](recipes/melting.md#melting-surface) | [Melting and solidification](recipes/melting.md) |
 | <a id="structure-solidification"></a>515 | [Compute the residual stress of a part that freezes](recipes/structure.md#structure-solidification) | [Structures](recipes/structure.md) |
 | <a id="ice-water"></a>516 | [Ice and water near 4 °C: tanks, pipes, stores](recipes/melting.md#ice-water) | [Melting and solidification](recipes/melting.md) |
+| <a id="melt-viscosity"></a>519 | [Give a melt its viscosity law](recipes/plastics.md#melt-viscosity) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="sph-disc"></a>521 | [Get the friction of a turning wall](recipes/particles.md#sph-disc) | [Particles without a mesh](recipes/particles.md) |
 | <a id="les-vof-closures"></a>522 | [Choose the closures of two fluids for your mesh, and prove the choice](recipes/les.md#les-vof-closures) | [Large-eddy simulation](recipes/les.md) |
 | <a id="fog-vapours"></a>523 | [Let another vapour condense, or make fog in a reacting gas](recipes/fog.md#fog-vapours) | [Fog in the gas](recipes/fog.md) |
@@ -402,6 +403,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="cavitation-nuclei"></a>558 | [Follow the nuclei of cavitation one by one](recipes/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="cavitating-propeller"></a>561 | [Let a propeller cavitate](recipes/multiphase.md#cavitating-propeller) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="fog-towers"></a>569 | [Predict the visible plume of a cooling tower or stack](recipes/fog.md#fog-towers) | [Fog in the gas](recipes/fog.md) |
+| <a id="container-hero-video"></a>588 | [Render a run of the loaded container as a video](recipes/moving-solids.md#container-hero-video) | [Moving meshes and solids](recipes/moving-solids.md) |
 
 ## Adding a feature
 
