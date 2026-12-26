@@ -1,0 +1,7 @@
+{
+  "case": "examples/cases/flow/cavity_re100.toml",
+  "out": "output/tools/settings-cavity",
+  "evaluations": 12,
+  "objectives": ["iterations", "deviation"],
+  "threads": 1
+}
