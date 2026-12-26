@@ -3181,8 +3181,7 @@
     "the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm",
     "particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet",
     "wall function: a gear in an oil bath has 0.14 N m at 1000 rpm and 0.32 at 3000 rpm (0.09 and 0.19 before the layers of turning walls, D514), against about 0.41 and 1.4 of a fit of measured torques (Changenet & Velex 2007): the oil leaves the teeth where they enter it; finer particles and air not tried",
-    "wall function on turning walls (D514): in a closed housing with laminar layers (Re 1e5) the liquid turns at 0.42 of the disc's rate where about 0.36 is measured, so the torque in balance is 8 % low (5 % with 24 particles on the radius): the layer along the shroud is thinner than a particle; whether a layer is turbulent is not modelled, the larger stress counts, which is up to 1.6 times too much on a disc in a liquid at rest between local Reynolds numbers of 3.5e4 and 2.6e5; a wall slower than 0.23 of the liquid above it takes the layer of a liquid only a little faster than the wall; the flow along the walls that the layers drive is not resolved; not run on a GPU yet",
-    "no surface tension"
+    "wall function on turning walls (D514): in a closed housing with laminar layers (Re 1e5) the liquid turns at 0.42 of the disc's rate where about 0.36 is measured, so the torque in balance is 8 % low (5 % with 24 particles on the radius): the layer along the shroud is thinner than a particle; whether a layer is turbulent is not modelled, the larger stress counts, which is up to 1.6 times too much on a disc in a liquid at rest between local Reynolds numbers of 3.5e4 and 2.6e5; a wall slower than 0.23 of the liquid above it takes the layer of a liquid only a little faster than the wall; the flow along the walls that the layers drive is not resolved; not run on a GPU yet"
    ],
    "range": {}
   },
@@ -3200,6 +3199,26 @@
     "all fluids have the speed of sound of the run, so air is softer than real air (7 times at the speed of sound of the gear case), and a gas bears no tension",
     "air that a body traps against the liquid is squeezed out at many times the speed of the body (in nature up to 27 times for oil and air): in two turns of the gear single particles reach 49 m/s at a speed of sound of 130 m/s (16 m/s without air), on a flat wheel in 2D 74 m/s; a particle that reaches the speed of sound stops the run, and a larger `max_speed` raises the speed with it; the gear with air is compared with the run without only over two turns after the start, not at a steady torque",
     "no GPU has run several fluids yet (the kernels are the same and agree on the CPU threads); not inside a finite-volume flow; no surface tension between the fluids"
+   ],
+   "range": {}
+  },
+  {
+   "id": "sph.tension",
+   "title": "Surface tension and contact angle of particles (L56, step 40 stage S9)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "first order in the spacing: the period of a swinging drop is 5.1, 4.1 and 0.8 % long with 10, 20 and 40 particles over the radius in 2D and 6.4, 5.8 and 2.5 % with 10, 16 and 32 in 3D; the contact angle is 1 to 3 degrees off with 16 to 20 over the radius; the damping of the swing is 2.7 times that of the viscosity and not checked",
+    "the forces of the surface on a free drop add up to zero only within about 1 %: in no gravity a drop wanders (some mm/s after 40 ms, 5 cm/s after 0.1 s), and a swinging drop of water with 20 particles over the radius broke up after 80 ms; the period is checked over the first two swings",
+    "a drop on a wall needs viscosity, mu/sqrt(rho gamma dx) of 0.2 or more (0.83 in the checks): a drop of water with particles of 50 um breaks up at its edge within 10 to 50 ms",
+    "on walls of 75 to 90 degrees single particles leave the edge after 0.1 to 0.25 s (2 to 8 of 632), with gravity too; the check judges 90 degrees at 50 ms; without `contact_hysteresis` a drop wanders along the wall after 0.1 s",
+    "a surface that is hollow as seen from the liquid (a meniscus in a tube, capillary rise) is not formed: the particles at a free surface take no pressure below zero",
+    "the load on a wall under a drop holds the pull of the surface at the edge only within 0.3 of that pull (1.0 to 1.25 times the exact pull in 2D, 1.04 to 1.3 in 3D), which is as much as the weight of a drop of 1 mm",
+    "one fluid only: the surface tension between two fluids as particles is in the kernels but refused (a drop of water in air as particles has 82 to 106 Pa where 72 are exact); not for particles inside a finite-volume flow",
+    "no GPU has run the surface tension yet (the kernels are the same and agree on the CPU threads); with particles of several sizes it is not checked"
    ],
    "range": {}
   },

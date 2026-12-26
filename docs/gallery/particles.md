@@ -10,6 +10,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 499b | [A drop falls into a pool, particles inside a finite-volume flow](#sph-in-a-flow) | S5 | `[sph]` of a flow case, `forcing`, `blend` |
 | 521 | [A disc turns in a housing: the friction of walls that turn](#sph-disc) | S7 | `walls = "wall-function"` on turning walls |
 | 556 | [Two fluids as particles: water under air, and a gear in oil and air](#sph-two-fluids) | S8 | `[fluids.<name>]`, `fill.fluid` |
+| 571 | [Surface tension: a drop swings, and drops take the contact angle of a wall](#sph-surface-tension) | S9 | `fluid.surface_tension`, `wall.contact_angle`, `contact_hysteresis`, `fill.stretch` |
 
 ---
 
@@ -351,5 +352,128 @@ weight costs the waves height: under a gas of 200 kg/m³ the
 sloshing wave keeps 72 % over a period, where it keeps 85 % with the gas as
 finite volumes ([gallery 499b](#sph-in-a-flow)); that is the work of a later
 stage ([step 40](../requirements/step40-sph.md#findings-of-s8)). The fluids
-do not mix and have no surface tension yet, and particles inside a
-finite-volume flow stay one fluid. No GPU has run several fluids yet.
+do not mix and have no surface tension between them (it acts at the free
+surface of one liquid, [gallery 571](#sph-surface-tension)), and particles
+inside a finite-volume flow stay one fluid. No GPU has run several fluids
+yet.
+
+---
+
+<a id="sph-surface-tension"></a>
+## 571. Surface tension: a drop swings, and drops take the contact angle of a wall
+
+<img src="../figures/gallery/sph_drop_swings.png" alt="Above, three pictures of a drop of water of 1 mm radius as particles, coloured by their pressure, with the circle of the drop at rest as a dashed line: after 2.5 ms the drop is longest along x, with 80 Pa in yellow at its two ends and 60 Pa in blue-green above and below; after 4.8 ms it is round again and all green at 70 Pa; after 7.3 ms it is highest, yellow above and below. Below, how long the drop is over 20 ms: the points of the disc and of a ball follow damped cosines, the disc with a period of 9.63 ms beside the exact 9.56 ms, the ball with 8.84 ms beside 8.31 ms." width="800" height="486">
+
+A liquid of particles now has a surface tension: one key, `surface_tension`
+of the `[fluid]` (N/m), against the gas beyond its free surface.
+
+```toml
+[sph]
+dimension = 2
+spacing = 2.5e-5
+start = "packed"          # relaxed particles: a surface in steps has no curvature
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+surface_tension = 0.072
+
+[[fill]]                  # a drop of 1 mm radius
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.001
+stretch = [33.0, -33.0, 0.0]   # rates of strain at the start (1/s): it swings
+```
+
+The surface tension acts as a pressure on the free surface, the tension
+times the curvature (continuum surface force, Brackbill, Kothe & Zemach
+1992; with particles Morris 2000): every particle near the surface is
+pushed inward by what its kernel lacks, times the curvature that the first
+row of particles has there. In the first picture a drop of water in no
+gravity, stretched at the start, swings between long and high. Where it is
+more curved the pressure is higher, and that drives it back. A drop at rest
+has 71.3 Pa inside, where γ/R = 72.0 Pa. The period of the first two swings
+is 9.63 ms with 40 particles over the radius, 0.8 % longer than that of
+Rayleigh (1879) for a small swing; a ball of the same size with 10
+particles over the radius has 8.84 ms where 8.31 ms are exact, 6.4 % more.
+The force acts in a layer under the surface, as if the drop were half a
+particle larger, so the period comes down with the size of the particles:
+
+| Particles over the radius | 10 | 16 | 20 | 32 | 40 |
+|---|---:|---:|---:|---:|---:|
+| disc (2D), period | +5.1 % |  | +4.1 % |  | +0.8 % |
+| ball (3D), period | +6.4 % | +5.8 % |  | +2.5 % |  |
+
+<img src="../figures/gallery/sph_drop_on_wall.png" alt="Three drops on a grey wall as particles, each coloured by its pressure, with the exact cap as a black line: on a wall of 60 degrees a wide flat cap in green at 46 Pa, on a wall of 90 degrees half a disc in orange at 70 Pa, on a wall of 120 degrees a nearly round drop in dark red at 92 Pa. The particles fill the black lines; the angles found are 60.8, 87.3 and 122.5 degrees." width="800" height="212">
+
+A wall has a contact angle, the angle at which the free surface meets it,
+measured through the liquid:
+
+```toml
+[[wall]]
+name = "floor"
+shape = "box"
+lower = [-0.0035, -0.0012, 0.0]
+upper = [0.0035, 0.0, 0.0]
+contact_angle = 120        # degrees; below 90 the liquid wets the wall
+contact_hysteresis = 5     # the edge moves forward above 125 and back below 115
+```
+
+In the row of particles on the wall the surface takes the direction of that
+angle (Brackbill et al. 1992; Breinlinger et al. 2013). The three drops of
+the second picture were set down as half a disc on walls of 60°, 90° and
+120°, in no gravity: the first spreads, the last draws itself together, and
+each comes to rest as the part of a circle that meets the wall at its angle
+within 3°, with the pressure of that circle inside. `contact_hysteresis`
+is what holds a drop in its place, as the roughness of a real wall does.
+
+<img src="../figures/gallery/sph_drop_on_wall_3d.png" alt="Two drops in 3D on a grey wall, a slice through the middle with the particles coloured by their pressure and the exact cap as a black line: on a wall of 60 degrees a flat cap in yellow-green at 101 Pa, on a wall of 120 degrees a nearly round drop in dark red at 172 Pa. The angles found are 62.1 and 122.6 degrees." width="800" height="318">
+
+The same in 3D, half a ball of 8 756 particles (16 over the radius) after
+20 ms: 62.1° and 122.6°, with 101 Pa and 172 Pa inside where the exact caps
+have 97 Pa and 170 Pa.
+
+| Check (`tools/check/sph_tension.py`) | Result | Band |
+|---|---:|---:|
+| drop at rest, 2D, 40 particles over the radius: pressure inside | −1.0 % | 3 % |
+| the same: fastest particle, of √(γ/(ρ R)) | 1.1 % | 5 % |
+| drop at rest, 3D, 10 over the radius: pressure inside | −1.6 % | 5 % |
+| the same: fastest particle | 13.5 % | 20 % |
+| drop swings, 2D: period of the first two swings | +0.8 % | 2 % |
+| drop swings, 3D: period | +6.4 % | 8 % |
+| drop on a wall, 2D, 60°, 90°, 120°: angle | +0.8°, −2.7°, +2.5° | 5° |
+| the same: pressure inside against the exact cap | +1.4 %, −2.9 %, +0.7 % | 5 % |
+| the same, 60° and 120°: load on the wall, of the pull of the surface at the edge (exact 0) | 5 %, 13 % | 20 % |
+| drop on a wall, 3D, 60°, 120°: angle | +2.1°, +2.6° | 5° |
+| the same: pressure inside against the exact cap | +3.9 %, +1.0 % | 6 % |
+| particles lost, all runs | 0 | 0 |
+
+```sh
+python3 tools/check/sph_tension.py                 # all of it, 5 minutes on four cores
+python3 tools/check/sph_tension.py --backend cuda  # on an NVIDIA GPU, and against the CPU
+
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_swings.json
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_swings_3d.json
+python3 -m tools.plot.sph swing swing.png output/sph_drop_swings output/sph_drop_swings_3d
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_on_wall.json
+python3 -m tools.plot.sph wetting wall.png 120=output/sph_drop_on_wall
+```
+
+**What to know.** The surface tension goes with one liquid and its free
+surface: a case with `[fluids]`, and particles inside a finite-volume flow,
+are refused with it (a drop of water in air as particles has 15 to 50 % too
+much pressure). The period and the angle are right to the first order of
+the spacing: take 20 particles over the radius of a drop for 4 %, 40 for
+1 %. The forces of the surface on a drop add up to zero only within about
+1 %, so a free drop in no gravity wanders, some mm/s after 40 ms; gravity
+or a wall with a hysteresis hold it. A drop on a wall needs viscosity,
+μ/√(ρ γ Δx) of 0.2 or more: the cases have a liquid 50 times as viscous as
+water, and a drop of water on a wall breaks up at this size of the
+particles. On walls of 75° to 90° single particles leave the edge after 0.1
+to 0.25 s. A surface that is hollow as seen from the liquid, as the
+meniscus in a tube, is not formed, so there is no capillary rise. The load
+on the wall under a drop holds the pull of the surface at the edge of the
+drop to within 0.3 of it. No GPU has run the surface tension yet
+([step 40](../requirements/step40-sph.md#findings-of-s9)).

@@ -48,6 +48,10 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `enclosure_3d_flame.json` | `radiation.enclosure` | benchmark enclosure, a flame in H2O and CO2, 3D, into `output/enclosure_3d_flame` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
 | `sph_water_column.json` | `sph.run` | a water column collapses, as particles, into `output/sph_water_column` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_column_on_block.json` | `sph.run` | a water column runs onto a block, 3D particles, into `output/sph_column_on_block` ([gallery 471](../gallery/particles.md#sph-splashing)) |
+| `sph_drop_on_wall.json` | `sph.run` | a drop takes the contact angle of a wall, 2D particles, into `output/sph_drop_on_wall` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
+| `sph_drop_on_wall_3d.json` | `sph.run` | the same in 3D, into `output/sph_drop_on_wall_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
+| `sph_drop_swings.json` | `sph.run` | a drop of water swings by its surface tension, 2D particles, into `output/sph_drop_swings` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
+| `sph_drop_swings_3d.json` | `sph.run` | the same as a ball in 3D, into `output/sph_drop_swings_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
 | `sph_drum_with_bars.json` | `sph.run` | three bars in a drum of oil, as particles, into `output/sph_drum_with_bars` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_drum_with_fine_bars.json` | `sph.run` | the same drum with fine particles at the bars, into `output/sph_drum_with_fine_bars` ([gallery 497](../gallery/particles.md#sph-fine-zones)) |
 | `sph_gear_in_oil.json` | `sph.run` | a spur gear in an oil bath, 3D particles, into `output/sph_gear_in_oil` ([gallery 499a](../gallery/particles.md#sph-gear)) |

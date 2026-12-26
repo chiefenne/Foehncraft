@@ -34,6 +34,7 @@ instead.
 - [Wall functions on cut cells](#cut-wall-functions)
 - [Wall functions of particles on turning walls](#sph-turning-walls)
 - [Two fluids as particles, one of them a gas](#sph-two-fluids)
+- [Surface tension of particles](#sph-surface-tension)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
@@ -1089,6 +1090,53 @@ Found with air as particles
   12 % under air, where the pressure at the surface is small. It was not
   the stabilisation, the shifting or the walls. A check with a light gas
   alone does not see it.
+
+<a id="sph-surface-tension"></a>
+## Surface tension of particles
+
+Found with drops as particles
+([step 40](requirements/step40-sph.md#findings-of-s9), #571):
+
+- **A form that keeps the momentum puts the surface row under tension.**
+  The surface stress, a film of pair pulls and an energy of the surface all
+  carry the tension γ over the thickness of one row of particles, about
+  1.2 kPa for water at 50 µm against 72 Pa in the drop, and a row of
+  particles under tension clumps within a fraction of a millisecond unless
+  a gas as particles presses on it. Do not try them again for a liquid
+  alone. The surface force as a pressure on the surface has no tension; its
+  forces add up to zero only within about 1 %, and a free drop wanders.
+- **A curvature added to the pressure of every pair does nothing.** It is
+  the gradient of a field, and the pressure of the liquid takes it up at
+  once. The force must act on the particle with what its own kernel lacks.
+- **Take the curvature from the first row only.** The divergence of unit
+  normals over a kernel that the surface cuts is a third short and noisy,
+  and it is worst in the second and third row, whose normals are those of
+  noise. A least-squares line through the directions of the first row over
+  their places along the surface gave the pressure in a drop within 1 %.
+- **A round surface on a lattice is a stair.** Its curvature is noise of
+  the size of the curvature. Relax the particles (`start = "packed"`).
+- **Measure a period where the run is still the run.** A swinging drop in
+  no gravity is the same on threads and device code for two periods and
+  then parts, as the drop begins to wander: periods fitted over 30 to 40 ms
+  differed by 1.7 points between two builds of one code. Fit the shape of
+  all particles, the mean of x² less that of y², over the first two
+  periods, and take the radius from the volume of the particles.
+- **At a contact line, give the surface its direction, not a force.** A
+  force of Young along the wall overshot (133° to 144° for 120°) and made
+  drops slide. The direction of the contact angle in the row of particles
+  on the wall, in full, with an advancing and a receding angle that hold
+  the edge, gave 60°, 105° and 120° within 3°.
+- **Look at the load on the wall of a body at rest.** A drop on a wall
+  loaded it with seven times its weight: the wall felt the pressure of the
+  drop through the pair forces, but the pull of the surface at the edge,
+  which balances it, acts on no pair. A force on the liquid that is not a
+  pair force needs its reaction on the wall written by hand; here the
+  stress of the surface on the wall particles.
+- **Try the next combination before the documentation promises it.** The
+  kernels had the surface tension between two fluids, by the same sums. A
+  drop of water in air as particles then had 15 to 50 % too much pressure
+  and did not come to rest. A five-minute run decided that the case is
+  refused.
 
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall

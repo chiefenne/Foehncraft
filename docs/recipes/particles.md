@@ -10,6 +10,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 499b | [Put particles into a finite-volume flow](#sph-in-a-flow) |
 | 521 | [Get the friction of a turning wall](#sph-disc) |
 | 556 | [Put air or a second liquid into a particle run](#sph-two-fluids) |
+| 571 | [Give a liquid its surface tension and a wall its contact angle](#sph-surface-tension) |
 
 ---
 
@@ -412,3 +413,84 @@ python3 -m tools.plot.sph air gear.png target/sph-gear/cpu-2mm-1000rpm-0.135s-ai
 ```
 
 ([gallery 556](../gallery/particles.md#sph-two-fluids))
+
+---
+
+<a id="sph-surface-tension"></a>
+## 571. Give a liquid its surface tension and a wall its contact angle
+
+Drops, films and edges of a liquid at the scale of millimetres are shaped
+by the surface tension. One key turns it on, two more say how the liquid
+meets a wall:
+
+```toml
+[sph]
+dimension = 2
+spacing = 5.0e-5
+start = "packed"
+
+[fluid]
+density = 1000.0
+viscosity = 0.05
+surface_tension = 0.072      # N/m, against the gas beyond the free surface
+
+[[wall]]
+name = "floor"
+shape = "box"
+lower = [-0.0035, -0.0012, 0.0]
+upper = [0.0035, 0.0, 0.0]
+contact_angle = 120          # degrees, through the liquid
+contact_hysteresis = 5       # degrees
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+axis = [0.0, 0.0, 1.0]
+radius = 0.001
+```
+
+1. Take `start = "packed"`. On a lattice a round surface is a stair, whose
+   curvature is noise.
+2. Size the particles on the smallest radius of curvature that matters: 20
+   particles over the radius of a drop give its period within 4 % and its
+   angle on a wall within 3°, 40 give the period within 1 %. In 3D, 10 over
+   the radius give 6 %, 32 give 2.5 %.
+3. The run sets its speed of sound from the surface tension, at least ten
+   times √(γ/(ρ Δx)), and its time step from the shortest capillary wave.
+   Fine particles are costly here: half the spacing takes 2.8 times the
+   steps.
+4. `contact_angle` is the angle between the wall and the free surface,
+   through the liquid: 0 to 90 for a wall that the liquid wets, 90 to 180
+   for one that it does not. Without the key it is 90. Angles from 15 to
+   165 degrees are taken as they are.
+5. Give a `contact_hysteresis` of some degrees. The edge then moves forward
+   only above `contact_angle` + `contact_hysteresis` and back only below
+   `contact_angle` − `contact_hysteresis`, as on a real wall, and a drop
+   stays in its place. With 0 a drop wanders along the wall after 0.1 s.
+6. A drop on a wall needs viscosity: keep μ/√(ρ γ Δx) at 0.2 or more. With
+   water and 50 µm it is 0.017, and the edge of the drop breaks up; the
+   case has 0.05 Pa s, as a mixture of glycerol and water. A free drop of
+   water is fine.
+7. A free drop in no gravity wanders slowly, some mm/s after 40 ms, as the
+   forces of its surface add up to zero only within about 1 %. Read its
+   period from the first two swings. Gravity, or a wall, holds it.
+8. `stretch` of a `[[fill]]` gives the liquid rates of strain along x, y and
+   z at the start (1/s, about `pivot`; they add up to zero): a drop then
+   swings. The exact period of a small swing is 2π/ω with ω² = 6 γ/(ρ R³)
+   for a disc and 8 γ/(ρ R³) for a ball.
+9. The surface tension goes with one liquid: not with `[fluids]`, and not
+   with particles inside a finite-volume flow. A surface that is hollow as
+   seen from the liquid (a meniscus in a tube) is not formed.
+10. The loads in `sph.csv` hold the pull of the surface on the wall at the
+    edge of a drop, to within 0.3 of that pull: enough for the loads of a
+    flow, too coarse to weigh a drop of a millimetre.
+
+```sh
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_on_wall.json
+python3 -m tools.plot.sph wetting wall.png 120=output/sph_drop_on_wall
+target/release/foehn call sph.run --input examples/cases/tools/sph_drop_swings.json
+python3 -m tools.plot.sph swing swing.png output/sph_drop_swings
+python3 tools/check/sph_tension.py
+```
+
+([gallery 571](../gallery/particles.md#sph-surface-tension))

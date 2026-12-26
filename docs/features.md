@@ -687,6 +687,18 @@ validated range, one mesh only, …) in its report and its JSON result.
   against the liquid gets fast enough to stop a run, and a second fluid of
   similar weight costs the waves height
   ([gallery 556](gallery/particles.md#sph-two-fluids)).
+  A liquid has a surface tension (`fluid.surface_tension`), as the pressure
+  of the tension times the curvature on its free surface, and a wall a
+  contact angle with an advancing and a receding one (`contact_angle`,
+  `contact_hysteresis`). A drop of water of 1 mm has the pressure γ/R
+  within 1 % and swings within 0.8 % of the period of Rayleigh with 40
+  particles over its radius (4 % with 20; a ball in 3D 6 % with 10 and
+  2.5 % with 32); drops set down on walls of 60°, 90° and 120° come to rest
+  within 3° of the angle, in 2D and 3D. It goes with one liquid, not with
+  several fluids or inside a finite-volume flow; a free drop in no gravity
+  wanders slowly, a drop on a wall needs a liquid more viscous than water
+  at this size of the particles, and a meniscus in a tube is not formed
+  ([gallery 571](gallery/particles.md#sph-surface-tension)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses
