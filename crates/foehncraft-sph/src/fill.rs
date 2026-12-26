@@ -102,6 +102,9 @@ pub struct Start {
     pub x: Vec<[f64; 3]>,
     /// Velocities of the liquid.
     pub v: Vec<[f64; 3]>,
+    /// The fluid of every particle, a number of [`Case::materials`]; empty
+    /// with one fluid.
+    pub fluid: Vec<u8>,
     /// Wall particles.
     pub walls: Vec<WallParticle>,
     /// Volume of a particle.
@@ -157,6 +160,15 @@ impl Shapes {
             }
         }
         best
+    }
+
+    /// The last `[[fill]]` that holds a point, else the nearest.
+    fn holds(&self, x: [f64; 3]) -> usize {
+        let inside = |s: &Shape| s.distance(x) <= 0.0;
+        self.fills
+            .iter()
+            .rposition(inside)
+            .unwrap_or_else(|| self.filled(x).1)
     }
 
     /// The gradient of [`Self::room`] where a triangle surface is the edge.
@@ -253,7 +265,8 @@ pub fn start(c: &Case) -> Result<Start, Error> {
     // walls as deep as the kernel; packing holds a second depth at rest
     let deep = support + 0.5 * dx;
     // (particles of several sizes are always packed)
-    let packed = s.start == StartSpec::Packed || !c.refine.is_empty();
+    let packed = s.start != StartSpec::Lattice || !c.refine.is_empty();
+    let shaken = s.start == StartSpec::Shaken;
     let band = if packed { deep + support } else { deep };
     let mut first = [0i64; 3];
     let mut count = [1usize; 3];
@@ -316,6 +329,9 @@ pub fn start(c: &Case) -> Result<Start, Error> {
         .collect();
     let mut pts: Vec<Point> = rows.into_iter().flatten().collect();
     let mut volumes: Vec<f64> = Vec::new();
+    if shaken {
+        shake(&mut pts, dim);
+    }
     let steps = if field.is_some() {
         volumes = pts.iter().map(|p| p.3).collect();
         sizes.relax(&sh, &mut pts, &mut volumes, deep / dx)?
@@ -354,6 +370,7 @@ pub fn start(c: &Case) -> Result<Start, Error> {
     let mut out = Start {
         x: Vec::new(),
         v: Vec::new(),
+        fluid: Vec::new(),
         walls: Vec::new(),
         volume,
         volumes: Vec::new(),
@@ -367,6 +384,9 @@ pub fn start(c: &Case) -> Result<Start, Error> {
             Side::Liquid => {
                 out.x.push(*x);
                 out.v.push(c.fill[sh.filled(*x).1].start(*x));
+                if !c.fluids.is_empty() {
+                    out.fluid.push(c.fluid_of(&c.fill[sh.holds(*x)]));
+                }
                 if let Some(v) = volumes.get(i) {
                     out.volumes.push(*v);
                 }
@@ -587,9 +607,12 @@ impl Sizes<'_> {
     /// the liquid.
     fn fill(&self, sh: &Shapes, x: [f64; 3], size: f64, band: f64, out: &mut Vec<Point>) {
         let s = self.wanted(x, size);
-        // (the wanted spacing may be smaller at a corner of the cube)
+        // (the wanted spacing may be smaller at a corner of the cube; far
+        // from the zones it is the coarse one there too, whatever the growth)
         let corner = 0.5 * (self.dim as f64).sqrt() * size;
-        let f = self.field.map_or(0.0, |f| f.growth);
+        let least = self
+            .field
+            .map_or(s, |f| f.within(x, self.motions, 0.0, corner));
         // Walls are not coarser than the liquid beside them, which would find
         // its way between their particles.
         let much = if sh.depth(x).0 > -corner {
@@ -597,7 +620,7 @@ impl Sizes<'_> {
         } else {
             1.42
         };
-        if size > much * (s - f * corner).max(self.field.map_or(s, |f| f.fine)) {
+        if size > much * least {
             for k in 0..1usize << self.dim {
                 let mut y = x;
                 for (d, v) in y.iter_mut().enumerate().take(self.dim) {
@@ -754,6 +777,35 @@ impl Sizes<'_> {
         });
         Ok(())
     }
+}
+
+/// How far `start = "shaken"` moves a particle of the liquid off its place,
+/// along every direction, over its spacing.
+const SHAKE: f64 = 0.2;
+
+/// Moves every point of the liquid off its place on the lattice by up to
+/// [`SHAKE`] of its spacing along every direction, the same way in every
+/// run. The relaxation that follows then leaves the points without the rows
+/// of the lattice: in a box full of points the lattice is at rest and would
+/// stay.
+fn shake(pts: &mut [Point], dim: usize) {
+    pts.par_iter_mut().enumerate().for_each(|(i, p)| {
+        if p.1 != Side::Liquid {
+            return;
+        }
+        let dx = p.3.powf(1.0 / dim as f64);
+        // (SplitMix64 of the number of the point)
+        let mut s = (i as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+        for x in p.0.iter_mut().take(dim) {
+            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = s;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            let u = (z >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
+            *x += 2.0 * SHAKE * dx * u;
+        }
+    });
 }
 
 /// Relaxes the points; returns the number of steps.

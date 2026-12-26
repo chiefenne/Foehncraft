@@ -1,0 +1,46 @@
+# Water under air at rest in a closed tank, 0.5 m wide and high (2D): two
+# fluids as particles stay at rest, each with its hydrostatic pressure, and
+# the surface between them stays flat (step 40, stage S8,
+# docs/requirements/step40-sph.md).
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.01
+gravity = [0.0, -9.81, 0.0]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+# a further fluid: every fill names the fluid it holds
+[fluids.air]
+density = 1.2
+viscosity = 1.8e-5
+
+# the air fills the tank, the water then takes the lower half: where two
+# fills overlap, the later one holds its fluid
+[[fill]]
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+fluid = "air"
+
+[[fill]]
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.25, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [0.5, 0.5, 0.0]
+
+[time]
+end = 2.0
+
+[output]
+monitor_every = 0.02
+particles_every = 0.5

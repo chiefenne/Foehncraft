@@ -154,7 +154,8 @@ fn write_frame(
     volume: f64,
 ) -> Result<(), foehncraft_sph::Error> {
     let (dx, h) = (c.sph.spacing, c.sph.smoothing() * c.sph.spacing);
-    output::write_particles(path, name, f, dx, h, volume, c.fluid.density).map_err(io)
+    let densities: Vec<f64> = c.materials().iter().map(|m| m.density).collect();
+    output::write_particles(path, name, f, dx, h, volume, &densities).map_err(io)
 }
 
 #[cfg(not(feature = "hdf5"))]
@@ -289,6 +290,24 @@ impl Tool for Run {
                 "{} particles split, {} pairs merged",
                 s.split, s.merged
             ));
+        }
+        // where the time of the steps went
+        let p = s.passes;
+        let parts = [
+            ("velocity slopes", p.strain),
+            ("surface tension", p.films),
+            ("forces", p.forces),
+            ("densities", p.density),
+            ("moves", p.moves),
+            ("lists", p.build),
+            ("split and merge", p.sizes),
+        ];
+        let all: f64 = parts.iter().map(|x| x.1).sum();
+        if all > 0.0 {
+            let shares: Vec<String> = (parts.iter().filter(|x| x.1 >= 0.005 * all))
+                .map(|(name, t)| format!("{name} {:.0} %", 100.0 * t / all))
+                .collect();
+            ctx.line(&format!("time of the steps: {}", shares.join(", ")));
         }
         ctx.line(&format!("results in {}", dir.display()));
         Ok(json)

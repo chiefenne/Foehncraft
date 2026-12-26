@@ -1,0 +1,33 @@
+# A ball of water swings in no gravity (3D, step 40, stage S9): 1 mm
+# radius, 10 particles over the radius, stretched along x at the start.
+#
+#   foehn call sph.run --input examples/cases/tools/sph_drop_swings_3d.json
+#
+# The exact period of a small swing is 2 pi / w with w^2 = 8 s / (r R^3)
+# (Rayleigh 1879): 8.28 ms. The pressure inside a ball at rest is
+# 2 s / R = 144 Pa (set `stretch` to zeros).
+case_format = "sph-0.1"
+
+[sph]
+dimension = 3
+spacing = 1.0e-4
+start = "packed"
+domain = [[-0.003, -0.003, -0.003], [0.003, 0.003, 0.003]]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+surface_tension = 0.072
+
+[[fill]]
+shape = "sphere"
+center = [0.0, 0.0, 0.0]
+radius = 0.001
+stretch = [40.0, -20.0, -20.0]
+
+[time]
+end = 0.017
+
+[output]
+monitor_every = 1.0e-4
+particles_every = 2.5e-4

@@ -136,6 +136,10 @@ impl Exec for CudaSph {
     fn launch<K: Entry>(&mut self, n: usize, a: &K::Args) -> Result<(), String> {
         self.run::<K>(n, a).map_err(text)
     }
+
+    fn sync(&mut self) -> Result<(), String> {
+        self.stream.synchronize().map_err(text)
+    }
 }
 
 /// The solver of a case on GPU 0 (registered as `cuda` by

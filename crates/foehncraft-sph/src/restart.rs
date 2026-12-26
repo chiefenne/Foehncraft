@@ -49,12 +49,29 @@ pub struct Head {
     /// the other arrays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sizes: Option<Sizes>,
+    /// The number of fluids of a run with several (0: one): the masses
+    /// follow the other arrays then, and the flags hold the fluid of every
+    /// particle from bit 8 on.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fluids: usize,
     /// The loads since the last row of the monitor.
     #[serde(default)]
     pub loads: crate::solve::MeanLoads,
     /// Mean density of a container full of liquid (kg/m³).
     #[serde(default)]
     pub level: Option<f64>,
+    /// Reference density of the pressure (kg/m³; 0: none): the densities of
+    /// the file hold the pressure less the weight of that density.
+    #[serde(default, skip_serializing_if = "is_nought")]
+    pub reference: f64,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+fn is_nought(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// The numbers of a run with particles of several sizes.
@@ -163,8 +180,10 @@ impl Checkpoint {
         // 4 vectors, 2 numbers and 2 integers; 2 vectors, a number, an
         // integer; two numbers more of each for particles of several sizes
         let more = if head.sizes.is_some() { 1 } else { 0 };
+        // (the masses alone with several fluids of one size)
+        let masses = if head.fluids > 0 { 1 } else { more };
         let size = n
-            .checked_mul(4 * 24 + 2 * 8 + 2 * 4 + 16 * more)
+            .checked_mul(4 * 24 + 2 * 8 + 2 * 4 + 8 * more + 8 * masses)
             .and_then(|a| a.checked_add(w.checked_mul(2 * 24 + 8 + 4 + 16 * more)?));
         if size != Some(bytes.len() - at) {
             return Err(broken(path, "the file is cut off or has bytes too many"));
@@ -183,7 +202,7 @@ impl Checkpoint {
             wall_n: r.vectors(w),
             wall_depth: r.numbers(w),
             wall: r.integers(w),
-            m: r.numbers(n * more),
+            m: r.numbers(n * masses),
             h: r.numbers(n * more),
             wall_volume: r.numbers(w * more),
             wall_h: r.numbers(w * more),

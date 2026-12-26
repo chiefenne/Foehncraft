@@ -49,12 +49,20 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `enclosure_3d_flame.json` | `radiation.enclosure` | benchmark enclosure, a flame in H2O and CO2, 3D, into `output/enclosure_3d_flame` ([gallery 525](../gallery/radiation.md#gas-benchmarks)) |
 | `sph_water_column.json` | `sph.run` | a water column collapses, as particles, into `output/sph_water_column` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_column_on_block.json` | `sph.run` | a water column runs onto a block, 3D particles, into `output/sph_column_on_block` ([gallery 471](../gallery/particles.md#sph-splashing)) |
+| `sph_drop_on_wall.json` | `sph.run` | a drop takes the contact angle of a wall, 2D particles, into `output/sph_drop_on_wall` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
+| `sph_drop_on_wall_3d.json` | `sph.run` | the same in 3D, into `output/sph_drop_on_wall_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
+| `sph_drop_swings.json` | `sph.run` | a drop of water swings by its surface tension, 2D particles, into `output/sph_drop_swings` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
+| `sph_drop_swings_3d.json` | `sph.run` | the same as a ball in 3D, into `output/sph_drop_swings_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
 | `sph_drum_with_bars.json` | `sph.run` | three bars in a drum of oil, as particles, into `output/sph_drum_with_bars` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_drum_with_fine_bars.json` | `sph.run` | the same drum with fine particles at the bars, into `output/sph_drum_with_fine_bars` ([gallery 497](../gallery/particles.md#sph-fine-zones)) |
 | `sph_gear_in_oil.json` | `sph.run` | a spur gear in an oil bath, 3D particles, into `output/sph_gear_in_oil` ([gallery 499a](../gallery/particles.md#sph-gear)) |
 | `sph_disc_in_housing.json` | `sph.run` | a disc in a closed housing, 3D particles with the wall function of turning walls, into `output/sph_disc_in_housing` ([gallery 521](../gallery/particles.md#sph-disc)) |
+| `sph_gear_in_oil_and_air.json` | `sph.run` | the gear in oil with air as particles around it, 3D, into `output/sph_gear_in_oil_and_air` ([gallery 556](../gallery/particles.md#sph-two-fluids)) |
 | `sph_rotating_cylinders.json` | `sph.run`, `sph.fill` | oil between two cylinders, as particles, into `output/sph_rotating_cylinders` ([gallery 471](../gallery/particles.md#sph-splashing)) |
+| `sph_sloshing_heavy_gas.json` | `sph.run` | water sloshes under a gas a fifth as heavy over a reference density, both as particles, into `output/sph_sloshing_heavy_gas` ([gallery 580](../gallery/particles.md#sph-reference-density)) |
+| `sph_sloshing_two_fluids.json` | `sph.run` | water sloshes under air, both as particles, into `output/sph_sloshing_two_fluids` ([gallery 556](../gallery/particles.md#sph-two-fluids)) |
 | `sph_still_water.json` | `sph.run`, `sph.fill` | water at rest, as particles, into `output/sph_still_water` ([gallery 471](../gallery/particles.md#sph-splashing)) |
+| `sph_two_layers.json` | `sph.run` | water under air at rest, both as particles, into `output/sph_two_layers` ([gallery 556](../gallery/particles.md#sph-two-fluids)) |
 | `structure_reed_beam.json` | `structure.run` | the reed valve beam with a rigid clamp: static deflection and eight modes into `output/reed_beam` ([gallery 295](../gallery/structure.md#reed-beam)) |
 | `structure_reed_beam_clamp_springs.json` | `structure.run` | the same reed on clamp springs (D290) into `output/reed_beam_clamp_springs` |
 | `structure_reed_plate.json` | `structure.run` | the reed petal as MITC4 shells on clamp springs along its edge into `output/reed_plate` ([gallery 297](../gallery/structure.md#reed-plate)) |

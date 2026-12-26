@@ -1,0 +1,106 @@
+# Water sloshes under a gas a fifth as heavy in a closed tank, both as
+# particles, over a reference density (step 40, stage S11). The tank of
+# sloshing_two_fluids.toml: 1 m wide and high, half full, with the surface
+# y = 0.5 m + 0.03 m cos(pi x / 1 m) at the start (2D); the gas of
+# 200 kg/m3 fills the rest, as in a tank under high pressure.
+#
+#   foehn call sph.run --input examples/cases/tools/sph_sloshing_heavy_gas.json
+#
+# `reference_density` counts the pressure from the weight of the gas: the
+# gas then stands under its start pressure of 100 Pa alone, not under the
+# 980 Pa of its own weight, and the water under the weight it has more than
+# the gas. `start = "shaken"` takes the particles off the rows of the
+# lattice before they are packed. With both the first standing wave keeps
+# 88 % of its height over its period of 1.447 s (72 % without them, see
+# docs/requirements/step40-sph.md, findings of S11).
+
+case_format = "sph-0.1"
+
+# the gas fills the tank, the water then takes its strips: where two fills
+# overlap, the later one holds its fluid
+fill = [
+  { shape = "box", lower = [0.00, 0.0, 0.0], upper = [1.00, 1.0, 0.0], fluid = "gas" },
+  { shape = "box", lower = [0.00, 0.0, 0.0], upper = [0.02, 0.5300, 0.0] },
+  { shape = "box", lower = [0.02, 0.0, 0.0], upper = [0.04, 0.5299, 0.0] },
+  { shape = "box", lower = [0.04, 0.0, 0.0], upper = [0.06, 0.5296, 0.0] },
+  { shape = "box", lower = [0.06, 0.0, 0.0], upper = [0.08, 0.5293, 0.0] },
+  { shape = "box", lower = [0.08, 0.0, 0.0], upper = [0.10, 0.5288, 0.0] },
+  { shape = "box", lower = [0.10, 0.0, 0.0], upper = [0.12, 0.5282, 0.0] },
+  { shape = "box", lower = [0.12, 0.0, 0.0], upper = [0.14, 0.5275, 0.0] },
+  { shape = "box", lower = [0.14, 0.0, 0.0], upper = [0.16, 0.5267, 0.0] },
+  { shape = "box", lower = [0.16, 0.0, 0.0], upper = [0.18, 0.5258, 0.0] },
+  { shape = "box", lower = [0.18, 0.0, 0.0], upper = [0.20, 0.5248, 0.0] },
+  { shape = "box", lower = [0.20, 0.0, 0.0], upper = [0.22, 0.5237, 0.0] },
+  { shape = "box", lower = [0.22, 0.0, 0.0], upper = [0.24, 0.5225, 0.0] },
+  { shape = "box", lower = [0.24, 0.0, 0.0], upper = [0.26, 0.5212, 0.0] },
+  { shape = "box", lower = [0.26, 0.0, 0.0], upper = [0.28, 0.5198, 0.0] },
+  { shape = "box", lower = [0.28, 0.0, 0.0], upper = [0.30, 0.5184, 0.0] },
+  { shape = "box", lower = [0.30, 0.0, 0.0], upper = [0.32, 0.5169, 0.0] },
+  { shape = "box", lower = [0.32, 0.0, 0.0], upper = [0.34, 0.5153, 0.0] },
+  { shape = "box", lower = [0.34, 0.0, 0.0], upper = [0.36, 0.5136, 0.0] },
+  { shape = "box", lower = [0.36, 0.0, 0.0], upper = [0.38, 0.5119, 0.0] },
+  { shape = "box", lower = [0.38, 0.0, 0.0], upper = [0.40, 0.5102, 0.0] },
+  { shape = "box", lower = [0.40, 0.0, 0.0], upper = [0.42, 0.5084, 0.0] },
+  { shape = "box", lower = [0.42, 0.0, 0.0], upper = [0.44, 0.5065, 0.0] },
+  { shape = "box", lower = [0.44, 0.0, 0.0], upper = [0.46, 0.5047, 0.0] },
+  { shape = "box", lower = [0.46, 0.0, 0.0], upper = [0.48, 0.5028, 0.0] },
+  { shape = "box", lower = [0.48, 0.0, 0.0], upper = [0.50, 0.5009, 0.0] },
+  { shape = "box", lower = [0.50, 0.0, 0.0], upper = [0.52, 0.4991, 0.0] },
+  { shape = "box", lower = [0.52, 0.0, 0.0], upper = [0.54, 0.4972, 0.0] },
+  { shape = "box", lower = [0.54, 0.0, 0.0], upper = [0.56, 0.4953, 0.0] },
+  { shape = "box", lower = [0.56, 0.0, 0.0], upper = [0.58, 0.4935, 0.0] },
+  { shape = "box", lower = [0.58, 0.0, 0.0], upper = [0.60, 0.4916, 0.0] },
+  { shape = "box", lower = [0.60, 0.0, 0.0], upper = [0.62, 0.4898, 0.0] },
+  { shape = "box", lower = [0.62, 0.0, 0.0], upper = [0.64, 0.4881, 0.0] },
+  { shape = "box", lower = [0.64, 0.0, 0.0], upper = [0.66, 0.4864, 0.0] },
+  { shape = "box", lower = [0.66, 0.0, 0.0], upper = [0.68, 0.4847, 0.0] },
+  { shape = "box", lower = [0.68, 0.0, 0.0], upper = [0.70, 0.4831, 0.0] },
+  { shape = "box", lower = [0.70, 0.0, 0.0], upper = [0.72, 0.4816, 0.0] },
+  { shape = "box", lower = [0.72, 0.0, 0.0], upper = [0.74, 0.4802, 0.0] },
+  { shape = "box", lower = [0.74, 0.0, 0.0], upper = [0.76, 0.4788, 0.0] },
+  { shape = "box", lower = [0.76, 0.0, 0.0], upper = [0.78, 0.4775, 0.0] },
+  { shape = "box", lower = [0.78, 0.0, 0.0], upper = [0.80, 0.4763, 0.0] },
+  { shape = "box", lower = [0.80, 0.0, 0.0], upper = [0.82, 0.4752, 0.0] },
+  { shape = "box", lower = [0.82, 0.0, 0.0], upper = [0.84, 0.4742, 0.0] },
+  { shape = "box", lower = [0.84, 0.0, 0.0], upper = [0.86, 0.4733, 0.0] },
+  { shape = "box", lower = [0.86, 0.0, 0.0], upper = [0.88, 0.4725, 0.0] },
+  { shape = "box", lower = [0.88, 0.0, 0.0], upper = [0.90, 0.4718, 0.0] },
+  { shape = "box", lower = [0.90, 0.0, 0.0], upper = [0.92, 0.4712, 0.0] },
+  { shape = "box", lower = [0.92, 0.0, 0.0], upper = [0.94, 0.4707, 0.0] },
+  { shape = "box", lower = [0.94, 0.0, 0.0], upper = [0.96, 0.4704, 0.0] },
+  { shape = "box", lower = [0.96, 0.0, 0.0], upper = [0.98, 0.4701, 0.0] },
+  { shape = "box", lower = [0.98, 0.0, 0.0], upper = [1.00, 0.4700, 0.0] },
+]
+
+[sph]
+dimension = 2
+spacing = 0.01
+start = "shaken"
+reference_density = 200.0
+gravity = [0.0, -9.81, 0.0]
+max_speed = 1.5
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+# the pressure of the full tank at its highest point: the gas at the
+# reference density has no weight that would keep it under pressure
+pressure = 100.0
+
+[fluids.gas]
+density = 200.0
+viscosity = 1.82e-5
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [1.0, 1.0, 0.0]
+
+[time]
+end = 3.0
+
+[output]
+monitor_every = 0.01
+particles_every = 0.02

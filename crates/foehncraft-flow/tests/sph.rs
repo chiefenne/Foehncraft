@@ -217,5 +217,38 @@ fn refusals() {
     )
     .unwrap();
     fails(&full, time, "free surface");
+    // several fluids as particles have no flow around them
+    let air = "[fluids.air]\ndensity = 1.2\n[time]\nend = 1.0\n";
+    std::fs::write(
+        d.join("water.toml"),
+        FALLING.replace("[time]\nend = 1.0\n", air),
+    )
+    .unwrap();
+    fails(zone, time, "several fluids");
+    // nor has the surface tension of particles
+    std::fs::write(
+        d.join("water.toml"),
+        FALLING.replace(
+            "viscosity = 1.0e-3\n",
+            "viscosity = 1.0e-3\nsurface_tension = 0.072\n",
+        ),
+    )
+    .unwrap();
+    fails(zone, time, "surface_tension");
+    // nor a reference density, which is for a container full of particles
+    std::fs::write(
+        d.join("water.toml"),
+        FALLING
+            .replace(
+                "spacing = 0.01\n",
+                "spacing = 0.01\nreference_density = 500.0\n",
+            )
+            .replace(
+                "viscosity = 1.0e-3\n",
+                "viscosity = 1.0e-3\npressure = 100.0\n",
+            ),
+    )
+    .unwrap();
+    fails(zone, time, "inside a finite-volume flow");
     let _ = std::fs::remove_dir_all(d);
 }

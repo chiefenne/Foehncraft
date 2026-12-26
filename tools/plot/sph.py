@@ -7,18 +7,37 @@
     python3 -m tools.plot.sph cylinders OUT.png RUN  velocity against the exact profile
     python3 -m tools.plot.sph block OUT.png RUN      the 3D water column on a block
     python3 -m tools.plot.sph gear OUT.png RUN       a gear in an oil bath, and its torque
+    python3 -m tools.plot.sph rig OUT.png RUN        the gear in the measured rig: the oil, the teeth close up, the torque
+    python3 -m tools.plot.sph sizes OUT.png FOLDER   the torques of the runs of tools/check/sph_gear.py against the fit
     python3 -m tools.plot.sph disc OUT.png RUN [RE]  a disc in a housing: swirl, flow along the walls, torque
                                                      (RE = omega a2/nu draws the measured torque)
     python3 -m tools.plot.sph torques OUT.png DIR    the disc torques of tools/check/sph_disc.py (DIR: target/sph-disc)
     python3 -m tools.plot.sph pool OUT.png RUN       a drop falls into a pool, particles in a flow
     python3 -m tools.plot.sph sloshing OUT.png RUN   the first sloshing mode against the exact one
+    python3 -m tools.plot.sph layers OUT.png RUN     two fluids at rest: the pressure against the exact one
+    python3 -m tools.plot.sph wave OUT.png RUN [FLOW]  sloshing of two fluids as particles against the exact mode
+                                                     (FLOW: the run of sph_sloshing.toml, drawn beside it)
+    python3 -m tools.plot.sph heavy OUT.png RUN [ALONE] [BEFORE]  sloshing under a heavy gas over a reference density: the
+                                                     pressures that the particles carry and the height of the wave
+                                                     (ALONE: the run from a lattice start, BEFORE: without the density)
+    python3 -m tools.plot.sph shaken OUT.png RUN LATTICE [BEFORE]  the particles of a shaken start and of a lattice start
+                                                     at the surface between two fluids, and what the wave keeps of
+                                                     its height from one turning point to the next
+    python3 -m tools.plot.sph air OUT.png RUN [OIL]  the gear in oil and air (OIL: the run without air, for its torque)
+    python3 -m tools.plot.sph swing OUT.png RUN [RUN3D]  a drop swings by its surface tension, against the exact period
+    python3 -m tools.plot.sph wetting OUT.png ANGLE=RUN...  drops on a wall against the cap of their contact angle
+                                                     (2D and 3D runs, each with the angle of its case in degrees)
+    python3 -m tools.plot.sph search OUT.png RUN [BEFORE]  the gear with particles of several sizes: the bins that the
+                                                     search for the neighbours of a particle looks into, and the
+                                                     seconds of the steps (BEFORE: the run of an older foehn)
 
 RUN is the output folder of `sph.run`; of `foehn flow` for `pool` and
-`sloshing`.
+`sloshing`. FOLDER holds the runs of the check (target/sph-gear).
 """
 import csv
 import json
 import os
+import re
 import sys
 
 import h5py
@@ -392,9 +411,678 @@ def sloshing(out, run):
     fig.savefig(out, dpi=DPI)
 
 
+def speed_of(run):
+    """The speed of the gear (rpm) from the name of the case, 1000 without one."""
+    with open(os.path.join(run, "result.json"), encoding="utf-8") as f:
+        name = json.load(f)["case"]
+    found = re.search(r"(\d+)rpm", name)
+    return int(found.group(1)) if found else 1000
+
+
+def rig(out, run):
+    """The gear in the rig of Changenet & Velex: the oil at the end of the
+    run, the teeth in the oil close up, and the torque against the fit."""
+    from tools.check.sph_gear import fit
+
+    rpm = speed_of(run)
+    tip = rpm * np.pi / 30 * 0.0825
+    fig = plt.figure(figsize=(12.5, 9.4), layout="constrained")
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 0.5], width_ratios=[1, 1])
+    time, path = frames(run)[-1]
+    x, liquid, v, volume = read(path, "velocity", "volume")
+    size = np.cbrt(volume)
+    cut = np.abs(x[:, 2]) < 0.5 * size
+    axes = []
+    for k, (lo, hi, name) in enumerate((
+        ((-0.204, -0.144), (0.204, 0.144), f"the housing, t = {time:.2f} s"),
+        ((-0.048, -0.1), (0.048, -0.0322), "the teeth in the oil"),
+    )):
+        a = fig.add_subplot(grid[0, k])
+        points = 72 * 5.6 / (hi[0] - lo[0])  # of the paper per metre
+        here = cut & np.all((x[:, :2] > np.array(lo) - 0.004) & (x[:, :2] < np.array(hi) + 0.004), axis=1)
+        wall = here & ~liquid
+        a.scatter(x[wall, 0], x[wall, 1], s=(size[wall] * points) ** 2, lw=0, c="0.6")
+        oil = here & liquid
+        m = a.scatter(x[oil, 0], x[oil, 1], c=np.linalg.norm(v[oil], axis=1), s=(size[oil] * points) ** 2, lw=0,
+                      cmap=RAINBOW, vmin=0, vmax=round(tip))
+        a.set(aspect="equal", xlim=(lo[0], hi[0]), ylim=(lo[1], hi[1]), title=name)
+        a.axis("off")
+        axes.append(a)
+    fig.colorbar(m, ax=axes, label="speed of the oil (m/s)", orientation="horizontal", fraction=0.04)
+    a = fig.add_subplot(grid[1, :])
+    d = table(run)
+    a.plot(d["time"], -d["gear_tz"], color="#1f6fd0", lw=1, label=f"particles, {rpm} rpm")
+    a.axhline(fit(rpm), color="k", lw=1, label="fit of measured torques, Changenet & Velex 2008")
+    a.set(xlabel="time (s)", ylabel="torque on the gear (N m)", ylim=(0, 2.5 * fit(rpm)), xlim=(0, None))
+    a.grid(alpha=0.3)
+    a.legend()
+    fig.savefig(out, dpi=90)
+
+
+def sizes(out, folder):
+    """The torque of every finished run of the check over the time, one panel
+    for each speed, with the fit of the measured torques and its band."""
+    from tools.check.sph_gear import BAND, fit
+
+    runs = {}
+    for name in sorted(os.listdir(folder)):
+        found = re.fullmatch(r"[a-z-]+-([0-9.]+)mm-(\d+)rpm", name)
+        if found and os.path.exists(os.path.join(folder, name, "sph.csv")):
+            runs.setdefault(int(found.group(2)), []).append((float(found.group(1)), os.path.join(folder, name)))
+    if not runs:
+        raise SystemExit(f"{folder} holds no run of tools/check/sph_gear.py")
+    fig, axes = plt.subplots(1, len(runs), figsize=(6.2 * len(runs), 4.6), layout="constrained", squeeze=False)
+    colours = {2.0: "#e0a020", 1.0: "#1f6fd0", 0.5: "#c02040"}
+    for a, (rpm, of) in zip(axes[0], sorted(runs.items())):
+        f = fit(rpm)
+        a.axhspan((1 - BAND) * f, (1 + BAND) * f, color="0.85", label=f"fit of measured torques, within {100 * BAND:.0f} %")
+        a.axhline(f, color="k", lw=1)
+        for size, run in sorted(of, reverse=True):
+            d = table(run)
+            # the mean over a turn, so that the teeth do not show
+            n = max(int(round(60 / rpm / np.median(np.diff(d["time"])))), 1)
+            mean = np.convolve(-d["gear_tz"], np.ones(n) / n, mode="valid")
+            a.plot(d["time"][n - 1:], mean, lw=1.3, color=colours.get(size), label=f"particles of {size:g} mm at the teeth")
+        a.set(xlabel="time (s)", ylabel="torque on the gear, mean over a turn (N m)", title=f"{rpm} rpm", ylim=(0, 2 * f), xlim=(0, None))
+        a.grid(alpha=0.3)
+        a.legend()
+    fig.savefig(out, dpi=DPI)
+
+
+def fluid_of(path):
+    """Positions, the mask of the fluids (without the walls), the number of
+    the fluid of every particle and the density of every fluid by its number
+    (the least one, which is that without pressure in a run at rest)."""
+    x, liquid, fluid, density = read(path, "fluid", "density")
+    return x, liquid, fluid, [float(density[liquid & (fluid == k)].min()) for k in range(int(fluid[liquid].max()) + 1)]
+
+
+def layers(out, run):
+    """Two fluids at rest in a closed tank: the pressure of the particles at
+    the end of the run, and over the height against the hydrostatic one."""
+    time, path = frames(run)[-1]
+    x, liquid, fluid, rho = fluid_of(path)
+    _, _, p, v = read(path, "pressure", "velocity")
+    top = x[liquid, 1].max() + 0.5 * (x[liquid, 1].max() - x[liquid, 1].min()) / np.sqrt(liquid.sum())
+    # the surface between the two: the heavy one below
+    level = 0.5 * (x[liquid & (fluid == 0), 1].max() + x[liquid & (fluid == 1), 1].min())
+    fig, (a, b) = plt.subplots(1, 2, figsize=(11.5, 5.4), layout="constrained", width_ratios=[1, 0.9])
+    m = a.scatter(x[liquid, 0], x[liquid, 1], c=p[liquid], s=9, lw=0, cmap=RAINBOW)
+    a.axhline(level, color="k", lw=0.8, ls="--")
+    a.set(aspect="equal", xlabel="x (m)", ylabel="y (m)", title=f"pressure of the particles, t = {time:.1f} s")
+    fig.colorbar(m, ax=a, label="pressure (Pa)")
+    y = np.linspace(0, top, 200)
+    exact = 9.81 * np.where(y > level, rho[1] * (top - y), rho[1] * (top - level) + rho[0] * (level - y))
+    for k, (colour, name) in enumerate((("#1f6fd0", f"particles of {rho[0]:.0f} kg/m³"), ("#e07020", f"particles of {rho[1]:.3g} kg/m³"))):
+        of = liquid & (fluid == k)
+        b.plot(p[of], x[of, 1], ".", ms=3, color=colour, label=name)
+    b.plot(exact, y, "k-", lw=1, label="hydrostatic")
+    b.axhline(level, color="k", lw=0.8, ls="--")
+    speed = np.linalg.norm(v[liquid], axis=1).max()
+    b.set(xlabel="pressure (Pa)", ylabel="y (m)", ylim=(0, top), title=f"largest speed {1e3 * speed:.0f} mm/s")
+    b.grid(alpha=0.3)
+    b.legend()
+    fig.savefig(out, dpi=DPI)
+
+
+def first_mode(run):
+    """Times (s) and heights (mm) of the first mode of the water in a tank 1 m
+    wide, from the centre of mass of the first fluid: a surface
+    0.5 + h cos(pi x) moves it by -4 h / pi^2. Of a run of `sph.run`, or of
+    the particles of a flow run (2 ms a step)."""
+    if os.path.exists(os.path.join(run, "series.json")):
+        files = frames(run)
+    else:
+        files = [(step * 2e-3, os.path.join(run, "sph", f"particles_{step:06d}.vtkhdf")) for step in range(0, 1501, 20)]
+    time, height = [], []
+    for t, path in files:
+        if not os.path.exists(path):
+            continue
+        with h5py.File(path, "r") as f:
+            data = f["VTKHDF/PointData"]
+            water = data["kind"][:] == 0
+            if "fluid" in data:
+                water &= data["fluid"][:] == 0
+            time.append(t)
+            height.append(1e3 * np.pi**2 / 4 * (0.5 - f["VTKHDF/Points"][:][water, 0].mean()))
+    return np.array(time), np.array(height)
+
+
+def wave(out, run, flow=""):
+    """Water sloshes under a gas, both as particles: the two fluids at a
+    quarter and at half a period, and the height of the first mode against
+    the linear theory of two fluids (and the particles in a flow of `flow`)."""
+    files = frames(run)
+    x, liquid, fluid, rho = fluid_of(files[0][1])
+    k = np.pi
+    w = np.sqrt(9.81 * k * (rho[0] - rho[1]) / ((rho[0] + rho[1]) / np.tanh(k / 2)))
+    period = 2 * np.pi / w
+    fig = plt.figure(figsize=(12, 6.4), layout="constrained")
+    grid = fig.add_gridspec(2, 2, width_ratios=[1, 1.25])
+    for n, part in enumerate((0.25, 0.5)):
+        a = fig.add_subplot(grid[n, 0])
+        t, path = min(files, key=lambda f: abs(f[0] - part * period))
+        x, liquid, fluid, _ = fluid_of(path)
+        _, _, v = read(path, "velocity")
+        m = a.scatter(x[liquid, 0], x[liquid, 1], c=np.linalg.norm(v[liquid], axis=1), s=3, lw=0, cmap=RAINBOW, vmin=0, vmax=0.12)
+        # the surface between the two fluids: the highest water of every strip
+        water = liquid & (fluid == 0)
+        strip = np.minimum((x[water, 0] / 0.02).astype(int), 49)
+        top = np.array([x[water, 1][strip == s].max() for s in range(50)])
+        a.plot(0.02 * (np.arange(50) + 0.5), top + 0.005, "k-", lw=1)
+        a.set(xlim=(0, 1), ylim=(0, 1), aspect="equal", title=f"t = {t:.2f} s, gas of {rho[1]:.3g} kg/m³ above the line")
+        fig.colorbar(m, ax=a, label="speed (m/s)")
+    a = fig.add_subplot(grid[:, 1])
+    time, height = first_mode(run)
+    t = np.linspace(0, time[-1], 400)
+    a.plot(t, height[0] * np.cos(w * t), "k-", lw=1, label=f"linear theory, no friction (period {period:.3f} s)")
+    if flow:
+        a.plot(*first_mode(flow), "s-", ms=3, lw=1, color="#e0a020", label="water as particles, gas as finite volumes")
+    a.plot(time, height, "o-", ms=3, lw=1, color="#1f6fd0", label="water and gas as particles")
+    top = 1.1 * abs(height[0])
+    a.set(xlabel="time (s)", ylabel="height of the first mode, from the centre of mass (mm)", xlim=(0, time[-1]),
+          ylim=(-top, 1.45 * top))
+    a.grid(alpha=0.3)
+    a.legend(loc="upper right")
+    fig.savefig(out, dpi=DPI)
+
+
+def reference_of(run):
+    """The reference density (kg/m³) of a run of `sph.run`, from the head of
+    its restart file; 0 without one."""
+    path = os.path.join(run, "restart.sph")
+    if not os.path.exists(path):
+        return 0.0
+    with open(path, "rb") as f:
+        f.readline()
+        return float(json.loads(f.readline()).get("reference", 0.0))
+
+
+def heavy(out, run, alone="", before=""):
+    """Water sloshes under a heavy gas over a reference density: the pressure
+    that the particles carry at half a period, without the reference density
+    (`before`) and with it, and the height of the first mode of the runs
+    against the linear theory of two fluids (`alone`: the reference density
+    from a lattice start)."""
+    files = frames(run)
+    x, liquid, fluid, rho = fluid_of(files[0][1])
+    k = np.pi
+    light = round(rho[1])
+    w = np.sqrt(9.81 * k * (rho[0] - light) / ((rho[0] + light) / np.tanh(k / 2)))
+    period = 2 * np.pi / w
+    fig = plt.figure(figsize=(12, 6.6), layout="constrained")
+    grid = fig.add_gridspec(2, 2, width_ratios=[1, 1.25])
+    panels = [(before, "without a reference density")] if before else []
+    panels.append((run, f"over the reference density of {reference_of(run):.0f} kg/m³"))
+    for n, (folder, name) in enumerate(panels):
+        a = fig.add_subplot(grid[n if before else slice(None), 0])
+        t, path = min(frames(folder), key=lambda f: abs(f[0] - 0.5 * period))
+        x, liquid, fluid, _ = fluid_of(path)
+        _, _, p = read(path, "pressure")
+        # the files hold the whole pressure: the particles carry it less the
+        # weight of the reference below the top of the tank
+        top = x[liquid, 1].max() + 0.5 / np.sqrt(liquid.sum())
+        carried = p - reference_of(folder) * 9.81 * (top - x[:, 1])
+        m = a.scatter(x[liquid, 0], x[liquid, 1], c=carried[liquid], s=3, lw=0, cmap=RAINBOW, vmin=0, vmax=6000)
+        water = liquid & (fluid == 0)
+        strip = np.minimum((x[water, 0] / 0.02).astype(int), 49)
+        level = np.array([x[water, 1][strip == s].max() for s in range(50)])
+        a.plot(0.02 * (np.arange(50) + 0.5), level + 0.005, "k-", lw=1)
+        # the gas of the two rows of particles above the water
+        gas = liquid & (fluid == 1)
+        near = gas & (x[:, 1] < np.interp(x[:, 0], 0.02 * (np.arange(50) + 0.5), level) + 0.03)
+        a.set(xlim=(0, 1), ylim=(0, 1), aspect="equal", title=f"{name}:\nthe gas lies on the water with {carried[near].mean():.0f} Pa (t = {t:.2f} s)")
+        a.title.set_fontsize(10)
+        fig.colorbar(m, ax=a, label="pressure the particles carry (Pa)")
+    a = fig.add_subplot(grid[:, 1])
+    time, height = first_mode(run)
+    t = np.linspace(0, time[-1], 400)
+    a.plot(t, height[0] * np.cos(w * t), "k-", lw=1, label=f"linear theory, no friction (period {period:.3f} s)")
+
+    def kept(time, height):
+        return 100 * height[np.abs(time - period) < 0.25 * period].max() / height[0]
+
+    if before:
+        tb, hb = first_mode(before)
+        a.plot(tb, hb, "s-", ms=3, lw=1, color="0.55", label=f"without a reference density: keeps {kept(tb, hb):.0f} %")
+    if alone:
+        ta, ha = first_mode(alone)
+        a.plot(ta, ha, "^-", ms=3, lw=1, color="#e0a020", label=f"reference density, lattice start: {kept(ta, ha):.0f} %")
+    a.plot(time, height, "o-", ms=3, lw=1.2, color="#1f6fd0", label=f"reference density, shaken start: {kept(time, height):.0f} %")
+    a.plot([0.8 * period, 1.2 * period], [0.85 * height[0]] * 2, "-", color="#c0392b", lw=1.5, label="85 % of the height of the start, after one period")
+    top = 1.1 * abs(height[0])
+    a.set(xlabel="time (s)", ylabel="height of the first mode, from the centre of mass (mm)", xlim=(0, time[-1]),
+          ylim=(-top, 1.75 * top), title=f"water under a gas of {light:.0f} kg/m³")
+    a.grid(alpha=0.3)
+    a.legend(loc="upper right")
+    fig.savefig(out, dpi=DPI)
+
+
+def turning_points(run):
+    """The heights of the first mode at its turning points over that of the
+    start, the start first."""
+    _, h = first_mode(run)
+    peaks = [abs(h[i]) for i in range(1, len(h) - 1) if abs(h[i]) > abs(h[i - 1]) and abs(h[i]) >= abs(h[i + 1])]
+    return np.array([abs(h[0]), *peaks]) / abs(h[0])
+
+
+def shaken(out, run, lattice, before=""):
+    """The particles of two fluids at the surface between them at a lattice
+    start and at a shaken start, and what the wave keeps of its height from
+    one turning point to the next (`before`: the lattice start without a
+    reference density)."""
+    fig = plt.figure(figsize=(11.5, 7.2), layout="constrained")
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 1.15])
+    box = (0.38, 0.62, 0.44, 0.56)
+    for n, (folder, name) in enumerate(((lattice, 'start = "lattice"'), (run, 'start = "shaken"'))):
+        a = fig.add_subplot(grid[0, n])
+        x, liquid, fluid, _ = fluid_of(frames(folder)[0][1])
+        of = liquid & (x[:, 0] > box[0] - 0.01) & (x[:, 0] < box[1] + 0.01) & (x[:, 1] > box[2] - 0.01) & (x[:, 1] < box[3] + 0.01)
+        a.scatter(x[of, 0], x[of, 1], c=np.where(fluid[of] == 0, "#1f6fd0", "#e07020"), s=42, lw=0)
+        a.set(xlim=box[:2], ylim=box[2:], aspect="equal", xlabel="x (m)", ylabel="y (m)", title=f"{name}: water (blue) under the gas at the start")
+    a = fig.add_subplot(grid[1, :])
+    rows = [(run, "o-", "#1f6fd0", "reference density, shaken start"), (lattice, "^-", "#e0a020", "reference density, lattice start")]
+    if before:
+        rows.append((before, "s-", "0.55", "no reference density, lattice start"))
+    for folder, mark, colour, name in rows:
+        kept = turning_points(folder)
+        a.semilogy(0.5 * np.arange(len(kept)), kept, mark, color=colour, ms=6, lw=1.2,
+                   label=f"{name}: {100 * (1 - kept[1]):.0f} % lost in the first half period, {100 * (1 - (kept[-1] / kept[1]) ** (1 / (len(kept) - 2))):.1f} % in each later one")
+    a.axhline(0.85, color="#c0392b", lw=1.2)
+    a.text(0.02, 0.855, "85 %", color="#c0392b", va="bottom")
+    a.set(xlabel="periods of the wave", ylabel="height at the turning points over that of the start", xlim=(0, 2.05), ylim=(0.58, 1.02))
+    ticks = [0.6, 0.7, 0.8, 0.9, 1.0]
+    a.set_yticks(ticks, [f"{t:.1f}" for t in ticks], minor=False)
+    a.set_yticks([], minor=True)
+    a.grid(alpha=0.3)
+    a.legend(loc="lower left")
+    fig.savefig(out, dpi=DPI)
+
+
+def air(out, run, oil=""):
+    """The gear in oil and air, both as particles: the speed of the two in
+    the middle of the width at the end of the run, the two fluids at the
+    teeth that enter the oil, and the torque (with that of the run `oil`
+    without air)."""
+    rpm = speed_of(run)
+    tip = rpm * np.pi / 30 * 0.0825
+    fig = plt.figure(figsize=(12.5, 9.4), layout="constrained")
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 0.5], width_ratios=[1, 1])
+    time, path = frames(run)[-1]
+    x, liquid, v, volume, fluid = read(path, "velocity", "volume", "fluid")
+    size = np.cbrt(volume)
+    cut = np.abs(x[:, 2]) < 0.5 * size
+
+    def panel(k, lo, hi, name):
+        a = fig.add_subplot(grid[0, k])
+        points = 72 * 5.6 / (hi[0] - lo[0])  # of the paper per metre
+        here = cut & np.all((x[:, :2] > np.array(lo) - 0.004) & (x[:, :2] < np.array(hi) + 0.004), axis=1)
+        wall = here & ~liquid
+        a.scatter(x[wall, 0], x[wall, 1], s=(size[wall] * points) ** 2, lw=0, c="0.6")
+        a.set(aspect="equal", xlim=(lo[0], hi[0]), ylim=(lo[1], hi[1]), title=name)
+        a.axis("off")
+        return a, here & liquid, points
+
+    a, both, points = panel(0, (-0.204, -0.144), (0.204, 0.144), f"oil (with a rim) and air, t = {time * 1e3:.0f} ms")
+    # (the oil with a dark rim, so that it stands out from the air)
+    for k, rim in ((1, 0.0), (0, 0.5)):
+        one = both & (fluid == k)
+        m = a.scatter(x[one, 0], x[one, 1], c=np.linalg.norm(v[one], axis=1), s=(size[one] * points) ** 2, lw=rim,
+                      edgecolors="0.1", cmap=RAINBOW, vmin=0, vmax=round(tip))
+    fig.colorbar(m, ax=a, label="speed (m/s)", orientation="horizontal", fraction=0.04)
+    a, both, points = panel(1, (-0.110, -0.070), (-0.042, -0.022), "the teeth enter the oil")
+    for k, (colour, name) in enumerate((("#c9821b", "oil"), ("#6db7ea", "air"))):
+        one = both & (fluid == k)
+        a.scatter(x[one, 0], x[one, 1], s=(size[one] * points) ** 2, lw=0, c=colour, label=name)
+    a.legend(loc="lower left", markerscale=0.6, ncols=2)
+    a = fig.add_subplot(grid[1, :])
+    d = table(run)
+    a.plot(d["time"], -d["gear_tz"], color="#1f6fd0", lw=1, label="oil and air as particles")
+    if oil:
+        d = table(oil)
+        a.plot(d["time"], -d["gear_tz"], color="#d1495b", lw=1, label="oil alone")
+    a.set(xlabel="time (s)", ylabel="torque on the gear (N m)", ylim=(0, 0.7), xlim=(0, None))
+    a.grid(alpha=0.3)
+    a.legend()
+    fig.savefig(out, dpi=90)
+
+
+def swing_of(run):
+    """Times (s) and the shape of a drop that swings along x: the mean of x²
+    minus that of y² (in 3D: of y² and z²) over all particles, about their
+    centre (m²); and the dimension, the radius of the drop at rest, its
+    density and the particles."""
+    time, shape = [], []
+    for t, path in frames(run):
+        x, liquid, volume, density = read(path, "volume", "density")
+        x = x[liquid] - x[liquid].mean(axis=0)
+        q = (x * x).mean(axis=0)
+        dim = 3 if np.ptp(x[:, 2]) > 0 else 2
+        time.append(t)
+        shape.append(q[0] - (q[1] if dim == 2 else 0.5 * (q[1] + q[2])))
+    whole = volume[liquid].sum()
+    radius = np.sqrt(whole / np.pi) if dim == 2 else np.cbrt(0.75 * whole / np.pi)
+    return np.array(time), np.array(shape), dim, radius, float(np.median(density[liquid])), int(liquid.sum())
+
+
+def swing_fit(time, shape, period, periods=2.0):
+    """A swing that dies out, fitted to the first `periods` exact periods:
+    its period (s), its damping (1/s), the fitted curve as a function of the
+    time, and its misfit over the amplitude. Least squares over the
+    frequency and the damping, linear in the rest."""
+    part = time <= periods * period + 1e-12
+    if time[-1] < 0.98 * periods * period or part.sum() < 16:
+        raise ValueError(f"the run ends at {time[-1]:g} s with {part.sum()} frames: it needs {periods:g} periods of {period:g} s and 16 frames")
+    t, a, w0 = time[part], shape[part], 2 * np.pi / period
+
+    def rest(w, b):
+        e = np.exp(-b * t)
+        m = np.stack([e * np.cos(w * t), e * np.sin(w * t), np.ones_like(t)], axis=1)
+        c = np.linalg.lstsq(m, a, rcond=None)[0]
+        return float(np.sum((m @ c - a) ** 2)), c
+
+    ws, bs = w0 * np.linspace(0.8, 1.25, 91), np.linspace(0.0, 60.0, 31)
+    best = (np.inf, w0, 0.0)
+    for _ in range(4):
+        best = min([best] + [(rest(w, b)[0], w, b) for w in ws for b in bs])
+        dw, db = ws[1] - ws[0], bs[1] - bs[0]
+        ws = best[1] + dw * np.linspace(-1, 1, 21)
+        bs = np.unique(np.maximum(best[2] + db * np.linspace(-1, 1, 21), 0.0))
+    square, w, b = best
+    c = rest(w, b)[1]
+
+    def curve(s):
+        return np.exp(-b * s) * (c[0] * np.cos(w * s) + c[1] * np.sin(w * s)) + c[2]
+
+    return 2 * np.pi / w, b, curve, float(np.sqrt(square / len(t)) / np.hypot(c[0], c[1]))
+
+
+def swing_period(dim, tension, density, radius):
+    """Exact period (s) of the small swing of a drop between long and high
+    (Rayleigh 1879): w² = 6 s/(r R³) of a disc, 8 s/(r R³) of a ball."""
+    return 2 * np.pi / np.sqrt((6 if dim == 2 else 8) * tension / (density * radius**3))
+
+
+def tension_of(run):
+    """The surface tension (N/m) of a run: from the case file `RUN.toml`
+    beside its folder (tools/check/sph_tension.py writes it there), else the
+    0.072 of the example cases."""
+    path = str(run).rstrip("/\\") + ".toml"
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            found = re.search(r"(?m)^surface_tension\s*=\s*(\S+)", f.read())
+        if found:
+            return float(found.group(1))
+    return 0.072
+
+
+def round_fit(points):
+    """The circle or ball through points, by least squares of the distances:
+    centre and radius."""
+    c = points.mean(axis=0)
+    r = np.linalg.norm(points - c, axis=1).mean()
+    for _ in range(50):
+        d = points - c
+        length = np.linalg.norm(d, axis=1)
+        step = np.linalg.lstsq(np.hstack([-d / length[:, None], -np.ones((len(d), 1))]), r - length, rcond=None)[0]
+        c, r = c + step[:-1], r + step[-1]
+        if np.abs(step).max() < 1e-12 * r:
+            break
+    return c, r
+
+
+def cap_of(path):
+    """A drop on a flat wall below it: the angle (degrees) at which its
+    free surface meets the wall, from the circle or ball through the
+    particles of the surface more than two spacings above the wall; with
+    the radius and the centre of that circle, the height of the wall, the
+    mean pressure well inside, the spacing, and the number of particles."""
+    x, liquid, volume, surface, p = read(path, "volume", "surface", "pressure")
+    dim = 3 if np.ptp(x[liquid, 2]) > 0 else 2
+    up = dim - 1
+    dx = float(np.median(volume[liquid]) ** (1 / dim))
+    x, wall = x[liquid, :dim], x[~liquid, up].max() + 0.5 * dx
+    outer = (surface[liquid] != 0) & (x[:, up] > wall + 2 * dx)
+    if outer.sum() < 4 * dim:
+        raise ValueError(f"{outer.sum()} particles of the surface above the wall")
+    c, r = round_fit(x[outer])
+    # (the surface is half a spacing beyond its particles)
+    r += 0.5 * dx
+    # (three spacings from the surface and from the wall)
+    inner = (np.linalg.norm(x - c, axis=1) < r - 3 * dx) & (x[:, up] > wall + 3 * dx)
+    return {
+        "angle": float(np.degrees(np.arccos(np.clip((wall - c[up]) / r, -1, 1)))),
+        "radius": r,
+        "centre": c,
+        "wall": wall,
+        "pressure": float(p[liquid][inner].mean()) if inner.any() else float("nan"),
+        "spacing": dx,
+        "particles": int(liquid.sum()),
+        "dim": dim,
+    }
+
+
+def cap_radius(dim, angle, size):
+    """Radius of the circle (ball) whose part above a wall, which it meets
+    at `angle` degrees, has the area (volume) `size`."""
+    a = np.radians(angle)
+    if dim == 2:
+        return np.sqrt(size / (a - np.sin(a) * np.cos(a)))
+    return np.cbrt(3 * size / (np.pi * (2 - 3 * np.cos(a) + np.cos(a) ** 3)))
+
+
+def swing(out, run, ball=""):
+    """A drop swings by its surface tension: the pressure in it when it is
+    longest, round again and highest, and its shape over the time against
+    the exact period (and that of the ball of the run `ball`)."""
+    time, shape, dim, radius, density, count = swing_of(run)
+    tension = tension_of(run)
+    exact = swing_period(dim, tension, density, radius)
+    period, damping, curve, _ = swing_fit(time, shape, exact)
+    fig = plt.figure(figsize=(12.5, 7.6), layout="constrained")
+    grid = fig.add_gridspec(2, 3, height_ratios=[1, 0.8])
+    files = frames(run)
+    for k, part in enumerate((0.25, 0.5, 0.75)):
+        a = fig.add_subplot(grid[0, k])
+        t, path = min(files, key=lambda f: abs(f[0] - part * period))
+        x, liquid, p, v = read(path, "pressure", "velocity")
+        points = 72 * 3.4 / (2.6 * radius)
+        dx = np.sqrt(np.pi * radius**2 / count)
+        m = a.scatter(x[liquid, 0] * 1e3, x[liquid, 1] * 1e3, c=p[liquid], s=(dx * points) ** 2, lw=0, cmap=RAINBOW,
+                      vmin=0.5 * tension / radius, vmax=1.5 * tension / radius)
+        # the circle of the drop at rest
+        turn = np.linspace(0, 2 * np.pi, 200)
+        a.plot(1e3 * radius * np.cos(turn), 1e3 * radius * np.sin(turn), "k--", lw=0.7)
+        speed = np.linalg.norm(v[liquid], axis=1).max()
+        name = ("longest", "round again", "highest")[k]
+        a.set(aspect="equal", xlim=(-1.3e3 * radius, 1.3e3 * radius), ylim=(-1.3e3 * radius, 1.3e3 * radius),
+              title=f"t = {t * 1e3:.1f} ms: {name} (fastest particle {1e3 * speed:.0f} mm/s)", xlabel="x (mm)", ylabel="y (mm)")
+        if k == 2:
+            fig.colorbar(m, ax=a, label="pressure (Pa)")
+    a = fig.add_subplot(grid[1, :])
+    scale = np.abs(curve(time) - curve(time).mean()).max()
+    fine = np.linspace(0, min(time[-1], 2 * exact), 600)
+    a.plot(time * 1e3, (shape - curve(time).mean()) / scale, "o", ms=3, color="#1f6fd0",
+           label=f"disc of {count:,} particles: period {period * 1e3:.2f} ms ({100 * (period / exact - 1):+.1f} %), damping {damping:.1f} /s")
+    a.plot(fine * 1e3, (curve(fine) - curve(time).mean()) / scale, "-", lw=0.8, color="#1f6fd0")
+    for n in range(1, int(time[-1] / exact) + 1):
+        a.axvline(n * exact * 1e3, color="k", lw=0.8, ls=":")
+    a.plot([], [], "k:", lw=0.8, label=f"whole exact periods of the disc, {exact * 1e3:.2f} ms; the lines: fits over two periods")
+    if ball:
+        time, shape, dim, radius, density, count = swing_of(ball)
+        exact = swing_period(dim, tension_of(ball), density, radius)
+        period, damping, curve, _ = swing_fit(time, shape, exact)
+        scale = np.abs(curve(time) - curve(time).mean()).max()
+        a.plot(time * 1e3, (shape - curve(time).mean()) / scale, "s", ms=3, color="#e07020",
+               label=f"ball of {count:,} particles: period {period * 1e3:.2f} ms ({100 * (period / exact - 1):+.1f} %, exact {exact * 1e3:.2f} ms)")
+        fine = np.linspace(0, min(time[-1], 2 * exact), 600)
+        a.plot(fine * 1e3, (curve(fine) - curve(time).mean()) / scale, "-", lw=0.8, color="#e07020")
+    a.set(xlabel="time (ms)", ylabel="how long the drop is (of its first swing)", xlim=(0, None), ylim=(-1.3, 1.9))
+    a.grid(alpha=0.3)
+    a.legend(loc="upper right")
+    fig.savefig(out, dpi=DPI)
+
+
+def wetting(out, *runs):
+    """Drops on a wall at rest, each given as ANGLE=RUN with the contact
+    angle of its case (degrees): the pressure of the particles (3D: in the
+    slice through the middle) and the cap that meets the wall at that
+    angle. One scale of the pressure for all: the smaller the radius of the
+    cap, the higher the pressure in the drop."""
+    drops = []
+    for given in runs:
+        want, _, run = given.partition("=")
+        if not run:
+            raise SystemExit(f"`{given}`: give every run as ANGLE=RUN, for example 120=output/sph_drop_on_wall")
+        time, path = frames(run)[-1]
+        cap = cap_of(path)
+        radius = cap_radius(cap["dim"], float(want), cap["particles"] * cap["spacing"] ** cap["dim"])
+        drops.append((float(want), run, time, path, cap, radius, (cap["dim"] - 1) * tension_of(run) / radius))
+    top = 1.15 * max(d[6] for d in drops)
+    fig, axes = plt.subplots(1, len(drops), figsize=(4.4 * len(drops), 3.5), layout="constrained", squeeze=False)
+    for a, (want, run, time, path, cap, radius, inside) in zip(axes[0], drops):
+        x, liquid, p = read(path, "pressure")
+        dim, dx, up = cap["dim"], cap["spacing"], cap["dim"] - 1
+        cut = np.abs(x[:, 1] - cap["centre"][1]) < 0.5 * dx if dim == 3 else np.ones(len(x), dtype=bool)
+        wide = 2.2e-3
+        points = 72 * 4.0 / (2 * wide)
+        if dim == 2:
+            wall = ~liquid & (x[:, up] > cap["wall"] - 4 * dx)
+            a.scatter(x[wall, 0] * 1e3, (x[wall, up] - cap["wall"]) * 1e3, s=(dx * points) ** 2, lw=0, c="0.6")
+        else:
+            a.axhspan(-0.2, 0, color="0.6", lw=0)
+        one = cut & liquid
+        m = a.scatter(x[one, 0] * 1e3, (x[one, up] - cap["wall"]) * 1e3, c=p[one], s=(dx * points) ** 2, lw=0, cmap=RAINBOW,
+                      vmin=0, vmax=top)
+        # the exact cap, about the centre of the drop
+        turn = np.radians(np.linspace(-want, want, 200))
+        a.plot((cap["centre"][0] + radius * np.sin(turn)) * 1e3, radius * (np.cos(turn) - np.cos(np.radians(want))) * 1e3, "k-", lw=1)
+        a.set(aspect="equal", xlim=(-wide * 1e3, wide * 1e3), ylim=(-0.2, 1.75), xlabel="x (mm)",
+              title=f"{want:.0f}° asked: {cap['angle']:.1f}°, {cap['pressure']:.0f} Pa (exact {inside:.0f})")
+        a.text(0.02, 0.95, f"{'3D, slice' if dim == 3 else '2D'}, {time * 1e3:.0f} ms", transform=a.transAxes, va="top")
+    axes[0][0].set_ylabel("height above the wall (mm)")
+    fig.colorbar(m, ax=axes[0], label="pressure (Pa)", fraction=0.025, pad=0.01)
+    fig.savefig(out, dpi=DPI)
+
+
+def seconds_of(run):
+    """The summary of a run and the seconds of its steps by their parts."""
+    with open(os.path.join(run, "result.json"), encoding="utf-8") as f:
+        s = json.load(f)["summary"]
+    t = s["seconds"]
+    return s, {"lists": t["lists"], "rest": t["pairs"] + t["update"]}
+
+
+def search(out, run, before=""):
+    """The search for the neighbour lists of particles of several sizes
+    (step 40, stage S10), on the gear in its oil bath: the particles at the
+    teeth by their size; the search cells around one fine particle with their
+    bins, those that the search still looks into and those whose particles it
+    compares; and the seconds of the steps, with those of the run `before`
+    of an older foehn. The cells are drawn as the solver lays them out for
+    the default smoothing length of 1.3 spacings."""
+    from matplotlib.patches import Circle, Patch, Rectangle
+
+    time, path = frames(run)[-1]
+    x, liquid, volume = read(path, "volume")
+    size = np.cbrt(volume)
+    h = 1.3 * size
+    fine, coarse = h.min(), h.max()
+    skin = 0.4 * fine
+    cell = 2 * coarse + skin
+    div = int(np.clip(cell / (2.4 * fine), 1, 4))
+    bin_ = cell / div
+    origin = x.min(axis=0) - 0.01 * cell
+    # a fine particle of the oil under the teeth, in the middle of the gear
+    want = np.array([0.02, -0.0835, 0.0])
+    oil = np.flatnonzero(liquid & (size < 1.2 * size.min()))
+    i = oil[np.argmin(np.linalg.norm(x[oil] - want, axis=1))]
+    own = np.floor((x[i] - origin) / cell).astype(int)
+    reach = h[i] + skin
+    # the largest particle of every bin of the 27 cells
+    idx = np.floor((x - origin) / bin_).astype(int) - (own - 1) * div
+    near = np.all((idx >= 0) & (idx < 3 * div), axis=1)
+    most = np.zeros((3 * div,) * 3)
+    np.maximum.at(most, tuple(idx[near].T), h[near])
+    low = origin + (own - 1) * cell
+    edges = [low[d] + bin_ * np.arange(3 * div) for d in range(3)]
+    off = [np.maximum(np.maximum(edges[d] - x[i, d], x[i, d] - edges[d] - bin_), 0.0) for d in range(3)]
+    far = np.sqrt(off[0][:, None, None] ** 2 + off[1][None, :, None] ** 2 + off[2][None, None, :] ** 2)
+    widest = most.max()
+    tested = (off[0][:, None, None] < reach + widest) & (off[1][None, :, None] < reach + widest) & (off[2][None, None, :] < reach + widest)
+    compared = tested & (most > 0) & (far < reach + most)
+    layer = int(np.floor((x[i, 2] - low[2]) / bin_))
+
+    fig = plt.figure(figsize=(12.5, 8.6), layout="constrained")
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 0.42], width_ratios=[1.25, 1])
+    cut = np.abs(x[:, 2] - x[i, 2]) < 0.5 * size
+    panels = (
+        (grid[0, 0], (-0.03, -0.1), (0.045, -0.048), f"the teeth in the oil, t = {time * 1e3:.0f} ms: particles by their size"),
+        (grid[0, 1], tuple(low[:2]), tuple(low[:2] + 3 * cell), f"the 27 search cells of one particle, each cut into {div}³ bins"),
+    )
+    axes = []
+    for k, (place, lo, hi, name) in enumerate(panels):
+        a = fig.add_subplot(place)
+        width = (5.8 if k == 0 else 4.6) * 72 / (hi[0] - lo[0])  # points per metre
+        here = cut & np.all((x[:, :2] > np.array(lo) - 0.004) & (x[:, :2] < np.array(hi) + 0.004), axis=1)
+        wall = here & ~liquid
+        a.scatter(x[wall, 0], x[wall, 1], s=(size[wall] * width) ** 2, lw=0, c="0.72")
+        wet = here & liquid
+        m = a.scatter(x[wet, 0], x[wet, 1], c=size[wet] * 1e3, s=(size[wet] * width) ** 2, lw=0, cmap=RAINBOW + "_r",
+                      vmin=1e3 * size.min(), vmax=1e3 * size.max())
+        a.set(aspect="equal", xlim=(lo[0], hi[0]), ylim=(lo[1], hi[1]), title=name)
+        a.set_xticks([])
+        a.set_yticks([])
+        axes.append(a)
+    a = axes[0]
+    a.add_patch(Rectangle(low[:2], 3 * cell, 3 * cell, fill=False, ec="k", lw=1.2))
+    a = axes[1]
+    for cx in range(3 * div):
+        for cy in range(3 * div):
+            corner = (edges[0][cx], edges[1][cy])
+            if compared[cx, cy, layer]:
+                a.add_patch(Rectangle(corner, bin_, bin_, fc="none", ec="k", lw=1.6, zorder=4))
+            elif not tested[cx, cy, layer]:
+                a.add_patch(Rectangle(corner, bin_, bin_, fc="white", ec="0.6", lw=0.4, alpha=0.72, zorder=3))
+            else:
+                a.add_patch(Rectangle(corner, bin_, bin_, fc="none", ec="0.35", lw=0.6, ls=":", zorder=3))
+    for c in range(4):
+        a.axvline(low[0] + c * cell, color="k", lw=1.1, zorder=5)
+        a.axhline(low[1] + c * cell, color="k", lw=1.1, zorder=5)
+    a.add_patch(Circle(x[i, :2], reach + fine, fill=False, ec="k", lw=1.2, ls="--", zorder=6))
+    a.plot(*x[i, :2], "k+", ms=12, mew=2, zorder=7)
+    n = (3 * div) ** 3
+    a.legend(handles=[
+        Patch(fc="none", ec="k", lw=1.6, label=f"bins whose particles are compared: {int(compared.sum())} of {n}"),
+        Patch(fc="none", ec="0.35", ls=":", label=f"bins still tested: {int(tested.sum())} of {n}"),
+        Patch(fc="white", ec="0.6", alpha=0.72, label=f"bins left out now: {n - int(tested.sum())} of {n}"),
+    ], loc="lower left", fontsize=8, framealpha=0.92).set_zorder(9)
+    fig.colorbar(m, ax=axes, label="size of the particles (mm)", orientation="horizontal", fraction=0.035, pad=0.02)
+
+    a = fig.add_subplot(grid[1, :])
+    rows = [("now", *seconds_of(run))] + ([("before", *seconds_of(before))] if before else [])
+    for k, (name, s, t) in enumerate(rows):
+        a.barh(k, t["lists"], color="#d95f02", label="neighbour lists" if k == 0 else None)
+        a.barh(k, t["rest"], left=t["lists"], color="#1f6fd0", label="pair sums and the rest of the steps" if k == 0 else None)
+        total = t["lists"] + t["rest"]
+        a.text(total, k, f"  {total:.1f} s, lists {t['lists']:.1f} s", va="center")
+    a.set_yticks(range(len(rows)), [r[0] for r in rows])
+    s = rows[0][1]
+    a.set(xlabel=f"seconds of {s['steps']} steps with {s['particles'] + s['wall_particles']:,} particles ({s['device']})",
+          xlim=(0, 1.3 * max(t["lists"] + t["rest"] for _, _, t in rows)), ylim=(-0.6, len(rows) - 0.4))
+    a.legend(loc="lower right")
+    a.grid(axis="x", alpha=0.3)
+    fig.savefig(out, dpi=DPI)
+
+
 if __name__ == "__main__":
     pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
-                "gear": gear, "disc": disc, "torques": torques, "pool": pool, "sloshing": sloshing}
-    if len(sys.argv) not in (4, 5 if sys.argv[1:2] == ["disc"] else 4) or sys.argv[1] not in pictures:
+                "gear": gear, "rig": rig, "sizes": sizes, "disc": disc, "torques": torques, "pool": pool,
+                "sloshing": sloshing, "layers": layers, "wave": wave, "air": air, "swing": swing, "wetting": wetting,
+                "search": search, "heavy": heavy, "shaken": shaken}
+    if len(sys.argv) < 4 or sys.argv[1] not in pictures:
+        raise SystemExit(__doc__)
+    most = {"disc": 5, "wave": 5, "air": 5, "swing": 5, "search": 5, "shaken": 6, "heavy": 6}.get(sys.argv[1], 4)
+    if len(sys.argv) > most and sys.argv[1] != "wetting" or sys.argv[1] == "shaken" and len(sys.argv) < 5:
         raise SystemExit(__doc__)
     pictures[sys.argv[1]](*sys.argv[2:])

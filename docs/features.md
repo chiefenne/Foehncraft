@@ -696,7 +696,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   measurement ([gallery 529](gallery/moving-solids.md#structure-coupling)).
   One structure, small rotations, constant density, one rank.
 - **Liquids as particles, without a mesh (L56, step 40, stages S1
-  to S5).**
+  to S5, S7 and S8).**
   Smoothed particle hydrodynamics for liquids that splash, break up and
   meet moving parts, in 2D and 3D: weakly compressible, with a Riemann or a
   density-diffusion stabilisation, particle shifting, a free surface, slip
@@ -724,6 +724,44 @@ validated range, one mesh only, …) in its report and its JSON result.
   below the measured torques at Re = 10⁶ and 10⁵, laminar discs within 2 %
   of the exact solutions, with four particles across the gap
   ([gallery 521](gallery/particles.md#sph-disc)).
+  A case can name further fluids (`[fluids.<name>]`), air among them:
+  every particle carries its fluid, and two fluids meet with the pressure
+  and the velocity that their densities weigh. Water under air or oil stays
+  at rest within 1 % of the hydrostatic pressure and sloshes under air
+  within 1.4 % of the period of the linear theory; the gear in oil with air
+  around it has 12 % more torque over its second turn than with the oil
+  alone. A gas has to lie on top of the liquid, air that a body squeezes
+  against the liquid gets fast enough to stop a run, and a second fluid of
+  similar weight costs the waves height unless the container is full and
+  takes a reference density
+  ([gallery 556](gallery/particles.md#sph-two-fluids)).
+  A liquid has a surface tension (`fluid.surface_tension`), as the pressure
+  of the tension times the curvature on its free surface, and a wall a
+  contact angle with an advancing and a receding one (`contact_angle`,
+  `contact_hysteresis`). A drop of water of 1 mm has the pressure γ/R
+  within 1 % and swings within 0.8 % of the period of Rayleigh with 40
+  particles over its radius (4 % with 20; a ball in 3D 6 % with 10 and
+  2.5 % with 32); drops set down on walls of 60°, 90° and 120° come to rest
+  within 3° of the angle, in 2D and 3D. It goes with one liquid, not with
+  several fluids or inside a finite-volume flow; a free drop in no gravity
+  wanders slowly, a drop on a wall needs a liquid more viscous than water
+  at this size of the particles, and a meniscus in a tube is not formed
+  ([gallery 571](gallery/particles.md#sph-surface-tension)).
+  A run says where its time went: the seconds of its passes are in the
+  summary (`summary.passes` of `result.json`) and `sph.run` prints their
+  shares. With particles of several sizes the search for the neighbour
+  lists looks only into the bins that a particle can reach, and the loads
+  on the walls come with the forces: the gear with 1 mm at the teeth runs
+  1.35 times as fast on the CPU threads as before, with the same numbers
+  bit by bit ([gallery 576](gallery/particles.md#sph-speed)).
+  A container full of fluids takes a reference density
+  (`reference_density`): the pressure of the particles counts from the
+  weight of the lightest fluid, the walls and the particle files still get
+  the whole weight and pressure, and a start without rows
+  (`start = "shaken"`) spares the first shear. Water that sloshes under a
+  gas a fifth as heavy keeps 88 % of its wave height over a period, where
+  it kept 72 %; the wave still loses 4 % in every half period
+  ([gallery 580](gallery/particles.md#sph-reference-density)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses
