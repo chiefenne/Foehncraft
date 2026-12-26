@@ -496,7 +496,7 @@ pub fn von_mises(s: &[f64; 6]) -> f64 {
 /// Shape functions and natural derivatives of a face: the six-node
 /// triangle (corners (0,0), (1,0), (0,1)) or the eight-node quadrilateral
 /// (corners (±1, ±1)).
-fn face_shape(quad: bool, r: f64, s: f64) -> ([f64; 8], [[f64; 2]; 8]) {
+pub fn face_shape(quad: bool, r: f64, s: f64) -> ([f64; 8], [[f64; 2]; 8]) {
     let mut n = [0.0; 8];
     let mut d = [[0.0; 2]; 8];
     if quad {

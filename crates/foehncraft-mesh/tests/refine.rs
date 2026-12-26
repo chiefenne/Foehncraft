@@ -7,7 +7,7 @@ use foehncraft_mesh::Geometry;
 use foehncraft_mesh::Mesh;
 use foehncraft_mesh::generate::{BoxSpec, Kind};
 use foehncraft_mesh::quality::QualityReport;
-use foehncraft_mesh::refine::{Candidate, RefineOptions, Refined, refine};
+use foehncraft_mesh::refine::{Candidate, RefineOptions, Refined, refine, refine_keeping_height};
 
 fn box_mesh(kind: Kind, dim: u8, n: usize, perturb: f64) -> Mesh {
     let mut s = BoxSpec::new(kind, dim, [n, n, n]);
@@ -260,4 +260,37 @@ fn other_cells_are_kept_and_bad_settings_refused() {
         )
         .is_err()
     );
+}
+
+/// Along an edge of the box one wall ends and the other begins, so two
+/// neighbours want to halve the face between them in different directions:
+/// both keep it whole, and every cell stays closed.
+#[test]
+fn walls_that_change_sides_meet_in_a_whole_face() {
+    let mut mesh = box_mesh(Kind::Hex, 3, 4, 0.0);
+    for (name, low) in [("xmin", true), ("ymin", false)] {
+        let g = Geometry::compute(&mesh);
+        let range = mesh.boundary(name).unwrap().range();
+        let part: Vec<usize> = range
+            .map(|f| ((g.face_centroid[f][2] < 0.0) == low) as usize)
+            .collect();
+        let names = [format!("{name}_open"), format!("{name}_wall")];
+        mesh.split_boundary(name, &part, &names).unwrap();
+    }
+    let walls: Vec<usize> = (0..mesh.boundaries.len())
+        .filter(|&b| mesh.boundaries[b].name.ends_with("_wall"))
+        .collect();
+    let opt = RefineOptions {
+        levels: 1,
+        ..Default::default()
+    };
+    let r = refine_keeping_height(&mesh, &opt, &walls, |_| true).unwrap();
+    check(&mesh, &r);
+    let mut parts = vec![0; mesh.n_cells];
+    for &p in &r.parent {
+        parts[p as usize] += 1;
+    }
+    // 16 cells on walls: 14 in four, the two that meet at the edge in two
+    let count = |n| parts.iter().filter(|&&p| p == n).count();
+    assert_eq!((count(2), count(4), count(8)), (2, 14, 48));
 }

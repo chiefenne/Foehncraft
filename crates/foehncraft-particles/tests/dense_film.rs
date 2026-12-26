@@ -184,6 +184,7 @@ mod film {
 
     fn gas(t: f64, p0: f64) -> GasState {
         GasState {
+            void: 1.0,
             u: [0.0; 3],
             rho: p0 * 0.028 / (R * t),
             mu: 1.85e-5,

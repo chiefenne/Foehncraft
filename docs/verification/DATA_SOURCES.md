@@ -229,6 +229,32 @@ the tables they are fitted to are not stored. Generators:
   E. W., McLinden, M. O., Friend, D. G.), https://webbook.nist.gov/chemistry/fluid/,
   1 K steps from the triple point region to T_c (URLs printed by
   `liquid_properties.py --urls`). The tests quote single table points.
+  The viscosity of these three comes from the same tables with 1 K steps
+  (read 2026-12-25; `tools/data/liquid_properties.py --viscosity`); the
+  first tables had steps in the pressure and too few rows at low
+  temperature.
+- Methanol (NIST id C67561) and ammonia (C7664417) (fog track C11, D551):
+  the same saturation tables, 1 K steps from the triple point to T_c; the
+  surface tension takes the exponent 1.2. Below the triple point all fits
+  are continued (supercooled liquid): an extrapolation, not data.
+- Condensed species `NC7H16(L)`, `NC12H26(L)`, `IC8H18(L)`, `CH3OH(L)`,
+  `NH3(L)`: made from the vapour's NASA record and these fits by
+  `tools/data/condensed_species.py` (constant specific heat slope, latent
+  heat within 2.1 %).
+- Nucleation rates of n-heptane: K. E. Ogunronbi, A. Sepehri, B. Chen and
+  B. E. Wyslouzil (2018), "Vapor phase nucleation of the short-chain
+  n-alkanes (n-pentane, n-hexane and n-heptane): Experiments and Monte
+  Carlo simulations", J. Chem. Phys. 148, 144312, doi:10.1063/1.5023567,
+  table I (accepted manuscript open at OSTI, 1506524). Single numbers are
+  quoted in the tests and in `tools/plot/fog_vapours.py`.
+- Cooling tower plumes (fog track C12): A. J. Policastro and M. Wastag,
+  "Studies on Mathematical Models for Characterizing Plume and Drift
+  Behavior From Cooling Towers", volume 1, EPRI CS-1683 (1981), open at
+  OSTI, 6663552: figures 3-7 (Gardanne, 9 December 1975, after Viollet) and
+  3-8 (Lünen, 30 November 1972, after the Eidgenössische
+  Kühlturm-Kommission): tower, exit state, sounding, visible outline.
+  Single points are read off the figures in `tools/plot/fog_towers.py`; the
+  curves other models gave there are not used.
 - Nitrogen and parahydrogen (step 36, CV2b, the cryogens of Hord's
   cavitation tests): the saturation tables of the same NIST WebBook fluid
   system, 0.5 K steps from the triple point to T_c (nitrogen, CAS 7727-37-9)
@@ -545,8 +571,8 @@ databases is in the repository; each table names its source in
 Published benchmark cases for FSCK, SLW and WSGG in H₂O/CO₂ mixtures. Only
 the case definitions (geometry, temperature and concentration profiles,
 wall conditions) and scalar results quoted on a validation page go into
-the repository; no tables are copied in full. All citations below are
-**to verify** against the papers before a test quotes them.
+the repository; no tables or curves are copied. The papers themselves stay
+out of the repository.
 
 - Bordbar, M. H., Węcel, G. & Hyppänen, T., *A line by line based weighted
   sum of gray gases model for inhomogeneous CO₂–H₂O mixture in oxy-fired
@@ -559,16 +585,33 @@ the repository; no tables are copied in full. All citations below are
   solution of the same slabs is the primary target; the published
   line-by-line values are the cross-check.
 - Goutière, V., Liu, F. & Charette, A., *An assessment of real-gas
-  modelling in 2D enclosures*, JQSRT 64, 299–326 (2000) (**to verify**),
-  and Coelho, P. J., *Numerical simulation of radiative heat transfer from
+  modelling in 2D enclosures*, JQSRT 64, 299–326 (2000) (**verified**
+  against the paper, 2026-12-25): five enclosures of 1 m × 0.5 m. The
+  repository quotes the statistical narrow-band wall fluxes and source
+  terms of its Tables 2 to 6 at two or three points per case (gallery 525,
+  `enclosure_2d_*.toml`, `crates/foehncraft-radiation/tests/enclosure.rs`).
+  Table 6 prints two positions that its Fig. 8 contradicts: 21 630 W/m² is
+  the maximum of the top wall at x = 0.24 (printed: 0.5), −796 kW/m³ the
+  peak at x = 0.107 (printed: 0.24).
+- Coelho, P. J., *Numerical simulation of radiative heat transfer from
   non-gray gases in three-dimensional enclosures*, JQSRT 74, 307–328
-  (2002) (**to verify**). Two- and three-dimensional enclosures with
-  prescribed temperature and H₂O/CO₂ fields. Their reference solutions are
-  statistical narrow-band model results solved with a discrete ordinates
-  or similar solver, that is the authors' own model results. Under rule 5
-  they are **not targets until the owner decides**: the proposal is to use
-  the case definitions with our own RA3 line-by-line solution as the
-  target and to show the published narrow-band values only as context.
+  (2002) (**verified** against the paper, 2026-12-25), with the cases and
+  narrow-band results of Liu, F., J. Heat Transfer 121, 200–203 (1999)
+  (**to verify**, read only through Coelho): three boxes of 2 m × 2 m ×
+  4 m. Its results are curves in figures; the repository holds none of
+  them, only our mean deviations. Its temperature field of the flame is
+  printed with (T_c − 400) in place of (T_c − 800); we use the form that
+  gives the 1800 K peak and the 800 K end stated in the text, as Bordbar
+  et al. (2014) print it.
+- Class of both: results of the authors' narrow-band model, not data and
+  not exact. **Owner decision 2026-12-25: single published values with
+  their citation may stand in tests and docs.** They are check values with
+  a band, not targets to tune to. Our own line-by-line box with HITRAN2020
+  lines lands within 0.4 to 2.4 % (20 % H₂O) and 1.4 to 5.5 % (10 % CO₂) of
+  them at 1000 K.
+- HITRAN2020 lines: Gordon, I. E. et al., JQSRT 277, 107949 (2022),
+  hitran.org, used for our own look-up tables at 1000 K
+  (`lbl_hitran_1000k_tables.toml`); the lines are not in the repository.
 - Methods only (no data): the spectral line-based WSGG (SLW) of Denison,
   M. K. & Webb, B. W., J. Heat Transfer 115, 1004–1012 (1993); the
   rank-correlated SLW of Solovjov, V. P., André, F., Lemonnier, D. &
@@ -717,7 +760,7 @@ Published reference values, quoted by the test
   (2008): 2400 K at 298 K and 1 atm (**to verify** the table against the
   book; the test band is ± 25 K).
 
-## 3q. Cavitation (step 36, CV2, CV2b and CV4)
+## 3q. Cavitation (step 36, CV2, CV2b, CV4 and CV6)
 
 ### 3q.1 Void fractions in the Delft venturi (CV2)
 
@@ -778,6 +821,21 @@ Published reference values, quoted by the test
   measured shapes (STL, wire frame) are not in the repository: their page
   states no licence to pass them on.
 
+### 3q.5 Radial erosion rig of LEGI Grenoble (CV6, check V14)
+
+- Shape and operating point (pipe 16 mm, gap 2.5 mm, inlet edge 1 mm, 31 m/s
+  in the pipe, 10.1 bar at the outlet, cavitation number 0.9): A. Peters,
+  U. Lantermann, O. el Moctar (2020), J. Fluid Mech. 894, A19
+  (**verified**, read). The simulations of that paper are not used.
+- Eroded places of the experiment: J.-P. Franc, M. Riondet, A. Karimi, G. L.
+  Chahine (2011), *Impact load measurements in an erosive cavitating flow*,
+  J. Fluids Eng. 133, 121301, as quoted by M. H. Arabnejad, U. Svennberg,
+  R. E. Bensow (2021), Wear 464-465, 203529 (**verified**, read): on the
+  plate 19 to 32 mm, on the upper wall 17 to 27 mm and from the pipe exit to
+  11 mm. The deepest place at about 21 to 22 mm is quoted by the papers on
+  this rig (**to verify** against the original
+  paper, which could not be reached). Single numbers, no figures or files.
+
 ## 3r. Optics of fog droplets (fog track C9, D497)
 
 ### 3r.1 Refractive index of liquid water
@@ -813,6 +871,17 @@ Published reference values, quoted by the test
   `crates/foehncraft-radiation/src/exact.rs` (`slab_scattering`) with exact
   E-function integrals over piecewise-constant layers and Richardson
   extrapolation; an analytic reference, no data.
+
+## 3s. Free jets (step 33, stage AS9, check V10)
+
+- H. Ashkenas, F. S. Sherman (1966), *The structure and utilization of
+  supersonic free jets in low density wind tunnels*, in Rarefied Gas
+  Dynamics, Proc. 4th Int. Symp., vol. II, ed. J. H. de Leeuw, Academic
+  Press, 84-105 (no DOI; **to verify** in the original): the Mach disk of
+  a round sonic jet at x/D = 0.67 √(p₀/pₐ).
+- S. Crist, P. M. Sherman, D. R. Glass (1966), *Study of the highly
+  underexpanded sonic jet*, AIAA J. 4 (1), 68-71, doi:10.2514/3.3386 (the
+  DOI resolves to the AIAA article): x/D = √(p₀/pₐ/2.4).
 
 ## 4. Rules for adding an entry
 
