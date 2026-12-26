@@ -1,0 +1,74 @@
+# Resin that spreads from a gate in a plate of dry fibres: the exact circle
+# (step 41, stage P8, D-NEW)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/infusion_radial.toml
+#
+# The gate is a hole of 10 mm radius, the rim of the plate at 200 mm is the
+# vent. y is the radius, x runs through the thickness (1 mm); the mesh is a
+# wedge of 4 degrees. The front R follows from
+#
+#   phi dR/dt = K dp/(R (mu1 ln(R/R0) + mu2 ln(L/R)))
+#
+# and stands at 182.5 mm after 200 s.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+wedge = 4.0                          # degrees
+lower = [0.0, 0.01, 0.0]
+upper = [0.001, 0.2, 1.0]
+cells = [1, 190, 1]
+
+[fluid]
+density = 1100.0
+viscosity = 0.1
+
+[vof]
+scheme = "thinc"
+[vof.preform]
+porosity = 0.5                       # half of the volume is fibres
+permeability = 1.0e-10              # m2
+[[vof.phase]]
+name = "resin"
+density = 1100.0
+viscosity = 0.1
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.0e-4
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 0.02, 1.0]
+[vof.inflow]
+ymin = 1.0
+
+[boundary.ymin]                      # the gate: resin at 1 bar above the vent
+type = "static-pressure-inlet"
+pressure = 201325.0
+[boundary.ymax]                      # the vent
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+time_step = 0.1
+end_time = 200.0
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+log_every = 100
+
+[output]
+wall_csv = false

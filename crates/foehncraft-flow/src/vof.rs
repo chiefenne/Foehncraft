@@ -361,6 +361,10 @@ pub struct VofSection {
     /// `outer_iterations`. Default false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub full_stress: bool,
+    /// Dry fibres that fill the whole mesh and that the phases flow through
+    /// (resin infusion; step 41, P8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preform: Option<crate::infusion::PreformSection>,
 }
 
 /// `[vof.venting]`: walls that let the lighter phase out (step 41, P2). A
@@ -518,6 +522,9 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 v.phase.len()
             ),
         ));
+    }
+    if let Some(p) = &v.preform {
+        crate::infusion::validate(case, p)?;
     }
     if v.full_stress && !v.phase.iter().any(|p| p.rheology.is_some()) {
         return Err(bad(
@@ -820,6 +827,8 @@ struct Fill {
 pub struct Vof {
     /// The settings.
     pub section: VofSection,
+    /// The dry fibres that the phases flow through (step 41, P8).
+    pub(crate) preform: Option<crate::infusion::Preform>,
     pub(crate) rho: [f64; 2],
     mu: [f64; 2],
     /// α per cell.
@@ -1220,6 +1229,7 @@ impl Vof {
             rho_cell: Vec::new(),
             rho_face: Vec::new(),
             alpha_host: alpha.to_vec(),
+            preform: None,
             alpha_face: Vec::new(),
             old: None,
             saved: None,
@@ -1352,6 +1362,11 @@ impl Vof {
         self.alpha_host = a.to_vec();
         self.alpha_face = af.to_vec();
         self.inside.1 = true;
+    }
+
+    /// The drag of the preform per cell (kg/s) at the α of the last mix.
+    pub(crate) fn preform_drag(&self) -> Option<Vec<f64>> {
+        Some(self.preform.as_ref()?.drag(&self.alpha_host, self.mu))
     }
 
     /// μ per face of the last mix.
@@ -3330,6 +3345,10 @@ pub fn attach(
     attach_with(fl, case, mesh, &alpha)?;
     let v = fl.vof.as_deref_mut().expect("just attached");
     v.gauges = gauges(case, mesh, geo, v.volume.len());
+    if let Some(p) = &case.vof.preform {
+        let p = crate::infusion::Preform::new(case, p, geo, v.volume.len())?;
+        v.preform = Some(p);
+    }
     Ok(())
 }
 

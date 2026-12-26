@@ -1,0 +1,80 @@
+# Resin infusion of a plate with a cut-out and a gap along one edge
+# (step 41, stage P8, D-NEW)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/infusion_plate.toml
+#
+# Fibres never fill a mould exactly. Along the upper edge a gap of 4 mm lets
+# the resin pass twenty times more easily. It runs ahead there, around the
+# insert in the middle, and closes in on dry fibres. Where the vent sits decides
+# whether they stay dry.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.3, 0.2, 0.002]
+cells = [150, 100, 1]
+
+[fluid]
+density = 1100.0
+viscosity = 0.1
+
+[vof]
+scheme = "thinc"
+[vof.preform]
+porosity = 0.5                       # half of the volume is fibres
+permeability = "if(y > 0.196, 2.0e-9, 1.0e-10)"    # m2: the gap along the edge
+[[vof.phase]]
+name = "resin"
+density = 1100.0
+viscosity = 0.1
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.0e-4
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.02, 1.0, 1.0]
+[vof.inflow]
+xmin = 1.0
+
+[boundary.xmin]                      # the gate: resin at 1 bar above the vent
+type = "static-pressure-inlet"
+pressure = 201325.0
+[boundary.xmax]                      # the vent
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "slip-wall"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[immersed]
+method = "cut"
+[[immersed.body]]                    # the insert
+name = "insert"
+shape = "cylinder"
+centre = [0.13, 0.09, 0.001]
+radius = 0.035
+[boundary.insert]
+type = "slip-wall"
+
+[time]
+scheme = "bdf1"
+time_step = 0.1
+end_time = 150.0
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+log_every = 100
+
+[output]
+wall_csv = false
+fields_every = 250

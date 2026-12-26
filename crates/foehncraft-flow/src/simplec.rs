@@ -5476,6 +5476,8 @@ impl Flow {
             .and_then(|s| s.melt())
             .and_then(crate::melting::Melt::expansion);
         v.start_step();
+        // (the front runs through the pores: u/φ; `crate::infusion`)
+        let dt_front = v.preform.as_ref().map_or(dt, |p| dt / p.porosity);
         if let Some(s) = &v.subgrid {
             s.step_start(self.dev.as_mut())?;
         }
@@ -5488,7 +5490,7 @@ impl Flow {
             _ => {
                 // (in rotating zones with the flux relative to their faces)
                 let frames = self.frames.as_ref().and_then(|f| f.unit.as_ref());
-                v.advance(self.dev.as_mut(), m, frames.map(|u| u.device), dt, ni)?;
+                v.advance(self.dev.as_mut(), m, frames.map(|u| u.device), dt_front, ni)?;
             }
         }
         if let (Some(t), Some(n)) = (&t, next) {
@@ -5506,6 +5508,9 @@ impl Flow {
         let r = v.ratio_buf();
         self.dev.upload(r, &ratio)?;
         self.apply_vof(true, Some(a0))?;
+        if let Some(d) = self.vof.as_deref().and_then(|v| v.preform_drag()) {
+            self.set_immersed(&d)?;
+        }
         if self.vof_carries_scalars() {
             let conv = self.convecting_flux()?;
             let v = self.vof.as_deref_mut().expect("vof");
