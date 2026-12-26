@@ -3229,6 +3229,12 @@ Lessons of the real-gas mixture of gallery 540.
 
 Lessons of the Spray A validation of gallery 545.
 
+- **Run a new case of the long pool to the end of its CI step before the
+  merge.** The long pool runs only on main, so a pull request is green
+  without it. `spray_a_dense.toml` ended with a failed mass check (3.5·10⁻⁴
+  of the largest boundary flow, limit 10⁻⁶) from the day it was merged. Its
+  three outer iterations did not settle the density with the pressure; twelve
+  close the mass to 10⁻⁹.
 - **One outer iteration is not enough for a spray into gas at rest.** The
   default of a transient run is `outer_iterations = 1`; the passes of the
   parcels raise it to 3. The gas then moved at up to 10 m/s everywhere in
