@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 547 | [Fill at a given pressure; find weld lines, air traps and short shots](#weld-lines-short-shots) |
 | 555 | [Pack and hold: give the melt its pvT law](#packing-holding) |
 | 560 | [Let the melt crystallise](#crystallisation) |
+| 562 | [Run whole cycles: the mould, its coolant, the ejection](#mould-cycle) |
 
 ---
 
@@ -515,3 +516,97 @@ Cases: `mould_crystallisation_slit.toml`, `crystallisation_isothermal.toml`,
 `crystallisation_insulated.toml`, `crystallisation_cooling.toml`; check
 `python3 tools/check/crystallisation.py`;
 [gallery 560](../gallery/plastics.md#crystallisation).
+
+---
+
+<a id="mould-cycle"></a>
+## 562. Run whole cycles: the mould, its coolant, the ejection
+
+**The table.** Take the thermal tables off the cavity walls and name the
+walls in `[mould]`:
+
+```toml
+[mould]
+walls = ["ymin", "ymax", "xmax"]   # wall boundaries of the cavity
+thickness = 0.010              # m of mould material between cavity and coolant
+layers = 10                    # default 10
+conductivity = 30.0            # W/(m K)
+density = 7800.0               # kg/m³
+specific_heat = 460.0          # J/(kg K)
+coolant_temperature = 313.15   # K
+coolant_coefficient = 5000.0   # W/(m² K) at the channel wall
+initial = 313.15               # K, default the coolant temperature
+ejection_temperature = 363.15  # K, optional
+ejection_share = 0.95          # optional, default 1: the whole part
+```
+
+A wall of the mould takes no `[boundary.<name>.energy]` table. Walls that
+are not named keep theirs (or none: no heat). The case needs `[vof]` with
+the melt as a phase, `[energy]` and `[time]`.
+
+**Thickness and coefficient.** `thickness` is the distance from the
+cavity to the cooling channels. For water in a channel of diameter d the
+coefficient follows the usual pipe correlation, Nu = 0.023 Re^0.8 Pr^0.4:
+water of 40 °C at 1 m/s in 8 mm gives about 5000 W/(m² K). Channels cover
+only part of the mould: take the coefficient times the share of the
+channel wall in the plate area.
+
+**One run is one cycle.** End the run when the mould opens. The next
+cycle starts from the steel of the one before:
+
+```sh
+foehn flow mould_cycle_slit.toml --out cycle_1
+foehn flow mould_cycle_slit.toml --out cycle_2 \
+    --set 'mould.start_from="cycle_1"' --set mould.open_time=3.0
+foehn flow mould_cycle_slit.toml --out cycle_3 \
+    --set 'mould.start_from="cycle_2"' --set mould.open_time=3.0
+```
+
+`start_from` reads `mould_walls.csv` of that output (per wall face its
+centre and the layer temperatures from the cavity to the coolant; the
+same walls, mesh and layers, else MLD003). `open_time` cools the plates
+towards the coolant alone for that long before the run starts. Repeat
+until `mould_stored` at the end of a cycle stops changing: four to six
+cycles for 10 mm of steel and cycles of 15 s; the steel needs about
+ρ c d (d/k + 1/h) = 19 s to follow.
+
+**The account.** `mould.csv` has per step, in joules above the coolant
+temperature:
+
+| Column | |
+|---|---|
+| `<wall>_surface_T` | mean temperature of the first steel layer behind the wall (K) |
+| `<wall>_heat`, `<wall>_coolant_heat` | heat flow from the cavity into the steel and from the steel to the coolant (W) |
+| `mould_heat`, `coolant_heat` | the same summed over the walls and the run (J); `coolant_heat` starts with the heat of the pause |
+| `mould_stored` | heat the steel holds |
+| `gate_heat` | heat that came through the open boundaries: with the flow (with the heat its crystals can still set free) and by conduction |
+| `part_heat`, `part_mean_T`, `part_max_T`, `part_volume` | the part |
+| `shrinkage_heat` | heat of the volume the melt gave up as it shrank (see the limits) |
+| `part_cold_share` | share of the part's volume below `ejection_temperature` |
+
+In every row `mould_heat` − `coolant_heat` is the change of
+`mould_stored`, to round-off. In the periodic state `coolant_heat` of a
+cycle equals its `mould_heat`.
+
+**The ejection.** The log line of the mould at the end of the run names
+the time from which `ejection_share` of the part is below
+`ejection_temperature`; `part_cold_share` is the curve. A gate fed at the
+melt temperature never cools: with the default share of 1 the answer is
+"not at the end"; 0.95 leaves the gate out. Shorten or lengthen the run
+to that time and repeat the cycles: the mould follows.
+
+**Check your mould first** with `mould_wall_steady.toml` (your steel and
+coolant against the exact wall temperature) and `mould_cooled_box.toml`
+(how long your steel holds the heat of a part).
+
+**Limits.** See [gallery 562](../gallery/plastics.md#mould-cycle): no
+heat along the steel, one coolant for all walls, no channels as geometry;
+the cavity side of the account misses about 1 % from the filling; with a
+`pvt` table the heat of the make-up melt leaves the books
+(`shrinkage_heat`); host terms (no GPU run yet), one rank. Refused
+(MLD002): no `[energy]`, `[time]` or `[vof]`, `[run] restart`,
+`[energy.cycle]`, `[regions]`, several ranks.
+
+Cases: `mould_cycle_slit.toml`, `mould_wall_steady.toml`,
+`mould_cooled_box.toml`; check `python3 tools/check/mould_cycle.py`;
+[gallery 562](../gallery/plastics.md#mould-cycle).

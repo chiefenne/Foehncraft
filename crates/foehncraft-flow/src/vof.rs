@@ -799,7 +799,7 @@ struct Fill {
 pub struct Vof {
     /// The settings.
     pub section: VofSection,
-    rho: [f64; 2],
+    pub(crate) rho: [f64; 2],
     mu: [f64; 2],
     /// α per cell.
     pub alpha: Buf,
@@ -859,7 +859,7 @@ pub struct Vof {
     /// α per cell of the last mix (host).
     pub alpha_host: Vec<f64>,
     /// α per face of the last mix (host).
-    alpha_face: Vec<f64>,
+    pub(crate) alpha_face: Vec<f64>,
     /// ρ at the time levels n and n − 1.
     old: Option<[Vec<f64>; 2]>,
     saved: Option<Saved>,
@@ -876,7 +876,7 @@ pub struct Vof {
     /// The cells of each gauge with the length of its wire in them (m).
     gauges: Vec<Vec<(u32, f64)>>,
     /// c_p and λ of the two phases, with `[energy]` (MP2).
-    thermal: Option<([f64; 2], [f64; 2])>,
+    pub(crate) thermal: Option<([f64; 2], [f64; 2])>,
     /// The phase change (MP2).
     pub pc: Option<PhaseChange>,
     /// The phase that melts (step 41, C3).
@@ -2545,6 +2545,16 @@ impl Vof {
                 a * self.volume[c] / v
             }),
         ))
+    }
+
+    /// The share of its volume per second that cell `c` lost in the last
+    /// pressure solve because its phase with a `pvt` table shrank or gave
+    /// way to the pressure (1/s; 0 without such a phase).
+    pub(crate) fn shrink_rate(&self, c: usize) -> f64 {
+        (self.squeeze.as_ref())
+            .and_then(|q| q.rate.get(c))
+            .copied()
+            .unwrap_or(0.0)
     }
 
     /// The fields of `derived = ["packing"]` per cell: the density of the

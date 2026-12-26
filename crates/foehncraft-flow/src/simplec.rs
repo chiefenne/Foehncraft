@@ -1880,6 +1880,8 @@ pub struct Flow {
     pub(crate) rheology: Option<Box<crate::rheology::Rheology>>,
     /// The crystallisation of a phase (step 41, P4).
     pub(crate) crystallisation: Option<Box<crate::crystallisation::Crystallisation>>,
+    /// The mould behind the cavity walls (step 41, P5).
+    pub(crate) mould: Option<Box<crate::mould::Mould>>,
     /// The number of uploads of the whole set boundary velocity
     /// ([`Flow::set_boundary_velocity`]).
     pub(crate) ub_uploads: u64,
@@ -2659,6 +2661,7 @@ impl Flow {
             les: None,
             rheology: None,
             crystallisation: None,
+            mould: None,
             ub_uploads: 0,
             synthetic: None,
             periodic,

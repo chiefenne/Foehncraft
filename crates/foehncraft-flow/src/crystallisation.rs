@@ -479,6 +479,11 @@ pub struct Crystallisation {
 }
 
 impl Crystallisation {
+    /// The heat (J/m³ of the phase) that cell `c` has not set free yet.
+    pub(crate) fn latent_left(&self, c: usize) -> f64 {
+        self.rho * self.law.heat() * (1.0 - self.chi.get(c).copied().unwrap_or(0.0))
+    }
+
     /// The factor of the viscosity per cell, if the law has one.
     pub(crate) fn viscosity_factors(&self) -> Option<Vec<f64>> {
         self.law.viscosity?;
