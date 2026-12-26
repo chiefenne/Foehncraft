@@ -1278,8 +1278,8 @@ solution, for a constant viscosity (Stefan 1874) and for a power law (Scott
 
 | Melt | Force at 1 mm, exact | Computed | Largest error, second half of the stroke |
 |---|---|---|---|
-| constant viscosity, 1000 Pa s | 48.3 kN | @F1@ kN | @E1@ % |
-| thins, 5000 Pa sⁿ, n = 0.5 | @X2@ kN | @F2@ kN | @E2@ % |
+| constant viscosity, 1000 Pa s | 48.3 kN | 46.5 kN | 5.2 % |
+| thins, 5000 Pa sⁿ, n = 0.5 | 24.4 kN | 23.9 kN | 5.5 % |
 
 The melt keeps its volume to 11 digits. The limit of 6 % was set after trial
 runs with the first melt and before any run with the second. The computed
