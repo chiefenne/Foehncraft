@@ -746,14 +746,14 @@ pub fn scalar_sections(
                 extra.push((f.to_string(), 0.0, Default::default()));
             }
         }
-        let liquid = r.names.iter().position(|n| *n == fog.liquid);
+        let liquid = r.names.iter().position(|n| *n == fog.liquid());
         let names: Vec<(String, f64, std::collections::BTreeMap<String, f64>)> = (0..fog.moments())
             .map(|k| {
                 // the droplets that are given (C8): their number from the
                 // fog liquid of the same gas
                 let of = |d: &crate::fog::DropletSizes, y: &[Scalar]| {
                     let y = liquid.and_then(|i| y.get(i)).and_then(|y| y.number());
-                    d.moment(k, y.unwrap_or(0.0), fog.liquid_density)
+                    d.moment(k, y.unwrap_or(0.0), fog.rho_l())
                 };
                 let start = fog.initial.as_ref().map_or(0.0, |d| of(d, &ini));
                 let bc: BTreeMap<String, f64> = fog
@@ -1963,8 +1963,8 @@ mod tests {
         let d = database();
         assert_eq!(
             d.len(),
-            53 + 3 + 1,
-            "GRI-Mech 3.0, the three spray vapours and the liquid water of the fog"
+            53 + 3 + 6,
+            "GRI-Mech 3.0, the three spray vapours and the six liquids of the fog"
         );
         assert!((d["CH4"].molar_mass - 0.01604246).abs() < 1e-8);
         assert!((d["N2"].molar_mass - 0.0280134).abs() < 1e-8);

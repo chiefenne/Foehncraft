@@ -2106,6 +2106,23 @@ Barschdorff nozzle and humid air in a slender plane nozzle, transient
   and its shock stops converging at about 2.45 ms (Mach 1.5 to 1.9 ahead
   of it), with and without fog, on the 120 × 8 mesh: open; the case
   stops at 2.25 ms.
+- **Fully supersonic to the outlet: the time step is set by the outlet
+  cells** (stage C11, gallery 523). Where the gas leaves faster than sound,
+  a time step above an acoustic Courant number (|u| + c) Δt/Δx of about 0.3
+  in the outlet cells ends in a negative pressure within a few steps, with
+  12 or 40 outer iterations, with either flux, with under-relaxation, with
+  the outlet pressure extrapolated from the cell or held at its value; at
+  0.2 the n-heptane nozzle runs to its end. This is what blew up the
+  isentropic start above. The one-dimensional expansion of the carrier gas
+  as the start field, with the vapour only before the throat, then starts
+  such a nozzle in one flow-through: the vapour front condenses as it is
+  blown through.
+- **More outer iterations alone do not close such a step.** In the same
+  nozzle the net mass flow of the last step stayed between 10⁻⁵ and 10⁻⁴ of
+  the inflow with 8, 16, 30 or 60 plain outer iterations and with 2 to 10
+  correctors. With `solver.momentum.relaxation = 0.7` and 60 iterations it
+  fell to 10⁻¹¹. A `[[schedule]]` that switches to these for the last 20
+  steps costs little and changes the fields by less than the plot shows.
 - **Outer iterations.** With 8 outer iterations per step the continuity of
   the last step stayed at 2·10⁻⁶ to 2·10⁻⁵ of the largest boundary flow,
   above the run check of 10⁻⁶; 12 pass. Test such a change on a restart of

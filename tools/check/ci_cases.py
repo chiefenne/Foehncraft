@@ -194,6 +194,9 @@ FLOW = {
         "fog_steam_nozzle_barschdorff", "fog_humid_air_nozzle",
         # the settling chamber (fog track C8), about 8 minutes
         "fog_settling_chamber",
+        # fog of n-heptane in a small Laval nozzle (about 8 minutes) and
+        # in the reacting exhaust of a hydrogen burner (about 6 minutes; fog track C11)
+        "fog_heptane_nozzle", "fog_hydrogen_exhaust",
         # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
         "les_taylor_green_re1600",
         # the same vortex with the explicit Runge-Kutta step (step 37, LES7; under a minute)
