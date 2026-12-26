@@ -3497,6 +3497,21 @@
    "range": {}
   },
   {
+   "id": "engine.crank-angle",
+   "title": "Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "while a valve is open the cylinder is the cells beyond a plane head; a pent roof needs a surface named by the mesher",
+    "the flow through the valves in engine.estimate is quasi-steady without a discharge coefficient or pressure waves: a warning, no prediction",
+    "swirl, tumble and the cycle statistics are checked on made flows; no comparison with a measured engine yet (stages EN4 and EN7)",
+    "phase averages take the field files the run wrote; no running statistics of every step over the cycles"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.shells",
    "title": "MITC4 and MITC3+ Reissner–Mindlin shells, plates clamped along an edge (L53, MS5 part 2)",
    "grade": "partial",
