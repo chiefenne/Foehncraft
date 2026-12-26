@@ -1,5 +1,5 @@
 # A polypropylene cooled at a constant rate: where it crystallises (step
-# 41, stage P4, D560).
+# 41, stage P4, D553).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/crystallisation_cooling.toml
 #
