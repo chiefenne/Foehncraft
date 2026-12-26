@@ -3538,22 +3538,30 @@ impl Scalars {
         }
     }
 
-    /// β_C (C_l − C₀) per cell, what the solute adds to β (T − T_ref) of the
-    /// buoyancy: None without a solute.
-    pub(crate) fn solute_expansion(&self) -> Option<Vec<f64>> {
+    /// What the solute adds to β (T − T_ref) of the buoyancy, β_C (C_l − C₀),
+    /// per cell as [a, b, T₀] of a + b (T₀ − T): None without a solute. The
+    /// melt of the mush lies on the liquidus line, so that its share follows
+    /// from the temperature; a cell without crystals has its own C.
+    pub(crate) fn solute_expansion(&self) -> Option<Vec<[f64; 3]>> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let ml = e.melt.as_deref()?;
         let s = ml.solute.as_deref()?;
         let of = |(c, &i): (usize, &u32)| {
             let m = e.mats[i as usize].melting.as_ref()?;
             let x = &m.solute.as_ref()?.section;
-            Some(x.expansion * (s.melt(m, c, ml.f[c]) - x.initial))
+            Some(match m.solvent() {
+                Some(tm) if ml.f[c] < 1.0 => {
+                    let slope = x.expansion * x.initial / (tm - m.liquidus);
+                    [0.0, slope, m.liquidus]
+                }
+                _ => [x.expansion * (s.melt(m, c, 1.0) - x.initial), 0.0, 0.0],
+            })
         };
         Some(
             e.mat_cell
                 .iter()
                 .enumerate()
-                .map(|x| of(x).unwrap_or(0.0))
+                .map(|x| of(x).unwrap_or([0.0; 3]))
                 .collect(),
         )
     }

@@ -5647,11 +5647,11 @@ impl Flow {
                         .map(|d| c.view.cell.iter().map(|&i| d[i as usize]).collect()),
                     None => self.scalars.as_ref().and_then(|s| s.solute_expansion()),
                 };
-                let more: Vec<f64> = more.unwrap_or_default();
+                let more: Vec<[f64; 3]> = more.unwrap_or_default();
                 let beta = self.buoyancy.as_ref().map_or(0.0, |b| b.constants.beta);
                 if beta != 0.0 {
-                    for (t, x) in t.iter_mut().zip(more) {
-                        *t += x / beta;
+                    for (t, [a, b, from]) in t.iter_mut().zip(more) {
+                        *t += (a + b * (from - *t)) / beta;
                     }
                 }
                 t

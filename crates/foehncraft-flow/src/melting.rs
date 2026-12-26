@@ -345,6 +345,14 @@ impl Free {
 const LEAST: f64 = 0.01;
 
 impl Model {
+    /// The melting temperature of the pure solvent, for a path that has one.
+    pub fn solvent(&self) -> Option<f64> {
+        match self.path {
+            Path::Lever(tm, _) | Path::Scheil(tm, _) => Some(tm),
+            _ => None,
+        }
+    }
+
     /// The model of `[materials.<owner>.melting]`, `cp` and `k` the curves of
     /// the liquid; MEL001 for values that do not fit.
     pub fn resolve(
