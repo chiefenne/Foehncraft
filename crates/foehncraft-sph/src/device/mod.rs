@@ -274,6 +274,10 @@ pub trait Kernels: PairReal {
     type Half: Entry<Args = k::HalfArgs<Self>>;
     /// See [`k::Strain`].
     type Strain: Entry<Args = k::StrainArgs<Self>>;
+    /// See [`k::Film`].
+    type Film: Entry<Args = k::FilmArgs<Self>>;
+    /// See [`k::Curve`].
+    type Curve: Entry<Args = k::CurveArgs<Self>>;
     /// See [`k::Force`].
     type Force: Entry<Args = k::ForceArgs<Self>>;
     /// See [`k::Kick`].
@@ -293,6 +297,8 @@ macro_rules! kernels {
             type List = k::List<$r>;
             type Half = k::Half<$r>;
             type Strain = k::Strain<$r>;
+            type Film = k::Film<$r>;
+            type Curve = k::Curve<$r>;
             type Force = k::Force<$r>;
             type Kick = k::Kick<$r>;
             type Continuity = k::Continuity<$r>;
@@ -341,6 +347,13 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     /// the viscous force from gradients).
     ws: Array<[R; 4]>,
     strain: Array<[R; 4]>,
+    /// Films of the surface tension and curvatures of the surface (empty
+    /// without surface tension).
+    film: Array<[R; 4]>,
+    curve: Array<[R; 2]>,
+    /// Surface tension of the one fluid of a run.
+    surface_tension: f64,
+    films: bool,
     poses: Array<Pose>,
     /// Smoothing lengths of the liquid and the walls in the precision of the
     /// pair sums, and the largest in every bin (empty with one size).
@@ -471,6 +484,10 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             wa: Array::new(e_, nw)?,
             ws: Array::new(e_, if h.stress { nw } else { 0 })?,
             strain: Array::new(e_, if h.stress { 2 * room } else { 0 })?,
+            film: Array::new(e_, if h.films { room } else { 0 })?,
+            curve: Array::new(e_, if h.films { room } else { 0 })?,
+            surface_tension: h.surface_tension,
+            films: h.films,
             poses: Array::new(e_, h.motions.len())?,
             ph: Array::roomy(e_, &h.pack.h, if several { room } else { 0 })?,
             pf: Array::roomy(e_, &h.pack.fluid, if fluids { room } else { 0 })?,
@@ -584,7 +601,23 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             h: self.sized(self.ph, self.n),
             wh: self.sized(self.wh, self.nw),
             fluid: self.fluid(),
+            film: self.film.raw(if self.films { self.n } else { 0 }),
+            curve: self.curve.raw(if self.films { self.n } else { 0 }),
+            tension: self.tension(),
         }
+    }
+
+    /// The surface tension of the fluids as the kernels read it.
+    fn tension(&self) -> k::Tension<R> {
+        let mut out = k::Tension::<R>::NONE;
+        if self.films {
+            out.flags = self.liquid[0].flags.raw(self.n);
+            out.of[0] = R::from_f64(self.surface_tension);
+            for (i, kind) in self.kinds.iter().enumerate() {
+                out.of[i] = R::from_f64(kind.surface);
+            }
+        }
+        out
     }
 
     /// Puts the walls where they stand at the time.
@@ -801,6 +834,10 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         if self.stress {
             self.strain.renew(e, 2 * room)?;
         }
+        if self.films {
+            self.film.renew(e, room)?;
+            self.curve.renew(e, room)?;
+        }
         self.ptr.renew(e, 2 * room)?;
         self.list.renew(e, self.width * room)?;
         self.extremes.renew(e, 5 * room.div_ceil(BLOCK))?;
@@ -941,6 +978,27 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
                 out: pairs.strain,
             };
             self.launch::<R::Strain>(n, &a)?;
+        }
+        if self.films {
+            // (the films of all particles first, then the curvatures from
+            // them: no entry reads what it writes)
+            let a = k::FilmArgs {
+                pairs: k::Pairs {
+                    film: Raw::EMPTY,
+                    curve: Raw::EMPTY,
+                    ..pairs
+                },
+                out: pairs.film,
+            };
+            self.launch::<R::Film>(n, &a)?;
+            let a = k::CurveArgs {
+                pairs: k::Pairs {
+                    curve: Raw::EMPTY,
+                    ..pairs
+                },
+                out: pairs.curve,
+            };
+            self.launch::<R::Curve>(n, &a)?;
         }
         let accel = self.accel.raw(n);
         let g = self.gravity;

@@ -238,6 +238,13 @@ pub struct Fluid {
     /// tension, which hurls single particles away where a fast wall tears it.
     #[serde(default)]
     pub tension: Option<f64>,
+    /// Surface tension against the gas above the free surface (N/m; 0:
+    /// none). The liquid at the surface carries it as the stress of a film
+    /// (Lafaurie et al. 1994, J. Comput. Phys. 113; Zhang, Lourenço & Hu
+    /// 2025, arXiv 2503.16082); the walls set the contact angle
+    /// (`contact_angle` of a `[[wall]]`).
+    #[serde(default)]
+    pub surface_tension: f64,
 }
 
 /// `[fluids.<name>]`: a further fluid. All fluids have the speed of sound
@@ -256,6 +263,11 @@ pub struct OtherFluid {
     /// heaviest of the run, bears none: stretched, it leaves a gap.
     #[serde(default)]
     pub tension: Option<f64>,
+    /// Surface tension against a gas (N/m), as `fluid.surface_tension`; a
+    /// gas has none. Between two fluids acts the difference of the two
+    /// (Antonow's rule), which is exact between a liquid and a gas.
+    #[serde(default)]
+    pub surface_tension: f64,
 }
 
 /// A fluid of the run: that of `[fluid]` first, then those of `[fluids]` in
@@ -270,6 +282,8 @@ pub struct Material {
     pub viscosity: f64,
     /// The largest tension it bears (Pa).
     pub tension: Option<f64>,
+    /// Surface tension against a gas (N/m).
+    pub surface_tension: f64,
 }
 
 /// `[[fill]]`: a shape full of liquid (less the walls). Where two overlap,
@@ -289,9 +303,15 @@ pub struct Fill {
     /// turns as a solid body.
     #[serde(default)]
     pub omega: [f64; 3],
-    /// Point of the axis of `omega` (m).
+    /// Point of the axis of `omega` (m) and centre of `stretch`.
     #[serde(default)]
     pub pivot: [f64; 3],
+    /// Rate of stretching along x, y and z at the start (1/s), about
+    /// `pivot`: the liquid moves away from it with this rate times the
+    /// distance along each axis. The three add up to zero, the liquid keeps
+    /// its volume. A drop then swings in its lowest mode.
+    #[serde(default)]
+    pub stretch: [f64; 3],
 }
 
 impl Fill {
@@ -299,7 +319,7 @@ impl Fill {
     pub(crate) fn start(&self, x: [f64; 3]) -> [f64; 3] {
         let r = [0, 1, 2].map(|d| x[d] - self.pivot[d]);
         let u = crate::solve::cross(self.omega, r);
-        [0, 1, 2].map(|d| self.velocity[d] + u[d])
+        [0, 1, 2].map(|d| self.velocity[d] + u[d] + self.stretch[d] * r[d])
     }
 }
 
@@ -339,6 +359,23 @@ pub struct Wall {
     /// once). A wall that jumps to its speed in the liquid tears it.
     #[serde(default)]
     pub ramp: f64,
+    /// The angle at which the surface of a liquid with a surface tension
+    /// meets the wall, measured through the liquid (degrees): below 90 the
+    /// liquid wets the wall and spreads, above 90 it draws back.
+    #[serde(default = "right_angle")]
+    pub contact_angle: f64,
+    /// How far the contact angle of an edge that moves differs from
+    /// `contact_angle` (degrees): an edge that moves to the dry side meets
+    /// the wall at `contact_angle` plus this, the advancing angle, one that
+    /// moves back at `contact_angle` minus this, the receding angle. An
+    /// edge between the two is held, as on every real surface; with 0, an
+    /// ideal surface, nothing holds a drop in its place.
+    #[serde(default)]
+    pub contact_hysteresis: f64,
+}
+
+fn right_angle() -> f64 {
+    90.0
 }
 
 /// `[[refine]]`: smaller particles at a wall, with which the zone moves, or
@@ -444,10 +481,22 @@ impl Default for Output {
 /// table with a flattened shape).
 fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
     for (name, own) in [
-        ("fill", &["fluid", "velocity", "omega", "pivot"][..]),
+        (
+            "fill",
+            &["fluid", "velocity", "omega", "pivot", "stretch"][..],
+        ),
         (
             "wall",
-            &["name", "solid", "velocity", "omega", "pivot", "ramp"][..],
+            &[
+                "name",
+                "solid",
+                "velocity",
+                "omega",
+                "pivot",
+                "ramp",
+                "contact_angle",
+                "contact_hysteresis",
+            ][..],
         ),
         ("refine", &["wall", "spacing", "distance"][..]),
     ] {
@@ -533,9 +582,13 @@ impl Case {
             if name.is_empty() || name == "fluid" {
                 return bad("a fluid of `[fluids]` needs a name other than `fluid`");
             }
-            if !pos(f.density) || !not_neg(f.viscosity) || f.tension.is_some_and(|t| !not_neg(t)) {
+            if !pos(f.density)
+                || !not_neg(f.viscosity)
+                || f.tension.is_some_and(|t| !not_neg(t))
+                || !not_neg(f.surface_tension)
+            {
                 return bad(&format!(
-                    "`[fluids.{name}]` needs a positive `density`, a `viscosity` of at least 0 and no negative `tension`"
+                    "`[fluids.{name}]` needs a positive `density`, a `viscosity` of at least 0 and no negative `tension` or `surface_tension`"
                 ));
             }
         }
@@ -565,6 +618,9 @@ impl Case {
         if self.fluid.tension.is_some_and(|t| !not_neg(t)) {
             return bad("`fluid.tension` must not be negative");
         }
+        if !not_neg(self.fluid.surface_tension) {
+            return bad("`fluid.surface_tension` must not be negative");
+        }
         // (a coupled run may start without liquid: it comes in later)
         if self.fill.is_empty() && self.sph.domain.is_none() {
             return bad("no `[[fill]]`: the case has no liquid");
@@ -580,8 +636,19 @@ impl Case {
             return bad("the output intervals must not be negative");
         }
         for f in &self.fill {
-            if !fin(&f.velocity) || !fin(&f.omega) || !fin(&f.pivot) {
-                return bad("`velocity`, `omega` and `pivot` of a `[[fill]]` must be finite");
+            if !fin(&f.velocity) || !fin(&f.omega) || !fin(&f.pivot) || !fin(&f.stretch) {
+                return bad(
+                    "`velocity`, `omega`, `pivot` and `stretch` of a `[[fill]]` must be finite",
+                );
+            }
+            let (sum, size) = (
+                f.stretch.iter().sum::<f64>(),
+                f.stretch.iter().fold(0.0, |a: f64, b| a.max(b.abs())),
+            );
+            if sum.abs() > 1e-9 * size {
+                return bad(
+                    "the three rates of `stretch` of a `[[fill]]` add up to zero: the liquid keeps its volume",
+                );
             }
         }
         for (k, w) in self.wall.iter().enumerate() {
@@ -590,6 +657,23 @@ impl Case {
             }
             if !not_neg(w.ramp) {
                 return bad(&format!("wall `{}`: `ramp` must not be negative", w.name));
+            }
+            if !(0.0..=180.0).contains(&w.contact_angle) {
+                return bad(&format!(
+                    "wall `{}`: `contact_angle` lies between 0 and 180 degrees",
+                    w.name
+                ));
+            }
+            let spread = w.contact_hysteresis;
+            if !not_neg(spread)
+                || w.contact_angle - spread < 0.0
+                || w.contact_angle + spread > 180.0
+            {
+                return bad(&format!(
+                    "wall `{}`: `contact_angle` plus and minus `contact_hysteresis` lie \
+                     between 0 and 180 degrees",
+                    w.name
+                ));
             }
             if self.wall[..k].iter().any(|o| o.name == w.name) {
                 return bad(&format!("two walls are named `{}`", w.name));
@@ -619,9 +703,13 @@ impl Case {
             }
         }
         if s.dimension == 2
-            && (s.gravity[2] != 0.0 || self.fill.iter().any(|f| f.velocity[2] != 0.0))
+            && (s.gravity[2] != 0.0
+                || self
+                    .fill
+                    .iter()
+                    .any(|f| f.velocity[2] != 0.0 || f.stretch[2] != 0.0))
         {
-            return bad("a 2D case has no z component of gravity or velocity");
+            return bad("a 2D case has no z component of gravity, velocity or stretch");
         }
         Ok(())
     }
@@ -634,12 +722,14 @@ impl Case {
             density: self.fluid.density,
             viscosity: self.fluid.viscosity,
             tension: self.fluid.tension,
+            surface_tension: self.fluid.surface_tension,
         };
         let more = self.fluids.iter().map(|(name, f)| Material {
             name: name.clone(),
             density: f.density,
             viscosity: f.viscosity,
             tension: f.tension,
+            surface_tension: f.surface_tension,
         });
         std::iter::once(first).chain(more).collect()
     }

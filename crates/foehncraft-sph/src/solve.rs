@@ -277,6 +277,8 @@ pub(crate) struct Kind {
     pub(crate) viscosity: f64,
     /// Density under the largest tension.
     pub(crate) least: f64,
+    /// Surface tension against a gas.
+    pub(crate) surface: f64,
 }
 
 impl Liquid {
@@ -403,6 +405,10 @@ pub(crate) struct Pack<R> {
     /// Reference density and viscosity of the fluid of every particle, or
     /// empty.
     pub(crate) fluid: Vec<[R; 2]>,
+    /// The films of the surface tension and the curvatures of the surface,
+    /// or empty.
+    pub(crate) film: Vec<[R; 4]>,
+    pub(crate) curve: Vec<[R; 2]>,
 }
 
 /// The rigid motion of a wall.
@@ -413,6 +419,10 @@ pub(crate) struct Motion {
     pub(crate) pivot: [f64; 3],
     /// Time until it has its speed.
     pub(crate) ramp: f64,
+    /// Mean of the cosines of the advancing and the receding contact angle.
+    pub(crate) wetting: f64,
+    /// Half the difference of the two cosines.
+    pub(crate) spread: f64,
 }
 
 pub(crate) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -447,6 +457,16 @@ impl Motion {
             omega: w.omega,
             pivot: w.pivot,
             ramp: w.ramp,
+            // cos(θ − Δ) and cos(θ + Δ): cos θ cos Δ ± sin θ sin Δ (exactly
+            // 0 in the middle at 90°)
+            wetting: if w.contact_angle == 90.0 {
+                0.0
+            } else {
+                foehncraft_core::math::cos(w.contact_angle.to_radians())
+                    * foehncraft_core::math::cos(w.contact_hysteresis.to_radians())
+            },
+            spread: foehncraft_core::math::sin(w.contact_angle.to_radians())
+                * foehncraft_core::math::sin(w.contact_hysteresis.to_radians()),
         }
     }
 
@@ -499,6 +519,8 @@ impl Motion {
             axis,
             sin,
             cos,
+            wetting: self.wetting,
+            spread: self.spread,
             moves: u64::from(self.moves()),
         }
     }
@@ -528,6 +550,8 @@ pub(crate) struct Limits {
     pub(crate) max_accel: f64,
     pub(crate) max_drift: f64,
     pub(crate) wall_speed: f64,
+    /// The largest time step that the surface tension allows.
+    pub(crate) capillary: f64,
 }
 
 impl Limits {
@@ -544,7 +568,7 @@ impl Limits {
         if self.mu > 0.0 {
             dt = dt.min(0.125 * h * h * self.rho0 / self.mu);
         }
-        dt
+        dt.min(self.capillary)
     }
 
     /// The largest way of a step, with the change of the speed and the
@@ -623,6 +647,10 @@ pub struct Solver<R> {
     pub(crate) least: f64,
     /// The fluids of a run with several, else empty.
     pub(crate) kinds: Vec<Kind>,
+    /// Surface tension of the liquid of `[fluid]`, and whether any fluid
+    /// has one.
+    pub(crate) surface_tension: f64,
+    pub(crate) films: bool,
     /// With several fluids: whether nothing is beyond the surface at a
     /// particle (of the last density pass, in its order).
     pub(crate) free: Vec<bool>,
@@ -863,9 +891,15 @@ impl<R: PairReal> Solver<R> {
         let top = start.x.iter().map(head).fold(f64::NEG_INFINITY, f64::max);
         let bottom = start.x.iter().map(head).fold(f64::INFINITY, f64::min);
         let fill_speed = start.v.iter().map(|v| norm(*v)).fold(0.0, f64::max);
+        let materials = c.materials();
+        // the speed with which a drop of the size of a particle pulls itself
+        // round: its pressure γ/Δx is then a hundredth of ρ c₀²
+        let pull = (materials.iter())
+            .map(|m| (m.surface_tension / (m.density * s.spacing)).sqrt())
+            .fold(0.0, f64::max);
         let expected = s.max_speed.unwrap_or_else(|| {
             let fall = 2.0 * (top - bottom).max(0.0).sqrt();
-            fall.max(wall_speed).max(fill_speed)
+            fall.max(wall_speed).max(fill_speed).max(pull)
         });
         if !(expected.is_finite() && expected > 0.0) {
             return Err(Error::new(
@@ -890,7 +924,6 @@ impl<R: PairReal> Solver<R> {
                 tops[*b] = (head(x), i);
             }
         }
-        let materials = c.materials();
         let several_fluids = !start.fluid.is_empty();
         let kinds: Vec<Kind> = if several_fluids {
             // A gas bears no tension unless the case gives it one: the
@@ -909,6 +942,7 @@ impl<R: PairReal> Solver<R> {
                     rho0: m.density,
                     viscosity: m.viscosity,
                     least: (m.density - tension / (c0 * c0)).max(0.5 * m.density),
+                    surface: m.surface_tension,
                 }
             };
             materials.iter().map(of).collect()
@@ -1106,6 +1140,18 @@ impl<R: PairReal> Solver<R> {
                 max_accel: g,
                 max_drift: 0.0,
                 wall_speed,
+                // waves of the length of the kernel pass a particle in more
+                // than four steps (Brackbill, Kothe & Zemach 1992, J.
+                // Comput. Phys. 100; the factor of Morris 2000, Int. J.
+                // Numer. Methods Fluids 33)
+                capillary: (materials.iter())
+                    .filter(|m| m.surface_tension > 0.0)
+                    .map(|m| {
+                        0.25 * (m.density * fine_h.powi(3)
+                            / (2.0 * std::f64::consts::PI * m.surface_tension))
+                            .sqrt()
+                    })
+                    .fold(f64::INFINITY, f64::min),
             },
             stale: true,
             time: 0.0,
@@ -1122,6 +1168,8 @@ impl<R: PairReal> Solver<R> {
             lift: 0.0,
             least: c.fluid.tension.map_or(0.0, |t| rho0 - t / (c0 * c0)),
             kinds,
+            surface_tension: c.fluid.surface_tension,
+            films: materials.iter().any(|m| m.surface_tension > 0.0),
             free: Vec::new(),
             loads: MeanLoads::default(),
             outside: None,
@@ -1570,7 +1618,7 @@ impl<R: PairReal> Solver<R> {
                     r(m.velocity[0] + u[0]),
                     r(m.velocity[1] + u[1]),
                     r(m.velocity[2] + u[2]),
-                    R::ZERO,
+                    r(m.wetting),
                 ]
             })
             .collect_into_vec(&mut self.pack.wv);
@@ -1588,7 +1636,7 @@ impl<R: PairReal> Solver<R> {
                 let (m, a) = arm(i);
                 let (c1, c2) = (cross(m.omega, cross(m.omega, a)), cross(m.twist, a));
                 let u = |d: usize| r(m.pull[d] + c1[d] + c2[d]);
-                [u(0), u(1), u(2), R::ZERO]
+                [u(0), u(1), u(2), r(m.spread)]
             })
             .collect_into_vec(&mut self.pack.wa);
         if self.stress {
@@ -1617,6 +1665,43 @@ impl<R: PairReal> Solver<R> {
                 *s = sph::strain_rate::<R, true>(i, p, &view);
             });
         self.pack.strain = out;
+    }
+
+    /// The surface tension of the fluid of a liquid particle against a gas.
+    fn tension(&self) -> impl Fn(usize) -> R + Sync + '_ {
+        let (kinds, kind) = (&self.kinds, &self.liquid.kind);
+        let own = R::from_f64(self.surface_tension);
+        move |j: usize| match kind.get(j) {
+            Some(k) => R::from_f64(kinds[usize::from(*k)].surface),
+            None => own,
+        }
+    }
+
+    /// The films of the surface tension.
+    fn film_pass(&mut self) {
+        // (the view does not read the arrays that are written)
+        let mut out = std::mem::take(&mut self.pack.film);
+        out.resize(self.liquid.x.len(), [R::ZERO; 4]);
+        let mut curve = std::mem::take(&mut self.pack.curve);
+        curve.resize(out.len(), [R::ZERO; 2]);
+        {
+            let (view, p, tension) = (self.view(), &self.params, self.tension());
+            out.par_iter_mut()
+                .enumerate()
+                .with_min_len(GRAIN)
+                .for_each(|(i, c)| {
+                    *c = sph::film_of::<R>(i, p, &view, &tension);
+                });
+            curve
+                .par_iter_mut()
+                .enumerate()
+                .with_min_len(GRAIN)
+                .for_each(|(i, k)| {
+                    *k = sph::film_bend::<R>(i, p, &view, &out);
+                });
+        }
+        self.pack.film = out;
+        self.pack.curve = curve;
     }
 
     /// The offsets and pressures of the liquid.
@@ -1808,6 +1893,9 @@ impl<R: PairReal> Solver<R> {
         if self.stress {
             self.strain_pass();
         }
+        if self.films {
+            self.film_pass();
+        }
         let mut accel = self.accelerations();
         if self.step.is_multiple_of(SAMPLE) {
             let l = self.wall_loads();
@@ -1888,7 +1976,7 @@ impl<R: PairReal> Solver<R> {
 
     /// The accelerations with gravity.
     fn accelerations(&self) -> Vec<[f64; 3]> {
-        let view = self.view();
+        let (view, tension) = (self.view(), self.tension());
         let (l, g) = (&self.liquid, self.gravity);
         let drift = |i: usize| l.drift[i].map(R::from_f64);
         (0..l.x.len())
@@ -1907,7 +1995,14 @@ impl<R: PairReal> Solver<R> {
                     drift(i),
                     |_, _| {},
                 );
-                [0, 1, 2].map(|d| a[d].to_f64() + g[d])
+                let film = &self.pack.film;
+                let b = if film.is_empty() {
+                    [R::ZERO; 3]
+                } else {
+                    let curve = &self.pack.curve;
+                    sph::film_pull::<R>(i, p, &view, film, curve, rho, &tension, |_, _| {})
+                };
+                [0, 1, 2].map(|d| a[d].to_f64() + b[d].to_f64() + g[d])
             })
             .collect()
     }
@@ -1918,7 +2013,7 @@ impl<R: PairReal> Solver<R> {
         if nw == 0 {
             return Vec::new();
         }
-        let view = self.view();
+        let (view, tension) = (self.view(), self.tension());
         let l = &self.liquid;
         let drift = |i: usize| l.drift[i].map(R::from_f64);
         let pivots: Vec<[f64; 3]> = self.motions.iter().map(|m| m.pivot_at(self.time)).collect();
@@ -1931,7 +2026,7 @@ impl<R: PairReal> Solver<R> {
                         continue;
                     }
                     let rho = R::from_f64(l.rho[i]);
-                    let add = |j: usize, a: [R; 3]| {
+                    let mut add = |j: usize, a: [R; 3]| {
                         let b = self.walls.wall[j] as usize;
                         let f = a.map(|v| -l.mass(i, self.mass) * v.to_f64());
                         let t = cross([0, 1, 2].map(|d| l.x[i][d] - pivots[b][d]), f);
@@ -1941,7 +2036,21 @@ impl<R: PairReal> Solver<R> {
                         }
                     };
                     let (p, at) = (&self.params, l.surface[i]);
-                    sph::acceleration::<R, true>(self.riemann, i, p, &view, rho, at, drift(i), add);
+                    sph::acceleration::<R, true>(
+                        self.riemann,
+                        i,
+                        p,
+                        &view,
+                        rho,
+                        at,
+                        drift(i),
+                        &mut add,
+                    );
+                    let film = &self.pack.film;
+                    if !film.is_empty() {
+                        let curve = &self.pack.curve;
+                        sph::film_pull::<R>(i, p, &view, film, curve, rho, &tension, &mut add);
+                    }
                 }
                 out
             })
