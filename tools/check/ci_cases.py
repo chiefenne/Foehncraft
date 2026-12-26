@@ -394,7 +394,7 @@ ALLOWED_FAILURE = {
     # the exhaust valve (V9), 200 of 2000 iterations and 15 of 470 steps: its jet still opens
     F + "poppet_valve_bench.toml": "net mass flow out of the domain",
     F + "poppet_valve_blowdown.toml": "net mass flow out of the domain",
-    # the sharp-edged openings (V17), 200 of 1000 iterations: their jets still open
+    # the sharp-edged openings (V17), 200 of 800 iterations: their jets still open
     F + "sharp_edged_orifice.toml": "net mass flow out of the domain",
     F + "sharp_edged_slot.toml": "net mass flow out of the domain",
     # the vented hydrogen container (relief valve stage RV5): 10 outer

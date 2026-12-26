@@ -3137,14 +3137,12 @@ middle of a pipe is a wedge, a long slot a plane case.
 
 ```
 python3 examples/meshes/orifice.py hole.su2 --cells 48
-python3 examples/meshes/orifice.py slot.su2 --plane --cells 36
+python3 examples/meshes/orifice.py slot.su2 --plane --cells 24
 ```
 
 The dimensions (radius, thickness of the plate, pipe, still air) are the
 constants `ROUND` and `PLANE` at the top of the script. Keep the edge
-sharp: a rounded one passes more. Take at
-least 48 cells from the axis to the edge, the smallest at the edge; 24
-give 4 to 5 % more flow.
+sharp: a rounded one passes more. Put the smallest cells at the edge.
 
 **The case.**
 
@@ -3153,17 +3151,13 @@ give 4 to 5 % more flow.
 file = "hole.su2"                # x along the axis, y the radius
 wedge = 2.0                      # a slot: thickness = 0.01
 
-[turbulence]
-model = "k-omega-sst"
-production_limiter = "kato-launder"   # no eddy viscosity where the gas only accelerates
-
 [energy]
 initial = 294.26
 density = "compressible"
 
 [compressible]
-flux = "hybrid"
-blending_threshold = 0.001
+flux = "hybrid"                  # below Mach 1 "pressure-based"
+blending_threshold = 0.05        # no shock flux at the edge
 
 [boundary.inlet]
 type = "total-pressure-inlet"
@@ -3179,17 +3173,23 @@ omega = 1e4
 
 [solver]
 algorithm = "coupled"
-max_iterations = 1000
+max_iterations = 800
+
+[solver.energy]
+relaxation = 1.0                 # else the balance stays open for thousands of iterations
 ```
 
+- **Look at `shock_faces` in `flow.json`** (and CMP008 at the end of the
+  log). If the shock flux acts at the edge, the jet gets too wide. Raise
+  `blending_threshold`; with strong shocks further down, compare two values.
 - Mesh the still air behind the plate too: a pressure outlet in the hole
   would fix the width of the jet that is to be found.
 - Start with the high pressure up to the plate and the low one behind it
   (`[initial] pressure = "if(x < 0.0, 303975.0, 101325.0)"`).
-- Without a turbulence model the edge of the jet flaps and a steady run
-  does not settle.
-- TURB002 (k at its floor) is expected here: with this production the core
-  of the jet and the gas ahead of the hole stay free of turbulence.
+- **Watch the flow over the iterations** with a `[[monitor]]` of the
+  `mass_flow` of the inlet. A jet edge with next to no viscosity rolls up
+  into vortices and the flow wanders by some percent; the slot case
+  therefore sets a small viscosity.
 
 **Check it.** `python3 -m tools.plot.orifice --numbers RUN` prints the
 flow coefficient of a run beside its reference, `--exact 1.5` the exact

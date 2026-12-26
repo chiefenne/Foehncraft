@@ -45,9 +45,6 @@ viscosity_ratio = 10.0
 [turbulence]
 model = "k-omega-sst"
 wall_treatment = "automatic"
-# no k where the gas only accelerates towards the hole: the default form makes
-# an eddy viscosity there that feeds the edge of the jet
-production_limiter = "kato-launder"
 
 [energy]
 initial = 294.26
@@ -55,7 +52,9 @@ density = "compressible"
 
 [compressible]
 flux = "hybrid"
-blending_threshold = 0.001
+# the pressure falls steeply at the edge without a shock: at the default 0.005 or below the
+# first-order shock flux acts there and the jet gets too wide (8 % more flow on a coarse mesh)
+blending_threshold = 0.05
 limiter = "venkatakrishnan"
 
 [boundary.inlet]
@@ -93,7 +92,7 @@ type = "wedge"
 
 [solver]
 algorithm = "coupled"
-max_iterations = 1000
+max_iterations = 800
 tolerance = 1e-8
 log_every = 50
 
@@ -110,3 +109,14 @@ require_convergence = false
 
 [output]
 wall_csv = false
+
+# the default 0.9 holds the total energy of the slow gas round the jet back for
+# thousands of iterations: the balance then stays open by some percent
+[solver.energy]
+relaxation = 1.0
+
+# the flow through the opening over the iterations: judge the run by this
+[[monitor]]
+name = "flow"
+quantity = "mass_flow"
+boundaries = ["inlet"]

@@ -29,7 +29,7 @@ import numpy as np
 # Millimetres: radius of the hole, thickness of the plate, radius and length
 # of the vessel, height and length of the still air.
 ROUND = (7.9375, 1.5875, 76.2, 80.0, 120.0, 240.0)
-PLANE = (5.0, 0.25, 300.0, 300.0, 100.0, 200.0)
+PLANE = (5.0, 0.25, 300.0, 300.0, 50.0, 60.0)
 
 
 def stretched(length: float, first: float, growth: float, largest: float) -> np.ndarray:

@@ -1893,16 +1893,15 @@ def main():
             "cylinder empties through the valve",
             *case("poppet_valve_blowdown", valve_blowdown, allowed=("BAL001", "BAL004"), open_mass=1e-3),
         )
-        # stage AS9, check V17: separation at a sharp edge; k falls to its floor (TURB002) in the core of
-        # the jet, where the Kato-Launder form rightly makes none
+        # stage AS9, check V17: separation at a sharp edge. The slot's jet never quite comes to rest
+        # (BAL004, some percent of the energy; 1e-6 of the mass); k is at its floor in the core of the round jet (TURB002)
         step(
             "sharp-edged slot, exact",
-            *case("sharp_edged_slot", sharp_edge("sharp_edged_slot", 0.02), allowed=("BAL001", "BAL004", "TURB002")),
+            *case("sharp_edged_slot", sharp_edge("sharp_edged_slot", 0.01), allowed=("BAL001", "BAL004"), open_mass=1e-5),
         )
         step(
             "sharp-edged round orifice, measured",
-            *case("sharp_edged_orifice", sharp_edge("sharp_edged_orifice", 0.03),
-                  allowed=("BAL001", "BAL004", "TURB002")),
+            *case("sharp_edged_orifice", sharp_edge("sharp_edged_orifice", 0.02), allowed=("BAL001", "TURB002")),
         )
         # stage AS10a: the far field against two exact solutions
         step("airfoil in a far field", *case("diamond_airfoil_mach2", far_airfoil))

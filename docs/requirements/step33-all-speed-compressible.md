@@ -2833,9 +2833,8 @@ changed; the stage is a mesh, two cases and their comparison.
     than the nominal one gives the same.
   - *Fixed, 2 to 6 mm.* 0.13 to 0.22 mm of lift are enough. The paper
     states no uncertainty of the lift. But a part of our geometry is read
-    off a sketch, the seat pressure of the run is up to 9 % off, and the
-    solver makes a jet from a sharp edge 0 to 3 % too wide (V17): the 3 to
-    7 % cannot be given to one side.
+    off a sketch, and the seat pressure of the run is up to 9 % off: the
+    3 to 7 % cannot be given to one side.
   - *Opening, filling pressure.* The start temperature is the same and
     the gap is choked, so the coefficient at a lift can depend on the
     filling pressure through the Reynolds number only, which hardly
@@ -2877,36 +2876,56 @@ seat at an edge, and nothing had tested that by itself.
   ratios 1.15 to 3.2, flow meter accurate to 2 %; their fit in the
   pressure ratio and the Reynolds number.
 - **Cases.** `sharp_edged_slot.toml` (plane, slipping walls, vessel 60 half
-  heights high) and `sharp_edged_orifice.toml` (wedge, a hole of 5/8 inch in a
-  pipe of 6 inches). One tensor grid, `examples/meshes/orifice.py`, N cells
-  from the axis to the edge, the smallest 0.24/N of that length.
-  k-ω SST with the Kato–Launder production, hybrid flux, coupled algorithm.
-- **Slot**, computed over exact: +1.0 % (N = 24), +1.2 % (36) and +0.2 %
-  (48) at the ratio 1.4286; +1.1 % at 1.667 and +1.1 % at 1.893 (36). The three meshes
-  do not converge in order: the difference left has the size of the scatter.
+  heights high, no turbulence model, pressure-based flux) and
+  `sharp_edged_orifice.toml` (wedge, a hole of 5/8 inch in a pipe of 6
+  inches, k-ω SST, hybrid flux with the threshold 0.05). One tensor grid,
+  `examples/meshes/orifice.py`, N cells from the axis to the edge, the
+  smallest 0.24/N of that length; 800 iterations with the coupled algorithm.
+- **Slot**, computed over exact:
+
+  | ratio | exact | N = 24 | N = 48 |
+  |---|---|---|---|
+  | 1.4286 | 0.679 | 0.680 (+0.2 %) | 0.678 (−0.1 %) |
+  | 1.6667 | 0.713 | 0.715 (+0.2 %) | – |
+  | 1.8929 | 0.745 | 0.747 (+0.4 %) | 0.745 (0.0 %) |
+
+  The set viscosity (10⁻³ Pa s, Reynolds number 3000 of the slot) thickens the edge of the
+  jet; four times as much gives about +1 % at the first ratio.
+  Even so the thin edge of the jet never quite comes to rest: the momentum
+  residual stays near 10⁻², the first law 1 to 4 % open (BAL004) and the mass balance up to
+  3·10⁻⁶, just above foehn's limit of 10⁻⁶, while the flow holds within 0.2 %. Other limiters,
+  smaller steps and a shorter stretch of still air change neither; twenty times the
+  viscosity settles it, at +1.8 %. The check script allows both for this step.
 - **Round hole**, computed over measured:
 
-  | ratio | measured | N = 24 | 48 | 72 |
+  | ratio | measured | N = 24 | N = 48 | N = 72 |
   |---|---|---|---|---|
-  | 1.5 | 0.669 | 0.722 (+7.9 %) | 0.690 (+3.2 %) | 0.682 (+2.0 %) |
-  | 2.0 | 0.739 | – | 0.761 (+3.0 %) | – |
-  | 2.5 | 0.778 | – | 0.801 (+2.9 %) | – |
-  | 3.0 | 0.805 | – | 0.819 (+1.8 %) | 0.811 (+0.7 %) |
+  | 1.5 | 0.669 | 0.675 (+0.9 %) | 0.675 (+0.8 %) | 0.674 (+0.8 %) |
+  | 2.0 | 0.739 | – | 0.745 (+0.9 %) | – |
+  | 2.5 | 0.778 | – | 0.783 (+0.5 %) | – |
+  | 3.0 | 0.805 | 0.805 (0.0 %) | 0.801 (−0.5 %) | 0.800 (−0.6 %) |
 
-- **The turbulence model spoiled the slot.** With the default production
-  (ν_t S², Menter's limiter) the flow along the plate, all strain and no
-  rotation, reached ν_t/ν ≈ 2000 on N = 48. The slot passed +9.5 %, after
-  +1.1 % on N = 24. Kato & Launder's ν_t S Ω removes it. Without a
-  model the jet's edge does not settle. The round hole hardly
-  notices the choice (0.689 and 0.690 at the ratio 1.5, N = 48).
-- **Two warnings stay.** TURB002: k sits at its floor in the core of the jet and
-  ahead of the hole, where nothing makes it. BAL004: the first law of the
-  end state is open by 14 % (slot) and 6 % (hole) of its largest term, on
-  every mesh, as in the other jets into still air of this step; the cause was not
-  looked for. The gas ahead of the hole keeps its total enthalpy.
-- **For the valve.** At an edge the solver gives a jet 0 to 3 % too
-  wide on meshes like that of the valve. Of its +3 to +7 % at lifts of 2 to 6 mm a part can
-  be ours; +29 % at 1 mm and +29 to +43 % of the opening valve cannot.
+  The Kato–Launder production gives 0.0 % at the ratio 3 on N = 24.
+- **The shock flux at the edge.** The first set of runs used the threshold
+  0.001 of the round jet of section 9.18. The hybrid flux then takes the
+  fall of the pressure at the edge for a shock and is first order there.
+  Hole at the ratio 1.5: +8.5 % (N = 24) and +3.3 % (48); at 3:
+  +3.5 and +1.7 %; slot: +2.3 % (24).
+- **The open first law was a setting.** With `[solver.energy] relaxation`
+  at its default 0.9 the first law of the end state was open by 14 %
+  (slot) and 6 % (hole) of its largest term after 1000 iterations (BAL004): the
+  relaxation holds back the total energy of the slow gas round the jet. After 4000 iterations 0.4 %
+  were left, with a relaxation of 1.0 0.1 % and less after 1000 (hole 2·10⁻⁴). The bench valve of section 9.25 closes to 10⁻⁵ with
+  1.0, with the same discharge coefficient. The other jets into still
+  air keep the default and the warning; to be changed with their next run.
+- **A slot without viscosity has no steady flow.** With k-ω SST and the viscosity
+  of air the slot stood at +1.0 % for some 700 iterations, on eddy viscosity left over from
+  the start, and then moved to +2.3 % (N = 24) or wandered between +0.2 and +4 % (36).
+- **For the valve.** At an edge the solver is right within 0.9 % on
+  meshes like that of the valve. The +3 to +7 % of the bench valve do not come from
+  the way the jet leaves an edge (bubbles that close again on the seat are not
+  covered here); the shock flux is not the cause either, since the valve passes the same
+  at thresholds of 0.001 to 0.05.
 
 ## 10. Checks
 
@@ -2932,7 +2951,7 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | V14 | Motored engine with gas exchange | the project's own pent-roof engine of the engine plan, against a zero-dimensional model of the same engine | EN7 | pressure trace, trapped mass, ledgers |
 | V15 | Real gas: (a) identities of the property set (Maxwell relations, c_p − c_v, sound speed) to round-off; (b) density, sound speed and Joule–Thomson coefficient of nitrogen, carbon dioxide and n-dodecane against reference property data; (c) nozzle and shock tube with the cubic equation against the exact solution for that equation; (d) throttling through a choked gap | reference property data (source and terms checked at the stage); exact for (a) and (c) | AS4b | errors as numbers; total enthalpy conserved in (d); no pressure wiggles at a cold–warm contact surface |
 | V16 | Shock tube of two gases: hydrogen at 10 bar against air at 1 bar | exact Riemann solution of two thermally perfect gases (c_p(T) of the species; Toro 2009 with γ_L ≠ γ_R for the start) | AS7 | **AS7:** `hydrogen_shock_tube.toml`, 400 cells, hybrid flux, Barth–Jespersen: after 0.25 ms mean differences of 0.26 % (pressure), 0.28 % (velocity), 0.63 % (temperature) from the exact solution of `tools/plot/two_gas_tube_exact.py` (5.626 bar, 517.2 m/s, 559 K behind the shock); the shock 0.04 cells from its place, the contact smeared over about five cells; mass fractions in [−3·10⁻¹³, 1]; mass to 3·10⁻¹¹, total energy to 2·10⁻⁹ |
-| V17 | Sharp-edged orifice: how far the jet narrows | exact for a slot (Chaplygin 1902, NACA TM 1063); measured for a round hole (Callaghan & Bowden 1949, NACA TN 1947) | AS9 | flow coefficient against pressure ratio. **AS9:** `sharp_edged_slot.toml`, ratios 1.43 to 1.89: +0.2 to +1.2 %; `sharp_edged_orifice.toml`, ratios 1.5 to 3: +3.2 to +1.8 % on 20 664 cells, +2.0 and +0.7 % on 45 094 (section 9.26) |
+| V17 | Sharp-edged orifice: how far the jet narrows | exact for a slot (Chaplygin 1902, NACA TM 1063); measured for a round hole (Callaghan & Bowden 1949, NACA TN 1947) | AS9 | flow coefficient against pressure ratio. **AS9:** `sharp_edged_slot.toml`, ratios 1.43 to 1.89: within 0.4 %; `sharp_edged_orifice.toml`, ratios 1.5 to 3: within 0.9 % on 20 664 cells, the measurement being accurate to 2 % (section 9.26) |
 
 ## 11. Risks
 

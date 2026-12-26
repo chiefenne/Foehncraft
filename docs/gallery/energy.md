@@ -50,7 +50,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 524 | [The Mach disk of a round under-expanded jet against its measured place](#mach-disk) | step 33, V10 | `[mesh] wedge`, `[compressible] blending_threshold`, `k` and `omega` of open boundaries, `examples/meshes/round_jet.py`, `tools/plot/round_jet.py` |
 | 536 | [A far field: an airfoil at Mach 2 in a box of one boundary type, and a sound pulse that leaves without an echo](#far-field) | step 33 | `type = "far-field"`, `examples/meshes/diamond_airfoil.py`, `tools/plot/diamond_airfoil.py`, `tools/plot/pressure_pulse.py` |
 | 552 | [An exhaust valve: choked in its gap, supersonic in the port, held open and opening while the cylinder empties](#exhaust-valve) | step 33, V9 | `examples/meshes/poppet_valve.py`, `[mesh_motion] displacement`, `[mesh] wedge`, `tools/plot/poppet_valve.py` |
-| 601 | [A sharp-edged orifice: the narrowed jet against an exact solution and against measurements](#sharp-edged-orifice) | step 33, V17 | `[turbulence] production_limiter = "kato-launder"`, `[mesh] wedge` or `thickness`, `tools/plot/orifice.py` |
+| 601 | [A sharp-edged orifice: the narrowed jet against an exact solution and against measurements](#sharp-edged-orifice) | step 33, V17 | `[compressible] blending_threshold`, `[solver.energy] relaxation`, `[mesh] wedge` or `thickness`, `tools/plot/orifice.py` |
 | 539 | [Water hammer, and a vessel that is not meshed](#water-hammer) | step 33 | `density = { form = "compressible-liquid" }`, `plenum` of an outlet, `tools/plot/water_hammer.py`, `tools/plot/plenum.py` |
 | 403g | [Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed](#low-mach-contact) | step 33 | `[species]` with `properties = "mixture"`, `[solver.scalar] limiter = "barth-jespersen"`, `examples/cases/flow/hydrogen_air_contact.toml`, `tools/plot/hydrogen_air_contact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
@@ -3495,9 +3495,9 @@ python3 -m tools.plot.poppet_valve docs/figures/gallery output/valve_1 output/va
 <a id="sharp-edged-orifice"></a>
 ## 601. A sharp-edged orifice: the narrowed jet against an exact solution and against measurements
 
-<img src="../figures/gallery/orifice_fields.png" alt="Three rows for pressure ratios of 1.5, 2 and 3, Mach number in a cut through the axis. The gas leaves the edge of the hole, the jet narrows behind the plate and then runs straight with a growing mixing layer; at 1.5 it stays at Mach 0.78, at 2 it is just above Mach 1, at 3 it reaches Mach 1.7 and pulses in weak shock cells." width="800" height="845">
+<img src="../figures/gallery/orifice_fields.png" alt="Three rows for pressure ratios of 1.5, 2 and 3, Mach number in a cut through the axis. The gas leaves the edge of the hole, the jet narrows behind the plate and then runs straight with a growing mixing layer; at 1.5 it stays below Mach 0.8, at 2 it is just above Mach 1, at 3 it is supersonic and pulses in weak shock cells." width="800" height="845">
 
-<img src="../figures/gallery/orifice_coefficient.png" alt="Flow coefficient over the pressure ratio. For the slot the computed points lie one percent above the exact curve, which ends at Mach 1. For the round hole they lie at or just above the upper edge of the band of 2 % around the measured curve, from 0.69 at a ratio of 1.5 to 0.82 at 3." width="800" height="468">
+<img src="../figures/gallery/orifice_coefficient.png" alt="Flow coefficient over the pressure ratio. For the slot the computed points lie on the exact curve, which ends at Mach 1. For the round hole they lie inside the band of 2 % around the measured curve, from 0.67 at a ratio of 1.5 to 0.81 at 3." width="800" height="468">
 
 **How narrow is the jet behind a sharp edge? (step 33, stage AS9, check
 V17.)** Gas cannot turn round a sharp edge. It leaves the plate there,
@@ -3509,33 +3509,29 @@ flow without losses through the whole opening.
 
 - **A slot, against an exact solution.** S. A. Chaplygin calculated the
   plane jet of a gas out of a very large vessel in 1902, up to Mach 1 on
-  its edge. Computed and exact: 0.687 and 0.679 at a pressure ratio of
-  1.43, 0.721 and 0.713 at 1.67, 0.753 and 0.745 at 1.89, so 1.1 to 1.2 % too much.
-  On a finer mesh (26 053 cells) the first is 0.680, 0.2 % too much.
+  its edge. Computed and exact on 6 333 cells: 0.680 and 0.679 at a pressure ratio of
+  1.43 (+0.2 %), 0.715 and 0.713 at 1.67 (+0.2 %), 0.747 and 0.745 at 1.89 (+0.4 %).
 - **A round hole, against measurements** of Callaghan & Bowden (NACA TN
   1947, 1949), 15.9 mm in a plate of 1.6 mm; their flow meter was
-  accurate to 2 %. Computed and measured: 0.690 and 0.669 at a ratio of
-  1.5, 0.761 and 0.739 at 2, 0.801 and 0.778 at 2.5, 0.819 and 0.805 at 3. That is 3.2,
-  3.0, 2.9 and 1.8 % too much, on 20 664 cells.
-- **Mesh.** 24, 48 and 72 cells from the axis to the edge give the round
-  hole 7.9, 3.2 and 2.0 % too much at a ratio of 1.5; at a ratio of 3
-  the last two give 1.8 and 0.7 %. The finest mesh lies within the
-  accuracy of the measurement. The separation needs a fine mesh at the
-  edge and across the hole.
-- **The turbulence model must not act ahead of the hole.** There the gas
-  only accelerates. The default form of k-ω SST makes an eddy viscosity
-  from that and carries it into the edge of the jet: on 26 053 cells the
-  slot passed 9.5 % too much, with residuals that looked usual. The form of
-  Kato & Launder needs shear *and* rotation, and the error is gone.
+  accurate to 2 %. Computed and measured on 20 664 cells: 0.675 and 0.669 at a ratio of
+  1.5 (+0.8 %), 0.745 and 0.739 at 2 (+0.9 %), 0.783 and 0.778 at 2.5 (+0.5 %),
+  0.801 and 0.805 at 3 (−0.5 %).
+- **The shock flux must stay off at the edge.** The pressure falls steeply there without a
+  shock. With `blending_threshold = 0.001`, right for the shock cells of
+  a strong jet, the hybrid flux takes that fall for a shock, drops to first order
+  and widens the jet: 8.5 % too much flow through the hole at a ratio of
+  1.5 on 5 490 cells, 3.3 % on 20 664. At 0.05 the same
+  meshes give +0.9 and +0.8 %.
 - **What it means for the exhaust valve** ([gallery 552](#exhaust-valve)):
-  the solver finds a sharp-edged jet 0 to 3 % too wide. Of the 3 to 7 %
-  between the valve and its bench a part can be ours; the 29 % at the
-  smallest lift and the 23 to 30 % of the opening valve cannot come from
-  the separation at an edge.
+  the solver gets the separation at a sharp edge right within 0.9 %, less than the
+  measurement can tell. The way the jet leaves an edge is therefore not what
+  separates the valve from its bench. Bubbles that close again on the seat are
+  not covered by this check. The valve passes the same at every threshold
+  from 0.001 to 0.05.
 
 Case files: `examples/cases/flow/sharp_edged_orifice.toml` (ratio 3) and
 `sharp_edged_slot.toml` (ratio 1.43); meshes from
-`examples/meshes/orifice.py`; 1000 outer iterations, 5 to 8 minutes on
+`examples/meshes/orifice.py`; 800 outer iterations, 5 minutes and 1 minute on
 one core. How to set up such a case: [recipe
 601](../recipes/energy.md#sharp-edged-orifice).
 

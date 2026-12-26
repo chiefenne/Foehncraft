@@ -2085,17 +2085,25 @@ jet on meshes of 171 400 and 381 500 cells.
   time step with a negative temperature (CMP003), at any step size. Let pressure and
   temperature fall together over the length of the gap
   (`examples/cases/flow/poppet_valve_blowdown.toml`).
-- **SST makes turbulence where a gas only accelerates** (stage AS9, check
-  V17). Ahead of an orifice there is strain but no shear. The default
-  production of k-ω SST turns it into an eddy viscosity of up to 2000 times that of
-  the gas, which spreads the edge of the jet: a slot passed 9.5 % more than the
-  exact solution on 26 053 cells, though only 1.1 % on 7 015, and every
-  residual looked usual. `[turbulence] production_limiter =
-  "kato-launder"` leaves 0.2 % on the same mesh. A result that gets worse
-  on a finer mesh is a fault of the model, not of the mesh.
-- **A free jet edge without a turbulence model does not settle** (stage
-  AS9, check V17): the slot's jet flapped with residuals of 10⁻². The
-  mixing layer needs a viscosity, of the model or of a step in time.
+- **The shock flux acts at a sharp edge** (stage AS9, check V17). The
+  pressure falls steeply where a gas leaves an edge. With
+  `[compressible] blending_threshold = 0.001` (right for the shock cells
+  of a strong jet) the hybrid flux takes that for a shock and drops to first
+  order there: an orifice passed 8.5 % too much at a pressure ratio of
+  1.5, +0.9 % with 0.05 on the same mesh. Finer meshes hide it slowly
+  (3.3 % on four times the cells). Below Mach 1 use `flux =
+  "pressure-based"`.
+- **Under-relaxed total energy settles last** (stage AS9, check V17). With
+  the default `[solver.energy] relaxation` of 0.9 the slow gas round a
+  jet still carried a wrong total enthalpy after 1000 iterations, while every
+  residual looked settled: the first law stayed open by 14 % of its
+  largest term (BAL004), 0.4 % after 4000 iterations. With 1.0 it closes
+  to 0.1 % in 1000. A BAL004 at the end of a steady run is a reason
+  to look, not a property of jets.
+- **One value after 1000 iterations is not a result** (stage AS9, check V17).
+  The flow of a slot stood at one value for 700 iterations, then moved by 1.3 %, and
+  on a finer mesh never settled: the edge of the jet had next to no
+  viscosity and rolled up. Give such a case a `[[monitor]]` and look at the history.
 - **A valve that shuts at once rings** (stage AS10b): a front one cell
   wide overshoots the pressure of a water hammer by half after its first
   reflection. Shut it within some cells of travel (c Δt_valve ≥ 20 Δx);
