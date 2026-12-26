@@ -2226,6 +2226,7 @@ decisions = ["D419"]
 model = true
 range = { mach = [0.0, 3.3] }
 evidence = [
+  { kind = "exact", case = "sharp_edged_slot", what = "check V17, stage AS9: the plane jet of a gas out of a slot in the wall of a very large vessel (Chaplygin 1902, NACA TM 1063), separation at a sharp edge: flow coefficient 0.680 against 0.679 at the pressure ratio 1.43, 0.715 against 0.713 at 1.67, 0.747 against 0.745 at 1.89, Mach 1 on the edge of the jet", doc = "docs/gallery/energy.md#sharp-edged-orifice" },
   { kind = "exact", case = "nozzle_shock", what = "a converging-diverging nozzle on one row of 120 cells against the quasi-one-dimensional flow (check V3): the choked mass flow to 3.1·10⁻⁵, the normal shock at 2.107 l against 2.099 l (Mach 2.07 in front), the total pressure behind it 0.6879 against 0.6882 of the inlet's, the pressure within 1.4·10⁻³ in front of and 3·10⁻⁴ behind the shock and the total enthalpy within 2·10⁻⁴ outside the cells next to it", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::nozzle_shock_stands_where_the_exact_flow_has_it", what = "mass flow to 10⁻⁴, shock within half a cell, pressures in front of and behind the shock, total pressure and total enthalpy; the limited faces are listed (CMP004)" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::nozzle_shock_follows_the_back_pressure", what = "back pressures of 0.5 and 0.85 of the total pressure: the shock within half a cell of 2.340 l and 1.889 l, the same choked mass flow" },
@@ -2303,6 +2304,7 @@ gaps = [
   "a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on",
   "one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock",
   "the default pressure switch (blending_threshold 0.005) misses the weak oblique shocks that cross on the axis of a plane jet on a fine mesh (the plume on 171 400 cells, stage AS9b): the gas there loses entropy (148 J/(kg K) below the jet core after 90 outer iterations) and runs away in second order; 0.001 keeps the run; the sensor does not check the entropy",
+  "the sensor takes the steep fall of the pressure at a sharp edge for a shock: with blending_threshold 0.001 an orifice passes 8.5 % too much on a coarse mesh (check V17); 0.05 keeps the flux off there",
   "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
   "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
   "one reference-data case (a round free jet); its disk stands 2 to 4 % downstream of the measured one on 40 cells across the exit; at a pressure ratio of 20 that mesh does not settle, the gas ahead of the disk loses entropy on the axis (a coarser one does settle)",
@@ -2331,7 +2333,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::bundle_of_several_epochs_is_refused", what = "a motion bundle of several epochs is refused with the all-speed form (CMP001); one epoch and the low-Mach form are not" },
 ]
 gaps = [
-  "the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the cause is not known",
+  "the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the measured coefficient depends on the filling pressure and moves away from the fixed valve's at slower opening, which a choked gap does not explain, so these data cannot validate the run",
   "a piston whose velocity jumps at the start leaves the cells next to it wrong for the rest of the run: the first three cells of the piston pushed in at 200 m/s stay 13, 11 and 9 K too warm and the first is 8 m/s slower than the piston; a piston pulled away at once leaves its first cell 8 K too warm and 35 m/s too slow (wall heating; the pressure is right). Start a piston smoothly",
   "a motion bundle of several epochs is refused (CMP001): the hand-over at an event does not carry the pressure and the kinetic energy of the old time level; a bundle of one epoch goes through the same code as a displacement but has no case",
   "no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number",
@@ -2431,6 +2433,7 @@ decisions = ["D414", "D415", "D420"]
 model = true
 range = { mach = [0.0, 1.4] }
 evidence = [
+  { kind = "reference-data", case = "sharp_edged_orifice", what = "check V17, stage AS9: a sharp-edged round orifice against Callaghan & Bowden (NACA TN 1947, flow meter accurate to 2 %), k-ω SST: flow coefficient 0.675, 0.745, 0.783 and 0.801 at the pressure ratios 1.5, 2, 2.5 and 3 against 0.669, 0.739, 0.778 and 0.805", doc = "docs/gallery/energy.md#sharp-edged-orifice" },
   { kind = "reference-data", case = "poppet_valve_bench", what = "check V9, stage AS9: an exhaust valve on the flow bench of Winroth, Ford & Alfredsson (2018), choked, 300 kPa, k-ω SST: discharge coefficient 0.965 at a lift of 4 mm against the measured 0.910, 0.964 to 0.973 against 0.903 to 0.939 at 2, 3, 5 and 6 mm, 0.960 against 0.745 at 1 mm; cylinder over seat pressure within 9 %", doc = "docs/gallery/energy.md#exhaust-valve" },
   { kind = "consistency", case = "tmr_plate_sst_compressible", what = "the TMR flat plate in air at Mach 0.2 with k-ω SST (low-re walls, the mesh and Re of tmr_plate_sst): C_f at x = 0.97 m 2.6579·10⁻³ against 2.6680·10⁻³ of the incompressible plate (−0.38 %), 639 iterations", doc = "docs/gallery/energy.md#all-speed-turbulence" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::turbulent_plate_at_mach_0_2_has_the_friction_of_the_incompressible_plate", what = "C_f of the plate at Mach 0.2 within 1 % of the incompressible plate, both converged" },
@@ -2440,7 +2443,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-kernels/src/turb/sst.rs::the_tangent_cross_diffusion_keeps_its_value_and_bounds_the_growth", what = "the tangent of the positive cross diffusion of SST (S_u = 2 CD, S_p = −CD/ω*, steady all-speed runs, stage AS9b) gives the source of the explicit form at ω = ω* and at most doubles ω in one solve where the explicit form grows it without a bound" },
 ]
 gaps = [
-  "the exhaust valve of check V9 passes 3 to 7 % more than measured at lifts of 2 to 6 mm and 29 % more at 1 mm, whatever the mesh, the shock settings and the turbulence model; the cause is not known; the separation bubble behind the ledge of the seat closes too early with k-ω SST",
+  "the exhaust valve of check V9 passes 3 to 7 % more than measured at lifts of 2 to 6 mm and 29 % more at 1 mm, whatever the mesh, the shock settings and the turbulence model; a lift 0.13 to 0.22 mm smaller than stated would explain it, but it is not proven; the separation bubble behind the ledge of the seat closes too early with k-ω SST",
   "the comparison of the diffuser with the measured wall pressures and shock positions of Bogar, Sajben & Kroutil was not made: the data stay out of the repository and the comparison waits for the maintainer's decision (A10 of the step page)",
   "the term ⅔ρk of the Boussinesq relation is left out (the all-speed form solves the static pressure, TMR variant SSTm): up to 1.6 % of the total pressure in the shear layer of the strong-shock diffuser",
   "the recovery factor of the plate at Mach 0.8 is 2.3 % below Pr^⅓ (0.8756 for 0.896)",
