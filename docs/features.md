@@ -685,7 +685,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   around it has 12 % more torque over its second turn than with the oil
   alone. A gas has to lie on top of the liquid, air that a body squeezes
   against the liquid gets fast enough to stop a run, and a second fluid of
-  similar weight costs the waves height
+  similar weight costs the waves height unless the container is full and
+  takes a reference density
   ([gallery 556](gallery/particles.md#sph-two-fluids)).
   A liquid has a surface tension (`fluid.surface_tension`), as the pressure
   of the tension times the curvature on its free surface, and a wall a
@@ -706,6 +707,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   on the walls come with the forces: the gear with 1 mm at the teeth runs
   1.35 times as fast on the CPU threads as before, with the same numbers
   bit by bit ([gallery 576](gallery/particles.md#sph-speed)).
+  A container full of fluids takes a reference density
+  (`reference_density`): the pressure of the particles counts from the
+  weight of the lightest fluid, the walls and the particle files still get
+  the whole weight and pressure, and a start without rows
+  (`start = "shaken"`) spares the first shear. Water that sloshes under a
+  gas a fifth as heavy keeps 88 % of its wave height over a period, where
+  it kept 72 %; the wave still loses 4 % in every half period
+  ([gallery 580](gallery/particles.md#sph-reference-density)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses

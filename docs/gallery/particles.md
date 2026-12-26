@@ -12,6 +12,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 556 | [Two fluids as particles: water under air, and a gear in oil and air](#sph-two-fluids) | S8 | `[fluids.<name>]`, `fill.fluid` |
 | 571 | [Surface tension: a drop swings, and drops take the contact angle of a wall](#sph-surface-tension) | S9 | `fluid.surface_tension`, `wall.contact_angle`, `contact_hysteresis`, `fill.stretch` |
 | 576 | [The same numbers in less time: where the time of a particle run goes](#sph-speed) | S10 | `summary.passes`, `tools/check/sph_speed.py` |
+| 580 | [A wave under a heavy gas keeps its height: a reference density for full containers](#sph-reference-density) | S11 | `reference_density`, `start = "shaken"` |
 
 ---
 
@@ -550,3 +551,90 @@ packing of the particles, is as slow as before, 4.5 minutes here, and is
 repeated when a run goes on from a restart file
 ([step 40](../requirements/step40-sph.md#findings-of-s10),
 [recipe 576](../recipes/particles.md#sph-speed)).
+
+<a id="sph-reference-density"></a>
+## 580. A wave under a heavy gas keeps its height: a reference density for full containers
+
+<img src="../figures/gallery/sph_sloshing_heavy_gas.png" alt="Left, two pictures of a closed tank 1 m wide and high at 0.72 s, half a period of the wave, as particles coloured by the pressure they carry from 0 to 6000 Pa, with a black line along the surface of the water, which stands a little higher at the right wall. Above, without a reference density: the gas over the water goes from dark blue at the lid to nearly black at the water, where it lies on the water with 930 Pa; the water goes from light blue through green, yellow and orange to red at the bottom, near 6000 Pa. Below, over the reference density of 200 kg/m3: the gas is one even blue, it lies on the water with 95 Pa, and the water goes from dark blue through light blue and green to yellow at the bottom, near 4000 Pa. Right, the height of the first mode in millimetres over 3 s for a gas of 200 kg/m3: the black cosine of the linear theory with the period 1.447 s between plus and minus 30 mm; grey squares without a reference density, which come back to 22 mm after one period, 72 %; orange triangles with the reference density from a lattice start, 84 %; blue circles with the reference density from a shaken start, 88 %, which pass above a short red line at 85 % of the height of the start." width="800" height="440">
+
+Water sloshes in a closed tank under a gas a fifth as heavy, as in a tank
+under high pressure, both as particles. In
+[example 556](#sph-two-fluids) this wave lost 28 % of its height in one
+period, where the same wave under air lost 12 %. Two keys now keep it
+(`examples/cases/sph/sloshing_heavy_gas.toml`):
+
+```toml
+[sph]
+start = "shaken"            # no rows of particles at the start
+reference_density = 200.0   # the density of the lightest fluid
+
+[fluid]
+pressure = 100.0            # the start pressure of the full tank (Pa)
+```
+
+**The reference density.** The gas presses on the water with its own
+weight, 930 Pa here, and its particles slide along those of the water at
+that pressure. The force on a particle is its pressure over its density
+times what the kernel sum of its neighbours lacks of zero, and particles
+that slide past each other change their neighbours all the time: the
+higher the pressure where two fluids shear, the more of the motion is
+lost. With `reference_density` the pressure of the particles counts from
+the weight of a fluid of that density. Every fluid then feels only its
+weight less that of the reference: the gas none at all, the water four
+fifths of its own. The gas lies on the water with the start pressure of
+the tank, 95 Pa in the picture, and each half period costs the wave 4.2 %
+of its height instead of 7.4 %.
+
+Nothing else changes for the user: the particle files hold the whole
+pressure, with the weight of the reference, and the walls carry the whole
+weight.
+
+<img src="../figures/gallery/sph_shaken_start.png" alt="Above, the particles of water in blue and of the gas in orange in a window 24 cm wide and 12 cm high around the surface between them at the start. Left with start = lattice: straight rows and columns, the surface a staircase of one particle. Right with start = shaken: the particles lie evenly but in no rows, the surface is slightly wavy. Below, the height of the wave at its turning points over that of the start, on a logarithmic axis from 0.6 to 1.0, over two periods, with a red line at 85 %. Blue circles, reference density and shaken start: 0.92 after half a period, 0.88 after one, 0.84, 0.81; legend: 8 % lost in the first half period, 4.2 % in each later one. Orange triangles, reference density and lattice start: 0.87, 0.84, 0.81, 0.77; 13 % and 4.2 %. Grey squares, no reference density and lattice start: 0.78, 0.73, 0.67, 0.62; 22 % and 7.4 %." width="800" height="501">
+
+**The shaken start.** The first half period costs more than any later one:
+13 % from a lattice start where a later one costs 4.2 %. At the start the
+particles lie in the rows of the lattice, and the first shear along the
+surface has to break them. `start = "packed"` does not help in a full box:
+there the lattice is at rest under the packing and stays as it is.
+`start = "shaken"` moves every particle off the lattice by up to a fifth of
+its spacing, the same way in every run, and packs them then. The first
+half period then costs 8 %.
+
+| Water under a gas of 200 kg/m³, 100 particles on the width of 1 m | Height after one period | Period against the linear theory (1.447 s) |
+|---|---:|---:|
+| as in example 556 | 72.5 % | −1.7 % |
+| with `reference_density = 200.0` | 84.2 % | −1.5 % |
+| and with `start = "shaken"` | 87.6 % (band: at least 85 %) | −1.0 % |
+| the same under air (`reference_density = 1.2`) | 91.4 % | −0.7 % |
+
+With 50, 100 and 200 particles on the width the wave keeps 87.8, 87.6 and
+88.6 %, and its period is 1.9, 1.0 and 0.5 % short of the theory. At rest
+for 2 s, water under oil over the density of the oil has the whole
+hydrostatic pressure within 0.02 % of that at the bottom (rms) and loads
+the tank with the weight of both within 0.4 %; a tank full of water over
+its own density, in which no particle has any weight, has it within
+0.00 % and 0.5 % (`python3 tools/check/sph_reference.py`, cloud, four
+cores, 2026-12-26: ALL 10 STEPS PASSED).
+
+```sh
+python3 tools/check/sph_reference.py                  # the CPU threads, 7 minutes with the build
+python3 tools/check/sph_reference.py --backend cuda   # an NVIDIA GPU, and against the CPU
+
+target/release/foehn call sph.run --input examples/cases/tools/sph_sloshing_heavy_gas.json
+python3 -m tools.plot.sph heavy wave.png output/sph_sloshing_heavy_gas
+```
+
+**What to know.** A reference density is for a container that is full of
+fluids: with a free surface the run is refused, as with a surface tension
+and for particles inside a finite-volume flow. The fluid at the reference
+density has no weight that keeps it under pressure, so the case needs a
+start pressure (`[fluid] pressure`; 100 Pa will do, 300 Pa cost three
+points of the height) unless that fluid is a gas, which bears no tension.
+The band of 85 % is met with both keys, not with the reference density
+alone (84.2 %). The wave still loses 8 % in its first half period and 4 %
+in each later one. The weight of the reference reaches the walls through
+the pair sums: within 0.5 % in these runs, 1.6 % in a cube with 20
+particles on its side. It is not checked with fine zones (`[[refine]]`),
+and no GPU has run it yet
+([step 40](../requirements/step40-sph.md#findings-of-s11),
+[recipe 580](../recipes/particles.md#sph-reference-density)).

@@ -13,6 +13,7 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `disc_in_housing.toml` | a disc turns under water in a closed housing (3D), boundary layers thinner than the particles, measured torque | 3 248 | [gallery 521](../gallery/particles.md#sph-disc) |
 | `two_layers.toml` | water under air at rest in a closed tank (2D): two fluids as particles, each with its hydrostatic pressure | 2 500 | [gallery 556](../gallery/particles.md#sph-two-fluids) |
 | `sloshing_two_fluids.toml` | water sloshes under air in a closed tank (2D), both as particles; the period of the linear theory of two fluids | 10 000 | [gallery 556](../gallery/particles.md#sph-two-fluids) |
+| `sloshing_heavy_gas.toml` | the same tank under a gas a fifth as heavy as the water, over a reference density and from a shaken start: the wave keeps 88 % of its height over a period | 10 000 | [gallery 580](../gallery/particles.md#sph-reference-density) |
 | `gear_in_oil_and_air.toml` | the gear of `gear_in_oil.toml` with the rest of the housing full of air as particles (3D) | 219 335 | [gallery 556](../gallery/particles.md#sph-two-fluids) |
 | `drop_swings.toml` | a drop of water swings by its surface tension in no gravity (2D), the period of Rayleigh 1879; at rest with `stretch` at zero, the pressure γ/R | 5 024 | [gallery 571](../gallery/particles.md#sph-surface-tension) |
 | `drop_swings_3d.toml` | the same as a ball (3D), 10 particles over the radius | 4 224 | [gallery 571](../gallery/particles.md#sph-surface-tension) |
@@ -36,7 +37,8 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[sph] limiter` | η of the Riemann dissipation (default 3) |
 | `[sph] delta`, `alpha` | density diffusion and artificial viscosity of `delta` (default 0.1 and 0.02) |
 | `[sph] shifting` | particle shifting inside the liquid (default true) |
-| `[sph] start` | `lattice` (default, exact for boxes on the lattice) or `packed` (relaxed onto round and STL shapes) |
+| `[sph] start` | `lattice` (default, exact for boxes on the lattice), `packed` (relaxed onto round and STL shapes) or `shaken`: every particle is moved off the lattice by up to a fifth of its spacing, the same way in every run, and then packed. A box full of particles keeps the rows of the lattice when it is packed; shaken it has none, and two fluids that shear along their surface lose less of their motion in the first moments |
+| `[sph] reference_density` | for a container full of fluids (kg/m³, default 0: none): the pressure of the particles counts from the weight of a fluid of this density, so that every fluid feels its weight less that of the reference. The walls get the weight of the reference back in their loads, and the particle files hold the whole pressure. Give the density of the lightest fluid: it then stands under the start pressure alone, not under its own weight, and a wave under a heavy gas keeps its height. Needs a container without a free surface and a `[fluid] pressure` (100 Pa will do) unless the lightest fluid is a gas; not with `surface_tension`, not for particles inside a finite-volume flow |
 | `[sph] precision` | pair sums in `f32` (default) or `f64`; the state is always 64-bit |
 | `[sph] max_speed` | largest speed expected (m/s); the speed of sound is ten times that. Default: 2 √(g H) of the liquid, or the speed of the walls or of the start |
 | `[sph] domain` | `[[x, y, z], [x, y, z]]`: particles outside are removed and counted (`SPH004`); default: the containers |

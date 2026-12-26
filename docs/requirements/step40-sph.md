@@ -1,4 +1,4 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D518)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D518, D580)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
@@ -162,7 +162,8 @@ acceleration and one for the density rate in each step.
   the second turn after the start. Under
   a gas a fifth as heavy as the water only the period is checked: the wave
   loses 28 % of its height in the first period, a limit of the method that
-  stage S11 cures (maintainer's choice of 2026-12-25). Two more limits are
+  stage S11 cures with a reference density (maintainer's choice of
+  2026-12-25; D580). Two more limits are
   stated, not cured: a gas must not stand under a pressure of more than
   about a tenth of its ρ c₀², so it lies on top of the liquid; and air that
   a body squeezes against the liquid can reach the speed of sound of the
@@ -239,6 +240,35 @@ acceleration and one for the density rate in each step.
   restart file must be the same byte by byte, and the steps must take less
   time (on the CPU threads the present code must be more than 1.15 times as
   fast). A time step per size is not part of this stage.
+- **D580** A reference density for containers full of fluids, and a start
+  without rows (stage S11; maintainer's choice "cure it in its own stage"
+  of 2026-12-25, with the check: water that sloshes under a gas a fifth as
+  heavy keeps 85 % of its height over a period). `[sph] reference_density`
+  counts the pressure of the particles from the weight of a fluid of that
+  density: p = p′ + ρ_ref g·(x − x_top), with x_top half a spacing above the
+  highest particle. Every fluid feels gravity times 1 − ρ_ref/ρ₀; the start
+  pressures, the pressure of the wall particles and the density diffusion
+  take that reduced weight; the loads on the walls get the weight of the
+  reference back, and the particle files hold the whole pressure p. With
+  the density of the lightest fluid, that fluid stands under the start
+  pressure of the container alone and not under its own weight, and two
+  fluids that shear along their surface lose less of their motion. The key
+  is for a container without a free surface: a free surface at the start,
+  a surface tension and particles inside a finite-volume flow are refused,
+  and so is a lightest fluid that bears tension without a start pressure
+  (`fluid.pressure`). With the key at 0 a run has the bits of before.
+  `[sph] start = "shaken"` moves every particle off the lattice by up to a
+  fifth of its spacing, the same way in every run, and packs them then: a
+  full box, which the packing leaves on its lattice, starts without rows.
+  Both run on the CPU threads and as GPU kernels and go through restart
+  files. Check (`tools/check/sph_reference.py`): fluids at rest over a
+  reference density with the bands of D516 (whole pressure within 2 % of
+  that at the bottom, weight on the tank within 3 %), and the wave under
+  the gas of 200 kg/m³ with the period within 3 % of the linear theory and
+  at least 85 % of its height after a period. The case
+  `sloshing_heavy_gas.toml` keeps 87.6 % with both keys; with the reference
+  density alone it keeps 84.2 %, so the band is met with both and is not
+  widened ([findings of S11](#findings-of-s11)).
 
 ## Stages
 
@@ -254,7 +284,7 @@ acceleration and one for the density rate in each step.
 | S8 | several fluids, air as particles, CPU and GPU | two layers at rest, sloshing with air against the exact period and against S5, the gear with air | Fable or Opus, highest effort |
 | S9 | surface tension and wetting at the free surface of a liquid | an oscillating drop, a contact angle | Fable |
 | S10 | the same results in less time: the search for the neighbour lists, the loads on the walls, the seconds of the passes (planned as a time step of its own for every size, D518) | the same bytes and less time on the gear with 1 mm at the teeth, before against after | Fable |
-| S11 | pressures relative to the lightest fluid in a full container, so that a heavy second fluid does not cost the waves their height | water that sloshes under a gas a fifth as heavy keeps 85 % of its height over a period; the checks of S8 as before | Fable or Opus, highest effort |
+| S11 | a reference density for the pressure in a full container, so that a heavy second fluid does not cost the waves their height, and a start without rows (D580) | water that sloshes under a gas a fifth as heavy keeps 85 % of its height over a period; fluids at rest over a reference density with the bands of S8; the checks of S8 as before | Fable |
 
 
 ## Findings of S1
@@ -758,6 +788,83 @@ What stays open:
   checks, and on the CPU threads they give the bytes of the run before.
   How much a GPU gains, and where its time goes, is for the run of the
   check on one.
+
+## Findings of S11
+
+- The loss of the wave under the heavy gas has two parts (water under a
+  gas of 200 kg/m³, 100 particles on the width of 1 m; the height of the
+  first mode at its turning points). A steady part: from one turning point
+  to the next the wave loses 7.4 % of its height, where it loses 2.5 %
+  under air. And a part of the start: the first half period costs 22 %
+  (11 % under air). After one period 72.5 % are left.
+- The steady part grows with the pressure where the two fluids shear. The
+  force on a particle is its pressure over its density times what the
+  kernel sum of its neighbours lacks of zero. Particles of two fluids that
+  slide along each other change their neighbours all the time, so that
+  error does not settle, and its size goes with the pressure there: the
+  weight of the gas above, 930 Pa under the heavy gas and 6 Pa under air.
+  Not the cause, each tried alone on the run with the reference density
+  (84.2 %): the density diffusion of `stabilisation = "delta"` (82 %), the
+  limiter of the Riemann dissipation at 1 (84.3 %), no shifting (83.6 to
+  84 %).
+- A reference density takes the weight of the lightest fluid out of the
+  pressure of all particles. With `reference_density = 200.0` the gas lies
+  on the water with its start pressure, 95 Pa, and the steady loss falls to
+  4.2 % per half period; the first half period costs 13 %, and 84.2 % are
+  left after one period. Half the density of the gas as the reference
+  leaves 79 %. With the gas at its own reference the loss hardly depends
+  on its density any more: 86.2, 85.3, 84.2 and 84.0 % for gases of 50,
+  100, 200 and 400 kg/m³.
+- The fluid at the reference density has no weight that keeps it under
+  pressure. Without a start pressure the gas comes under tension where the
+  wave pulls: with 10 mm particles the run broke up after 2.7 s (particles
+  at 1.4 m/s by 3 s), with 5 mm at once. A start pressure of 50 or
+  100 Pa cures that without a cost (83.9 and 84.2 %); 300 Pa cost three
+  points (81.2 %), the pressure level again. A gas told to bear no tension
+  (`tension = 0.0`) is stable too (83.6 %) but leaves a visible gap at the
+  water. So a case with a reference density whose lightest fluid bears
+  tension is refused without a `fluid.pressure`.
+- The part of the start is the lattice. In a box full of particles the
+  lattice is at rest under the packing, so `start = "packed"` leaves it as
+  it is, row by row, and the first shear along the surface breaks the
+  rows. Shaken by up to a fifth of the spacing and then packed, the
+  particles have no rows (12 % of them lie within a hundredth of a
+  spacing of a row of the lattice, all of them before), the density is as
+  even as before (0.6 % rms), and the first half period costs 8 %: 87.6 %
+  after one period with the reference density, 76.1 % without it, 92.0 %
+  under air. The first half period still costs twice a later one.
+- The check (`python3 tools/check/sph_reference.py`, cloud, four cores,
+  2026-12-26: ALL 10 STEPS PASSED, 7 minutes with the build). Water under
+  the heavy gas with both keys: period 1.433 s (theory 1.447 s, −1.0 %),
+  87.6 % of the height after one period (band 85 %); without both 72.5 %,
+  with the reference density alone 84.2 %; under air with both 91.4 %,
+  period −0.7 %. With 50, 100 and 200 particles on the width: 87.8, 87.6
+  and 88.6 %, the period 1.9, 1.0 and 0.5 % short.
+- At rest for 2 s over a reference density (the tank of `two_layers.toml`,
+  50 particles on its width): water under oil of 900 kg/m³ over the
+  density of the oil has the whole pressure within 0.02 % of that at the
+  bottom (0.96 % without a reference density) and the weight on the tank
+  0.36 % low (0.10 % high from a shaken start); water under air over the density of the air
+  0.40 % and 0.06 %; a tank full of water over its own density, where no
+  particle has any weight, 0.00 % and 0.48 % low. In 3D two layers in a
+  cube with 20 particles on its side carry their weight 1.6 % low from the
+  lattice and 0.1 % low shaken (a scratch run).
+- The weight of the reference on the walls needs the place of a particle,
+  not its place in its search cell. The pair sums work with positions
+  relative to the cell of a particle, which keeps 32-bit sums exact; the
+  first form took the reference pressure from those, and the tank of two
+  layers carried −90 % of the weight. The callers now pass the reference
+  pressure at the particle from its 64-bit position. Without a reference
+  density the weight on the tank is exact by the balance of the pair
+  forces; with one the weight of the reference comes through the sum over
+  the wall particles and has its error, the 0.4 to 1.6 % above.
+- Left as it is. The wave still loses 4 % per half period under the heavy
+  gas (2.5 % under air); what makes that rest is not traced. A reference
+  density does not help a container with a free surface, where the
+  pressure level is that of the liquid itself. It is not run with
+  `[[refine]]`, and no GPU has run it: the
+  kernels build and give the numbers of the thread solver on the CPU
+  threads (positions to 1e-7 of a spacing, loads to 1e-7).
 
 ## Findings of S5
 

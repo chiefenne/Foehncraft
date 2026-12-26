@@ -12,6 +12,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 556 | [Put air or a second liquid into a particle run](#sph-two-fluids) |
 | 571 | [Give a liquid its surface tension and a wall its contact angle](#sph-surface-tension) |
 | 576 | [See where the time of a particle run goes, and keep its numbers when you make it faster](#sph-speed) |
+| 580 | [Keep the waves in a full tank of two fluids: a reference density and a shaken start](#sph-reference-density) |
 
 ---
 
@@ -566,3 +567,72 @@ is not faster and is repeated when a run goes on from a restart file:
 yet.
 
 ([gallery 576](../gallery/particles.md#sph-speed))
+
+<a id="sph-reference-density"></a>
+## 580. Keep the waves in a full tank of two fluids: a reference density and a shaken start
+
+A closed tank holds a liquid under a second fluid that is not much
+lighter: a liquid under a gas at high pressure, water under oil. As
+particles ([recipe 556](#sph-two-fluids)) its waves die sooner than they
+should: under a gas a fifth as heavy as the water a wave lost 28 % of its
+height in one period.
+
+1. Check that the container is full: every place between the walls holds a
+   particle of one of the fluids, and there is no free surface. A reference
+   density is refused otherwise.
+2. Give the density of the lightest fluid as the reference, and a start
+   pressure:
+
+   ```toml
+   [sph]
+   reference_density = 200.0   # kg/m3, the lightest fluid
+
+   [fluid]
+   pressure = 100.0            # Pa, the pressure at the highest point at the start
+   ```
+
+   The pressure of the particles then counts from the weight of that
+   fluid. The lightest fluid has no weight left, and the others have what
+   they weigh more. Where two fluids slide along each other they do so
+   under the start pressure, not under the weight of what lies above, and
+   lose less of their motion.
+3. The start pressure keeps the lightest fluid from coming under tension,
+   which tears it. 50 to 100 Pa are enough for a wave of some centimetres;
+   more costs height again (300 Pa: three points of 84). A gas (a fluid
+   lighter than a tenth of the heaviest) bears no tension and needs none:
+   under air give `reference_density = 1.2` alone.
+4. Start without rows: `start = "shaken"` in `[sph]`. Every particle is
+   moved off the lattice by up to a fifth of its spacing, the same way in
+   every run, and the particles are packed then. Use it when the first
+   moments count, as for the height of a wave after one period; the
+   particles of a lattice start lose their rows in the first shear, at the
+   cost of some of the motion. `start = "packed"` alone leaves a full box
+   on its lattice.
+5. Read the results as before. The particle files hold the whole pressure
+   (that of the particles, the weight of the reference and the start
+   pressure), and the loads on the walls hold the whole weight. To compare
+   the pressure with a hydrostatic one, add the start pressure.
+6. Run the check of the two keys:
+
+   ```sh
+   python3 tools/check/sph_reference.py                  # the CPU threads
+   python3 tools/check/sph_reference.py --backend cuda   # an NVIDIA GPU, and against the CPU
+   python3 tools/check/sph_reference.py --only sloshing
+   ```
+
+   It runs fluids at rest (pressure within 2 % of that at the bottom,
+   weight on the tank within 3 %) and the wave under the heavy gas (period
+   within 3 % of the linear theory, at least 85 % of the height after one
+   period), and prints the wave without the keys and with the reference
+   density alone beside it: 72.5 %, 84.2 % and 87.6 %.
+
+**Limits.** Not with a free surface, a surface tension or inside a
+finite-volume flow. A reference density between 0 and that of the lightest
+fluid helps in part (half of it: 79 % where the whole gives 84 %). The
+waves still lose height, 8 % in the first half period and 4 % in each
+later one under the heavy gas. The weight of the reference comes onto the
+walls through the pair sums, within 0.5 % in 2D with 50 particles on the
+width and 1.6 % in a cube with 20. Not checked with `[[refine]]`; no GPU
+has run it yet.
+
+([gallery 580](../gallery/particles.md#sph-reference-density))

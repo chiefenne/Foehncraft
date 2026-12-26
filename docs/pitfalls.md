@@ -36,6 +36,7 @@ instead.
 - [Two fluids as particles, one of them a gas](#sph-two-fluids)
 - [Surface tension of particles](#sph-surface-tension)
 - [Making a particle run faster with the same numbers](#sph-speed)
+- [Two fluids of particles that shear: the pressure level and the start](#sph-reference-density)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
@@ -1186,6 +1187,61 @@ Found with the gear and its fine particles
   took the mean density from the sum of the host after a restart and from
   its own block sums in the steps. The two had the same bits until another
   change moved a last bit.
+
+<a id="sph-reference-density"></a>
+## Two fluids of particles that shear: the pressure level and the start
+
+Found with water that sloshes under a heavy gas
+([step 40](requirements/step40-sph.md#findings-of-s11), #580):
+
+- **Split a loss into its parts before curing it.** "The wave loses 28 % in
+  a period" was two losses: 7.4 % from every turning point to the next,
+  and 22 % in the first half period alone. Read the height at every
+  turning point, not only after one period; the two parts have different
+  causes and different cures, and one cure alone missed the band by a
+  point.
+- **The pressure level where two fluids shear costs their motion.** The
+  force on a particle is its pressure over its density times what the
+  kernel sum of its neighbours lacks of zero, and particles that slide
+  past each other never settle that sum. Take the level out of the
+  pressure: count it from the weight of the lightest fluid
+  (`reference_density`), so that the fluids shear under the start pressure
+  of the container. More start pressure than needed costs again (300 Pa:
+  three points of 84).
+- **A fluid without weight needs a pressure to stand under.** At the
+  reference density a fluid feels no gravity. Without a start pressure it
+  comes under tension where the flow pulls, and a fluid of particles under
+  tension tears: late with coarse particles (after two periods), at once
+  with fine ones. Some 100 Pa cure it. A run that looks good for one
+  period is not yet a stable run.
+- **A lattice in a full box is at rest under the packing.** The packing
+  moves particles by the error of their kernel sums, which is zero on a
+  lattice between walls on the lattice: `start = "packed"` returns the
+  lattice. Its rows break in the first shear, at the cost of 13 % of the
+  wave where a later half period costs 4 %. Shake the particles by a fifth
+  of a spacing first, with the same numbers in every run.
+- **A reference pressure needs the place of the particle, not its place
+  in its cell.** The pair sums take positions relative to the search cell
+  of a particle. A pressure that is linear in space, taken from those,
+  jumps from cell to cell: the tank carried −90 % of the weight of its
+  fluids. Work out such a term from the 64-bit position in the caller and
+  pass it in.
+- **Check the loads at rest when the weight is taken out of the forces.**
+  Without a reference density the weight on a closed tank is exact by the
+  balance of the pair forces, whatever the pressure does. With one, the
+  weight of the reference reaches the walls through a sum of its own, so
+  two layers at rest are the test of it: the weight on the tank, and the
+  whole pressure in the files with the start pressure added to the exact
+  one.
+- **Switch a suspect off before blaming it.** The density diffusion, the
+  limiter of the Riemann dissipation and the shifting each looked like
+  the cause of the rest of the loss; each moved the height by less than
+  two points when switched alone.
+- **A text replace in a case file finds the comment first.** A test
+  replaced `density = 200.0` and `"shaken"` in a case file whose head
+  comment names both: the run was the unchanged case, twice. Replace a
+  whole line with its line end, or the key below its table header, and
+  assert in the test that the case has the value.
 
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall
