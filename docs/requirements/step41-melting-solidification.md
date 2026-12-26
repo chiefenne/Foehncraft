@@ -77,9 +77,8 @@ fluid, τ = η(γ̇, T, p) (∇**u** + ∇**u**ᵀ) with γ̇ = √(2 **D**:**D*
 Limits of P1, refused with `RHE002`: turbulence models, `[les]`, `[vof]`,
 `[two_fluid]`, `[species]`, `[regions]`, a material that melts, a variable
 density, Runge–Kutta schemes, the coupled algorithm, several ranks. The
-viscosity is evaluated on the host in every outer iteration (the gradients
-come down, the face values go up), so a run on a GPU works but pays for
-the transfers; it has not been run on a GPU yet. The values of a law are
+viscosity runs in device kernels, on the CPU and on a GPU; it has not been
+run on a GPU yet. The values of a law are
 the user's: the material database has no polymer grades yet.
 
 ## Decisions

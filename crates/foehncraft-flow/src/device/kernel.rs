@@ -13,10 +13,10 @@
 use super::{
     AllSpeedOp, AllSpeedStorage, BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3,
     CurvatureOps, Eps2, FlowDevice, FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs,
-    MomentumRowArgs, ScalarFaceArgs, ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps,
-    SgsInterfaceBufs, SgsInterfaceOp, SgsOps, SstCellOps, SyntheticInlet, TurbFaceOps,
-    TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallColumns, WallFaceOps,
-    WallModelOps, WallStatic, ZetaFCellOps,
+    MomentumRowArgs, PlasticsOp, ScalarFaceArgs, ScalarRowArgs, ScalarTurbOps, ScalarWallOps,
+    Setup, SgsDynOps, SgsInterfaceBufs, SgsInterfaceOp, SgsOps, SstCellOps, SyntheticInlet,
+    TurbFaceOps, TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallColumns,
+    WallFaceOps, WallModelOps, WallStatic, ZetaFCellOps,
 };
 use anyhow::{Result, ensure};
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
@@ -3081,6 +3081,250 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     "alpha, kappa, gnorm, out",
                 )?;
                 self.go::<e::VofTension>(self.nf, &args)
+            }
+        }
+    }
+
+    fn plastics(&mut self, op: &PlasticsOp) -> Result<()> {
+        use foehncraft_kernels::plastics as pl;
+        self.not_on_ranks("the plastics stages on the device")?;
+        let o = |s: &Self, x: Option<Buf>| x.map_or(Raw::EMPTY, |x| s.r(x));
+        let sized = |s: &Self, n: usize, bufs: &[Option<Buf>]| -> Result<()> {
+            ensure!(
+                (bufs.iter().flatten()).all(|b| s.r(*b).len as usize >= n),
+                "flow device: an array of the plastics operation has fewer than {n} entries"
+            );
+            Ok(())
+        };
+        match *op {
+            PlasticsOp::Viscosity {
+                law,
+                grad_u,
+                u,
+                ub,
+                t,
+                p,
+                grown,
+                cured,
+                relax,
+                limit,
+                mixed,
+                last,
+                cells,
+                rate,
+            } => {
+                let out = self.mu_buf;
+                let ins: Vec<Buf> = (grad_u.iter().flat_map(|b| b.all()))
+                    .chain(u.all())
+                    .chain(ub.all())
+                    .chain(
+                        [t.0, p.0, grown, cured, mixed.map(|m| m.0)]
+                            .into_iter()
+                            .flatten(),
+                    )
+                    .collect();
+                check(&[out, last, cells, rate], &ins)?;
+                sized(
+                    self,
+                    self.nc,
+                    &[t.0, p.0, grown, cured, Some(cells), Some(rate)],
+                )?;
+                sized(self, self.nf, &[mixed.map(|m| m.0), Some(last), Some(out)])?;
+                let mut args = e::MeltViscosityArgs {
+                    m: self.m,
+                    op: pl::VISCOSITY_CELLS,
+                    law,
+                    g: self.rg(&grad_u),
+                    u: self.r3(u),
+                    ub: self.r3(ub),
+                    t: o(self, t.0),
+                    p: o(self, p.0),
+                    t0: t.1,
+                    p0: p.1,
+                    grown: o(self, grown),
+                    cured: o(self, cured),
+                    relax,
+                    limit,
+                    last: self.r(last),
+                    alpha: o(self, mixed.map(|m| m.0)),
+                    phase: mixed.map_or(0, |m| m.1 as u64),
+                    other: mixed.map_or(0.0, |m| m.2),
+                    out: self.r(cells),
+                    rate: self.r(rate),
+                };
+                self.go::<e::MeltViscosity>(self.nc, &args)?;
+                args.op = pl::VISCOSITY_FACES;
+                args.out = self.r(out);
+                self.go::<e::MeltViscosity>(self.nf, &args)
+            }
+            PlasticsOp::Fibres {
+                law,
+                grad_u,
+                dt,
+                melt,
+                a,
+            } => {
+                let ins: Vec<Buf> = (grad_u.iter().flat_map(|b| b.all())).chain(melt).collect();
+                check(&a, &ins)?;
+                sized(self, self.nc, &a.map(Some))?;
+                sized(self, self.nc, &[melt])?;
+                let args = e::FibreStepArgs {
+                    law,
+                    g: self.rg(&grad_u),
+                    dt,
+                    melt: o(self, melt),
+                    a: a.map(|b| self.r(b)),
+                };
+                self.go::<e::FibreStep>(self.nc, &args)
+            }
+            PlasticsOp::Cure {
+                law,
+                dt,
+                rho,
+                phase,
+                alpha,
+                t,
+                cure,
+                waited,
+                heat,
+                factor,
+            } => {
+                let outs: Vec<Buf> = ([Some(cure), waited, heat, factor].into_iter())
+                    .flatten()
+                    .collect();
+                check(&outs, &[alpha, t])?;
+                sized(
+                    self,
+                    self.nc,
+                    &[Some(alpha), Some(t), Some(cure), waited, heat, factor],
+                )?;
+                let args = e::CureStepArgs {
+                    law,
+                    dt,
+                    rho,
+                    phase: phase as u64,
+                    alpha: self.r(alpha),
+                    t: self.r(t),
+                    volume: self.m.volume,
+                    cure: self.r(cure),
+                    waited: o(self, waited),
+                    heat: o(self, heat),
+                    factor: o(self, factor),
+                };
+                self.go::<e::CureStep>(self.nc, &args)
+            }
+            PlasticsOp::Crystals {
+                law,
+                dt,
+                latent,
+                phase,
+                alpha,
+                t,
+                theta,
+                chi,
+                heat,
+                factor,
+            } => {
+                let outs: Vec<Buf> = ([Some(chi), heat, factor].into_iter()).flatten().collect();
+                check(&outs, &[alpha, t, theta])?;
+                sized(
+                    self,
+                    self.nc,
+                    &[Some(alpha), Some(t), Some(theta), Some(chi), heat, factor],
+                )?;
+                let args = e::CrystalStepArgs {
+                    law,
+                    dt,
+                    latent,
+                    phase: phase as u64,
+                    alpha: self.r(alpha),
+                    t: self.r(t),
+                    volume: self.m.volume,
+                    theta: self.r(theta),
+                    chi: self.r(chi),
+                    heat: o(self, heat),
+                    factor: o(self, factor),
+                };
+                self.go::<e::CrystalStep>(self.nc, &args)
+            }
+            PlasticsOp::Volume {
+                op,
+                dt,
+                alpha,
+                p,
+                t,
+                rows,
+                b,
+            } => {
+                ensure!(
+                    rows.is_some() == (op == pl::VOLUME_ROWS),
+                    "flow device: the pressure rows belong to VOLUME_ROWS"
+                );
+                let outs: Vec<Buf> = (b.vent.into_iter().flat_map(|v| [v[1], v[2]]))
+                    .chain(b.squeeze.into_iter().flatten())
+                    .chain(rows.into_iter().flat_map(|r| [r.0, r.1]))
+                    .collect();
+                let ins: Vec<Buf> = [Some(alpha), Some(p), t, b.vent.map(|v| v[0])]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                check(&outs, &ins)?;
+                let all: Vec<Option<Buf>> = outs.iter().chain(&ins).copied().map(Some).collect();
+                sized(self, self.nc, &all)?;
+                let vent = |i: usize| o(self, b.vent.map(|v| v[i]));
+                let squeeze = |i: usize| o(self, b.squeeze.map(|v| v[i]));
+                let args = e::MeltVolumeArgs {
+                    m: self.m,
+                    op,
+                    dt,
+                    alpha: self.r(alpha),
+                    p: self.r(p),
+                    t: o(self, t),
+                    vent: vent(0),
+                    gas: b.gas as u64,
+                    outside: b.vents[0],
+                    scale: b.vents[1],
+                    steps: b.vents[2],
+                    vent_rate: vent(1),
+                    vent_slope: vent(2),
+                    law: b.law,
+                    phase: b.phase as u64,
+                    operating: b.operating,
+                    floor: b.floor,
+                    v_old: squeeze(0),
+                    seen: squeeze(1),
+                    p_seen: squeeze(2),
+                    rate: squeeze(3),
+                    slope: squeeze(4),
+                    inflow: squeeze(5),
+                    give: squeeze(6),
+                    val: o(self, rows.map(|r| r.0)),
+                    rhs: o(self, rows.map(|r| r.1)),
+                };
+                self.go::<e::MeltVolume>(self.nc, &args)
+            }
+            PlasticsOp::Mobility { op, step, x, d } => {
+                let need = match op {
+                    pl::MOBILITY_BOUND => 1,
+                    pl::MOBILITY_WALL => 2,
+                    _ => 3,
+                };
+                let ins: Vec<Buf> = x.into_iter().flatten().collect();
+                ensure!(
+                    ins.len() == need && x[..need].iter().all(Option::is_some),
+                    "flow device: the mobility operation {op} needs {need} arrays"
+                );
+                check(&[d], &ins)?;
+                sized(self, self.nc, &x)?;
+                sized(self, self.nc, &[Some(d)])?;
+                let args = e::MeltMobilityArgs {
+                    op,
+                    a0: step.0,
+                    dt: step.1,
+                    x: x.map(|b| o(self, b)),
+                    d: self.r(d),
+                };
+                self.go::<e::MeltMobility>(self.nc, &args)
             }
         }
     }

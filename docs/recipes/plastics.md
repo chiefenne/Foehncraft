@@ -432,8 +432,8 @@ kelvin; `melt_pressure_diffusion.toml` how fast a pressure travels
 through it.
 
 **Limits.** See [gallery 555](../gallery/plastics.md#packing-holding):
-frozen means the cap of the viscosity, voids have no shape, no stress in the frozen layer, host
-terms (no GPU run yet), one rank.
+frozen means the cap of the viscosity, voids have no shape, no stress in the frozen layer, no
+GPU run yet, one rank.
 
 Cases: `mould_packing_slit.toml`, `mould_packing_gate.toml`,
 `melt_pressure_diffusion.toml`, `melt_heated_cavity.toml`; check
@@ -511,8 +511,8 @@ cooling rate (`--set energy.source=...`, the cooling rate times ρ c_p),
 
 **Limits.** See [gallery 560](../gallery/plastics.md#crystallisation):
 no flow-induced crystallisation, no pressure in the rate, the `pvt`
-table does not follow the crystallinity, one crystal form, host terms (no
-GPU run yet), one rank. Refused (CRY002): both phases with a table, no
+table does not follow the crystallinity, one crystal form, no GPU run
+yet, one rank. Refused (CRY002): both phases with a table, no
 `[energy]`, no `[time]`, `[vof.phase_change]`, `[energy.cycle]`.
 
 Cases: `mould_crystallisation_slit.toml`, `crystallisation_isothermal.toml`,
@@ -606,7 +606,8 @@ coolant against the exact wall temperature) and `mould_cooled_box.toml`
 heat along the steel, one coolant for all walls, no channels as geometry;
 the cavity side of the account misses about 0.1 %; with a
 `pvt` table the heat of the make-up melt leaves the books
-(`shrinkage_heat`); host terms (no GPU run yet), one rank. Refused
+(`shrinkage_heat`); the plates are advanced on the host (no GPU run
+yet), one rank. Refused
 (MLD002): no `[energy]`, `[time]` or `[vof]`, `[run] restart`,
 `[energy.cycle]`, `[regions]`, several ranks.
 
@@ -736,7 +737,7 @@ initial = [0.333333333333, 0.333333333333, 0.333333333334, 0.0, 0.0, 0.0]
 
 **Limits.** See [gallery 566](../gallery/plastics.md#fibre-orientation):
 no effect of the fibres on the viscosity, no slowed kinetics, no fibre
-length, host step (no GPU kernel), one rank. Refused: a case without
+length, no GPU run yet, one rank. Refused: a case without
 `[time]`, `[species]`, `[regions]` (FIB002); a table with a mistake
 (FIB001).
 
@@ -876,7 +877,7 @@ initial = 0.0                  # the cure at the start and at the inlets
    the case).
 
 **Limits.** See [gallery 572](../gallery/plastics.md#cure): no early
-stop at the glass transition, no cure shrinkage, host step (no GPU kernel), one rank. Refused: a case
+stop at the glass transition, no cure shrinkage, no GPU run yet, one rank. Refused: a case
 without `[energy]` or `[time]`, a `gel` point without `rheology`, both
 phases with a `cure` table, a `crystallisation` table of the same phase,
 `[vof.phase_change]` (CUR002); a table with a mistake (CUR001).

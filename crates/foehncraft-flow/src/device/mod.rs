@@ -1686,6 +1686,164 @@ pub enum AllSpeedOp {
     },
 }
 
+/// One operation of the plastics stages on the device (step 41; stages P1,
+/// P4, P6 and P7), for one rank: the laws of
+/// [`foehncraft_kernels::plastics`] over the cells or the faces.
+#[derive(Debug, Clone, Copy)]
+pub enum PlasticsOp {
+    /// The viscosity of a melt per cell (`cells`, with the shear rate in
+    /// `rate`) and per face into the face viscosity of the momentum
+    /// equations.
+    Viscosity {
+        /// The law.
+        law: foehncraft_kernels::plastics::ViscosityLaw,
+        /// The velocity gradient per cell (∇u_x, ∇u_y, ∇u_z).
+        grad_u: [Buf3; 3],
+        /// The velocity per cell.
+        u: Buf3,
+        /// The velocity per boundary face.
+        ub: Buf3,
+        /// The temperature per cell, or the one of the run (K).
+        t: (Option<Buf>, f64),
+        /// The pressure per cell, if the law reads it, and what makes it
+        /// absolute (Pa).
+        p: (Option<Buf>, f64),
+        /// The factor of the crystals per cell.
+        grown: Option<Buf>,
+        /// The factor of the cure per cell.
+        cured: Option<Buf>,
+        /// The under-relaxation of the faces.
+        relax: f64,
+        /// The largest factor by which a face changes (0: no limit).
+        limit: f64,
+        /// Two fluids: α per face, the phase with the law and the
+        /// viscosity of the other one.
+        mixed: Option<(Buf, usize, f64)>,
+        /// The viscosity of the law per face, updated in place.
+        last: Buf,
+        /// Output: η per cell.
+        cells: Buf,
+        /// Output: γ̇ per cell.
+        rate: Buf,
+    },
+    /// The orientation of short fibres after a time step.
+    Fibres {
+        /// The law.
+        law: foehncraft_kernels::plastics::FibreLaw,
+        /// The velocity gradient per cell.
+        grad_u: [Buf3; 3],
+        /// The time step (s).
+        dt: f64,
+        /// α of the melt per cell (two fluids).
+        melt: Option<Buf>,
+        /// The six components, updated in place.
+        a: [Buf; 6],
+    },
+    /// The cure of a phase over a time step.
+    Cure {
+        /// The law.
+        law: foehncraft_kernels::plastics::CureLaw,
+        /// The time step (s).
+        dt: f64,
+        /// The density of the phase (kg/m³).
+        rho: f64,
+        /// The phase (0 or 1).
+        phase: usize,
+        /// α per cell.
+        alpha: Buf,
+        /// The temperature per cell.
+        t: Buf,
+        /// The degree of cure, updated in place.
+        cure: Buf,
+        /// The induction integral, updated in place.
+        waited: Option<Buf>,
+        /// Output: the heat set free per cell (W).
+        heat: Option<Buf>,
+        /// Output: the viscosity factor per cell.
+        factor: Option<Buf>,
+    },
+    /// The crystallinity of a phase from θ.
+    Crystals {
+        /// The law.
+        law: foehncraft_kernels::plastics::CrystalLaw,
+        /// The time step (s).
+        dt: f64,
+        /// ρ X∞ ΔH (J/m³).
+        latent: f64,
+        /// The phase (0 or 1).
+        phase: usize,
+        /// α per cell.
+        alpha: Buf,
+        /// The temperature per cell.
+        t: Buf,
+        /// θ per cell.
+        theta: Buf,
+        /// Output: the relative crystallinity.
+        chi: Buf,
+        /// Output: the heat set free per cell in the step (W).
+        heat: Option<Buf>,
+        /// Output: the viscosity factor per cell.
+        factor: Option<Buf>,
+    },
+    /// Venting walls and a phase that can be compressed: `op` is one of
+    /// `VOLUME_*` of [`foehncraft_kernels::plastics`].
+    Volume {
+        /// The operation.
+        op: u64,
+        /// The time step (s).
+        dt: f64,
+        /// α per cell.
+        alpha: Buf,
+        /// The pressure per cell, after the solve its correction.
+        p: Buf,
+        /// The temperature per cell, if the volume follows it.
+        t: Option<Buf>,
+        /// The matrix and the right-hand side of the pressure rows
+        /// (`VOLUME_ROWS`).
+        rows: Option<(Buf, Buf)>,
+        /// The state.
+        b: MeltVolumeBufs,
+    },
+    /// The mobility `d` of the corrector in a thick melt: `op` is one of
+    /// `MOBILITY_*` of [`foehncraft_kernels::plastics`].
+    Mobility {
+        /// The operation.
+        op: u64,
+        /// a₀ of the time scheme and Δt (`MOBILITY_BOUND`).
+        step: (f64, f64),
+        /// The inputs per cell (one, two or three).
+        x: [Option<Buf>; 3],
+        /// The mobility per cell, updated in place.
+        d: Buf,
+    },
+}
+
+/// The state of venting walls and of a phase with a `pvt` table on the
+/// device ([`PlasticsOp::Volume`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MeltVolumeBufs {
+    /// Open venting walls: 1 in their cells, the rate and its change with
+    /// the pressure.
+    pub vent: Option<[Buf; 3]>,
+    /// The phase of the gas.
+    pub gas: usize,
+    /// The pressure behind the vents, the pressure of the full rate, and
+    /// the steps in which a cell empties at that rate.
+    pub vents: [f64; 3],
+    /// A phase with a `pvt` table: v at the start of the step, the
+    /// temperature and the pressure seen, the rate and its change with the
+    /// pressure, the inflow of the voids and its change.
+    pub squeeze: Option<[Buf; 7]>,
+    /// The law of that phase.
+    pub law: foehncraft_kernels::plastics::PvtLaw,
+    /// Its number.
+    pub phase: usize,
+    /// What makes the pressure absolute (Pa).
+    pub operating: f64,
+    /// The pressure below which a void opens (Pa).
+    pub floor: f64,
+}
+
 /// The arrays of [`AllSpeedOp::Energy`] (GPU plan G1d).
 #[derive(Debug, Clone, Copy)]
 pub struct AllSpeedEnergyBufs {
@@ -2275,6 +2433,8 @@ pub trait FlowDevice {
     /// (GPU plan G1b; one rank): the largest dominance ratio for
     /// [`AllSpeedOp::Rows`], 0 otherwise.
     fn all_speed(&mut self, op: AllSpeedOp) -> Result<f64>;
+    /// One operation of the plastics stages (step 41; one rank).
+    fn plastics(&mut self, op: &PlasticsOp) -> Result<()>;
     /// Uploads the inflow flags (1 per boundary face of an inflow) of the
     /// two-fluid face arrays (MP3).
     fn two_fluid_inflow(&mut self, inflow: &[u32]) -> Result<()>;

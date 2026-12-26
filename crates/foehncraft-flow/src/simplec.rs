@@ -3228,6 +3228,9 @@ impl Flow {
         self.compressible_fields()?;
         // the subgrid fields of a large-eddy simulation (step 37)
         crate::les::refresh_fields(self)?;
+        // the viscosity of a law and the crystallinity (step 41, P1, P4)
+        crate::rheology::refresh_fields(self)?;
+        crate::crystallisation::refresh_fields(self)?;
         let f = self.f;
         let mut p = self.dev.download(f.p)?;
         let mut pb = self.dev.download(f.pb)?;
@@ -4184,10 +4187,7 @@ impl Flow {
             self.dev.subtract(w.pc, shift)?;
         }
         if let Some(v) = self.vof.as_deref_mut().filter(|v| v.vent_open()) {
-            let pc = self.dev.download(w.pc)?;
-            v.vent_correct(&pc);
-            self.phys.vof_vented = Some(v.vented());
-            self.phys.packing = v.packing_fields().map(std::sync::Arc::new);
+            v.vent_correct(self.dev.as_mut(), w.pc)?;
         }
         self.dev.sync()?;
         self.timings.pressure_solve += t.elapsed().as_secs_f64();
@@ -4206,23 +4206,20 @@ impl Flow {
         let Some(v) = self.vof.as_deref_mut().filter(|v| v.vent_open()) else {
             return Ok(());
         };
-        let p = self.dev.download(self.f.p)?;
-        let t = match (v.squeeze_thermal(), self.scalars.as_ref()) {
-            (true, Some(s)) => Some(s.energy_temperature(self.dev.as_mut())?),
-            _ => None,
-        };
-        let terms = v.vent_rows(&p, t.as_deref().filter(|t| !t.is_empty()));
-        if terms.is_empty() {
-            return Ok(());
+        let t = self.scalars.as_ref().and_then(|s| s.energy_phi());
+        v.vent_rows(self.dev.as_mut(), self.f.p, t, (w.pval, w.prhs))
+    }
+
+    /// The end of a time step of a volume-of-fluid run: the rates of the
+    /// vents and of a phase with a `pvt` table come to the host.
+    pub(crate) fn vof_step_end(&mut self) -> Result<()> {
+        if let Some(v) = self.vof.as_deref_mut()
+            && v.sync_rates(self.dev.as_mut())?
+        {
+            self.phys.vof_vented = Some(v.vented());
+            self.phys.packing = v.packing_fields().map(std::sync::Arc::new);
         }
-        let mut val = self.dev.download(w.pval)?;
-        let mut rhs = self.dev.download(w.prhs)?;
-        for (c, leaves, slope) in terms {
-            rhs[c] -= leaves;
-            val[self.disc.sell.pos(c, 0)] += slope;
-        }
-        self.dev.upload(w.pval, &val)?;
-        self.dev.upload(w.prhs, &rhs)
+        Ok(())
     }
 
     /// The value of the cell field `b` in the reference cell of the
@@ -5499,12 +5496,8 @@ impl Flow {
             v.melt_expands(&m, dt);
         }
         if v.vents() {
-            let p = self.dev.download(self.f.p)?;
-            let t = match (v.squeeze_thermal(), self.scalars.as_ref()) {
-                (true, Some(s)) => Some(s.energy_temperature(self.dev.as_mut())?),
-                _ => None,
-            };
-            v.vent_rates(&p, t.as_deref().filter(|t| !t.is_empty()), dt);
+            let t = self.scalars.as_ref().and_then(|s| s.energy_phi());
+            v.vent_rates(self.dev.as_mut(), self.f.p, t, dt)?;
         }
         let after = &v.rho_face;
         let ratio = hostloop::map_light(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);

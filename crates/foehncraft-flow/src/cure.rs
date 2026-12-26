@@ -44,7 +44,9 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::case::FlowCase;
+use crate::device::{Buf, PlasticsOp};
 use crate::simplec::Flow;
+use foehncraft_kernels::plastics::CureLaw;
 
 /// The name of the transported scalar α, the degree of cure.
 pub const SCALAR: &str = "cure";
@@ -56,12 +58,6 @@ pub const INDUCTION: &str = "cure_induction";
 /// The diffusivity (m²/s) of the two scalars: a scalar needs one above 0;
 /// this one moves nothing.
 const DIFFUSIVITY: f64 = 1.0e-30;
-
-/// The gas constant (J/(mol K)).
-const R: f64 = 8.314_462_618;
-
-/// The largest change of α in one substep of a cell.
-const SUBSTEP: f64 = 0.02;
 
 /// `[vof.phase.cure]`: the cure of a phase.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -243,38 +239,36 @@ impl Law {
         })
     }
 
+    /// The law as the kernels take it.
+    fn kernel(&self) -> CureLaw {
+        CureLaw {
+            first: self.first,
+            second: self.second,
+            m: self.m,
+            n: self.n,
+            waits: u64::from(self.waits()),
+            induction: self.induction.unwrap_or_default(),
+            heat: self.heat,
+            gels: u64::from(self.viscosity.is_some()),
+            viscosity: self.viscosity.unwrap_or_default(),
+            initial: self.initial,
+        }
+    }
+
     /// k₁ and k₂ (1/s) at the temperature `t` (K).
     pub fn rates(&self, t: f64) -> [f64; 2] {
-        let k = |[a, e]: [f64; 2]| {
-            if a > 0.0 && t > 0.0 {
-                a * (-e / (R * t)).exp()
-            } else {
-                0.0
-            }
-        };
-        [k(self.first), k(self.second)]
+        self.kernel().rates(t)
     }
 
     /// dα/dt (1/s) at the degree of cure `alpha` and the temperature `t`
     /// (K), once the induction time is over.
     pub fn rate(&self, alpha: f64, t: f64) -> f64 {
-        let a = alpha.clamp(0.0, 1.0);
-        let [k1, k2] = self.rates(t);
-        let grown = if k2 > 0.0 && a > 0.0 {
-            k2 * a.powf(self.m)
-        } else {
-            0.0
-        };
-        (k1 + grown) * (1.0 - a).powf(self.n)
+        self.kernel().rate(alpha, t)
     }
 
     /// The induction time (s) at the temperature `t` (K); 0 without one.
     pub fn induction_time(&self, t: f64) -> f64 {
-        match self.induction {
-            Some([t0, e]) if t > 0.0 => t0 * (e / (R * t)).exp(),
-            Some(_) => f64::INFINITY,
-            None => 0.0,
-        }
+        self.kernel().induction_time(t)
     }
 
     /// Whether the resin waits before it cures (a second scalar).
@@ -300,56 +294,14 @@ impl Law {
     /// The degree of cure and the induction integral after the time `dt`
     /// (s) at the temperature `t` (K), from `alpha` and `waited`.
     pub fn after(&self, alpha: f64, waited: f64, t: f64, dt: f64) -> (f64, f64) {
-        if dt <= 0.0 || dt.is_nan() {
-            return (alpha, waited);
-        }
-        let mut left = dt;
-        let mut waited = waited;
-        if self.waits() && waited < 1.0 {
-            let ti = self.induction_time(t);
-            let need = (1.0 - waited) * ti;
-            if need >= left {
-                return (alpha, waited + left / ti);
-            }
-            waited = 1.0;
-            left -= need;
-        }
-        let mut a = alpha.clamp(0.0, 1.0);
-        // the rate is largest where α^m (1 − α)^n is: a bound from the
-        // rate at the start and the two constants
-        let [k1, k2] = self.rates(t);
-        let bound = (k1 + k2).max(self.rate(a, t));
-        let steps = ((left * bound / SUBSTEP).ceil()).clamp(1.0, 100_000.0) as usize;
-        let h = left / steps as f64;
-        for _ in 0..steps {
-            let f = |x: f64| self.rate(x, t);
-            let s1 = f(a);
-            let s2 = f(a + 0.5 * h * s1);
-            let s3 = f(a + 0.5 * h * s2);
-            let s4 = f(a + h * s3);
-            a = (a + h * (s1 + 2.0 * s2 + 2.0 * s3 + s4) / 6.0).clamp(0.0, 1.0);
-        }
-        (a, waited)
+        self.kernel().after(alpha, waited, t, dt)
     }
 
     /// The factor of the viscosity at the degree of cure `alpha`.
     pub fn viscosity_factor(&self, alpha: f64) -> f64 {
-        match self.viscosity {
-            Some([g, c1, c2]) if alpha > 0.0 => {
-                if alpha >= g {
-                    GELLED
-                } else {
-                    (g / (g - alpha)).powf(c1 + c2 * alpha).min(GELLED)
-                }
-            }
-            _ => 1.0,
-        }
+        self.kernel().viscosity_factor(alpha)
     }
 }
-
-/// The viscosity factor of a resin past its gel point: the cap of the
-/// law's viscosity takes over.
-const GELLED: f64 = 1.0e30;
 
 /// The phase of `[vof]` that cures and its law, `None` without one, or
 /// what the case lacks for it (CUR001, CUR002).
@@ -452,20 +404,17 @@ pub struct Cure {
     phase: usize,
     /// The density of the phase (kg/m³).
     rho: f64,
-    /// The degree of cure per cell after the last step (empty before the
-    /// first).
-    alpha: Vec<f64>,
+    /// The viscosity factor per cell, if the law has one (device; 1 before
+    /// the first step).
+    factor: Option<Buf>,
+    /// The heat set free per cell (W; device).
+    heat: Buf,
 }
 
 impl Cure {
     /// The factor of the viscosity per cell, if the law has one.
-    pub(crate) fn viscosity_factors(&self) -> Option<Vec<f64>> {
-        self.law.viscosity?;
-        Some(
-            (self.alpha.iter())
-                .map(|&a| self.law.viscosity_factor(a))
-                .collect(),
-        )
+    pub(crate) fn viscosity_factors(&self) -> Option<Buf> {
+        self.factor
     }
 }
 
@@ -479,11 +428,22 @@ pub fn attach(fl: &mut Flow, case: &FlowCase) -> Result<()> {
         CURE_UNSUPPORTED,
         "a cure ([vof.phase.cure]) does not work yet with: several ranks"
     );
+    let nc = fl.disc.n_cells;
+    let factor = match law.viscosity {
+        Some(_) => {
+            let b = fl.dev.alloc(nc)?;
+            fl.dev.fill(b, 1.0)?;
+            Some(b)
+        }
+        None => None,
+    };
+    let heat = fl.dev.alloc(nc)?;
     fl.cure = Some(Box::new(Cure {
         law,
         phase,
         rho: case.vof.phase[phase].density,
-        alpha: Vec::new(),
+        factor,
+        heat,
     }));
     Ok(())
 }
@@ -507,54 +467,40 @@ fn cured(fl: &mut Flow, c: &mut Cure, dt: f64) -> Result<()> {
     let (Some(sc), Some(v)) = (fl.scalars.as_mut(), fl.vof.as_deref()) else {
         return Ok(());
     };
-    let dev = fl.dev.as_mut();
-    let nc = fl.disc.n_cells;
-    let mut alpha = sc.field_cells(dev, SCALAR)?;
-    let mut waited = if c.law.waits() {
-        sc.field_cells(dev, INDUCTION)?
-    } else {
-        Vec::new()
+    let Some(t) = sc.energy_phi() else {
+        return Ok(());
     };
-    let t = sc.energy_temperature(dev)?;
-    let share = |cell: usize| {
-        let a = v.alpha_host.get(cell).copied().unwrap_or(0.0);
-        if c.phase == 0 { a } else { 1.0 - a }
-    };
-    let heat = c.law.heat();
-    let mut q = vec![0.0; nc];
-    for i in 0..nc {
-        let s = share(i);
-        if s < 0.5 {
-            // the other phase does not cure
-            alpha[i] = c.law.initial;
-            if let Some(w) = waited.get_mut(i) {
-                *w = 0.0;
-            }
-            continue;
-        }
-        let before = alpha[i].clamp(0.0, 1.0);
-        let w = waited.get(i).copied().unwrap_or(1.0);
-        let (a, w) = c.law.after(before, w, t[i], dt);
-        alpha[i] = a;
-        if let Some(x) = waited.get_mut(i) {
-            *x = w;
-        }
-        q[i] = c.rho * s * v.volume[i] * heat * (a - before) / dt;
-    }
-    sc.set_field_cells(dev, SCALAR, &alpha)?;
-    if c.law.waits() {
-        sc.set_field_cells(dev, INDUCTION, &waited)?;
-    }
-    if heat > 0.0 {
+    let gives = c.law.heat() > 0.0;
+    fl.dev.plastics(&PlasticsOp::Cure {
+        law: c.law.kernel(),
+        dt,
+        rho: c.rho,
+        phase: c.phase,
+        alpha: v.alpha,
+        t,
+        cure: sc.field_buffer(SCALAR)?,
+        waited: match c.law.waits() {
+            true => Some(sc.field_buffer(INDUCTION)?),
+            false => None,
+        },
+        heat: gives.then_some(c.heat),
+        factor: c.factor,
+    })?;
+    if gives {
+        // (the rows of the energy equation of two fluids are made on the
+        // host)
+        let q = fl.dev.download(c.heat)?;
         sc.set_energy_extra_heat(Some(q));
     }
-    c.alpha = alpha;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Gas constant, J/(mol K).
+    const R: f64 = 8.314_462_618;
 
     fn law(text: &str) -> Law {
         let s: CureSection = toml::from_str(text).expect("a table");

@@ -49,7 +49,9 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::case::FlowCase;
+use crate::device::{Buf, PlasticsOp};
 use crate::simplec::Flow;
+use foehncraft_kernels::plastics as kernels;
 
 /// The name of the transported scalar θ = ∫ K dt.
 pub const SCALAR: &str = "nakamura";
@@ -308,9 +310,9 @@ impl Law {
         })
     }
 
-    /// K (1/s) at the temperature `t` (K).
-    pub fn rate(&self, t: f64) -> f64 {
-        match self.rate {
+    /// The law as the kernels take it.
+    fn kernel(&self) -> kernels::CrystalLaw {
+        let (kind, k) = match self.rate {
             Rate::HoffmanLauritzen {
                 k0,
                 u,
@@ -320,22 +322,33 @@ impl Law {
                 more,
                 corrected,
             } => {
-                if t > t_inf && t < t_m {
-                    let f = if corrected { 2.0 * t / (t + t_m) } else { 1.0 };
-                    k0 * (more * (t_m - t) - u / (t - t_inf) - kg / (f * t * (t_m - t))).exp()
-                } else {
-                    0.0
-                }
+                let corrected = f64::from(u8::from(corrected));
+                (
+                    kernels::CRYSTAL_HOFFMAN,
+                    [k0, u, t_inf, t_m, kg, more, corrected],
+                )
             }
             Rate::Gaussian {
                 k_max,
                 t_max,
                 width,
-            } => {
-                let x = (t - t_max) / width;
-                k_max * (-4.0 * std::f64::consts::LN_2 * x * x).exp()
-            }
+            } => (
+                kernels::CRYSTAL_GAUSSIAN,
+                [k_max, t_max, width, 0.0, 0.0, 0.0, 0.0],
+            ),
+        };
+        kernels::CrystalLaw {
+            kind,
+            k,
+            n: self.n,
+            thickens: u64::from(self.viscosity.is_some()),
+            viscosity: self.viscosity.unwrap_or_default(),
         }
+    }
+
+    /// K (1/s) at the temperature `t` (K).
+    pub fn rate(&self, t: f64) -> f64 {
+        self.kernel().rate(t)
     }
 
     /// K(T) as an expression of `T` for the source of the scalar θ.
@@ -374,7 +387,7 @@ impl Law {
 
     /// The relative crystallinity χ = 1 − exp(−θⁿ) of θ = ∫ K dt.
     pub fn relative(&self, theta: f64) -> f64 {
-        -(-theta.max(0.0).powf(self.n)).exp_m1()
+        self.kernel().relative(theta)
     }
 
     /// The ultimate crystallinity X∞.
@@ -389,10 +402,7 @@ impl Law {
 
     /// The factor of the viscosity at the relative crystallinity `chi`.
     pub fn viscosity_factor(&self, chi: f64) -> f64 {
-        match self.viscosity {
-            Some([f, h, m]) if chi > 0.0 => 1.0 + f * (-h / chi.powf(m)).exp(),
-            _ => 1.0,
-        }
+        self.kernel().viscosity_factor(chi)
     }
 }
 
@@ -474,24 +484,28 @@ pub struct Crystallisation {
     phase: usize,
     /// The density of the phase (kg/m³).
     rho: f64,
-    /// The relative crystallinity χ per cell of the last update.
-    chi: Vec<f64>,
+    /// The relative crystallinity χ per cell of the last update (device).
+    chi: Buf,
+    /// The viscosity factor per cell, if the law has one (device; 1 before
+    /// the first update).
+    factor: Option<Buf>,
+    /// The heat set free per cell (W; device).
+    heat: Buf,
+    /// χ of the last [`refresh_fields`] (empty before the first).
+    chi_host: Vec<f64>,
+    /// The device has a newer χ than the host.
+    newer: bool,
 }
 
 impl Crystallisation {
     /// The heat (J/m³ of the phase) that cell `c` has not set free yet.
     pub(crate) fn latent_left(&self, c: usize) -> f64 {
-        self.rho * self.law.heat() * (1.0 - self.chi.get(c).copied().unwrap_or(0.0))
+        self.rho * self.law.heat() * (1.0 - self.chi_host.get(c).copied().unwrap_or(0.0))
     }
 
     /// The factor of the viscosity per cell, if the law has one.
-    pub(crate) fn viscosity_factors(&self) -> Option<Vec<f64>> {
-        self.law.viscosity?;
-        Some(
-            (self.chi.iter())
-                .map(|&x| self.law.viscosity_factor(x))
-                .collect(),
-        )
+    pub(crate) fn viscosity_factors(&self) -> Option<Buf> {
+        self.factor
     }
 }
 
@@ -506,11 +520,25 @@ pub fn attach(fl: &mut Flow, case: &FlowCase) -> Result<()> {
         CRYSTALLISATION_UNSUPPORTED,
         "a crystallisation ([vof.phase.crystallisation]) does not work yet with: several ranks"
     );
+    let nc = fl.disc.n_cells;
+    let factor = match law.viscosity {
+        Some(_) => {
+            let b = fl.dev.alloc(nc)?;
+            fl.dev.fill(b, 1.0)?;
+            Some(b)
+        }
+        None => None,
+    };
+    let (chi, heat) = (fl.dev.alloc(nc)?, fl.dev.alloc(nc)?);
     fl.crystallisation = Some(Box::new(Crystallisation {
         law,
         phase,
         rho: case.vof.phase[phase].density,
-        chi: Vec::new(),
+        chi,
+        factor,
+        heat,
+        chi_host: Vec::new(),
+        newer: false,
     }));
     Ok(())
 }
@@ -530,30 +558,50 @@ fn refresh(fl: &mut Flow, c: &mut Crystallisation, dt: f64) -> Result<()> {
     let (Some(sc), Some(v)) = (fl.scalars.as_mut(), fl.vof.as_deref()) else {
         return Ok(());
     };
-    let dev = fl.dev.as_mut();
-    let theta = sc.field_cells(dev, SCALAR)?;
-    let t = sc.energy_temperature(dev)?;
-    let nc = fl.disc.n_cells;
-    let share = |cell: usize| {
-        let a = v.alpha_host.get(cell).copied().unwrap_or(0.0);
-        if c.phase == 0 { a } else { 1.0 - a }
+    let Some(t) = sc.energy_phi() else {
+        return Ok(());
     };
-    c.chi = (0..nc).map(|i| c.law.relative(theta[i])).collect();
     let heat = c.law.heat();
-    if heat > 0.0 && dt > 0.0 {
-        // the heat of the step that θ just made: χ(θ) − χ(θ − K Δt)
-        let q: Vec<f64> = (0..nc)
-            .map(|i| {
-                let before = c.law.relative(theta[i] - c.law.rate(t[i]) * dt);
-                c.rho * share(i) * v.volume[i] * heat * (c.chi[i] - before) / dt
-            })
-            .collect();
+    let gives = heat > 0.0 && dt > 0.0;
+    fl.dev.plastics(&PlasticsOp::Crystals {
+        law: c.law.kernel(),
+        dt,
+        latent: c.rho * heat,
+        phase: c.phase,
+        alpha: v.alpha,
+        t,
+        theta: sc.field_buffer(SCALAR)?,
+        chi: c.chi,
+        heat: gives.then_some(c.heat),
+        factor: c.factor,
+    })?;
+    c.newer = true;
+    if gives {
+        // (the rows of the energy equation of two fluids are made on the
+        // host)
+        let q = fl.dev.download(c.heat)?;
         sc.set_energy_extra_heat(Some(q));
     }
+    Ok(())
+}
+
+/// The host copy of the crystallinity (the output and the account of the
+/// mould), if the device has a newer one.
+pub(crate) fn refresh_fields(fl: &mut Flow) -> Result<()> {
+    let (Some(c), Some(v)) = (fl.crystallisation.as_deref_mut(), fl.vof.as_deref()) else {
+        return Ok(());
+    };
+    if !std::mem::take(&mut c.newer) {
+        return Ok(());
+    }
+    c.chi_host = fl.dev.download(c.chi)?;
     // the output: the mass share of crystal where the phase is
     let x = c.law.ultimate();
-    let field: Vec<f64> = (0..nc)
-        .map(|i| if share(i) >= 0.5 { x * c.chi[i] } else { 0.0 })
+    let field: Vec<f64> = (c.chi_host.iter().zip(&v.alpha_host))
+        .map(|(chi, &a)| {
+            let share = if c.phase == 0 { a } else { 1.0 - a };
+            if share >= 0.5 { x * chi } else { 0.0 }
+        })
         .collect();
     fl.phys.crystallinity = Some(std::sync::Arc::new(field));
     Ok(())

@@ -1262,6 +1262,8 @@ evidence = [
   { kind = "consistency", case = "melt_slit_die", what = "a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8", doc = "docs/gallery/plastics.md#melt-viscosity" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thick_fluid_runs_in_time", what = "a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/rheology.rs::a_law_refuses_what_it_does_not_have", what = "the settings that do not work with a law yet end in RHE001 or RHE002" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/host_transfers.rs::the_laws_of_plastics_stay_on_the_device", what = "the viscosity, the crystals, the cure and the fibres copy to the host only what the output reads (a steady run at the end, a run in time once per step for its balance) and nothing back" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/plastics.rs::the_compressibility_is_the_slope_of_the_volume", what = "the compressibility of the melt in the device kernel is the slope of its specific volume (Tait and constant), without a jump at the reference pressure" },
 ]
 gaps = [
   "no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop",
@@ -5849,5 +5851,5 @@ gaps = [
   "the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference",
   "the heat of a step enters the next step: first order in time, the sum exact",
   "no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver",
-  "the step that cures the cells runs on the host: no GPU kernel, one rank",
+  "the step that cures the cells runs in a device kernel but has not been run on a GPU; one rank",
 ]

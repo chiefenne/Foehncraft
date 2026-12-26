@@ -674,6 +674,7 @@ pub fn advance(fl: &mut Flow, dt: f64, time: f64) -> Result<()> {
     let Some(mut m) = fl.mould.take() else {
         return Ok(());
     };
+    crate::crystallisation::refresh_fields(fl)?;
     let out = book(fl, &mut m, dt, time);
     fl.mould = Some(m);
     out
