@@ -1159,7 +1159,7 @@ One command checks all of it and draws the picture:
 <a id="resin-infusion"></a>
 ## 600. Resin that runs ahead along a gap in the fibres
 
-<img src="../figures/gallery/infusion.png" alt="@ALT@" width="800" height="@H@">
+<img src="../figures/gallery/infusion.png" alt="A plate of 300 by 200 mm seen from above, coloured by the time at which the resin arrives, from yellow at the gate on the left to dark violet: the resin runs ahead along the upper edge, flows around a round insert and leaves a dry corner on the right; beside it two curves of the front over the time with the computed points on them" width="800" height="480">
 
 **Fibres first, resin second.** Blades, boat hulls and car panels are laid up
 from dry fibres; then resin is pressed or sucked through them. If the fibres
@@ -1178,7 +1178,13 @@ slows down as the wetted length grows. The front in a strip and the one
 around a round gate have exact solutions. The limits were set before the
 first run: 3 mm in the strip, 1.9 mm in the plate.
 
-@TABLE@
+| | Exact | Computed | Largest error on the way |
+|---|---|---|---|
+| Strip, front after 150 s | 245.6 mm | 246.3 mm | 1.0 mm (1.9 on half the cells, 0.5 on twice as many) |
+| Round gate, radius after 200 s | 182.5 mm | 182.6 mm | 1.3 mm |
+
+In the plate the resin that came in is in the fibres or has left at the vent
+to 6 parts in 10⁸.
 
 **What it does not do.** The front is a sharp line: the slow wetting inside a
 bundle of fibres and the bubbles it traps are not computed. The fibres pull
