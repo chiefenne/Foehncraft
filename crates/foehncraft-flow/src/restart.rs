@@ -128,6 +128,9 @@ pub struct Restart {
     /// The state of the sprays (L12; JSON of `foehncraft_particles::Spray::state`),
     /// dataset `spray_state`; parcels follow their positions, not the cell order.
     pub spray: Option<Vec<u8>>,
+    /// The state of the nuclei of cavitation (step 36, CV7), dataset
+    /// `nuclei_state`, as `spray`.
+    pub nuclei: Option<Vec<u8>>,
     /// The temperature of a conjugate case on the full mesh (fluid and
     /// solids, stage 7) and the state of its cycle-averaged loop (D204).
     pub cht: Option<ChtRestart>,
@@ -812,6 +815,12 @@ mod io {
                     .create("spray_state")?
                     .write_raw(b)?;
             }
+            if let Some(b) = &r.nuclei {
+                g.new_dataset::<u8>()
+                    .shape([b.len()])
+                    .create("nuclei_state")?
+                    .write_raw(b)?;
+            }
             if let Some(geo) = &r.geometry {
                 ds_u64(&g, "point_id", &geo.point_id)?;
                 put3(&g, "points_", &geo.points)?;
@@ -1370,6 +1379,11 @@ mod io {
         } else {
             None
         };
+        let nuclei = if g.link_exists("nuclei_state") {
+            Some(g.dataset("nuclei_state")?.read_raw::<u8>()?)
+        } else {
+            None
+        };
         let les_dynamic = if g.link_exists("les_dynamic_lm") {
             Some([rd(&g, "les_dynamic_lm")?, rd(&g, "les_dynamic_mm")?])
         } else {
@@ -1386,6 +1400,7 @@ mod io {
             les_k,
             geometry,
             spray,
+            nuclei,
             cht,
             density,
             all_speed,

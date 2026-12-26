@@ -5124,6 +5124,35 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.cavitation-nuclei"
+area = "Multiphase"
+title = "Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)"
+switch = "[nuclei], [nuclei.hybrid]"
+decisions = ["D477"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/nucleus.rs::rayleigh_collapse_time", what = "an empty cavity collapses in 0.914681 R0 sqrt(rho/dp) (Rayleigh 1917)" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/nucleus.rs::the_method_is_of_order_four", what = "the error of fixed steps falls 16 times per halving" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/nucleus.rs::a_nucleus_rings_at_its_frequency", what = "a small push rings at the natural frequency with the viscous and the acoustic damping" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/nucleus.rs::growth_starts_at_the_critical_pressure", what = "a nucleus rests just above Blake's critical pressure and grows without limit just below it" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/nucleus.rs::bubbles_rise_and_run_ahead", what = "rise at the balance of drag and buoyancy, three times the acceleration of the liquid without drag" },
+  { kind = "consistency", test = "crates/foehncraft-particles/tests/nuclei.rs::a_uniform_flow_keeps_the_concentration", what = "a channel keeps the concentration of its nuclei, and the book of released, escaped and present nuclei closes" },
+  { kind = "exact", test = "crates/foehncraft-particles/tests/nuclei.rs::a_vortex_draws_the_bubbles_in", what = "the drift to the axis of a vortex equals 2/9 R^2 Omega^2 / nu to 0.5 %" },
+  { kind = "exact", test = "crates/foehncraft-particles/tests/nuclei.rs::blakes_threshold_sorts_the_nuclei", what = "between the critical pressures of two sizes only the large nuclei grow; number and volume handed over and taken back add up" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/nuclei.rs::the_hybrid_makes_the_vapour_of_its_nuclei", what = "a box opened to a low pressure: the bubbles of the hybrid grow as fast as those of the vapour phase with the same nuclei to 0.1 %, and no nucleus is lost" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/nuclei.rs::restart_keeps_the_nuclei", what = "a run in two parts gives the parcels and the vapour of one run" },
+  { kind = "consistency", case = "cavitation_nuclei_inception", what = "slot orifice at 12 kPa, lowest pressure on a path about -30 kPa: the share that cavitates falls to zero between 4 um (Blake -24.7 kPa, 1 of 376) and 3 um (-35.6 kPa, 0 of 397)", doc = "docs/gallery/multiphase.md#cavitation-nuclei" },
+  { kind = "consistency", case = "two_fluid_cavitation_nuclei", what = "the hybrid with nuclei of 20 um has 0.1234 mm3 of vapour at 3 ms, the vapour phase alone 0.1240 mm3", doc = "docs/gallery/multiphase.md#cavitation-nuclei" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/nuclei.rs::refusals", what = "NUC001 and NUC002 for values and settings that cannot be" },
+]
+gaps = [
+  "no comparison with a measured inception number or a measured spectrum of nuclei",
+  "small parcels take no room in the liquid: their volume enters the continuity only when they become vapour, spread over smoothing_steps",
+  "no steady runs, rotating or moving meshes, periodic boundaries, volume of fluid or energy; bubbles do not merge, split or exchange gas with the liquid",
+  "runs on one process on the CPU",
+]
+
+[[feature]]
 id = "multiphase.nozzle-handover"
 area = "Multiphase"
 title = "The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)"

@@ -3424,6 +3424,63 @@ pub fn restore(
     res
 }
 
+/// The vapour pressure (Pa) of `[two_fluid.cavitation]` at the start
+/// temperature of the liquid, for the nuclei (step 36, CV7).
+pub fn start_vapour_pressure(case: &crate::case::FlowCase) -> Result<f64> {
+    use heat::VapourPressure as V;
+    let t = &case.two_fluid;
+    let (Some(c), Some(e)) = (&t.cavitation, &t.energy) else {
+        anyhow::bail!("[two_fluid.cavitation] is missing");
+    };
+    let tl = e.initial_temperature;
+    Ok(match &c.vapour_pressure {
+        V::Value(p) => *p,
+        V::Liquid { liquid } if liquid == "water" => foehncraft_kernels::steam::p_sat(tl),
+        V::Liquid { liquid } => foehncraft_kernels::liquids::by_name(liquid)
+            .ok_or_else(|| anyhow::anyhow!("[two_fluid.cavitation] liquid `{liquid}`"))?
+            .saturation_pressure(tl),
+    })
+}
+
+/// The liquid fraction per cell and, with `[two_fluid.energy]`, the base of
+/// the absolute pressure (with the head of the liquid), for the nuclei
+/// (CV7); `None` without a two-fluid model.
+#[allow(clippy::type_complexity)]
+pub(crate) fn nuclei_view(fl: &mut Flow) -> Result<Option<(Vec<f64>, Option<Vec<f64>>)>> {
+    let Some(tf) = fl.two_fluid.as_deref() else {
+        return Ok(None);
+    };
+    let dev = fl.dev.as_mut();
+    let alpha = dev.download(tf.liq.alpha)?;
+    let base = match tf.energy.as_deref() {
+        Some(e) => Some(dev.download(e.p_base())?),
+        None => None,
+    };
+    Ok(Some((alpha, base)))
+}
+
+/// A cell, a volume (m³) and a number of bubbles.
+pub(crate) type CellBubbles = (usize, f64, f64);
+
+/// The exchange of bubbles with the nuclei (`[nuclei.hybrid]`, CV7): the
+/// vapour phase of `[two_fluid.cavitation]` takes `given`, and each cell
+/// for which `back(cell, α, n)` holds gives its bubbles up, returned here
+/// with the volume of `given` that its cells could not hold (above
+/// `vapour_max`). The change of volume enters the continuity over the next
+/// steps (`smoothing_steps`).
+pub(crate) fn nuclei_exchange(
+    fl: &mut Flow,
+    given: &[CellBubbles],
+    back: impl Fn(usize, f64, f64) -> bool,
+) -> Result<(Vec<CellBubbles>, f64)> {
+    let Some(tf) = fl.two_fluid.take() else {
+        return Ok((Vec::new(), 0.0));
+    };
+    let r = heat::nuclei_exchange(fl, &tf, given, back);
+    fl.two_fluid = Some(tf);
+    r
+}
+
 /// The head of `cavitation.csv` (step 36, CV1).
 pub const CAVITATION_CSV_HEAD: &str = "step,time,vapour_volume,vaporised,condensed,vaporised_sum,\
      condensed_sum,pressure_above_vapour_min,bubbles,bubble_diameter_max,number_substeps";
