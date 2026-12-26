@@ -1,4 +1,4 @@
-# Step 41: melting and solidification (L35, L24, D540 to D551, D556, D560, D562, D564, D566, D568, D572, D579)
+# Step 41: melting and solidification (L35, L24, D540 to D552, D556, D553, D562, D564, D554, D568, D572, D579)
 
 Status: maintainer request of 2026-12-24 (water and ice, plastics with what
 injection moulding needs, metals, residual stress), planned in fifteen
@@ -53,7 +53,7 @@ after the other; the special processes need their own go.
 | P4 | crystallisation by cooling rate | implemented (#560): Nakamura's model carried with the melt, rates after Hoffman and Lauritzen or a bell curve, the heat of crystallisation, a viscosity factor, a no-flow temperature |
 | P5 | the whole cycle with mould, coolant and ejection | implemented (#562, D562): `[mould]`, steel plates behind the walls, coolant, chained cycles, the heat account `mould.csv`, the ejection time |
 | R2 | pressure frozen in, ejection, small warpage, relaxation | implemented (#564, D564): the melt pressure in the stress march, frozen-in pressure, `held` and `release`, relaxation time, shrinkage and small warpage; the mould lets go of the whole part at once: no ejector pins, no ejection force (maintainer decision) |
-| P6 | short-fibre orientation | implemented (#566, D566): `[fibres]`, the law of Folgar and Tucker for the orientation tensor with a hybrid, quadratic or linear closure, six transported scalars; no slowed kinetics, no effect on the viscosity |
+| P6 | short-fibre orientation | implemented (#566, D554): `[fibres]`, the law of Folgar and Tucker for the orientation tensor with a hybrid, quadratic or linear closure, six transported scalars; no slowed kinetics, no effect on the viscosity |
 | R4 | large deflection, buckling, fibre direction | implemented (#568, D568): stiffness and expansion of solids by fibre orientation (`fibres`, `[[fibre_fields]]`), `[analysis] buckling`, `large_deflection` with `imperfection`; solids only, not yet together with the stress march of R2 |
 | P7 | thermosets, rubber and resins that cure | implemented (#572, D572): `[vof.phase.cure]`, the rate of Kamal and Sourour, an induction time for rubber, the heat of the cure, the viscosity up to the gel point; no measured case, no diffusion control, no cure shrinkage |
 
@@ -118,7 +118,7 @@ the user's: the material database has no polymer grades yet.
 - **D550** The viscosity of a melt is a law of the material
   (`[materials.<name>.rheology]`): a generalised Newtonian fluid with the
   usual laws and shifts, evaluated per cell in every outer iteration (P1).
-- **D551** A filling is a volume-of-fluid run with the law in one phase
+- **D552** A filling is a volume-of-fluid run with the law in one phase
   (`[[vof.phase]] rheology`). The walls let the gas out where the melt
   presses on it (`[vof.venting]`), as the parting plane and the vents of a
   mould do: a sink of the gas in the cells at the walls, by the pressure
@@ -146,7 +146,7 @@ the user's: the material database has no polymer grades yet.
   (the shear-dependent form of a commercial code is under patent and is
   not used). Fields `melt_density`, `volumetric_shrinkage`
   (`derived = ["packing"]`), column `pvt_mass`.
-- **D560** Crystallisation is the model of Nakamura carried with the
+- **D553** Crystallisation is the model of Nakamura carried with the
   melt (`[vof.phase.crystallisation]`; stage P4): the run transports
   θ = ∫ K(T) dt as a scalar per unit mass (`nakamura`, declared by the
   reader), the relative crystallinity is χ = 1 − exp(−θⁿ). θ and not χ,
@@ -202,7 +202,7 @@ the user's: the material database has no polymer grades yet.
   number, place, shape and speed), ejection forces and a contact or
   friction simulation of the ejection are left out by the maintainer's
   decision of 2026-12-25 and need a new decision.
-- **D566** The orientation of short fibres (`[fibres]`; stage P6) is the
+- **D554** The orientation of short fibres (`[fibres]`; stage P6) is the
   second-order tensor A = ⟨p p⟩ of Advani and Tucker (1987), turned by
   the law of Folgar and Tucker (1984):
   DA/Dt = W·A − A·W + ξ (D·A + A·D − 2 A₄:D) + 2 C_I γ̇ (I − 3 A), with
