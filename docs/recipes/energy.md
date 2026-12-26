@@ -15,6 +15,10 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 202 | [Get the swing of the wall temperature from the cycle loop, and restart a conjugate run](#cht-cycle-skin) |
 | 208 | [Warm up a conjugate run with the flow held, or the warm-up history of a periodic flow](#cht-frozen-flow) |
 | 206 | [Put several fluids in one conjugate case (water and air in a heat exchanger)](#two-fluids) |
+| 534 | [Make one fluid region laminar beside a turbulent one, and give a region its own turbulent Prandtl number](#region-models) |
+| 541 | [Seal a gas or a liquid between solids beside other fluids, with its own gravity and pressure](#closed-parts) |
+| 543 | [Part two fluids by a thin wall without cells, and get duty, effectiveness, NTU and UA](#exchanger) |
+| 548 | [Model one cell of a tube-and-fin exchanger, and get the fin efficiency](#tube-fin-cell) |
 | 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
 | 396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](#heat-pipe-report) |
 | 396g | [Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity](#heat-pipe-tilt) |
@@ -45,6 +49,9 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 403g | [Check that a species mixture of variable density carries a contact cleanly: a moving hydrogen–air contact in the low-Mach form](#low-mach-contact) |
 | 403h | [Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh](#start-from-coarse) |
 | 524 | [Compute an under-expanded jet with its Mach disk: mesh, still air around it, shock sensor](#mach-disk) |
+| 536 | [Close a box in the open air with a far field](#far-field) |
+| 552 | [Compute the flow through a poppet valve, at a fixed lift and while it opens](#exhaust-valve) |
+| 539 | [Run a water hammer, and put a vessel behind an outlet](#water-hammer) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 | 528 | [Take a pipe junction from its STL to a turbulent flow with heat](#quickstart-t-junction) |
@@ -404,9 +411,9 @@ The face conductance is then the series
 §9.1); the heat flow is the same on both sides of the face, and the two
 face temperatures differ by q R″_c. A `thin_wall` here is a resistance
 without heat capacity; a `material` gives k(T) at the face temperature.
-Two fluids cannot have an interface (a wall between two fluids is the thin
-wall of D189, later), and an entry whose regions do not touch is refused
-(CHT004). Typical values: a thermal pad or grease 10⁻⁵ to 10⁻⁴ m²K/W, two
+Between two fluid regions an entry is always a `thin_wall`
+([recipe 543](#exchanger)), and an entry whose regions do not touch is
+refused (CHT004). Typical values: a thermal pad or grease 10⁻⁵ to 10⁻⁴ m²K/W, two
 machined metal faces pressed together 10⁻⁴ to 10⁻³, an oxide or paint
 layer t/k.
 
@@ -481,8 +488,7 @@ target/release/foehn flow examples/cases/flow/cht_orthotropic_patch.toml --out o
 **Limits of this step.** The cross terms of an orthotropic solid at a
 convection boundary are taken with the weight of the face value (exact
 at a fixed temperature, a flux boundary carries its given flux); thin walls
-with heat capacity, layers and in-plane conduction (D189), fluid–fluid
-walls, and the entropy production of a contact resistance in the
+with heat capacity, layers and in-plane conduction (D189), and the entropy production of a contact resistance in the
 second-law check come later. Periodic meshes with solids (the thick-walled
 channel of V7.10) are not yet possible (ENE006).
 
@@ -945,6 +951,135 @@ reference_temperature = 300.0    # default: the temperature of the region
 ```
 target/release/foehn flow examples/cases/flow/cht_triple_glazing.toml --out output/triple_glazing
 ```
+
+<a id="exchanger"></a>
+## 543. Part two fluids by a thin wall without cells, and get duty, effectiveness, NTU and UA
+
+**A thin wall between two fluids.** Plates, foils and tubes that are thin
+beside the channels need no cells. Let the cells of the two streams touch
+in the mesh (shared nodes) and give the faces between them a wall:
+
+```toml
+[regions.warm]
+kind = "fluid"
+zones = ["warm"]
+[regions.cold]
+kind = "fluid"
+zones = ["cold"]
+
+[interfaces.foil]
+regions = ["warm", "cold"]
+thin_wall = { thickness = 4e-4, conductivity = 0.2 }   # or material = "<solid>"
+```
+
+- For the flow every such face is a no-slip wall of each stream; the walls
+  are called `interface-foil-warm` and `interface-foil-cold` in the report
+  and the wall files. With a turbulence model each side has its own y⁺ and
+  its own thermal wall function.
+- For the temperature the face carries t/k in series with the two fluid
+  sides. The wall stores no heat and conducts none along itself. That fits
+  as long as its conduction along the flow is small: k t/L beside the
+  capacity rate of the streams per width. Mesh the wall when it is not (a
+  thick copper plate, a slow liquid), or for a fin.
+- The two regions count as two fluids, also with the same material and
+  without a `temperature` of their own. Each needs its own outlet or is
+  closed ([recipe 541](#closed-parts)).
+- An entry has one resistance: put fouling into the thickness or the
+  conductivity (1/k_eff = 1/k + R″/t).
+- Not in this version: `[radiation]` in such a case, and the thermal
+  storage of the wall (CHT004, RAD001 say so).
+
+**The numbers of an exchanger.** Name one region of each stream:
+
+```toml
+[[output.exchangers]]
+name = "recovery"          # default "<hot>-<cold>"
+hot = "warm"
+cold = "cold"
+# arrangement = "parallel" # default "counterflow", also for cross flow
+```
+
+It works for every conjugate case, with meshed walls too. A stream is all
+the fluid connected with the region; a region of several separate channels
+adds them up. The log and `flow.json` (`exchangers`) give, per exchanger:
+
+| Value | Definition |
+|---|---|
+| inlet and outlet temperature | mean over the inlets and over the outlets, weighted with the mass flow; what flows back in at an outlet is taken off there |
+| C | capacity rate ṁ c̄_p from the enthalpies and the temperatures of the stream |
+| duty Q | mean of the heat the hot stream gives and the cold one takes; `unbalanced` is the difference |
+| effectiveness ε | Q/(C_min (T_hot,in − T_cold,in)) |
+| UA | Q/ΔT_lm with the log-mean of the two end differences; for cross flow it contains the factor F |
+| NTU | UA/C_min |
+
+`exchanger.<name>.duty`, `.effectiveness`, `.ntu` and `.ua` are columns for
+`[log] columns`; duty and effectiveness are there without asking. Their
+approach to a constant shows better than any residual that an exchanger has
+converged.
+
+**When the two heats differ** by more than 2 % the run warns (EXC002). Either
+heat goes elsewhere, or the temperatures are not converged: walls that are
+thin or conduct well need the energy equation without under-relaxation
+(`[solver.energy] relaxation = 1.0`), and a stream with a large capacity
+rate (water beside air) hides an open balance in its residual, so use
+`[solver] tolerance = 1e-8`.
+
+```
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack
+```
+
+<a id="tube-fin-cell"></a>
+## 548. Model one cell of a tube-and-fin exchanger, and get the fin efficiency
+
+**1. The cell.** Use the symmetries: from the axis of a tube to half the
+transverse pitch, from the middle of a fin to the middle of the gap, the
+whole depth of the fin in the flow direction, about one tube pitch before it
+and one and a half behind it. `examples/meshes/tube_fin_cell.py` makes such
+a mesh (standard library only); change the lengths at its top.
+
+```
+mkdir -p target/tube_fin
+python3 examples/meshes/tube_fin_cell.py target/tube_fin/cell.msh
+target/release/foehn flow examples/cases/flow/cht_tube_fin_cell.toml --out output/tube_fin
+```
+
+**2. The regions.** Air and water are two fluid regions, fin and tube two
+solid ones. Between fins the air is laminar as a rule (Re on the gap below
+about 2000), the water in the tubes turbulent, so the air region takes
+`turbulence = "laminar"` ([recipe 534](#region-models)). Give the fin cells,
+two across half its thickness: it conducts along itself, which a `thin_wall`
+does not.
+
+**3. The solver.** Fins and tubes conduct so well, and the water carries so
+much heat past the cell, that three settings are needed:
+
+```toml
+[solver]
+algorithm = "coupled"
+tolerance = 1e-8              # the enthalpy of the water hides an open balance
+
+[solver.energy]
+relaxation = 1.0              # with 0.9 the balance was open by a factor of two after 800 iterations
+preconditioner = "reduction"  # 4 to 6 linear iterations; the default stops at 50 and the run diverged
+```
+
+With `[[output.exchangers]]` the run warns when the water does not give what
+the air takes (EXC002).
+
+**4. The fin efficiency.** Run the case again with fins and tubes that
+conduct 100 times better (nearly isothermal):
+
+```
+target/release/foehn flow examples/cases/flow/cht_tube_fin_cell.toml --out output/tube_fin_iso \
+    --set materials.fin-aluminium.conductivity=22000.0 --set materials.tube-copper.conductivity=39000.0
+python3 -c "from tools.plot.cht_tube_fin_cell import fin_efficiency; print(fin_efficiency('output/tube_fin', 'output/tube_fin_iso'))"
+```
+
+The ratio of the two UA of the air side, −C ln((T_tube − T_out)/(T_tube −
+T_in)), is the surface efficiency η_o, and η_f = 1 − (1 − η_o) A/A_fin. The
+three numbers printed are h (W/(m² K)), η_f and the η_f of Schmidt's formula.
+The step `fins` of `tools/check/heat_exchanger.py` does all this on the
+coarse mesh.
 
 <a id="buoyancy"></a>
 ## 186. Switch on gravity and buoyancy; which pressure do my boundary values mean
@@ -2884,6 +3019,208 @@ Mind:
 prints the place of the disk and the measured one;
 `python3 tools/check/all_speed.py --only disk` builds, runs the case and
 judges it (within 5 %).
+
+---
+
+<a id="exhaust-valve"></a>
+## 552. Compute the flow through a poppet valve, at a fixed lift and while it opens
+
+**When.** The mass flow through an exhaust or intake valve, a check valve
+or a relief valve with a cone, choked or not ([gallery
+552](../gallery/energy.md#exhaust-valve)). The valve and its port are
+round, so a wedge is enough; two valves or a bent port need a 3D mesh.
+
+**The mesh.**
+
+```
+python3 examples/meshes/poppet_valve.py valve.su2 --lift 3
+```
+
+The dimensions are constants at the top of the script (seat and valve
+cones, rim, back, port). It prints the smallest open area. Keep small
+steps and ledges of the seat: the gas separates at them, and the bubble
+sets the pressure on the seat.
+
+**At a fixed lift.**
+
+```toml
+[mesh]
+file = "valve.su2"               # x along the pipe, y the radius
+wedge = 2.0
+
+[energy]
+initial = 293.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+blending_threshold = 0.01
+
+[boundary.cylinder]
+type = "total-pressure-inlet"    # the gas in the cylinder is nearly at rest
+total_pressure = 300000.0
+total_temperature = 293.0
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 293.0
+k = 1.0                          # of the gas that flows back in
+omega = 1e4
+
+[solver]
+algorithm = "coupled"
+max_iterations = 2000
+```
+
+- Take the flow of the `cylinder` boundary as the flow of the valve: the
+  shocks in the pipe settle last, and the outlet with them (0.4 % off
+  after 1500 iterations, 0.01 % after 2000).
+- Start with the high pressure up to the gap and the low one behind it
+  (`[initial] pressure` as an expression).
+
+**While it opens.** The whole cylinder is in the mesh, its wall is a
+`wall`, and the nodes follow the valve:
+
+```toml
+[constants]
+rest = 0.0015                    # the lift of the mesh
+
+[mesh_motion]
+displacement = ["-(lift(t) - rest) * w(x, y, z)", 0.0, 0.0]
+
+[time]
+scheme = "bdf2"
+time_step = 1e-5
+end_time = 4.7e-3
+
+[solver]
+outer_iterations = 10
+```
+
+- `lift(t)` and `w` stand for expressions, written out in
+  `examples/cases/flow/poppet_valve_blowdown.toml`: w = d_s/(d_s + d_v),
+  the distances along the valve's path to the seat and to the valve. It
+  is 1 on the valve and 0 on the seat, so the gap opens evenly.
+- **Store the mesh near the smallest lift** (1.5 mm for 1 to 7 mm).
+  Cells that are stretched stay valid; cells squeezed from a wide gap to
+  a narrow one fold at the corners.
+- **Start with the valve ajar** and with the gas in the gap already
+  falling in pressure and temperature along x. A step from 5 bar to 1 bar
+  between two cells of a narrow gap stops the first step (CMP003).
+- A valve that closes to a contact needs the sealed gap of the relief
+  valve, `[[mesh_motion.seal]]` ([recipe
+  419](moving-solids.md#relief-valve-flow)).
+
+**Check it.** `python3 tools/check/all_speed.py --only valve` builds and
+runs both cases against the measured values.
+
+---
+
+<a id="water-hammer"></a>
+## 539. Run a water hammer, and put a vessel behind an outlet
+
+**When.** Pressure waves in a pipe with a liquid (a valve that shuts, a
+pump that stops, an injection line), or a gas flow into or out of a
+vessel whose inside does not matter ([gallery
+539](../gallery/energy.md#water-hammer)). All-speed form with time steps.
+
+**A liquid with a speed of sound.**
+
+```toml
+[materials.water]
+kind = "liquid"
+density = { form = "compressible-liquid", density = 998.2, sound_speed = 1482.0 }
+specific_heat = 4184.0           # a constant
+conductivity = 0.6
+viscosity = 1.0e-3
+
+[fluid]
+material = "water"
+temperature = 293.15
+operating_pressure = 2.0e6       # Pa: density and speed of sound are those here
+
+[energy]
+initial = 293.15
+density = "compressible"
+```
+
+- **An elastic pipe** slows its waves down: give the speed of Korteweg,
+  c/√(1 + K d/(E e)) (bulk modulus K = ρ c², diameter d, wall thickness e,
+  Young's modulus E), not that of the free liquid.
+- **Shut the valve in a time**, however short: a `velocity-inlet` that
+  points outwards with `velocity = ["max(0, 1 - t/0.001)", 0.0, 0.0]`. A
+  front one cell wide rings (50 % too high at the first reflection).
+- **Time step.** c Δt/Δx of about 0.5. A larger one damps the waves.
+- **Below zero** the run goes on with a tension that a real liquid does
+  not stand (CMP014 names it): it would boil there.
+- **Not for heating**: the liquid of this form expands with 1/T, about
+  fifteen times too much for water at 20 °C. Buoyancy and warm walls need the
+  ordinary liquid forms.
+
+**A vessel behind an outlet.**
+
+```toml
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 50662.5               # Pa, the vessel at the start
+plenum = { volume = 6.0e-4, temperature = 300.0 }
+```
+
+- `discharge_area` and `discharge_pressure` add a nozzle out of the
+  vessel (isentropic, choked where the pressures ask for it).
+- With a wedge or a half model give the share of the volume that belongs
+  to it.
+- What flows back has the temperature of the vessel. One ideal gas, no
+  `[species]` yet.
+- `flow.json` lists pressure, temperature and mass of each vessel at the
+  end; the restart file keeps them.
+
+**Check it.** `python3 tools/check/all_speed.py --only hammer,vessel`
+builds and runs the three cases against their exact solutions.
+
+---
+
+<a id="far-field"></a>
+## 536. Close a box in the open air with a far field
+
+**When.** A body in a stream at any speed, or sound that must leave the
+box ([gallery 536](../gallery/energy.md#far-field)). All-speed form only.
+
+**How.**
+
+```toml
+[energy]
+density = "compressible"
+
+[boundary.farfield]
+type = "far-field"
+pressure = 22600.0               # Pa, the static pressure of the stream
+velocity = [236.0, 0.0, 0.0]     # m/s, any direction (default: still gas)
+temperature = 217.0              # K, static, not total
+k = 1.0                          # with a turbulence model
+omega = 1e3
+[boundary.farfield.species]      # with [species]
+mass_fractions = { O2 = 0.232 }
+```
+
+Mind:
+
+- **Give the same stream everywhere.** The incidence belongs into
+  `velocity`; the same mesh serves every angle.
+- **Not behind the body and not around a jet in still air.** A wake or a
+  jet that leaves has another velocity than the stream and the face would
+  push against it, and gas drawn in from the side has no given velocity.
+  Take `static-pressure-outlet` there.
+- **Box.** A supersonic stream carries nothing upstream: two chords are
+  enough. A subsonic wing with lift needs 20 chords or more; there is no
+  vortex correction.
+- **Steady start.** Start with the stream in the whole box.
+
+**Check it.** `python3 tools/check/all_speed.py --only field` builds and
+runs both cases against their exact solutions.
 
 ---
 

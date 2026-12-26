@@ -1285,6 +1285,111 @@ fn rebuild_deformed_on_ranks(
     Ok((no, nfl, ntr, grid))
 }
 
+/// The step from the time of `d` to `t1` with an elastic structure in the
+/// flow (stage MS6, [`crate::fsi`]): passes through flow and structure from
+/// the state `fl`, `tr` at tⁿ until the wall of the flow is where the
+/// structure goes. Returns the solver of the last pass on the mesh at the
+/// end of the step, the closure of its swept volumes and the report of its
+/// step; an error of the step itself comes with the solver, so that the run
+/// can report the last valid state.
+#[allow(clippy::too_many_arguments)]
+fn couple_step(
+    case: &FlowCase,
+    tv: &TimeValues,
+    af: &mut AnalyticFaces,
+    target: &Target,
+    reference_cell: Option<usize>,
+    d: &mut crate::motion::Deforming,
+    t1: f64,
+    fl: &mut Flow,
+    tr: &Transient,
+    setups: &mut (usize, usize),
+) -> Result<(Flow, Transient, f64, Result<crate::transient::StepReport>)> {
+    let h = t1 - tr.clock.time;
+    let ni = d.mesh.n_interior_faces();
+    let mark = d.mark();
+    let none = || anyhow::anyhow!("no structure");
+    let base = d.base().to_vec();
+    let mut x = d
+        .structure_mut()
+        .ok_or_else(none)?
+        .begin(t1, &base, &mark.points)?;
+    // the last displacement the mesh could follow
+    let mut good = d.structure().ok_or_else(none)?.start().to_vec();
+    let mut pass = 1;
+    loop {
+        // a guess on the way may fold the mesh: go back towards the last
+        // one that did not
+        let mut tries = 0;
+        let (mut nfl, mut ntr, grid, closure) = loop {
+            d.rewind(&mark);
+            d.structure_mut().ok_or_else(none)?.put(&x, t1);
+            let moved = d.advance(t1).and_then(|grid| {
+                let closure = d.closure(&grid);
+                let (nfl, ntr) = rebuild_flow(
+                    case,
+                    tv,
+                    target,
+                    reference_cell,
+                    (&d.mesh, &d.geo),
+                    None,
+                    t1,
+                    fl,
+                    tr,
+                    None,
+                    &[],
+                )?;
+                Ok((nfl, ntr, grid, closure))
+            });
+            match moved {
+                Ok(m) => break m,
+                Err(e) if tries == 6 => return Err(e),
+                Err(_) => {
+                    tries += 1;
+                    for (a, b) in x.iter_mut().zip(&good) {
+                        *a = 0.5 * (*a + b);
+                    }
+                }
+            }
+        };
+        d.structure_mut().ok_or_else(none)?.folded = tries > 0;
+        good.clone_from(&x);
+        nfl.attach_grid(grid)?;
+        af.update(case, &d.mesh, &d.geo, &mut nfl, t1)?;
+        tv.update(case, &d.mesh, &d.geo, &mut nfl, t1)?;
+        nfl.keep_valid()?;
+        let report = ntr.step(&mut nfl, h);
+        if report.is_err() {
+            return Ok((nfl, ntr, closure, report));
+        }
+        let sol = Solution {
+            state: nfl.state()?,
+            disc: &nfl.disc,
+            phys: nfl.physics(),
+        };
+        let geo = d.geo.clone();
+        let next = d
+            .structure_mut()
+            .ok_or_else(none)?
+            .pass(pass, t1, (&sol, &geo, ni))?;
+        match next {
+            None => return Ok((nfl, ntr, closure, report)),
+            Some(n) => x = n,
+        }
+        // (the work of the pass counts, its solver goes)
+        nfl.book_transfers();
+        fl.timings = nfl.timings.clone();
+        setups.0 += nfl.amg_setups;
+        setups.1 += nfl.sweep_setups;
+        pass += 1;
+    }
+}
+
+/// The volume of the first `n` cells (m³).
+fn total_volume(geo: &foehncraft_mesh::Geometry, n: usize) -> f64 {
+    geo.cell_volume[..n].iter().copied().exact_sum()
+}
+
 /// Loads the carried `state` and old levels `old` into the new solver and
 /// takes over what goes on from the old one (`density`: the variable
 /// density goes along, a deforming mesh).
@@ -2301,7 +2406,28 @@ fn run_one<F: FnMut(&str)>(
                         Some(BoundaryCondition::Wall { .. })
                     )
             });
+            // the fluid–solid interfaces and the thin walls between fluids,
+            // by their names in the energy equation (a fluid region of its
+            // own is `interface-<region>-<solid>`)
+            let solid = |r: &String| {
+                (full.regions.get(r)).is_some_and(|x| x.kind == crate::materials::RegionKind::Solid)
+            };
+            let pairs: Vec<String> = (c.fe.scalars.as_ref())
+                .map(|s| {
+                    (s.energy_interfaces().into_iter())
+                        .zip(s.energy_interface_regions())
+                        .filter(|(_, r)| !r.iter().all(solid))
+                        .map(|(p, _)| p.0)
+                        .collect()
+                })
+                .unwrap_or_default();
             let mut names = c.view.interfaces.clone();
+            names.retain(|n| pairs.contains(n));
+            for p in pairs {
+                if !names.contains(&p) {
+                    names.push(p);
+                }
+            }
             names.extend(walls.map(|p| p.name.clone()));
             names
         })
@@ -2547,6 +2673,26 @@ fn run_one<F: FnMut(&str)>(
                     head,
                 ),
                 head,
+                cont,
+            )?)
+        }
+        None => None,
+    };
+    // an elastic structure in the flow (stage MS6): its row per step
+    let mut structure_csv = match deform.as_ref().and_then(|d| d.structure()) {
+        Some(s) => {
+            let head = s.csv_head();
+            Some(History::new(
+                out,
+                &format!("structure_{}.csv", s.name),
+                &crate::case::csv_preamble(
+                    "structure",
+                    name,
+                    crate::csvhead::Solve::Transient,
+                    None,
+                    &head,
+                ),
+                &head,
                 cont,
             )?)
         }
@@ -2947,6 +3093,7 @@ fn run_one<F: FnMut(&str)>(
 
     let ts = Instant::now();
     let mut cols = crate::logcols::Columns::build(&case, mesh, geo, &loc, true)?;
+    let exchangers = crate::exchanger::Exchangers::new(&mut fl, &case, mesh)?;
     let mut table = cols.table("Step", case.log.style, case.log.header_every);
     if steer.record.on() {
         steer.record.row(&cols.record_header("step", "Step"));
@@ -3252,7 +3399,55 @@ fn run_one<F: FnMut(&str)>(
         }
         // D91 (stage MS0): the deforming mesh at the end of the step, the
         // solver built on it, the grid of the step attached
-        if let Some(d) = deform.as_mut() {
+        let mut coupled_step = None;
+        if let Some(d) = deform.as_mut().filter(|d| d.structure().is_some()) {
+            // stage MS6: the whole step, repeated until flow and structure
+            // agree
+            let (nfl, ntr, closure, report) = couple_step(
+                &case,
+                &tv,
+                &mut af,
+                &target,
+                reference_cell,
+                d,
+                t0 + h,
+                &mut fl,
+                &tr,
+                &mut setups_past,
+            )?;
+            gcl_worst = gcl_worst.max(closure);
+            setups_past.0 += fl.amg_setups;
+            setups_past.1 += fl.sweep_setups;
+            fl = nfl;
+            tr = ntr;
+            if report.is_ok()
+                && let Some(s) = d.structure_mut()
+            {
+                s.book();
+                if !s.last.converged && s.unconverged() == 1 {
+                    let m = format!(
+                        "structure {}: the coupling of the step to t = {:.6e} s did not reach its \
+                         tolerance in {} passes (residual {:.2e} of the displacement of the step){}; \
+                         later steps are only counted",
+                        s.name,
+                        t0 + h,
+                        s.last.passes,
+                        s.last.residual,
+                        if s.folded {
+                            ", because the mesh folds on the way there"
+                        } else {
+                            ""
+                        }
+                    );
+                    lg.warn(&format!("{}: {m}", crate::diag::FSI_UNCONVERGED));
+                    warnings.push(crate::diag::Diagnostic::new(
+                        crate::diag::FSI_UNCONVERGED,
+                        m,
+                    ));
+                }
+            }
+            coupled_step = Some(report);
+        } else if let Some(d) = deform.as_mut() {
             let motion_clock = Instant::now();
             // relief valve stage RV2: the body first, under the force of
             // the flow of the step before; the nodes follow it
@@ -3330,6 +3525,10 @@ fn run_one<F: FnMut(&str)>(
         let mut tries = 0;
         let mut spray_passes = None;
         let stepped = loop {
+            // (an elastic structure: the step is done)
+            if let Some(r) = coupled_step.take() {
+                break r;
+            }
             af.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
             tv.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
             if let Some(sy) = sy.as_mut() {
@@ -4019,6 +4218,16 @@ fn run_one<F: FnMut(&str)>(
                     crate::fog::hands_over(&case),
                 );
             }
+            // the walls of a structure change the volume, and with the
+            // constant density the mass in it: ρ dV/dt with the volumes the
+            // boundary faces sweep, as the continuity equation takes it
+            if deform.as_ref().is_some_and(|d| d.structure().is_some())
+                && let Some(g) = fl.grid.as_deref()
+            {
+                let swept = g.rate.iter().skip(mesh.n_interior_faces());
+                r.mass = Some(case.rho() * total_volume(geo, mesh.n_cells));
+                r.mass_rate = Some(case.rho() * swept.copied().exact_sum());
+            }
             // the tolerance may change during the run (D40)
             ledger.tolerance = case.balance.tolerance_energy;
             let step = ledger.step(r, n, rp.time);
@@ -4102,6 +4311,11 @@ fn run_one<F: FnMut(&str)>(
                 }
             }
         }
+        if let Some(s) = deform.as_ref().and_then(|d| d.structure())
+            && let Some(c) = structure_csv.as_mut()
+        {
+            c.row(&s.csv_row(n));
+        }
         if let Some(m) = &user_mons {
             let every = case.monitors_cadence.every;
             let [_, sm, _] = schedules(&case);
@@ -4160,6 +4374,15 @@ fn run_one<F: FnMut(&str)>(
                 &mut |m| lg.warn(m),
                 steer,
             );
+            let exchanger_row = match exchangers.as_ref().filter(|_| cols.needs_exchangers()) {
+                Some(x) => {
+                    let (d, on) = (crate::case::dimension(&case), on.as_ref());
+                    x.values(&crate::scalar::summaries_on(
+                        &mut fl, &case, mesh, geo, d, rp.time, on,
+                    )?)
+                }
+                None => Vec::new(),
+            };
             let sol = if cols.needs_state() {
                 Some(out_sol!())
             } else {
@@ -4185,6 +4408,7 @@ fn run_one<F: FnMut(&str)>(
                     }),
                     sol: sol.as_ref(),
                     rotors: rotors.as_ref(),
+                    exchangers: &exchanger_row,
                 },
                 geo,
             );
@@ -4299,6 +4523,9 @@ fn run_one<F: FnMut(&str)>(
                 f.flush()?;
             }
             if let Some(f) = body_csv.as_mut() {
+                f.flush()?;
+            }
+            if let Some(f) = structure_csv.as_mut() {
                 f.flush()?;
             }
             if let Some(r) = reports.as_mut() {
@@ -4793,6 +5020,9 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = body_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = structure_csv.as_mut() {
+        f.flush()?;
+    }
     let secs = secs_before + ts.elapsed().as_secs_f64();
     let steps_total = tr.clock.step;
     {
@@ -4865,6 +5095,10 @@ fn run_one<F: FnMut(&str)>(
     )?;
     // the air that leaves a dryer (moist porous matrices)
     crate::moisture::outlet_air(&case, &mut scalars);
+    let exchanger_final = (exchangers.as_ref()).map_or_else(Vec::new, |x| x.values(&scalars));
+    if !exchanger_final.is_empty() {
+        lg.frame(&crate::exchanger::frame(&exchanger_final));
+    }
     // the volume sources (BFB-4a)
     let source_reports = crate::sources::reports(&mut fl)?;
     let periodic = crate::case::periodic_summaries(&mut fl, mesh, lg)?;
@@ -5106,7 +5340,10 @@ fn run_one<F: FnMut(&str)>(
     // account of the ledger
     let mass_imbalance = match (
         &last_balance,
-        case.chemistry.is_some()
+        // a structure moves walls and the mass in the domain with them
+        // (stage MS6): the outflow alone does not vanish
+        deform.as_ref().is_some_and(|d| d.structure().is_some())
+            || case.chemistry.is_some()
             || case.fog.is_some()
             || (case.species.is_some() && density.is_some()),
     ) {
@@ -5523,6 +5760,7 @@ fn run_one<F: FnMut(&str)>(
         mass_imbalance,
         coefficients,
         rotors: rotor_values,
+        exchangers: exchanger_final,
         nozzles: nozzle_values,
         transient: Some(TransientSummary {
             scheme: time0.scheme.label().into(),
@@ -5553,6 +5791,7 @@ fn run_one<F: FnMut(&str)>(
                 epoch: d.event_time().and_then(|_| d.epoch()),
                 events: std::mem::take(&mut carry.events),
                 body: d.driven().map(crate::valve::Driven::summary),
+                structure: d.structure().map(crate::fsi::Fsi::summary),
             }),
         }),
         datums: datum_summary,

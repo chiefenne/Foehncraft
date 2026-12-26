@@ -150,6 +150,12 @@ enum Command {
         #[command(subcommand)]
         fuel: FuelCmd,
     },
+    /// Studies over many runs of a case: the search for the solver
+    /// settings that run it fastest at the same answer (D566).
+    Study {
+        #[command(subcommand)]
+        study: StudyCmd,
+    },
     /// Bodies with one degree of freedom moved by forces (relief valve
     /// stage RV1): run a body case without flow, or print the spring law
     /// of a body.
@@ -396,6 +402,37 @@ struct CompareArgs {
     /// CSV file of the results (default: output/(case name)/compare.csv).
     #[arg(long)]
     csv: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum StudyCmd {
+    /// Search the solver settings of a flow case: candidates over case
+    /// keys run against a reference with tight tolerances; the result is
+    /// the Pareto front of cost against deviation, the effect of every
+    /// setting, the fastest settings with the same answer and, with
+    /// `transfer`, their check on a finer mesh (`settings.md`,
+    /// `settings.json`, `front.csv`, `front.svg`).
+    Settings(SettingsArgs),
+}
+
+#[derive(clap::Args)]
+struct SettingsArgs {
+    /// Search file: TOML with a `[search]` table, or JSON (the input of
+    /// the tool `study.settings`).
+    file: PathBuf,
+    /// The budget: candidate runs after the baseline (overrides
+    /// `evaluations` of the file).
+    #[arg(long)]
+    evaluations: Option<usize>,
+    /// Seed of the search (overrides `seed`).
+    #[arg(long)]
+    seed: Option<u64>,
+    /// CPU threads of every run (overrides `threads`).
+    #[arg(long)]
+    threads: Option<usize>,
+    /// Output directory (overrides `out`; default output/settings-search).
+    #[arg(long)]
+    out: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -911,6 +948,7 @@ fn main() {
         Command::Motion { .. } => "motion",
         Command::Fuel { .. } => "fuel",
         Command::Body { .. } => "body",
+        Command::Study { .. } => "study",
         Command::Chemistry { .. } => "chemistry",
         Command::Diag { .. } => "diag",
         Command::Expression(_) => "expression",
@@ -974,6 +1012,9 @@ fn main() {
         Command::Motion {
             motion: MotionCmd::Example(a),
         } => motion_example(a, out),
+        Command::Study {
+            study: StudyCmd::Settings(a),
+        } => settings(a, out),
         Command::Body {
             body: BodyCmd::Run(a),
         } => typed::<tools::body::Run>(
@@ -1610,6 +1651,30 @@ fn poisson(a: PoissonArgs, out: Out) -> Result<Done> {
     };
     let (o, _) = tools::run::<tools::study::Poisson>(input, &mut ctx(out))?;
     Ok(failures(&o.failures, serde_json::to_value(&o)?))
+}
+
+/// `foehn study settings`.
+fn settings(a: SettingsArgs, out: Out) -> Result<Done> {
+    let mut input = tools::settings::SettingsInput::from_file(&a.file)?;
+    if a.evaluations.is_some() {
+        input.evaluations = a.evaluations;
+    }
+    if a.seed.is_some() {
+        input.seed = a.seed;
+    }
+    if a.threads.is_some() {
+        input.threads = a.threads;
+    }
+    if a.out.is_some() {
+        input.out = a.out;
+    }
+    let mut c = ctx(out);
+    c.interrupts = signals();
+    let (o, code) = tools::run::<tools::settings::Settings>(input, &mut c)?;
+    Ok(Done {
+        code,
+        json: serde_json::to_value(o)?,
+    })
 }
 
 fn suite(a: SuiteArgs, out: Out) -> Result<Done> {

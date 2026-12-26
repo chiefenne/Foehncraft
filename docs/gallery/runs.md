@@ -19,6 +19,7 @@ Part of the [Example gallery](../gallery.md): adjoint-ready kernels, runs that a
 | 316 | [An assistant sizes a spray cooler from one question](#spray-cooler-chat) | 7 | one engineering question, answered through `foehn mcp`: the assistant writes the case and the nozzles, runs it, reads the outlet with `post.datums`, interpolates the water flow for 150 °C, checks it with a run, reports the hot layers at the walls and the limitations; the journal of the session (L18, D197, D198) |
 | 402 | [Monitors a viewer can read: torque, flows and heat as tables that grow](#monitors) | 7 | `[[monitor]]` quantities in `monitors.csv` with units in its TOML header, `monitor.<name>` log columns, tables on disk with every log line, a log a program can read, table rows through the control port; the torque of Taylor–Couette flow against the exact value (D425) |
 | 550 | [Where the time goes: a run that says why it is slow](#run-timing) | 5 | seconds per phase of every iteration in `timing.csv`, a message for each slow iteration with its reason, findings with the settings that help, `foehn post timing` during and after the run |
+| 535 | [A search of the solver settings: the fastest settings with the same answer](#settings-search) | 7 | `foehn study settings`: candidates over case keys against a tight reference run, the Pareto front of wall time against deviation, the effect of every setting, the gain at the same stopping test, the check on a finer mesh; three searches, one confirmed, two that leave the settings as they are (D566) |
 
 ---
 
@@ -1102,6 +1103,151 @@ target/release/foehn flow $C --set mesh.renumber=rcm --set solver.amg_rebuild=5 
 python3 -m tools.plot.run_timing_chart docs/figures/gallery/run_timing_duct.svg \
     "output/duct_run_timing=random order" "output/duct_run_timing_rcm=renumbered" \
     "output/duct_run_timing_fast=and fewer rebuilds"
+---
+
+<a id="settings-search"></a>
+## 535. A search of the solver settings: the fastest settings with the same answer
+
+<img src="../figures/gallery/settings_search.svg" alt="Three settings searches side by side. Top row: the wall time of every candidate against its deviation from the tight reference run, with the Pareto front, the case as it is, the recommended settings and the band of the same answer below a deviation of 0.001. Heated wall with a solid: the recommended settings take 81 % less time and 80 % less on the finer mesh. Transient cavity start: 23 % less, not confirmed on the finer mesh. Coupled backward-facing step: 22 % less by stopping earlier, not confirmed on the finer mesh. Bottom row: the change of the wall time for every setting changed alone, from minus 68 % for a shorter energy solve to plus 26 % for a larger pseudo-time step, with the settings that did not converge or ran into the cost cap named." width="1000" height="540">
+
+*Three searches, three different answers:* one case file wastes four
+fifths of its run time, one gains a little that does not last on a finer
+mesh, and one is already where it should be.
+
+`foehn study settings` (tool `study.settings`, D566) answers a question
+that is otherwise settled by habit: do the solver settings of this case
+cost more time than its answer needs? It runs the case with tight
+tolerances as the reference, then as it is, then with changed settings: one
+setting at a time first, then the best single changes together, then
+generations bred from the candidates on the Pareto front (non-dominated
+sorting, Deb et al. 2002). Every candidate is read as a case before it runs,
+so a value outside its range costs nothing, and a candidate stops at 1.5
+times the cost of the case as it is. The answer of a run is judged by its
+boundary pressures, mass flows and forces, its kinetic energy and its heat
+flows, each against the scale of its kind; "the same answer" is a deviation
+of at most 10⁻³ from the reference. The fastest candidate with the same
+answer is then run again on a finer mesh, with the case as it is and a new
+reference beside it.
+
+The chart shows three searches of 30 to 40 candidates each, on cases of the
+catalogue. All wall times are from a cloud machine with four cores (Xeon,
+2.3 GHz), the three searches side by side on one thread each, the case as
+it is and the candidates on the front run three times in turn (median). The
+spread of the case as it is over its three runs was 9 to 17 %, and a gain
+has to exceed it.
+
+| Search | Case as it is | Recommended settings | Finer mesh | With the stopping test of the case | Verdict |
+|---|---|---|---|---|---|
+| Channel with a heated solid wall (conjugate heat transfer, 8 000 cells) | 15.2 s, 155 iterations | 2.9 s (**81 % less**), deviation 1.4·10⁻⁶ | 32 000 cells: 23.0 s against 117.2 s (**80 % less**), deviation 7.4·10⁻⁴ | 4.8 s (68 % less), deviation as the case; finer mesh 74 % less, deviation 3.8·10⁻⁴ | `confirmed` |
+| Start of the lid-driven cavity (transient, 100 steps, 16 384 cells) | 8.8 s | 6.7 s (23 % less), deviation 1.1·10⁻⁴ against 1.3·10⁻⁴ | 65 536 cells at the same Courant number: 82.7 s against 89.7 s (8 % less, within the spread of 14 %) | (no stopping test: fixed number of steps) | `not-confirmed` |
+| Backward-facing step, coupled algorithm, k-ε-ζ-f₀ (8 200 cells) | 16.9 s, 165 iterations | 13.1 s (22 % less) by stopping at 10⁻⁵, deviation 2.2·10⁻⁴ | 32 800 cells: the case as it is deviates by 2.1·10⁻³ from its own reference, so nothing is confirmed | 14.5 s (14 % less, spread 10 %); finer mesh 5 % slower | `not-confirmed` |
+
+What the three searches say:
+
+- **Heated wall.** The conjugate case files of the catalogue ask for an
+  energy solve to 10⁻¹⁰ with up to 300 iterations of a Jacobi-preconditioned
+  solver ("solve tightly", for the heat balance of the solid). On this case
+  that solve takes 88 % of the run time and the answer does not need it:
+  capped at 50 iterations (the default of the solver) the run has the same
+  155 iterations and the same deviation from the reference (3.4·10⁻⁸) in a
+  third of the time, and the multigrid preconditioner (`preconditioner = "reduction"`)
+  does the same (60 % less). The search found by itself what
+  [the measured heat sinks](../pitfalls.md#measured-heat-sinks) had taught by
+  hand. The limit of the result is on the finer mesh: there the capped
+  solve still has the same answer by the bar of 10⁻³, but its deviation has
+  grown from 3·10⁻⁸ to 4·10⁻⁴ (the heat flow at the inlet), so on a mesh
+  finer still it may leave the band. A second, small search on the finer
+  mesh alone (single runs) separates the two settings: the multigrid
+  preconditioner halves the time there (60 s against 114 s) with exactly
+  the deviation of the case as it is (7·10⁻⁷), the cap is faster (44 s) and
+  drifts. The search recommends the fastest settings inside the bar, not
+  the most robust ones; the effect table and the finer mesh are there to
+  choose by. The gain is a gain against a conservative case file, not
+  against the defaults of the solver.
+- **Cavity start.** Looser linear solves (10⁻⁴ for momentum and pressure)
+  save 13 to 22 % each on the search mesh and keep the answer; on the finer
+  mesh 8 % is left, inside the noise of the machine. An earlier pass of
+  the same search gave 32 % on the search mesh and 16 % on the finer one.
+  The effect table holds the more useful finding: a third
+  pressure correction per step costs 8 % and brings the answer from
+  1.3·10⁻⁴ to 2·10⁻⁹ of the reference. And at the time step of the coarser
+  mesh the case as it is does not hold on the finer one at all (its kinetic
+  energy is three times too high), which the search reports instead of
+  comparing against it.
+- **Coupled step.** With the stopping test of the case, every single change
+  is within the noise or worse: a smaller pseudo-time step or another share
+  of it for the turbulence equations does not converge in 200 iterations, a
+  larger one costs 15 to 26 %, tighter inner solves run into the cost cap.
+  The best combination saves 14 % on the search mesh and loses 5 % on the
+  finer one. The settings of the coupled algorithm are on the front. The
+  only real gain is stopping at 10⁻⁵ instead of 10⁻⁶ (126 iterations
+  instead of 165), and the finer mesh shows why that is not free: there even
+  the case as it is, stopped at 10⁻⁶, is 2·10⁻³ away from the run stopped at
+  10⁻⁸ in the vertical force on the lower wall. At the stop every residual
+  is below the tolerance, field by field; the ε equation arrives last
+  (9.9·10⁻⁷), the momentum and continuity residuals are at 10⁻⁹ by then.
+
+Measured against the bar set for this experiment (20 to 30 % less wall
+time at the same answer, holding on the next finer mesh), one search of
+three passes. For the other two the result is that the settings stay.
+
+A search costs 55 to 68 runs here (17 to 34 minutes), so it pays for a
+family of runs of one kind (a parameter study, a design loop), not for one
+run. Its result is a table of evidence, not a setting to trust blindly:
+
+```
+$ foehn study settings examples/cases/tools/settings_heated_wall.toml
+  c000 ok               13.49 s    155 it  dev 3.4e-8  (the case as it is)
+  c003 capped           20.33 s    187 it  solver.momentum.relaxation=0.95
+  c007 ok                4.79 s    155 it  dev 3.4e-8  solver.energy.max_iter=50
+  ...
+front: 1 of 41 candidates; the case as it is: 15.18 wall time (s), deviation 3.4e-8
+recommended: c033, 81 % less wall time (s) at deviation 1.4e-6
+  --set solver.tolerance=1e-6 --set solver.energy.max_iter=50
+with the stopping test of the case: c007, 68 % less at deviation 3.4e-8
+  --set solver.energy.max_iter=50
+finer mesh (32000 cells): 22.99 against 117.16 wall time (s), gain 80 %: holds
+  with the stopping test of the case: 30.81 wall time (s), gain 74 %: holds
+verdict: confirmed (passed); 56 runs in 1162 s; wrote output/settings-heated-wall/settings.md
+```
+
+The same search is a tool call for a script or an assistant
+(`foehn call study.settings`, `fc.call`, `foehn mcp`), with a required
+budget of evaluations, and with a cost counted in iterations instead of
+seconds it gives the same result for the same seed on every machine. The
+tests run such a search on a cavity with a slow relaxation factor and check
+that nothing on the front is dominated, that the recommended overrides
+given to `foehn flow` by hand are the run of the candidate, that a gain
+bought by stopping earlier is named, and that a case which does not
+converge on the finer mesh confirms nothing.
+
+The three searches above ran on the build of 2026-12-25, before the search
+got its own random stream (number 10; it had used 9, which the cavitation
+nuclei took at the merge). A repeat with this build has the same reference,
+baseline and screening candidates and draws other candidates in the
+generations, so its recommended set can differ from the one printed here;
+the wall times differ from run to run in any case.
+
+Not shown: searches with several threads, on ranks or on a GPU (the best
+settings may differ there), more than one seed per search, and fields as
+part of the answer.
+
+| | |
+|---|---|
+| Code | `crates/foehncraft-tools/src/settings.rs` (the tool), `crates/foehncraft-opt/src/pareto.rs`, `levels.rs` (front, crowding, offspring), `crates/foehncraft-cli/src/main.rs` (`foehn study settings`) |
+| Tests | `crates/foehncraft-cli/tests/settings_search.rs`, `crates/foehncraft-tools/src/settings.rs`, `crates/foehncraft-opt/src/pareto.rs`, `levels.rs` |
+| Case files | `tools/settings_heated_wall.toml`, `tools/settings_cavity_transient.toml`, `tools/settings_backstep_coupled.toml`, `tools/settings_cavity.json` |
+| Chart | `tools/plot/settings_front.py` |
+| Check | `python3 tools/check/settings_search.py` (`--long` runs the three searches, about 80 minutes one after the other) |
+
+```
+target/release/foehn study settings examples/cases/tools/settings_heated_wall.toml
+target/release/foehn study settings examples/cases/tools/settings_cavity_transient.toml
+target/release/foehn study settings examples/cases/tools/settings_backstep_coupled.toml
+python3 -m tools.plot.settings_front docs/figures/gallery/settings_search.svg \
+    "Heated wall with a solid=output/settings-heated-wall" \
+    "Transient cavity start=output/settings-cavity-transient" \
+    "Coupled backward-facing step=output/settings-backstep-coupled"
 ```
 
 [↑ back to top](#run-control-health-and-adjoint-readiness)

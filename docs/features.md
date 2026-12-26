@@ -150,8 +150,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   turbulent water within 0.12 K of the exact laminar solution); a closed
   fluid part has its own reference cell, every fluid its own buoyancy and
   every closed gas its own thermodynamic pressure (a window with sealed
-  argon and krypton gaps, V7.34); a water / oil counterflow exchanger
-  across a steel plate meets ε–NTU to 0.07 %, and a shell and tube
+  argon and krypton gaps, V7.34); a thin wall without cells may part two
+  fluids, a no-slip wall with its own wall treatment for each (stage MF-D),
+  and `[[output.exchangers]]` gives duty, effectiveness, NTU and UA
+  between two streams (a tube-and-fin coil with laminar air, turbulent
+  water, aluminium fins and copper tubes in one case); a water / oil
+  counterflow exchanger
+  across a steel plate meets ε–NTU to 0.07 %, with the plate as a thin
+  wall within 0.07 % of the meshed one, and a shell and tube
   exchanger runs hot air, water and steel in one case on 0.48 M
   tetrahedra (application 203, a demonstration on one mesh). Periodic
   conjugate heat transfer (D109 (1)): periodic pairs through fluids and
@@ -192,7 +198,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   (without a driving; also with species and chemistry): a flame shifted
   across the pair gives the shifted fields to 3.5·10⁻⁷ K
   (gallery [hydrogen-cellular-flame-h1](gallery/species.md#hydrogen-cellular-flame-h1)).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS5, AS7, AS8, AS9a and the jet of AS9).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS5, AS7, AS8, AS9a, the jet of AS9 and AS10).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -345,7 +351,20 @@ validated range, one mesh only, …) in its report and its JSON result.
   Start velocity and pressure take expressions of x, y and z; SIMPLEC
   keeps its relaxation. The Mach disk of a round jet from a sonic nozzle
   (stage AS9) stands 2 to 4 % from the measured law of Ashkenas &
-  Sherman (1966) ([gallery 524](gallery/energy.md#mach-disk)).
+  Sherman (1966) ([gallery 524](gallery/energy.md#mach-disk)). An
+  exhaust valve on a flow bench passes 3 to 7 % more than measured by
+  Winroth, Ford & Alfredsson (2018) at lifts of 2 to 6 mm, and opens
+  while its cylinder empties ([gallery 552](gallery/energy.md#exhaust-valve)).
+  `type = "far-field"` (stage AS10a) closes a box in the open air: each
+  face solves the meeting of the cell's gas with the stream far away, so
+  the gas enters or leaves by itself below and above the speed of sound,
+  and waves that arrive along the normal of the face leave without an
+  echo; a diamond airfoil at Mach 2 has the exact lift to 0.2 % and the
+  exact wave drag to 0.4 % ([gallery 536](gallery/energy.md#far-field)).
+  Stage AS10b: a liquid with its speed of sound (`form =
+  "compressible-liquid"`), so that a water hammer has its exact pressure
+  rise and period to 0.1 %, and `plenum`, a vessel behind an outlet that
+  fills and empties without a mesh ([gallery 539](gallery/energy.md#water-hammer)).
   Laminar and RANS, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
   Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
   with a tolerance, and needs a momentum relaxation above an acoustic
@@ -429,6 +448,7 @@ validated range, one mesh only, …) in its report and its JSON result.
 - **Turbulent lean premixed hydrogen (stage H5 part 1, D433).** A premixed table with a stretch axis is read at the Karlovitz number of the turbulence of each cell (`[chemistry] karlovitz = "turbulent"`: Ka = Γ_K (ε/k) δ_L/S_L with the efficiency function of the intermittent turbulent net flame stretch model, Meneveau & Poinsot 1991) or at one fixed stretch; `progress_source = "flame-speed"` gives C the source of the turbulent flame speed closure of Zimont, ρ_u S_T |∇c̃| (C_b − C_u), with S_T = A u'^¾ S_L^½ α_u^−¼ l_t^¼, and `laminar_speed = "leading-point"` takes as S_L the fastest stretched flamelet at the cell's mixture (Lipatnikov & Chomiak 2005), the thermodiffusive correction of lean hydrogen. Fields `karlovitz`, `turbulent_flame_speed`, `heat_release_rate`. A plane turbulent slot flame at φ = 0.5 burns at a global 1.30 m/s with the leading-point speed, 1.28 times as fast as with the unstretched speed (√(S_L,max/S_L) = 1.231 in the closure), the global speed within 6 % of the closure's S_T on its mean front. Not yet: the swirl burner with measured fields, a heat-loss axis, the cross-diffusion of H; the table's own source of C does not settle in that flame (gallery [hydrogen-lean-premixed-h5](gallery/species.md#hydrogen-lean-premixed-h5)).
 - **Boundary layer flashback (stage H7, D436).** `[output] derived = ["flashback"]` writes on every wall the velocity gradient of the flow at the wall, g_w = |τ_w|/μ, and its margin to the critical gradient of Lewis & von Elbe, g_c = S_L²/(Pe_p α) with Pe_p = 10 (`[output.flashback]` takes g_c, or S_L and the fresh gas diffusivity α); `foehn chemistry flamelet` prints α and g_c of a free flame (lean hydrogen–air at φ = 0.5: S_L = 0.474 m/s, α = 31.9 mm²/s, g_c = 705 1/s). A lean hydrogen flame with chemistry in every cell in a cold 4 mm tube shows that the criterion is not conservative for lean hydrogen: at its critical velocity (0.35 m/s) the flame runs upstream at 0.42 m/s, its edge near the wall burning at 1.5 to 1.8 S_L; it is carried downstream at 1.4 m/s; at 0.7 m/s, twice the criterion's gradient, its front stands still: the resolved critical velocity is about 0.7 m/s (Pe_p ≈ 5 in place of 10). Turbulent flashback needs LES (later). Gallery [hydrogen-flashback-h7](gallery/species.md#hydrogen-flashback-h7).
 - **Supersonic hydrogen (stage H6, D437).** No new model: the all-speed solver with k-ω SST, konnov-h2 on the compressible density of the mixture and the partially stirred reactor of stage H3 in every cell run the combustor of Burrows & Kurkov (1973), hydrogen at Mach 1 into vitiated air at Mach 2.44 and 1270 K, against the exit profiles of the NASA NPARC archive: the hot layer at its measured height, its peak total temperature 10 % low (2684 K against 2984 K), the profiles of the hydrogen layer on the measurements, ignition at 7.5 cm against the measured 18 cm. Gallery [hydrogen-supersonic-h6](gallery/species.md#hydrogen-supersonic-h6).
+- **A reacting afterburner.** The all-speed solver with k-ω SST, species, the eddy dissipation model and far-field boundaries runs a jet engine's afterburner in one steady run, from the flame at Mach 0.2 through the nozzle to the under-expanded plume in flight: 1973 K at the nozzle exit and 48 % more thrust than unlit at the same air flow, as the square root of the temperatures asks. No measurement of this geometry. Gallery [538](gallery/species.md#reacting-afterburner).
 - **Swirl burners as axisymmetric wedges (stage H5 part 2, D469).** The wedge planes carry swirl (the image of the cell turned by the wedge angle, centrifugal and Coriolis terms; verified on rigid rotation, Taylor–Couette flow and a swirling outflow, orders 1.9 to 2.5), `[mesh] wedge` revolves a 2D file mesh. The TU Delft partially premixed swirl burner on pure hydrogen (4TU.ResearchData, CC BY 4.0; φ 0.62, 11.1 kW) runs as a 5° wedge with k-ω SST and the stretched premixed konnov-nh3 table: the first law closes to 1.2 % of the hydrogen's heating value and the exit is at the flamelet temperature; the flame anchors at the tube lip as the OH-PLIF shows, but steady SST opens an inner recirculation the PIV does not have (RMS 63 % of the bulk velocity, shown, not judged), NO 8.9 ppm against the measured 6.28 (adiabatic). Gallery [hydrogen-swirl-burner-h5](gallery/species.md#hydrogen-swirl-burner-h5).
 - **Flamelet tables with heat-loss levels, and ammonia (stages F1, F2).** `[table] heat_loss` gives a premixed table a sixth axis, the share η of the sensible enthalpy a state has lost, filled with burner-stabilised flamelets at fractions of ρ_u S_L (`burner_flux_ratios`; past the coolest one the composition freezes and the sources fade to zero at η = 1); `[chemistry] enthalpy_deficit` carries the deficit ψ that the walls of the energy equation take, and each cell reads the table at the level of its ψ (field `heat_loss_level`). The η = 0 level is the table without levels, bit for bit. A lean hydrogen slot flame beside a wall at 350 K: the walls' heat in ψ equals the ledger's conduction to 2e-4, the deficit out matches the walls and inlets within 2.0 %, the burnt gas cools to 395 K at the wall. Ammonia flamelets of konnov-nh3: NH₃–air 7.38 cm/s (measured 6 to 7), 60/40 NH₃–H₂ 28.1 cm/s (measured about 35); the blend's table with NO (31 minutes) and its cooled slot flame (walls' heat to 4e-4, deficit out +3.7 %; NO near the walls falls to the level of the cooled flamelets, shown). Not yet: the flame speed closure ignores the levels, radiation and conjugate interfaces do not feed ψ, non-adiabatic diffusion flamelets. Gallery [flamelet-heat-loss-f1](gallery/species.md#flamelet-heat-loss-f1).
 - **Turbulent flames (L2, D349, steam furnace stage SF3).** `[chemistry] interaction = "edc"` burns the fine structures of every cell over their residence time with the stiff kernel (eddy dissipation concept, Magnussen 2005 constants, version 1981 selectable), `"edm"` is the eddy dissipation model with an Arrhenius cap as the fallback; steady and transient RANS, heat release into the energy equation, failed and guarded cells counted (CHM004). A piloted methane jet flame with the inlets of Sandia Flame D runs steady with both (gallery [351](gallery/species.md#turbulent-flames)); the comparison with the measurements is a gap.
@@ -653,7 +673,22 @@ validated range, one mesh only, …) in its report and its JSON result.
   ([gallery 302](gallery/structure.md#reed-valve-contact)), the
   temperature mapping by linear fields mapped exactly and a free body
   that stays stress-free ([gallery 308](gallery/structure.md#heat-sink-hot)).
-  The two-way coupling with the flow (FSI) is the rest of MS6.
+- **An elastic structure moved by the flow (L53, stage MS6, D289 to
+  D291).** `[[structures]]` in a flow case names a structural case file and
+  the walls that are its surface; `[mesh_motion] structure` lets it move the
+  mesh. Each time step is repeated from the same start until flow and
+  structure agree, by the interface quasi-Newton method (`iqn-ils`), Aitken
+  or a constant factor, so a liquid that outweighs the structure is stable.
+  The forces go to the structure by the transpose of the map that moves the
+  walls, so no work is lost. The mesh follows by a Laplace equation that is
+  stiffer near the structure and even across a gap, by a distance blend or by inverse distance
+  weighting. Seat and stop contacts, solved together with the added mass that
+  the passes have shown; `structure_<name>.csv` with the energy book, bitwise
+  restart. Checked against the exact motion of an elastic
+  bottom under a liquid with 29 times its mass and against FSI1 of Turek and
+  Hron; shown on a reed valve in water, which is not validated against a
+  measurement ([gallery 529](gallery/moving-solids.md#structure-coupling)).
+  One structure, small rotations, constant density, one rank.
 - **Liquids as particles, without a mesh (L56, step 40, stages S1
   to S5).**
   Smoothed particle hydrodynamics for liquids that splash, break up and
@@ -837,6 +872,20 @@ validated range, one mesh only, …) in its report and its JSON result.
   input, a run keeps the call that started it in `run.jsonl`, and
   `foehn run --script` replays a journal or a run record without a window
   (D197).
+- **A search of the solver settings (D566).** `foehn study settings FILE`
+  (tool `study.settings`) looks for settings of a flow case that give the
+  same answer at less cost: a reference run with tight tolerances, the case
+  as it is, then candidates over case keys of your choice or the usual ones
+  of the kind of case, each read as a case before it runs and capped in
+  cost, under a required budget of evaluations. The result is the Pareto
+  front of cost (wall time, outer or linear iterations) against the
+  deviation of the answer, the effect of every setting alone, the fastest
+  settings with the same answer ready for `--set`, the gain at the stopping
+  test of the case where those settings stop earlier, and their check on a
+  finer mesh. A gain below the measured noise of the wall time does not
+  count, and "the settings of the case stay" is a result. Three searches
+  with their numbers: [gallery 535](gallery/runs.md#settings-search),
+  [recipe 535](recipes/runs.md#settings-search).
 - **An MCP server for assistants.** `foehn mcp` serves every tool to an
   assistant over the Model Context Protocol (L18): only inside the read and
   write roots it is started with, with an action table per project that

@@ -378,6 +378,7 @@ dependencies = [
  "foehncraft-flow",
  "foehncraft-fv",
  "foehncraft-mesh",
+ "foehncraft-opt",
  "foehncraft-parallel",
  "foehncraft-particles",
  "foehncraft-radiation",

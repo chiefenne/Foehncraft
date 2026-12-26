@@ -19,6 +19,7 @@ Part of the [Recipes](../recipes.md): restart, stop and steer runs, drive runs f
 | 316 | [Ask an assistant an engineering question: size a spray cooler](#spray-cooler-chat) |
 | 402 | [Follow quantities of your own while a run goes](#monitors) |
 | 550 | [Find out why a run is slow, and make it faster](#run-timing) |
+| 535 | [Search the solver settings of a case](#settings-search) |
 
 ---
 
@@ -809,5 +810,99 @@ Try it on the gallery example:
 target/release/foehn flow examples/cases/flow/duct_run_timing.toml --out output/duct_run_timing
 target/release/foehn post timing output/duct_run_timing
 ```
+<a id="settings-search"></a>
+## 535. Search the solver settings of a case
+
+When many runs of one kind are ahead (a parameter study, a design loop, a
+mesh series), a search over the solver settings of one of them can pay:
+`foehn study settings` runs the case with a tight reference, as it is, and
+with changed settings, and says which settings give the same answer at the
+least cost. It costs dozens of runs, so it does not pay for a single run.
+
+Write a search file. Only `case` and `evaluations` are required:
+
+```toml
+[search]
+case = "examples/cases/flow/cht_heated_wall.toml"
+set = ["verification.levels=[1]"]         # overrides of every run of the search
+evaluations = 40                           # the budget: candidates that may run
+objectives = ["wall-time", "iterations", "deviation"]   # the first one is the cost
+repeats = 3                                # wall times: the front and the case run 3 times
+threads = 1
+transfer = ["verification.levels=[2]"]     # the check on a finer mesh
+out = "output/settings-heated-wall"
+
+[[search.parameters]]                      # leave them out for the usual settings
+key = "solver.energy.max_iter"             # of the kind of case
+values = [50, 300]
+
+[[search.parameters]]
+key = "solver.energy.preconditioner"
+values = ["jacobi", "reduction"]
+```
+
+```
+target/release/foehn study settings examples/cases/tools/settings_heated_wall.toml
+```
+
+The log has one line per candidate; `settings.md` in the output directory
+is the report, `settings.json` the same as data, `front.csv` and
+`front.svg` the Pareto front. The summary ends with a verdict:
+
+| Verdict | Meaning |
+|---|---|
+| `defaults-stay` | no candidate with the same answer is cheaper than the case as it is by more than the noise: a result, not a failure |
+| `faster-settings` | cheaper settings with the same answer, not checked on a finer mesh (no `transfer`) |
+| `confirmed` | the finer mesh gives the same answer, and the gain there is at least `min_gain` (20 %) or was never above it |
+| `weaker-on-finer-mesh` | the finer mesh gives the same answer, but the gain falls below `min_gain` there |
+| `not-confirmed` | on the finer mesh the answer differs, the gain is within the noise, or the case as it is does not hold there |
+| `stopped` | a budget, a stop file or a signal ended the search |
+
+What to know before you trust a result:
+
+- **The same answer** means: the largest deviation of the answer
+  quantities from the reference run is at most `accept` (default 10⁻³, as a
+  fraction of the scale of each quantity), or at most that of the case as
+  it is where that is larger. The answer quantities are the `[[monitor]]`
+  entries of the case when it has some, otherwise the mean pressures, mass
+  flows and forces of the boundaries, the kinetic energy, and the range,
+  boundary means and heat flows of the scalars. Choose your own with
+  `monitors = [{ name = "monitor.drag" }, { name = "boundary.outlet.*" }]`.
+- **The reference run** has the stopping tolerance tightened by a factor
+  of 100 (steady) or linear tolerances of 10⁻¹⁰ and one more pressure
+  correction (transient); `reference = ["key=value", ...]` sets it
+  yourself.
+- **A looser stopping tolerance** is a setting like any other when
+  `solver.tolerance` is among the parameters. When the recommended settings
+  contain it, the report also names the fastest candidate that keeps the
+  stopping test of the case (`same_stopping`): that is the gain without
+  stopping earlier.
+- **Wall times vary.** Give `repeats = 3` on a machine that does other
+  work: the case as it is and the candidates on the front then run three
+  times, in turn, and the median counts. A gain has to exceed `noise`
+  (5 %) and the spread of the case as it is over its repeats. Costs counted
+  in iterations (`objectives = ["iterations", "deviation"]`) are the same
+  on every machine, and the search is then the same for the same `seed`.
+- **A candidate that cannot be a case** (a value outside its range, a key
+  that is not one) never runs: every candidate is read as a case first. A
+  wrong key in `parameters` ends the search before its first run
+  (`TOOL008`). A candidate that fails a check of the case, or raises a
+  warning the case as it is does not have, is out, whatever its cost.
+- **The finer mesh** should keep what the case needs to hold there: for a
+  transient case give the smaller time step with it
+  (`transfer = ["verification.levels=[2]", "time.time_step=0.05", "time.steps=200"]`).
+  When the case as it is does not reproduce its own reference on the finer
+  mesh, the search confirms nothing and says so.
+- **Budgets**: `evaluations` is required. `max_wall_time` (seconds) ends
+  the search between two runs, `cell_hours` goes to every run as
+  `run.limits.study_cell_hours`, and a candidate stops at `cap` (1.5) times
+  the cost of the case as it is.
+
+From a script or an assistant the same search is the tool `study.settings`
+(`foehn call study.settings --input examples/cases/tools/settings_cavity.json`,
+`fc.call("study.settings", {...})`, or over `foehn mcp`, where it counts as
+starting runs). The check command of the feature runs a small search and
+the tests: `python3 tools/check/settings_search.py`
+([gallery 535](../gallery/runs.md#settings-search)).
 
 [↑ back to top](#run-control-and-health)
