@@ -1298,6 +1298,29 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.rheology"
+area = "Flow"
+title = "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)"
+switch = "[materials.<name>.rheology]"
+decisions = ["D550"]
+model = true
+evidence = [
+  { kind = "exact", case = "power_law_slit", test = "crates/foehncraft-flow/tests/rheology.rs::a_thinning_fluid_takes_its_exact_slit_profile", what = "a power-law fluid with the index 0.5 between two plates against its exact profile on meshes with randomly moved points: L2 error of the velocity 3.63e-3, 9.53e-4, 2.55e-4 on 512 to 8192 cells, observed orders 1.93 and 1.90", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thickening_fluid_takes_its_exact_slit_profile", what = "the index 1.5: observed orders 1.85 and 1.95" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/rheology.rs::the_index_one_is_newtonian", what = "a power law with the index 1 gives the flow of the same constant viscosity" },
+  { kind = "exact", case = "power_law_slit_heating", test = "crates/foehncraft-flow/tests/rheology.rs::friction_heats_a_thinning_fluid_as_the_exact_profile", what = "the friction heat of the thinning fluid between two cold walls against the exact temperature: L2 error 6.50e-3, 1.46e-3, 3.60e-4 K at a rise of 0.283 K, observed orders 2.15 and 2.02", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "consistency", case = "melt_slit_die", what = "a Cross-WLF melt through a 4:1 slit die with shear heating: 103 to 1765 Pa s, 3.07 K above the walls, the heat balance closed to 3e-8", doc = "docs/gallery/plastics.md#melt-viscosity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/rheology.rs::a_thick_fluid_runs_in_time", what = "a transient run of a fluid a thousand times thicker (viscous number of the time step above a thousand) ends on the exact profile, L2 error 3.8e-3 on 512 cells" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/rheology.rs::a_law_refuses_what_it_does_not_have", what = "the settings that do not work with a law yet end in RHE001 or RHE002" },
+]
+gaps = [
+  "no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop",
+  "the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case",
+  "laminar single-phase flows without regions, one rank, steady or implicit transient runs",
+  "evaluated on the host in every outer iteration; not run on a GPU yet",
+]
+
+[[feature]]
 id = "energy.volume_sources"
 area = "Energy"
 title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"
@@ -1542,7 +1565,6 @@ evidence = [
 ]
 gaps = ["a case without solid regions radiates through radiation.single_fluid (BFB-3a)", "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)", "one rank; with a GPU backend the bundles are emitted and walk on the device ([radiation] device, GPU plan G5); the emitters, the sums and the walk mesh of every call stay on the host; the coupled runs ran on GPU hardware only by tools/check/gpu_radiation.py (RTX 2080, 2026-12-23: nine meshes the same bits as the threads), and on meshes below 10 000 cells the device is mostly slower than the threads", "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)", "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))", "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case", "the error estimate of the controller comes from unstratified batches (conservative)"]
 
-
 [[feature]]
 id = "radiation.single_fluid"
 area = "Radiation"
@@ -1588,6 +1610,7 @@ evidence = [
   { kind = "consistency", case = "cht_flue_gas_channel_wsgg", what = "RA2: a flue-gas pass (x_H2O 0.18, x_CO2 0.09, 1500 K inlet, steel walls cooled at 600 K), steady, converged in 698 iterations, radiation ledger closed: 210 kW/m into both walls with WSGG (88 % by radiation) against 211 kW/m with a grey gas at the mean beam length of the same set, 277 kW/m at its Planck mean and 23 kW/m without radiation", doc = "docs/gallery/radiation.md#radiation-wsgg" },
 ]
 gaps = ["one uniform composition unless composition = \"local\" (radiation.wsgg_local, BFB-3c); one pressure", "Bordbar 2021 only at its ten pressures (no interpolation between the fits)", "no soot, no scattering", "no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)"]
+
 [[feature]]
 id = "radiation.lbl"
 area = "Radiation"
@@ -6168,4 +6191,3 @@ gaps = [
   "no static friction (a heap has no angle of repose), no heat conduction through contacts, no heat transfer to immersed plates, no cohesion of moist crystals, no rotating drum",
   "a crowded cell passes close packing by some per cent for a few steps (single cells up to 0.78 in a violently bubbling bed); CPU only",
 ]
-

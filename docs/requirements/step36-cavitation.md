@@ -32,7 +32,9 @@ right (0.49 K of cooling at the first thermocouple, as measured); the
 nitrogen runs 312B, 312C and 312D run through with a momentum relaxation
 switched on where the sheet forms, and cool the wall by about half of
 Hord's; turbulent heat diffusion is ruled out, the cause is the cell-mean
-liquid at the cavity surface. The assessment (model families, what the
+liquid at the cavity surface. **CV4 implemented 2026-12-24, CV5 (propeller),
+CV6 and CV7 2026-12-25**; open are Twist-11, the size groups (MP6) and the
+deferred V4 and V7. The assessment (model families, what the
 code has, data, risks) is the [cavitation assessment](../assessments/cavitation-model.md);
 its sections 1 to 9 are the first draft (mixture transport on the volume of
 fluid as the lead), sections 10 and 11 the decisions that stand.
@@ -126,9 +128,9 @@ fit).
 | CV2b | Dense vapour clouds (the slot at 8 kPa diverges with k-ω SST after about 3 ms, laminar it runs on: the turbulence in the cloud), V4 (Rouse–McNown, data digitised from the figures), V7 (NACA 66), cryogen properties and V13 (Hord) (**implemented 2026-12-12**: dense clouds run with drops of 10 µm, laminar broke too; nitrogen and parahydrogen, `density = "saturated"`, thermal bound of the rate; V13 run: liquid 0.67 K colder under the cavity, Hord 1.60 K; V5 at σ = 0.40 run 20 ms; V4 and V7 deferred by the maintainer) | CV2 | about 2 h | about 3 h |
 | CV3 | Thermal cavitation done properly: the nitrogen gap of V13, runs 312B and 312C, a parahydrogen case (Hord's run 349B) (**implemented 2026-12-21**, [gallery 454](../gallery/multiphase.md#two-fluid-cavitation-thermal): hydrogen wall temperatures as measured; every run passes the sheet onset with a momentum relaxation scheduled there; nitrogen's delay about half of Hord's in all three runs, cause the cell-mean liquid at the cavity surface, a model of that layer needs its own card) | CV2b | about 1 h | about 5 h |
 | CV4 | Nozzle hand-over file, injector table reader; V10 (Winklhofer), V11 and V12 (ECN Spray C, A) (**implemented 2026-12-24**, [gallery 502](../gallery/multiphase.md#injector-nozzle-handover): `[[output.nozzle]]` writes `nozzle.json`, `nozzle_file` of an injector reads it; throttle +3 to +7 % in mass flow and choked from about 70 bar as measured, Spray C 10.36 g/s against 10.1 measured, Spray A C_d 0.904 against 0.90) | CV1, CV2, SP6, step 28 | 1.5 to 2 h | 2 to 4 h |
-| MP6, MP5f | Size groups; rotating zones, ranks, GPU | MP plan | not sized yet | not sized yet |
+| MP6, MP5f | Size groups; rotating zones, ranks, GPU (**rotating zones implemented 2026-12-25** as the part CV5 needs, with turned periodic pairs for one blade passage, [gallery 551](../gallery/multiphase.md#two-fluid-rotating-zone); sliding interfaces, ranks, GPU and the size groups open) | MP plan | not sized yet | not sized yet |
 | CV6 | Erosion indicators (collapse energy, its share on every wall face, aggressiveness); V14 (**implemented 2026-12-25**, [gallery 554](../gallery/multiphase.md#cavitation-erosion): on the LEGI rig the strongest attack at 14.4 mm, deepest damage measured at about 22 mm; the sheet of the wedge collapses as a whole; compressible water needed) | CV2 | – | – |
-| CV5 | Pumps and propellers (PPTC), Twist-11 in 3D | MP5f | not sized yet | not sized yet |
+| CV5 | Pumps and propellers (PPTC), Twist-11 in 3D (**propeller implemented 2026-12-25**, [gallery 561](../gallery/multiphase.md#cavitating-propeller): VP1304 at J = 1.019, K_T −0.4 % and K_Q −0.8 % with cavitation (measured −1.8 % and −0.7 %), K_T 0.387 without on the finer mesh (measured 0.387); Twist-11 not run) | MP5f | – | – |
 | CV7 | Euler–Lagrange nuclei, hybrid with the dispersed vapour (**implemented 2026-12-25**, [gallery 558](../gallery/multiphase.md#cavitation-nuclei): `[nuclei]` with the equation of Keller and Miksis per parcel, `[nuclei.hybrid]`; in the slot orifice Blake's threshold sorts the sizes; the hybrid makes the sheet from nuclei; no measurement compared) | particles, CV2 | – | – |
 
 First milestone CV0 to CV2 and CV4: about 8 to 11.5 h of code and 7 to 12 h of

@@ -720,7 +720,7 @@ pub struct Settings {
     /// PISO: outer iterations per time step (1: plain PISO).
     pub outer_iterations: usize,
     /// PISO: the pressure corrector (`auto`: `simplec` with outer
-    /// iterations, `issa` for plain PISO).
+    /// iterations or a viscosity law, `issa` for plain PISO).
     pub corrector: PisoCorrector,
     /// PISO: an outer iteration ends the time step when the momentum and
     /// continuity residuals of its start are below this value.
@@ -745,6 +745,14 @@ pub struct Settings {
     #[serde(skip)]
     #[schemars(skip)]
     pub melting: bool,
+    /// Set by the case: a fluid with a viscosity law (step 41, P1). In a
+    /// thick fluid the viscous part of the momentum rows outweighs the time
+    /// term by orders of magnitude, and Issa's corrector, which leaves the
+    /// velocity correction of the neighbours to the next pass, diverges
+    /// within some tens of steps; `auto` is the SIMPLEC form there.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub law: bool,
 }
 
 /// `[solver] multigrid_refresh` (D498).
@@ -953,6 +961,7 @@ impl Default for Settings {
             extrapolation: true,
             reduction_defaults: false,
             melting: false,
+            law: false,
         }
     }
 }
@@ -988,7 +997,7 @@ impl Settings {
     /// PISO with the SIMPLEC-type corrector ([`PisoCorrector`]).
     pub fn simplec_corrector(&self) -> bool {
         match self.corrector {
-            PisoCorrector::Auto => self.outer_iterations > 1 && !self.melting,
+            PisoCorrector::Auto => self.law || (self.outer_iterations > 1 && !self.melting),
             PisoCorrector::Issa => false,
             PisoCorrector::Simplec => true,
         }
@@ -1359,6 +1368,9 @@ pub struct Physics {
     /// The subgrid fields of a large-eddy simulation (step 37, LES1) of
     /// the last update ([`crate::les::update`]).
     pub les: Option<std::sync::Arc<crate::les::LesFields>>,
+    /// The viscosity and the shear rate per cell of a viscosity law (step
+    /// 41, P1) of the last update ([`crate::rheology::update`]).
+    pub rheology: Option<std::sync::Arc<crate::rheology::RheologyFields>>,
     /// The driving force per unit volume (N/m³) per cell of the periodic
     /// pairs that act on their own fluid part (several parts, D29), for the
     /// balances: it is not in `body_force`, which holds the driving that
@@ -1400,6 +1412,7 @@ impl Physics {
             phase_fields: None,
             all_speed_fields: None,
             les: None,
+            rheology: None,
             mass_rate: None,
             part_drive: None,
             volume: None,
@@ -1811,6 +1824,8 @@ pub struct Flow {
     pub(crate) turbulence: Option<crate::turbulence::Turbulence>,
     /// The subgrid model of a large-eddy simulation (step 37, LES1).
     pub(crate) les: Option<crate::les::Les>,
+    /// The viscosity law of the fluid (step 41, P1).
+    pub(crate) rheology: Option<Box<crate::rheology::Rheology>>,
     /// The number of uploads of the whole set boundary velocity
     /// ([`Flow::set_boundary_velocity`]).
     pub(crate) ub_uploads: u64,
@@ -2588,6 +2603,7 @@ impl Flow {
             radiation: None,
             turbulence: None,
             les: None,
+            rheology: None,
             ub_uploads: 0,
             synthetic: None,
             periodic,
@@ -3747,7 +3763,10 @@ impl Flow {
             // the variable density (stage 7c): the full stress μ (∇u +
             // ∇uᵀ − ⅔ (∇·u) I), the transposed part with ⅔ of the trace
             transposed: if !compact
-                && (self.turbulence.is_some() || self.density.is_some() || self.les.is_some())
+                && (self.turbulence.is_some()
+                    || self.density.is_some()
+                    || self.les.is_some()
+                    || self.rheology.is_some())
             {
                 1.0
             } else {
@@ -3756,6 +3775,13 @@ impl Flow {
             trace_free: if self.density.is_some() {
                 2.0 / 3.0
             } else if s.transposed_stress == TransposedStress::TraceFree {
+                1.0
+            } else {
+                0.0
+            },
+            // a viscosity law (step 41, P1): slow, thick flows, where the
+            // stress on the outlet counts
+            outflow_stress: if !compact && self.rheology.is_some() {
                 1.0
             } else {
                 0.0
@@ -4207,6 +4233,8 @@ impl Flow {
         let t = Instant::now();
         self.update_boundaries()?;
         self.gradients()?;
+        // the viscosity of a law at these gradients (step 41, P1)
+        crate::rheology::update(self)?;
         self.dev.sync()?;
         self.timings.gradients += t.elapsed().as_secs_f64();
 
@@ -5792,6 +5820,7 @@ impl Flow {
         let link = crate::scalar::EnergyLink {
             grad_u: self.f.grad_u,
             mu_face: self.dev.face_viscosity(),
+            law: self.rheology.is_some(),
         };
         res.scalars = sc.solve(
             self.dev.as_mut(),
