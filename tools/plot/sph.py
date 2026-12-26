@@ -21,6 +21,9 @@
     python3 -m tools.plot.sph swing OUT.png RUN [RUN3D]  a drop swings by its surface tension, against the exact period
     python3 -m tools.plot.sph wetting OUT.png ANGLE=RUN...  drops on a wall against the cap of their contact angle
                                                      (2D and 3D runs, each with the angle of its case in degrees)
+    python3 -m tools.plot.sph search OUT.png RUN [BEFORE]  the gear with particles of several sizes: the bins that the
+                                                     search for the neighbours of a particle looks into, and the
+                                                     seconds of the steps (BEFORE: the run of an older foehn)
 
 RUN is the output folder of `sph.run`; of `foehn flow` for `pool` and
 `sloshing`. FOLDER holds the runs of the check (target/sph-gear).
@@ -844,12 +847,123 @@ def wetting(out, *runs):
     fig.savefig(out, dpi=DPI)
 
 
+def seconds_of(run):
+    """The summary of a run and the seconds of its steps by their parts."""
+    with open(os.path.join(run, "result.json"), encoding="utf-8") as f:
+        s = json.load(f)["summary"]
+    t = s["seconds"]
+    return s, {"lists": t["lists"], "rest": t["pairs"] + t["update"]}
+
+
+def search(out, run, before=""):
+    """The search for the neighbour lists of particles of several sizes
+    (step 40, stage S10), on the gear in its oil bath: the particles at the
+    teeth by their size; the search cells around one fine particle with their
+    bins, those that the search still looks into and those whose particles it
+    compares; and the seconds of the steps, with those of the run `before`
+    of an older foehn. The cells are drawn as the solver lays them out for
+    the default smoothing length of 1.3 spacings."""
+    from matplotlib.patches import Circle, Patch, Rectangle
+
+    time, path = frames(run)[-1]
+    x, liquid, volume = read(path, "volume")
+    size = np.cbrt(volume)
+    h = 1.3 * size
+    fine, coarse = h.min(), h.max()
+    skin = 0.4 * fine
+    cell = 2 * coarse + skin
+    div = int(np.clip(cell / (2.4 * fine), 1, 4))
+    bin_ = cell / div
+    origin = x.min(axis=0) - 0.01 * cell
+    # a fine particle of the oil under the teeth, in the middle of the gear
+    want = np.array([0.02, -0.0835, 0.0])
+    oil = np.flatnonzero(liquid & (size < 1.2 * size.min()))
+    i = oil[np.argmin(np.linalg.norm(x[oil] - want, axis=1))]
+    own = np.floor((x[i] - origin) / cell).astype(int)
+    reach = h[i] + skin
+    # the largest particle of every bin of the 27 cells
+    idx = np.floor((x - origin) / bin_).astype(int) - (own - 1) * div
+    near = np.all((idx >= 0) & (idx < 3 * div), axis=1)
+    most = np.zeros((3 * div,) * 3)
+    np.maximum.at(most, tuple(idx[near].T), h[near])
+    low = origin + (own - 1) * cell
+    edges = [low[d] + bin_ * np.arange(3 * div) for d in range(3)]
+    off = [np.maximum(np.maximum(edges[d] - x[i, d], x[i, d] - edges[d] - bin_), 0.0) for d in range(3)]
+    far = np.sqrt(off[0][:, None, None] ** 2 + off[1][None, :, None] ** 2 + off[2][None, None, :] ** 2)
+    widest = most.max()
+    tested = (off[0][:, None, None] < reach + widest) & (off[1][None, :, None] < reach + widest) & (off[2][None, None, :] < reach + widest)
+    compared = tested & (most > 0) & (far < reach + most)
+    layer = int(np.floor((x[i, 2] - low[2]) / bin_))
+
+    fig = plt.figure(figsize=(12.5, 8.6), layout="constrained")
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 0.42], width_ratios=[1.25, 1])
+    cut = np.abs(x[:, 2] - x[i, 2]) < 0.5 * size
+    panels = (
+        (grid[0, 0], (-0.03, -0.1), (0.045, -0.048), f"the teeth in the oil, t = {time * 1e3:.0f} ms: particles by their size"),
+        (grid[0, 1], tuple(low[:2]), tuple(low[:2] + 3 * cell), f"the 27 search cells of one particle, each cut into {div}³ bins"),
+    )
+    axes = []
+    for k, (place, lo, hi, name) in enumerate(panels):
+        a = fig.add_subplot(place)
+        width = (5.8 if k == 0 else 4.6) * 72 / (hi[0] - lo[0])  # points per metre
+        here = cut & np.all((x[:, :2] > np.array(lo) - 0.004) & (x[:, :2] < np.array(hi) + 0.004), axis=1)
+        wall = here & ~liquid
+        a.scatter(x[wall, 0], x[wall, 1], s=(size[wall] * width) ** 2, lw=0, c="0.72")
+        wet = here & liquid
+        m = a.scatter(x[wet, 0], x[wet, 1], c=size[wet] * 1e3, s=(size[wet] * width) ** 2, lw=0, cmap=RAINBOW + "_r",
+                      vmin=1e3 * size.min(), vmax=1e3 * size.max())
+        a.set(aspect="equal", xlim=(lo[0], hi[0]), ylim=(lo[1], hi[1]), title=name)
+        a.set_xticks([])
+        a.set_yticks([])
+        axes.append(a)
+    a = axes[0]
+    a.add_patch(Rectangle(low[:2], 3 * cell, 3 * cell, fill=False, ec="k", lw=1.2))
+    a = axes[1]
+    for cx in range(3 * div):
+        for cy in range(3 * div):
+            corner = (edges[0][cx], edges[1][cy])
+            if compared[cx, cy, layer]:
+                a.add_patch(Rectangle(corner, bin_, bin_, fc="none", ec="k", lw=1.6, zorder=4))
+            elif not tested[cx, cy, layer]:
+                a.add_patch(Rectangle(corner, bin_, bin_, fc="white", ec="0.6", lw=0.4, alpha=0.72, zorder=3))
+            else:
+                a.add_patch(Rectangle(corner, bin_, bin_, fc="none", ec="0.35", lw=0.6, ls=":", zorder=3))
+    for c in range(4):
+        a.axvline(low[0] + c * cell, color="k", lw=1.1, zorder=5)
+        a.axhline(low[1] + c * cell, color="k", lw=1.1, zorder=5)
+    a.add_patch(Circle(x[i, :2], reach + fine, fill=False, ec="k", lw=1.2, ls="--", zorder=6))
+    a.plot(*x[i, :2], "k+", ms=12, mew=2, zorder=7)
+    n = (3 * div) ** 3
+    a.legend(handles=[
+        Patch(fc="none", ec="k", lw=1.6, label=f"bins whose particles are compared: {int(compared.sum())} of {n}"),
+        Patch(fc="none", ec="0.35", ls=":", label=f"bins still tested: {int(tested.sum())} of {n}"),
+        Patch(fc="white", ec="0.6", alpha=0.72, label=f"bins left out now: {n - int(tested.sum())} of {n}"),
+    ], loc="lower left", fontsize=8, framealpha=0.92).set_zorder(9)
+    fig.colorbar(m, ax=axes, label="size of the particles (mm)", orientation="horizontal", fraction=0.035, pad=0.02)
+
+    a = fig.add_subplot(grid[1, :])
+    rows = [("now", *seconds_of(run))] + ([("before", *seconds_of(before))] if before else [])
+    for k, (name, s, t) in enumerate(rows):
+        a.barh(k, t["lists"], color="#d95f02", label="neighbour lists" if k == 0 else None)
+        a.barh(k, t["rest"], left=t["lists"], color="#1f6fd0", label="pair sums and the rest of the steps" if k == 0 else None)
+        total = t["lists"] + t["rest"]
+        a.text(total, k, f"  {total:.1f} s, lists {t['lists']:.1f} s", va="center")
+    a.set_yticks(range(len(rows)), [r[0] for r in rows])
+    s = rows[0][1]
+    a.set(xlabel=f"seconds of {s['steps']} steps with {s['particles'] + s['wall_particles']:,} particles ({s['device']})",
+          xlim=(0, 1.3 * max(t["lists"] + t["rest"] for _, _, t in rows)), ylim=(-0.6, len(rows) - 0.4))
+    a.legend(loc="lower right")
+    a.grid(axis="x", alpha=0.3)
+    fig.savefig(out, dpi=DPI)
+
+
 if __name__ == "__main__":
     pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
                 "gear": gear, "rig": rig, "sizes": sizes, "disc": disc, "torques": torques, "pool": pool,
-                "sloshing": sloshing, "layers": layers, "wave": wave, "air": air, "swing": swing, "wetting": wetting}
+                "sloshing": sloshing, "layers": layers, "wave": wave, "air": air, "swing": swing, "wetting": wetting,
+                "search": search}
     if len(sys.argv) < 4 or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
-    if len(sys.argv) > (4 if sys.argv[1] not in ("disc", "wave", "air", "swing", "wetting") else 5) and sys.argv[1] != "wetting":
+    if len(sys.argv) > (4 if sys.argv[1] not in ("disc", "wave", "air", "swing", "wetting", "search") else 5) and sys.argv[1] != "wetting":
         raise SystemExit(__doc__)
     pictures[sys.argv[1]](*sys.argv[2:])

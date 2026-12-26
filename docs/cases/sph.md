@@ -61,7 +61,10 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[run] backend` | `cpu` (default), `cuda` (NVIDIA) or `hip` (AMD, never run on one yet); `cpu-kernels` runs the GPU kernels on the CPU threads, for tests |
 | `[run] rust_ptx` | the kernel module of `gpu/ptx-kernels/build.py` (default: where it puts it) |
 
-Output: `result.json`; `sph.csv` with the energies, the extent of the liquid
+Output: `result.json`, whose `summary` has the steps, the lists, the particles and
+the seconds of the run: of the start, the lists and the pair sums (`seconds`) and of
+every pass of the steps (`passes`: `moves`, `strain`, `films`, `forces`, `density`,
+`build`, `sizes`; [recipe 576](../recipes/particles.md#sph-speed)); `sph.csv` with the energies, the extent of the liquid
 and the force and torque on every wall (means since the row before); `sph/particles_<step>.vtkhdf` with
 velocity, pressure, density, volume, `kind` (0 liquid, 1 wall), `body` (the
 wall), `surface` (1 at the free surface), `particle_id` and, with several

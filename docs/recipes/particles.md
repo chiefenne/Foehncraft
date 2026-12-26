@@ -11,6 +11,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 521 | [Get the friction of a turning wall](#sph-disc) |
 | 556 | [Put air or a second liquid into a particle run](#sph-two-fluids) |
 | 571 | [Give a liquid its surface tension and a wall its contact angle](#sph-surface-tension) |
+| 576 | [See where the time of a particle run goes, and keep its numbers when you make it faster](#sph-speed) |
 
 ---
 
@@ -494,3 +495,74 @@ python3 tools/check/sph_tension.py
 ```
 
 ([gallery 571](../gallery/particles.md#sph-surface-tension))
+
+<a id="sph-speed"></a>
+## 576. See where the time of a particle run goes, and keep its numbers when you make it faster
+
+A long run with fine particles at a body, such as the gear of
+[recipe 501](#sph-gear-check), is worth a look at its clock before it is
+started for hours.
+
+1. Run a short piece of the case and read the last lines of `sph.run`:
+
+   ```
+   time of the steps: velocity slopes 33 %, forces 30 %, densities 20 %, moves 2 %, lists 15 %, split and merge 1 %
+   ```
+
+   The same numbers, in seconds, are in `result.json` under `summary` →
+   `passes`, beside `seconds` (the start, the lists, the pair sums, the
+   rest). On a GPU a pass is timed in one step of 16, after a wait for the
+   device, and scaled up: the shares are estimates there.
+2. What the passes are. `strain`, the velocity slopes: only with a viscous
+   stress, a wall function or the eddy viscosity. `films`: the surface
+   tension. `forces`: the pressure and viscous forces, and every fourth
+   step the loads on the walls with them. `density`: the continuity
+   equation, the shifting and the largest speed of the step. `moves`: the
+   half steps and the walls that move. `build`: sorting the particles and
+   searching the neighbour lists, every few steps. `sizes`: splitting and
+   merging particles of a `[[refine]]`, on the host also in a GPU run.
+3. A new list comes when a particle or a wall has moved 0.2 of the
+   smoothing length of the finest particles. A fast wall therefore sets
+   the pace of the lists, not the liquid: the gear at 1000 rpm takes a new
+   list every four to five steps at any size of the particles.
+4. Finer particles at a body cost more than their number: the time step
+   falls with their size, for all particles. With `[[refine]]` at half the
+   size, a run takes about twice the steps and several times the particles
+   at the body. A time step of its own for every size is not built; on the
+   gear most particles are of the finest size, so it could save a quarter
+   of the work at best ([step 40](../requirements/step40-sph.md#findings-of-s10)).
+5. To see what a change of the code did, run the solver before and after
+   it on the same machine:
+
+   ```sh
+   python3 tools/check/sph_speed.py --before REF                # NVIDIA GPU
+   python3 tools/check/sph_speed.py --before REF --backend cpu  # the CPU threads
+   ```
+
+   REF is the commit before the change (a branch, a tag, or
+   `<merge commit>~1` for a merged change). The command builds that commit
+   in a worktree below `target/` with its own build folder, runs the first
+   steps of the gear with 1 mm at the teeth with both, and passes when the
+   monitor file and the restart file are the same byte by byte and the
+   steps took less time: 40 minutes on four cores, 25 of them the two
+   builds. `--size 2` runs a quarter of the particles; `--end` sets the
+   length of the runs. On a machine with several GPUs select the
+   card first: `CUDA_VISIBLE_DEVICES=GPU-...` (`nvidia-smi -L`).
+6. Compare bytes, not digits. In a run whose particles split and merge, a
+   change in the last bit of one number grows to half a percent of the
+   kinetic energy within some hundred steps. A change that is meant to
+   keep the results keeps every bit, or it is a change of the results and
+   is checked on means over turns, as the torque of
+   [recipe 501](#sph-gear-check).
+7. Time two fresh builds back to back, without a profiler attached. A
+   machine in the cloud wanders by a tenth between two runs.
+
+**Limits.** The lists gain only with particles of several sizes whose
+spacings differ by more than 2.2 times (two or more bins in a search
+cell); with 2 mm at the teeth of the gear, 4 mm far from it, they are
+searched as before. The start of a run, with the packing of the particles,
+is not faster and is repeated when a run goes on from a restart file:
+4.5 minutes with 1 mm at the teeth on four cores. No GPU has run the check
+yet.
+
+([gallery 576](../gallery/particles.md#sph-speed))

@@ -35,6 +35,7 @@ instead.
 - [Wall functions of particles on turning walls](#sph-turning-walls)
 - [Two fluids as particles, one of them a gas](#sph-two-fluids)
 - [Surface tension of particles](#sph-surface-tension)
+- [Making a particle run faster with the same numbers](#sph-speed)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
@@ -1137,6 +1138,54 @@ Found with drops as particles
   drop of water in air as particles then had 15 to 50 % too much pressure
   and did not come to rest. A five-minute run decided that the case is
   refused.
+
+<a id="sph-speed"></a>
+## Making a particle run faster with the same numbers
+
+Found with the gear and its fine particles
+([step 40](requirements/step40-sph.md#findings-of-s10), #576):
+
+- **Count what a method can save before building it.** A time step of its
+  own for every size of particles saves at most the share of the particles
+  that are not of the finest size, weighted by their steps. In a short run
+  of the gear 62 to 69 % of the particles were of the finest size with
+  1 mm at the teeth and 80 % with 0.5 mm: a quarter and an eighth of the
+  work at best, for a change in every pass. The count took minutes.
+- **Time the passes before choosing one.** The neighbour lists took 35 to
+  37 % of the steps with 1 mm, more than any pair sum, and 13 % with 2 mm. A
+  timer around every pass (on a device after a wait for the stream, in one
+  step of 16) shows it in one run; a profiler that stops the run every
+  second does not.
+- **Never time against a profiled run.** A run with a debugger attached
+  every 1.5 s took twice its time, and a change looked 1.95 times as fast
+  that gained 1 %. Time two fresh builds back to back on a quiet machine,
+  and expect 10 % between two runs in the cloud.
+- **A search through bins looks by direction first.** With search cells
+  cut into bins for particles of several sizes, every particle tested
+  every bin of its 27 cells, 729 or 1728 of them, to find the 25 it
+  reaches: the tests were two thirds of the time of a list. Leave out the
+  rows of bins that are out of reach in one direction, with the reach of
+  the largest particle of the run, and keep the exact test for the rest:
+  the lists are then the same entry by entry. Test one direction at a
+  time; a sum of two squares may be fused with a product on a GPU and
+  round the other way than in the exact test.
+- **Do not run a sum twice to read a part of it.** The loads on the walls
+  were the pair sums of the forces again, with a callback for the wall
+  particles. The callback fits into the pass of the forces.
+- **In a run that splits and merges, the same results are the same bits.**
+  A form of a root that agreed within 1e-12 moved the kinetic energy of
+  the gear by 0.5 % and its torque by 0.7 % within 700 steps. A change
+  that must not change results is checked byte by byte against the build
+  before (`tools/check/sph_speed.py --before REF`); one that may is checked
+  on means over turns.
+- **Test a search with the bins it will have.** The tests with several
+  sizes had one and two bins per cell and direction; the gear has three
+  with 1 mm and four with 0.5 mm. The lists are now tested against a plain
+  search with one to four.
+- **A restart takes every sum the way the steps take it.** The device code
+  took the mean density from the sum of the host after a restart and from
+  its own block sums in the steps. The two had the same bits until another
+  change moved a last bit.
 
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall

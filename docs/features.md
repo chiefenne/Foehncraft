@@ -699,6 +699,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   wanders slowly, a drop on a wall needs a liquid more viscous than water
   at this size of the particles, and a meniscus in a tube is not formed
   ([gallery 571](gallery/particles.md#sph-surface-tension)).
+  A run says where its time went: the seconds of its passes are in the
+  summary (`summary.passes` of `result.json`) and `sph.run` prints their
+  shares. With particles of several sizes the search for the neighbour
+  lists looks only into the bins that a particle can reach, and the loads
+  on the walls come with the forces: the gear with 1 mm at the teeth runs
+  1.35 times as fast on the CPU threads as before, with the same numbers
+  bit by bit ([gallery 576](gallery/particles.md#sph-speed)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses

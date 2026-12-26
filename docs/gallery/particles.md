@@ -11,6 +11,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 521 | [A disc turns in a housing: the friction of walls that turn](#sph-disc) | S7 | `walls = "wall-function"` on turning walls |
 | 556 | [Two fluids as particles: water under air, and a gear in oil and air](#sph-two-fluids) | S8 | `[fluids.<name>]`, `fill.fluid` |
 | 571 | [Surface tension: a drop swings, and drops take the contact angle of a wall](#sph-surface-tension) | S9 | `fluid.surface_tension`, `wall.contact_angle`, `contact_hysteresis`, `fill.stretch` |
+| 576 | [The same numbers in less time: where the time of a particle run goes](#sph-speed) | S10 | `summary.passes`, `tools/check/sph_speed.py` |
 
 ---
 
@@ -477,3 +478,75 @@ meniscus in a tube, is not formed, so there is no capillary rise. The load
 on the wall under a drop holds the pull of the surface at the edge of the
 drop to within 0.3 of it. No GPU has run the surface tension yet
 ([step 40](../requirements/step40-sph.md#findings-of-s9)).
+
+<a id="sph-speed"></a>
+## 576. The same numbers in less time: where the time of a particle run goes
+
+<img src="../figures/gallery/sph_search_bins.png" alt="Above left, the teeth of the gear in the oil after 2 ms as particles coloured by their size, the walls of the gear in grey above them: red particles of 1 mm between and below the teeth, dark red ones of 1.5 mm in a band under them, then orange ones of 2 mm, green ones of 2.5 mm and light blue ones of 3 mm at the bottom; a black square marks the search cells of one particle. Above right, that square enlarged: three by three search cells with heavy lines, each cut into three by three bins with thin lines, a cross at one red particle and a dashed circle around it for its reach; four bins around it have a heavy outline and their particles in full colour, they are the bins whose particles are compared, the bins of a block of four by four around them have dotted outlines and are still tested, all others are veiled in white and left out now; the legend counts over the three layers of cells: compared 25 of 729, still tested 64 of 729, left out now 665 of 729. Below, two bars of the seconds of 355 steps with 427,808 particles on the CPU threads: before 156.1 s, of which 55.1 s in orange for the neighbour lists; now 115.9 s, of which 18.2 s for the lists; the blue part, the pair sums and the rest, is nearly the same." width="800" height="550">
+
+A run of particles now says where its time went. The last lines of
+`sph.run`, for the gear of [example 499a](#sph-gear) with particles of 1 mm
+at its teeth and 4 mm far from them, on four cores:
+
+```
+6336 particles split, 6039 pairs merged
+time of the steps: velocity slopes 33 %, forces 30 %, densities 20 %, moves 2 %, lists 15 %, split and merge 1 %
+```
+
+The seconds are in `result.json` (`summary.passes`). Before this change the
+lists took 35 % of the steps: with particles of several sizes the search for
+the neighbours was the largest single cost, and it grows with every finer
+size.
+
+**Why the lists cost.** The cells of the search have the size of the
+coarsest particles, so each is cut into bins for the fine ones: 3 × 3 × 3
+with 1 mm at the teeth, 4 × 4 × 4 with 0.5 mm. Every particle went through
+all bins of its 27 cells, 729 of them, once for the liquid and once for the
+walls, and tested the distance to each bin with the reach of the largest
+particle in it. Now a bin that lies farther off in one direction than the
+particle and the largest particle of the run can reach is left out before
+that test, and so is a cell without particles: of the 729 bins around the
+particle of the picture, 64 are still tested and 25 hold particles that
+are compared. The bins that remain
+are tested as before, in the same order, so the lists are the same entry
+for entry.
+
+**The loads with the forces.** Every fourth step the loads on the walls
+were summed in a pass of their own, over the same pairs as the forces. Now
+that step takes both from one pass.
+
+Both changes keep every bit of a run. The check runs the solver before and
+after on the same machine and compares the files byte by byte
+(`python3 tools/check/sph_speed.py --before REF --backend cpu`, cloud, four
+cores, 2026-12-26: ALL 9 STEPS PASSED):
+
+| The first 355 steps of the gear, 1 mm at the teeth (190,130 particles of oil, 237,678 of the walls) | Before | Now |
+|---|---:|---:|
+| the steps | 156.1 s | 115.9 s |
+| of them the 89 neighbour lists, with the splitting and merging | 55.1 s | 18.2 s |
+| of them the pair sums (velocity slopes, forces and loads, densities) | 98.4 s | 95.2 s |
+| million particle steps per second | 0.43 | 0.58 |
+| monitor file (21 rows) and restart file | | the same byte by byte |
+| times as fast (the check asks for more than 1.15) | | 1.35 |
+
+```sh
+python3 tools/check/sph_speed.py --before REF                # NVIDIA GPU: before against now
+python3 tools/check/sph_speed.py --before REF --backend cpu  # the CPU threads, 40 minutes with the two builds
+python3 tools/check/sph_speed.py --backend cpu --size 2      # the tests and where the time goes, 2 mm at the teeth
+
+python3 -m tools.plot.sph search search.png target/sph-speed/gear-1-mm-now target/sph-speed/gear-1-mm-before
+```
+
+**What to know.** The gain is that of runs with particles of several
+sizes whose search cells are cut into bins: with 2 mm at the teeth and 4 mm
+far from them there are none, and the run gains only the pass of the loads
+(3 to 5 % of the pair sums). No GPU has run the check yet; on a GPU the split of the time is an
+estimate from one step of 16. The stage was planned as a time step of its
+own for every size. That was measured first and not built: on the gear 62
+to 69 % of the particles are of the finest size (80 % with 0.5 mm), so it
+could save a quarter of the work at best, an eighth with 0.5 mm, and its
+results differ from those of one time step. The start of a run, with the
+packing of the particles, is as slow as before, 4.5 minutes here, and is
+repeated when a run goes on from a restart file
+([step 40](../requirements/step40-sph.md#findings-of-s10),
+[recipe 576](../recipes/particles.md#sph-speed)).

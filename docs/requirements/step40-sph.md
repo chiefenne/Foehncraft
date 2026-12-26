@@ -1,4 +1,4 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D517)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D518)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
@@ -212,6 +212,33 @@ acceleration and one for the density rate in each step.
   the wall under a drop is right within 0.3 of the pull of the surface; and
   the surface tension goes with one fluid: a case with `[fluids]`, or
   particles inside a finite-volume flow, are refused with it.
+- **D518** The same results in less time (stage S10; maintainer's go of
+  2026-12-24 for the stages S6 to S10, with the check "the same results in
+  less time"). The stage was planned as a time step of its own for every
+  size of particles. Measured on the gear first
+  ([findings of S10](#findings-of-s10)), such a step can save at most a
+  quarter of the work with 1 mm at the teeth and an eighth with 0.5 mm,
+  because most particles there are of the finest size, and its results are
+  the same only within the error of the time steps. Two other parts cost as
+  much and are saved with every number kept, bit by bit. The search for
+  the neighbour lists of particles of several sizes looked into every bin
+  of the 27 search cells around a particle; it now leaves out a bin that
+  lies farther off in one direction than the particle and the largest
+  particle of the run reach, and a cell without particles, and tests the
+  other bins as before. The loads on the walls came from a second pass that
+  worked out the forces of the particles beside a wall again; in the steps
+  that sample them they now come with the accelerations. Both run on the
+  CPU threads and as GPU kernels. The summary of a run has the seconds of
+  its passes (`passes`: moves, velocity slopes, surface tension, forces,
+  densities, building the lists, splitting and merging), and `sph.run`
+  prints their shares; on a device a pass is timed in one step of 16, after
+  a wait for what was launched, and scaled up. Check
+  (`tools/check/sph_speed.py --before REF`): the solver of the commit before
+  the change and the present one run the first steps of the gear with 1 mm
+  at the teeth on the same machine and device; the monitor file and the
+  restart file must be the same byte by byte, and the steps must take less
+  time (on the CPU threads the present code must be more than 1.15 times as
+  fast). A time step per size is not part of this stage.
 
 ## Stages
 
@@ -226,7 +253,7 @@ acceleration and one for the density rate in each step.
 | S7 | friction at the walls | a disc in a housing within 10 % at two speeds, a laminar disc against the exact solution | Fable or Opus |
 | S8 | several fluids, air as particles, CPU and GPU | two layers at rest, sloshing with air against the exact period and against S5, the gear with air | Fable or Opus, highest effort |
 | S9 | surface tension and wetting at the free surface of a liquid | an oscillating drop, a contact angle | Fable |
-| S10 | a time step of its own for every size | the same results in less time | Opus |
+| S10 | the same results in less time: the search for the neighbour lists, the loads on the walls, the seconds of the passes (planned as a time step of its own for every size, D518) | the same bytes and less time on the gear with 1 mm at the teeth, before against after | Fable |
 | S11 | pressures relative to the lightest fluid in a full container, so that a heavy second fluid does not cost the waves their height | water that sloshes under a gas a fifth as heavy keeps 85 % of its height over a period; the checks of S8 as before | Fable or Opus, highest effort |
 
 
@@ -640,6 +667,97 @@ What stays open:
 - The GPU kernels, run on the CPU threads, give the run of the CPU solver
   for a drop on a wall and for a swinging ball, with the loads on the wall
   (positions within 10⁻⁷ of the spacing). No GPU has run them yet.
+
+## Findings of S10
+
+- Where the time of the gear goes (1000 rpm, four cores, the seconds of
+  the passes that this stage added). The thread solver with 1 mm at the
+  teeth, 190 000 particles of oil and 238 000 of the walls: the neighbour
+  lists 37 %, the velocity slopes for the viscous stress and the wall
+  function 22 %, the forces 22 %, the loads on the walls 3 %, the
+  densities 15 %. With 2 mm (72 000 and 104 000): lists 13 %, slopes 31 %,
+  forces 31 %, loads 5 %, densities 20 %. The GPU kernels run on the CPU
+  threads (loops without lanes, 1.8 times the time of the thread solver,
+  which says nothing about a GPU) spend 10 to 17 % of their pair sums on
+  the loads. A new list comes every four to five steps: the walls of the
+  gear move half the skin in that time.
+- A time step of its own for every size. Every particle would step at the
+  pace of its own size, so the work falls to the sum over the sizes of
+  their share of the particles times the finest step over their own. With
+  1 mm at the teeth 62 to 69 % of the oil particles are of the finest size
+  (the zone at the gear holds most of the oil that counts): at best 1.27
+  to 1.33 times as fast. With 0.5 mm, estimated from the zones of the 1 mm
+  run, 80 % are of the finest size: at best 1.15 times. With 2 mm, 35 %:
+  1.48 times. The published gain with local time steps in four nested
+  levels, 1.74 times (Ricci et al., SPHERIC 2025), is this bound too: the
+  mean number of steps per particle fell from 1.85 to 1. The method pays
+  where a small fine zone sits in a large coarse run, not on the gear, and
+  its results agree with those of one time step only within the error of
+  the steps. It would touch every pass of the device code. So it is left
+  out of this stage. The other published way, pair sums at two paces
+  (Zhang, Rezavand & Hu 2020: the viscous force and the lists at the pace
+  of the flow, the pressure at the pace of sound), would here take the
+  velocity slopes out of three steps of four, about 1.25 times as fast;
+  the lists are at that pace already. It changes the results within the
+  error of the steps too and is not built.
+- The neighbour lists. With several sizes the search cells are as wide as
+  the largest particles reach, and each is cut into bins as wide as the
+  finest reach, one to four in each direction: one with 2 mm at the teeth,
+  three with 1 mm, four with 0.5 mm. Every particle tested every bin of its
+  27 cells against its own reach and that of the largest particle in the
+  bin: 729 tests with three bins in each direction, 1728 with four, once
+  for the liquid and once for the walls. These tests, not the particles in
+  the bins, were two thirds of the time of a list. A fine particle reaches
+  about 25 of the 729 bins. The search now looks first, direction by
+  direction, how far the particle lies outside of each row of bins, and
+  leaves a bin out when that is farther than the particle and the largest
+  particle of the run reach: 64 of 729 bins are left for a fine particle,
+  and a cell without particles costs two reads. The test of the bins that
+  are left is the old one, so the lists hold the same entries in the same
+  order. In the run of the check (`tools/check/sph_speed.py`, the first
+  355 steps with 1 mm at the teeth, four cores) the thread solver spends
+  18.2 s instead of 55.1 s on its 89 lists and the splitting between them,
+  3.0 times as fast, and the steps take 115.9 s instead of 156.1 s, 1.35
+  times as fast (1.25 in an earlier pair of runs, whose machine wandered);
+  the monitor file and the restart file are the same byte by byte. The GPU
+  kernels on the CPU threads build their lists 1.5 times as fast. With
+  2 mm, one bin per cell, nothing changes. The test of one
+  direction is safe where a device fuses a product and a sum into one
+  operation; a test of the sum of two directions would not be.
+- The loads on the walls are sampled every fourth step. They came from a
+  pass of their own over the particles beside a wall, with the pair sums
+  of the forces again and a share for every wall particle. The pass of the
+  forces takes the shares itself in those steps: the same sums in the same
+  order. On the thread solver that is 3 to 5 % of the pair sums, with the
+  GPU kernels on the CPU threads a run with 2 mm is 1.09 times as fast.
+- The same results are the same bits. A faster form of the roots of the
+  eddy viscosity (σ model), which agrees with the exact one within 1e-12
+  at every particle, changed the kinetic energy of the gear run by 0.5 %
+  and the torque by 0.7 % (2 % in single rows of the monitor file) within
+  709 steps: particles split and merge by thresholds, and a last bit
+  decides for one of them. So this stage takes only changes that keep the
+  bits, and its check compares bytes. That form is left out. It made the
+  thread solver 1 % faster and the GPU kernels on the CPU threads 6 %. On
+  an NVIDIA GPU the exact root is a loop over integers of about 10 000
+  instructions (counted in the text of the kernel module, not measured);
+  the seconds of the velocity slopes in a run on a GPU will show whether
+  it counts there.
+- A flaw that the other last bits showed: a run of the device code that
+  went on from a restart file took the mean density of a full container
+  from the sum of the host, its steps take it from the block sums of the
+  device. With the sums of this code the two agree; they need not. A run
+  that goes on now takes the block sums once before its first step.
+- Not cured: the start. Packing the particles takes 66 s with 2 mm and
+  4.5 minutes with 1 mm on four cores, also when a run goes on from a
+  restart file, which holds every particle.
+- The times. The speed of the cloud machine wandered by about 10 % between
+  two runs of one binary, and a profiler that looked at the run every
+  1.5 s doubled its time. The check runs the two solvers back to back and
+  compares the seconds of their steps.
+- No GPU has run this stage. The kernels build for NVIDIA and pass their
+  checks, and on the CPU threads they give the bytes of the run before.
+  How much a GPU gains, and where its time goes, is for the run of the
+  check on one.
 
 ## Findings of S5
 

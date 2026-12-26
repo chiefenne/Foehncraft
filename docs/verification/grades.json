@@ -3223,6 +3223,22 @@
    "range": {}
   },
   {
+   "id": "sph.speed",
+   "title": "The particle solver with the same results in less time: the search for the neighbour lists, the loads on the walls with the forces, the seconds of the passes (L56, step 40 stage S10)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no GPU has run the check yet: the kernels are the same code and give the same lists and loads on the CPU threads, but the seconds on a GPU are not measured; there the seconds of the passes are estimates from one step of 16",
+    "the lists gain only where a search cell is cut into bins, with particles of several sizes that differ by more than 2.2 times: with 2 mm at the teeth of the gear and 4 mm far from them the run gains the pass of the loads alone",
+    "a time step of its own for every size, as the stage was planned, is not built: on the gear 62 to 69 % of the particles are of the finest size (80 % with 0.5 mm, an estimate), so it could save a quarter of the work at best, and its results are not those of one time step",
+    "the start of a run with its packing of the particles is not faster and is repeated when a run goes on from a restart file (4.5 minutes with 1 mm at the teeth on four cores)",
+    "the seconds are those of one cloud machine with four cores, whose speed wanders by a tenth between two runs; the check asks for 1.15 times on the CPU threads and for any gain on a GPU"
+   ],
+   "range": {}
+  },
+  {
    "id": "sph.coupled",
    "title": "Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)",
    "grade": "partial",
