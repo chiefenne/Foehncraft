@@ -4763,6 +4763,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/src/seals.rs::a_region_that_opens_takes_the_operating_pressure", what = "a closed region that opens to an ambient takes the operating pressure; the jump is measured against the smaller of the two pressures and refused above the limit (MOV016)" },
   { kind = "exact", test = "crates/foehncraft-flow/src/seals.rs::a_closing_valve_leaves_the_pressure_as_it_was", what = "a region that splits leaves p₀ and the temperatures bit for bit as they were" },
   { kind = "consistency", run = "the channel with the gap left open at its smallest lift of 0.5 mm (python3 tools/check/engine_valve_closure.py, 2026-12-26, CPU)", doc = "docs/gallery/moving-solids.md#engine-valve-closure", what = "1.48e-7 kg/s pass the open gap, 0.95 of the film flow 2 h³ Δp b/(12 μ L) of lubrication theory: the number a closed valve without a seal would leak" },
+  { kind = "consistency", run = "KoflCraft's bundle valve-closing (KoflCraft 307): a round valve in a pipe, nine meshes over 720 degrees, constant density, 0.3 Pa across it, 2 degrees per step (2026-12-26, CPU)", doc = "docs/gallery/moving-solids.md#engine-valve-closure", what = "the replay passes its 14 checks; while the valve is closed at most 5e-18 kg/s pass, against 1.5e-4 kg/s with it open" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/engine_bundle.rs::bundles_with_a_valve_are_replayed", what = "the committed bundles with a valve pass the 14 checks of the replay on both epochs; the regions of every event are those of the meshes; a region named by a patch that touches both sides of a closed valve fails the check" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/engine_bundle.rs::valves_that_close_have_their_refusals", what = "MOV015 before the run for a side of a seal without a wall condition, for more than one rank and for a region with a set inflow and no way out while the valve is closed; MOV004 for a closed cylinder of constant density that changes its volume; MOV016 at an opening above [engine] max_pressure_jump" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/bundle.rs::a_seal_belongs_to_the_epochs_that_name_it", what = "MOV005 for seals and regions that do not fit the epochs and events of the index, or that stand under a format version before 0.4" },
@@ -4772,7 +4773,7 @@ gaps = [
   "low-Mach form only: an opening valve equalises the pressures within the event; the all-speed form runs on bundles of one epoch, so a blow-down through an opening valve cannot be computed",
   "the gap at the smallest lift stays in the mesh and in the volume of the domain; a bundle that takes the gap cells out has not been run",
   "the step after an event with a seal is of first order in time",
-  "the bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's closing valve is a stage of its own (KE3); no measured valve or engine yet",
+  "the committed bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's round valve in a pipe has been run by hand only; no measured valve or engine yet",
   "forces.csv has no columns for the two sides of a seal; no GPU run",
 ]
 

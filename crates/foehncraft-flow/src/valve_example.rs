@@ -641,7 +641,7 @@ mod writer {
             let path = dir.join(&name);
             write_transfer(
                 &path,
-                VERSION,
+                crate::bundle::transfer_version(VERSION),
                 (k, to),
                 (n, n),
                 end,

@@ -101,6 +101,12 @@ pub const MAJOR: u32 = 0;
 pub const MINORS: [u32; 3] = [2, 3, 4];
 /// The first minor version with seals and regions.
 pub const SEALS_FROM: u32 = 4;
+/// The format version of the transfer files in a bundle of `bundle`'s
+/// version. They have a version of their own (`koflcraft.motion-transfer`),
+/// which 0.4 of the bundle did not change: its transfer files say 0.3.
+pub fn transfer_version(bundle: &str) -> &str {
+    if bundle == "0.2" { bundle } else { "0.3" }
+}
 /// The name of the index file in a bundle directory.
 pub const INDEX: &str = "motion.json";
 
@@ -1002,10 +1008,13 @@ pub fn read_transfer_file(
         )));
     }
     let version = text("format_version")?;
-    if want.version.is_some_and(|v| v != version) {
+    if let Some(bundle) = want.version
+        && transfer_version(bundle) != version
+    {
         return Err(at(format!(
-            "format version {version}, the bundle has {}",
-            want.version.unwrap_or_default()
+            "format version {version}, a bundle of version {bundle} has transfer files of \
+             version {}",
+            transfer_version(bundle)
         )));
     }
     let (from, to) = (int("from_epoch")?, int("to_epoch")?);
@@ -2707,6 +2716,16 @@ pub(crate) mod tests {
                 r#""transfer": "transfer_001.h5",
      "seals_opened": ["intake"], "regions_joined": [["port", "cylinder"]]"#,
             )
+    }
+
+    /// The transfer files have a format version of their own: KoflCraft
+    /// writes 0.3 into a bundle of 0.4 (found with its first bundle of a
+    /// closing valve, which this reader refused).
+    #[test]
+    fn a_transfer_file_has_a_version_of_its_own() {
+        for (bundle, transfer) in [("0.2", "0.2"), ("0.3", "0.3"), ("0.4", "0.3")] {
+            assert_eq!(transfer_version(bundle), transfer);
+        }
     }
 
     /// Format 0.4 (engine stage EN2): the seal patches are on the epochs

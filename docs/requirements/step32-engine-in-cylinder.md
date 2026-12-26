@@ -34,7 +34,7 @@ others; the seals and regions of closing valves belong to 0.4, section 4c):
 |---|---|
 | `motion.json` | bodies with motion laws, axes and check values; the four patch lists (body, body sliding, sliding, fixed); epochs with `start`, `end` and the certified range `valid_from`, `valid_to`; events; the quality certificate per epoch and angle; expected domain volumes; BLAKE3 digests |
 | `epoch_<k>.vtkhdf` | the mesh of epoch k at its rest angle with `PointData/weight_<body>` |
-| `transfer_<k>.h5` | overlap volumes and centroids of event k (format `koflcraft.motion-transfer` 0.2; read from stage EN1 on, section 4b) |
+| `transfer_<k>.h5` | overlap volumes and centroids of event k (format `koflcraft.motion-transfer`, 0.3 in a bundle of 0.3 or 0.4; read from stage EN1 on, section 4b) |
 
 No mesher call happens during a run. Both sides have tools with structured
 input and output (D77, D196): `motion.build` and `motion.check` in
@@ -287,6 +287,7 @@ Checks (tests `engine_bundle::`, `seals::`; cases `engine_valve_cycle`,
 | A cylinder with one valve over a cycle (1200 rev/min, 1° per step), closed from 200° to 540° | the mass of the cylinder is constant to 2·10⁻¹⁶ while the valve is closed; p₀ at most 0.028 % off the isentrope of its volume, 15.42 bar at the top dead centre; the port stays at the ambient |
 | The opening at 540° | the cylinder is 2.7 % below the ambient; equalised in the event, mass unchanged |
 | The same with the gap left open | no compression in the low-Mach form: a quarter of the gas is left at the top dead centre |
+| KoflCraft's bundle `valve-closing` (a round valve in a pipe, nine meshes, closed from 570° to 330°, constant density, 0.3 Pa across it; run by hand 2026-12-26) | the replay passes its 14 checks; while the valve is closed at most 5·10⁻¹⁸ kg/s pass, against 1.5·10⁻⁴ kg/s with it open, through seven further mesh changes |
 | Restart from a file written while the valve is closed | the same p₀ at the opening to 10⁻¹¹ and the same mass at the end |
 | Two closed regions that join (unit test) | Σ p₀V and the mass kept |
 
@@ -374,9 +375,9 @@ deposits (stage EN8; nothing of it is built).
   within the event (section 4c); the flow itself needs the all-speed form
   across events, which `density = "compressible"` does not have yet (it
   runs on bundles of one epoch).
-- **Closing valve in the mesher**: KoflCraft writes the format from its
-  side (its stage KE3); until then the bundles are the fixtures of
-  `motion.example`.
+- **Closing valve in the mesher**: KoflCraft writes one for its generated
+  valve in a pipe (KoflCraft 307, first part of its stage KE3); the valves
+  of an engine cylinder follow with its zone templates.
 - **Kinetic energy at an event** is not conserved by a transfer of the
   momentum: it falls where the mesh gets coarser and the resolved part
   rises where it gets finer (numbers in section 4b). It is booked, not

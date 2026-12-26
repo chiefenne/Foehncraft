@@ -3491,7 +3491,7 @@
     "low-Mach form only: an opening valve equalises the pressures within the event; the all-speed form runs on bundles of one epoch, so a blow-down through an opening valve cannot be computed",
     "the gap at the smallest lift stays in the mesh and in the volume of the domain; a bundle that takes the gap cells out has not been run",
     "the step after an event with a seal is of first order in time",
-    "the bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's closing valve is a stage of its own (KE3); no measured valve or engine yet",
+    "the committed bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's round valve in a pipe has been run by hand only; no measured valve or engine yet",
     "forces.csv has no columns for the two sides of a seal; no GPU run"
    ],
    "range": {}
