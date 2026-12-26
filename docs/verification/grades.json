@@ -3457,7 +3457,7 @@
     "min_clearance and max_boundary_deviation of the certificate are the mesher's numbers: the replay does not compute them again",
     "the mesher's own bundles are not in this repository: the agreement with them is a recorded run, the tests use the fixtures of foehn motion example",
     "refused with MOV001 as for every deforming mesh: turning zones, regions, sprays, immersed bodies, periodic boundaries, level sweeps",
-    "valves that close (an epoch without gap cells), ports with inflow and the all-speed solver are later stages (EN2 to EN9)"
+    "the all-speed solver and measured engines are later stages (EN3 to EN9); valves that close are the row engine.valve-closure"
    ],
    "range": {}
   },
@@ -3469,14 +3469,30 @@
     "gaps written"
    ],
    "gaps": [
-    "the mass ledger of a constant density books no storage on a domain that changes its volume (older than this stage): a plug flow in front of a piston ends with BAL001 and BAL002 although its fields are exact to round-off",
     "the kinetic energy is not conserved at an event (the momentum is): it falls where the mesh gets coarser and its resolved part rises where it gets finer; booked as numerical dissipation, not repaired",
     "the level before on the new mesh uses overlaps fitted to the volumes of that level: exact where the cells of a column stretch evenly (layer events), not yet measured on polyhedral transfers of the mesher (its stage KE1)",
     "every rank carries out the transfer on the whole mesh: the memory of an event is that of the whole case on every rank",
     "not handed over, refused before the run (MOV007): field statistics, volume of fluid, two-fluid, chemistry in the cells, fog, the time-saving loops of the energy equation; sprays, solid regions and periodic boundaries are refused on every deforming mesh",
     "wall quantities per face (the /faces group of the transfer file, for wall films) are reserved by the format and not read",
-    "events of other kinds than cell layers (valves that open and close, regions that split and join) are stage EN2; no GPU run of an event yet",
+    "no GPU run of an event yet",
     "a steady restart with a variable density stays refused (ENE006); the first step after a restart on a deforming mesh starts its books from walls that are tight, so a wall with a mass flux of its own is booked without it in that step"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.valve-closure",
+   "title": "Valves that close and open at the events of a motion bundle: seals, regions and p₀ per closed region (engine stage EN2)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one rank only: the pressure of each closed region is not solved across ranks (MOV015)",
+    "low-Mach form only: an opening valve equalises the pressures within the event; the all-speed form runs on bundles of one epoch, so a blow-down through an opening valve cannot be computed",
+    "the gap at the smallest lift stays in the mesh and in the volume of the domain; a bundle that takes the gap cells out has not been run",
+    "the step after an event with a seal is of first order in time",
+    "the committed bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's round valve in a pipe has been run by hand only; no measured valve or engine yet",
+    "forces.csv has no columns for the two sides of a seal; no GPU run"
    ],
    "range": {}
   },

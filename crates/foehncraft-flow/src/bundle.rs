@@ -1,5 +1,5 @@
 //! The motion bundle of a moving mesh (engine stage EN0, L55): the reader
-//! of the format `koflcraft.motion-bundle`, version 0.2.
+//! of the format `koflcraft.motion-bundle`, versions 0.2 to 0.4.
 //!
 //! All motion in an engine is prescribed and periodic, so the mesher
 //! (KoflCraft) makes the whole mesh history of a cycle before the run and
@@ -37,9 +37,9 @@
 //! functions of `foehncraft_core::math`, the same on every platform
 //! (D93 (6)).
 //!
-//! # The four kinds of patches
+//! # The kinds of patches
 //!
-//! Every boundary of an epoch mesh is in exactly one of four lists, and the
+//! Every boundary of an epoch mesh is in exactly one of these lists, and the
 //! weights of its nodes are checked against it when the mesh is read
 //! ([`Bundle::check_weights`]):
 //!
@@ -49,20 +49,37 @@
 //! | `bodies[b].sliding_patches` | slide inside the surface (a valve stem) | of body b |
 //! | `sliding_patches` | slide inside a surface at rest (a liner) | zero |
 //! | `fixed_patches` | stay: every weight 0 exactly | zero, or the boundary condition |
+//! | `seals[s].patches` | any weights: they move with the gap they close | zero |
 //!
-//! # What this stage reads of 0.2, and what it refuses
+//! The patches of a seal are on the meshes of the epochs in which the seal
+//! is closed, and only there; every other patch is on every mesh.
+//!
+//! # Seals and regions (0.4, engine stage EN2)
+//!
+//! A closed valve is an epoch whose mesh has no face between the two sides
+//! of the seat: the cells in the last gap are cut from each other along the
+//! seat line, and the cut faces are the wall patches of a *seal*
+//! (`seals[]`). `epochs[].closed_seals` names the seals that are closed in
+//! an epoch, `events[].seals_closed` and `seals_opened` those an event
+//! changes. A *region* (`regions[]`) is the connected part of the mesh that
+//! holds a named patch (the cylinder: the one with the piston); an event
+//! that parts or joins two of them names the pair in `regions_split` or
+//! `regions_joined`. What follows for the solution is in [`crate::seals`].
+//!
+//! # What this reader takes, and what it refuses
 //!
 //! The epochs with node motion by weights, the quality certificate and the
 //! expected values for the replay ([`crate::replay`]). The events are read
 //! and checked against the epochs, and their transfer files
-//! ([`Transfer`], format `koflcraft.motion-transfer` 0.2) carry the
-//! solution from the mesh of one epoch to the next (stage EN1,
-//! [`crate::handover`]); the replay moves every epoch on its own and
-//! holds the transfer files against the meshes. A bundle with `knots`, with seals or
-//! regions in an event (closing valves, stage EN2), with another version
-//! than 0.2 or without a certificate is refused (MOV005), never read in
-//! part. Every file is checked against its BLAKE3 digest before it is used
-//! (MOV006).
+//! ([`Transfer`], format `koflcraft.motion-transfer`) carry the solution
+//! from the mesh of one epoch to the next ([`crate::handover`]); the replay
+//! moves every epoch on its own and holds the transfer files against the
+//! meshes. The versions differ in little: from 0.3 on a pair volume of a
+//! transfer can be negative (a tangled cell of a moved mesh), from 0.4 on
+//! there are seals and regions. A bundle with `knots`, with seals under an
+//! older version, with another version or without a certificate is refused
+//! (MOV005), never read in part. Every file is checked against its BLAKE3
+//! digest before it is used (MOV006).
 
 // `!(x > 0.0)` is deliberate: a number that is none is refused too.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -81,7 +98,15 @@ pub const FORMAT: &str = "koflcraft.motion-bundle";
 pub const MAJOR: u32 = 0;
 /// The minor versions of [`MAJOR`] this reader knows. Major 0 promises
 /// nothing between minor versions, so every other one is refused.
-pub const MINORS: [u32; 1] = [2];
+pub const MINORS: [u32; 3] = [2, 3, 4];
+/// The first minor version with seals and regions.
+pub const SEALS_FROM: u32 = 4;
+/// The format version of the transfer files in a bundle of `bundle`'s
+/// version. They have a version of their own (`koflcraft.motion-transfer`),
+/// which 0.4 of the bundle did not change: its transfer files say 0.3.
+pub fn transfer_version(bundle: &str) -> &str {
+    if bundle == "0.2" { bundle } else { "0.3" }
+}
 /// The name of the index file in a bundle directory.
 pub const INDEX: &str = "motion.json";
 
@@ -224,6 +249,9 @@ pub struct Epoch {
     pub points: Option<u64>,
     /// Body name → name of its weight array under `PointData`.
     pub weights: BTreeMap<String, String>,
+    /// The seals that are closed in this epoch, by name (0.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closed_seals: Vec<String>,
     /// Keys this reader does not know (`knots` is refused).
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
@@ -333,21 +361,52 @@ pub struct Event {
     /// The transfer file, relative to the bundle directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transfer: Option<PathBuf>,
-    /// Reserved for closing valves (stage EN2); must be empty.
+    /// The seals the event opens: closed in `from`, not in `to` (0.4).
     #[serde(default)]
-    pub seals_opened: Vec<serde_json::Value>,
-    /// As `seals_opened`.
+    pub seals_opened: Vec<String>,
+    /// The seals it closes: closed in `to`, not in `from` (0.4).
     #[serde(default)]
-    pub seals_closed: Vec<serde_json::Value>,
-    /// As `seals_opened`.
+    pub seals_closed: Vec<String>,
+    /// The pairs of regions that are apart before the event and one region
+    /// after it (0.4).
     #[serde(default)]
-    pub regions_joined: Vec<serde_json::Value>,
-    /// As `seals_opened`.
+    pub regions_joined: Vec<[String; 2]>,
+    /// The pairs of regions that are one region before the event and apart
+    /// after it (0.4).
     #[serde(default)]
-    pub regions_split: Vec<serde_json::Value>,
+    pub regions_split: Vec<[String; 2]>,
     /// The other keys (`cells`, `closure`): kept, read from stage EN1 on.
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+impl Event {
+    /// Whether the event closes or opens a seal.
+    pub fn changes_seals(&self) -> bool {
+        !self.seals_closed.is_empty() || !self.seals_opened.is_empty()
+    }
+}
+
+/// A seal (0.4): the two sides of a cut through the last gap of a valve.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Seal {
+    /// Name.
+    pub name: String,
+    /// The body that seats (for people; its law is that of `bodies`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    /// The wall patches of the cut, on the meshes of the epochs in which
+    /// the seal is closed.
+    pub patches: Vec<String>,
+}
+
+/// A region (0.4): the connected part of a mesh that holds a patch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Region {
+    /// Name (`cylinder`).
+    pub name: String,
+    /// A patch that is on every epoch mesh and lies in this region.
+    pub patch: String,
 }
 
 /// A file of the bundle with its digest.
@@ -380,6 +439,12 @@ pub struct Index {
     /// Walls whose nodes do not move.
     #[serde(default)]
     pub fixed_patches: Vec<String>,
+    /// The seals (0.4); empty without a valve that closes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seals: Vec<Seal>,
+    /// The regions the seals part (0.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regions: Vec<Region>,
     /// The epochs.
     pub epochs: Vec<Epoch>,
     /// The events between the epochs, in the order of the cycle; empty
@@ -943,10 +1008,13 @@ pub fn read_transfer_file(
         )));
     }
     let version = text("format_version")?;
-    if want.version.is_some_and(|v| v != version) {
+    if let Some(bundle) = want.version
+        && transfer_version(bundle) != version
+    {
         return Err(at(format!(
-            "format version {version}, the bundle has {}",
-            want.version.unwrap_or_default()
+            "format version {version}, a bundle of version {bundle} has transfer files of \
+             version {}",
+            transfer_version(bundle)
         )));
     }
     let (from, to) = (int("from_epoch")?, int("to_epoch")?);
@@ -1032,6 +1100,15 @@ pub fn read_transfer_file(
         centroids,
     };
     t.check().map_err(at)?;
+    // (format 0.2 has positive volumes only)
+    if version == "0.2"
+        && let Some(k) = t.volumes.iter().position(|v| *v <= 0.0)
+    {
+        return Err(at(format!(
+            "pair {k} has the overlap volume {} m³: format version 0.2 has positive volumes only",
+            t.volumes[k]
+        )));
+    }
     Ok(t)
 }
 
@@ -1040,7 +1117,8 @@ impl Transfer {
     /// identity cell or has a row, never both; the rows rise; every row
     /// owns at least one pair; the cell numbers are those of the two
     /// meshes; an old cell is handed over as a whole or in pairs, not
-    /// both; every volume is positive and every number finite.
+    /// both; no volume is zero and every number finite (a negative volume
+    /// belongs to a tangled cell, from format 0.3 on).
     pub fn check(&self) -> std::result::Result<(), String> {
         let (no, nn) = (self.from_cells as i64, self.to_cells as i64);
         if self.identity.len() != self.to_cells {
@@ -1110,7 +1188,7 @@ impl Transfer {
                 ));
             }
             let v = self.volumes[k];
-            if !(v.is_finite() && v > 0.0) || self.centroids[k].iter().any(|x| !x.is_finite()) {
+            if !(v.is_finite() && v != 0.0) || self.centroids[k].iter().any(|x| !x.is_finite()) {
                 return Err(format!(
                     "pair {k} has the overlap volume {v} m³ or a centroid that is no number"
                 ));
@@ -1285,7 +1363,7 @@ impl Bundle {
             motions.push(m);
         }
 
-        // a patch is in exactly one of the four lists
+        // a patch is in exactly one of the lists
         let mut owner: BTreeMap<&str, String> = BTreeMap::new();
         for (patch, role) in Self::roles(&index) {
             let role = role.describe(&index);
@@ -1295,6 +1373,8 @@ impl Bundle {
                 )));
             }
         }
+
+        Self::check_seals(&index, minor, &owner)?;
 
         // the epochs: numbered in order, one after the other without a gap
         // over one period, each with its certified range around it
@@ -1413,32 +1493,13 @@ impl Bundle {
                     ev.from, ev.to, ev.theta, index.epochs[i].end
                 )));
             }
-            let reserved = [
-                ("seals_opened", &ev.seals_opened),
-                ("seals_closed", &ev.seals_closed),
-                ("regions_joined", &ev.regions_joined),
-                ("regions_split", &ev.regions_split),
-            ];
-            if let Some((name, _)) = reserved.iter().find(|(_, v)| !v.is_empty()) {
-                return Err(format_error(format!(
-                    "event {i} holds `{name}` (valves that close or open): they are read from \
-                     engine stage EN2 on"
-                )));
-            }
+            Self::check_seals_of_event(&index, ev)?;
             if ev.transfer.as_deref().is_some_and(|t| !inside(t)) {
                 return Err(format_error(format!(
                     "event {i}: the transfer file does not lie inside the bundle directory"
                 )));
             }
         }
-        if n_epochs > 1 {
-            notes.push(format!(
-                "the bundle has {n_epochs} epochs: the hand-over of the solution between \
-                 epochs comes with engine stage EN1; a run stops at the end of its epoch, \
-                 the replay moves every epoch on its own"
-            ));
-        }
-
         // the certificate: every epoch has rows, and the rows keep the limits
         let Some(cert) = &index.certificate else {
             return Err(format_error(
@@ -1602,6 +1663,139 @@ impl Bundle {
         })
     }
 
+    /// The checks of the seals, the regions and `closed_seals` of the epochs
+    /// (`owner`: the list every patch is in).
+    fn check_seals(index: &Index, minor: u32, owner: &BTreeMap<&str, String>) -> Result<()> {
+        let used = !index.seals.is_empty()
+            || !index.regions.is_empty()
+            || index.epochs.iter().any(|e| !e.closed_seals.is_empty())
+            || index.events.iter().any(|e| {
+                e.changes_seals() || !e.regions_joined.is_empty() || !e.regions_split.is_empty()
+            });
+        if used && minor < SEALS_FROM {
+            return Err(format_error(format!(
+                "the bundle holds seals or regions (valves that close), which belong to the \
+                 format from version {MAJOR}.{SEALS_FROM} on; {INDEX} says {MAJOR}.{minor}"
+            )));
+        }
+        for (i, s) in index.seals.iter().enumerate() {
+            if s.name.is_empty() || index.seals[..i].iter().any(|o| o.name == s.name) {
+                return Err(format_error(format!(
+                    "seal {i}: the name `{}` is empty or taken by another seal",
+                    s.name
+                )));
+            }
+            if s.patches.is_empty() {
+                return Err(format_error(format!("seal `{}` has no patches", s.name)));
+            }
+            if let Some(b) = &s.body
+                && !index.bodies.iter().any(|x| x.name == *b)
+            {
+                return Err(format_error(format!(
+                    "seal `{}` belongs to `{b}`, which is no body",
+                    s.name
+                )));
+            }
+        }
+        let sealing = |p: &str| index.seals.iter().any(|s| s.patches.iter().any(|q| q == p));
+        for (i, r) in index.regions.iter().enumerate() {
+            if r.name.is_empty() || index.regions[..i].iter().any(|o| o.name == r.name) {
+                return Err(format_error(format!(
+                    "region {i}: the name `{}` is empty or taken by another region",
+                    r.name
+                )));
+            }
+            if !owner.contains_key(r.patch.as_str()) || sealing(&r.patch) {
+                return Err(format_error(format!(
+                    "region `{}` is named by the patch `{}`, which is not on every epoch mesh",
+                    r.name, r.patch
+                )));
+            }
+        }
+        for e in &index.epochs {
+            for (i, n) in e.closed_seals.iter().enumerate() {
+                if !index.seals.iter().any(|s| s.name == *n) || e.closed_seals[..i].contains(n) {
+                    return Err(format_error(format!(
+                        "epoch {}: closed_seals names `{n}` twice, or it is no seal",
+                        e.index
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The seals and regions of an event against those of its two epochs.
+    fn check_seals_of_event(index: &Index, ev: &Event) -> Result<()> {
+        let (a, b) = (
+            &index.epochs[ev.from].closed_seals,
+            &index.epochs[ev.to].closed_seals,
+        );
+        let less = |x: &[String], y: &[String]| -> Vec<String> {
+            let mut v: Vec<String> = x.iter().filter(|n| !y.contains(n)).cloned().collect();
+            v.sort();
+            v
+        };
+        for (name, have, want) in [
+            ("seals_closed", &ev.seals_closed, less(b, a)),
+            ("seals_opened", &ev.seals_opened, less(a, b)),
+        ] {
+            let mut have = have.clone();
+            have.sort();
+            if have != want {
+                return Err(format_error(format!(
+                    "event {}: {name} = {have:?}, the closed_seals of epoch {} and epoch {} give \
+                     {want:?}",
+                    ev.index, ev.from, ev.to
+                )));
+            }
+        }
+        for (name, pairs, seals) in [
+            ("regions_split", &ev.regions_split, &ev.seals_closed),
+            ("regions_joined", &ev.regions_joined, &ev.seals_opened),
+        ] {
+            for p in pairs {
+                if p[0] == p[1]
+                    || p.iter()
+                        .any(|n| !index.regions.iter().any(|r| r.name == *n))
+                {
+                    return Err(format_error(format!(
+                        "event {}: {name} names the pair {p:?}, which are not two regions of the \
+                         bundle",
+                        ev.index
+                    )));
+                }
+            }
+            if !pairs.is_empty() && seals.is_empty() {
+                return Err(format_error(format!(
+                    "event {}: {name} without a seal that changes",
+                    ev.index
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a seal of the bundle closes in some epoch.
+    pub fn has_seals(&self) -> bool {
+        self.index.epochs.iter().any(|e| !e.closed_seals.is_empty())
+    }
+
+    /// The seal a patch belongs to.
+    pub fn seal_of(&self, patch: &str) -> Option<&Seal> {
+        self.index
+            .seals
+            .iter()
+            .find(|s| s.patches.iter().any(|p| p == patch))
+    }
+
+    /// Whether the patch `patch` is on the mesh of epoch `k`: always,
+    /// unless it belongs to a seal that is open there.
+    pub fn on_epoch(&self, patch: &str, k: usize) -> bool {
+        self.seal_of(patch)
+            .is_none_or(|s| self.index.epochs[k].closed_seals.contains(&s.name))
+    }
+
     /// Every patch the index names, with the list it is in.
     fn roles(index: &Index) -> impl Iterator<Item = (&str, Role)> {
         let bodies = index.bodies.iter().enumerate().flat_map(|(i, b)| {
@@ -1626,6 +1820,13 @@ impl Bundle {
                     .fixed_patches
                     .iter()
                     .map(|p| (p.as_str(), Role::Fixed)),
+            )
+            .chain(
+                index
+                    .seals
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, s)| s.patches.iter().map(move |p| (p.as_str(), Role::Seal(i)))),
             )
     }
 
@@ -1822,7 +2023,8 @@ impl Bundle {
 
     /// The checks of an epoch mesh and its weights (MOV006): the mesh has
     /// the cells and points the index says; every boundary is in exactly
-    /// one of the four lists and every listed patch exists; every weight is
+    /// one of the lists and every listed patch exists (that of a seal where
+    /// it is closed); every weight is
     /// a number from 0 to 1; on a patch of `bodies[b].patches` the weight
     /// of b is exactly 1 and every other weight 0; on a fixed patch every
     /// weight is exactly 0.
@@ -1847,7 +2049,21 @@ impl Bundle {
                 .join(", ")
         };
         for (patch, role) in Self::roles(&self.index) {
-            if !mesh.boundaries.iter().any(|b| b.name == patch) {
+            let there = mesh.boundaries.iter().any(|b| b.name == patch);
+            if let Role::Seal(s) = role {
+                let name = &self.index.seals[s].name;
+                let closed = e.closed_seals.contains(name);
+                if closed != there {
+                    return Err(file_error(format!(
+                        "epoch {k}: the seal `{name}` is {} there, but the mesh has {} boundary \
+                         `{patch}`",
+                        if closed { "closed" } else { "open" },
+                        if there { "a" } else { "no" },
+                    )));
+                }
+                continue;
+            }
+            if !there {
                 return Err(file_error(format!(
                     "the mesh of epoch {k} has no boundary `{patch}` (listed in {}); it has {}",
                     role.describe(&self.index),
@@ -1858,9 +2074,9 @@ impl Bundle {
         for b in &mesh.boundaries {
             if self.role(&b.name).is_none() {
                 return Err(file_error(format!(
-                    "the boundary `{}` of the mesh of epoch {k} is in none of the four patch \
+                    "the boundary `{}` of the mesh of epoch {k} is in none of the patch \
                      lists of {INDEX} (patches or sliding_patches of a body, sliding_patches, \
-                     fixed_patches): the solver cannot tell how it moves",
+                     fixed_patches, patches of a seal): the solver cannot tell how it moves",
                     b.name
                 )));
             }
@@ -1973,6 +2189,9 @@ pub enum Role {
     Sliding,
     /// `fixed_patches`: the nodes stay.
     Fixed,
+    /// `seals[s].patches`: a side of the closed seal s, a wall without a
+    /// velocity of its own.
+    Seal(usize),
 }
 
 impl Role {
@@ -1980,7 +2199,7 @@ impl Role {
     pub fn body(self) -> Option<usize> {
         match self {
             Role::Body(b) | Role::BodySliding(b) => Some(b),
-            Role::Sliding | Role::Fixed => None,
+            Role::Sliding | Role::Fixed | Role::Seal(_) => None,
         }
     }
 
@@ -1992,6 +2211,7 @@ impl Role {
             }
             Role::Sliding => "sliding_patches".to_string(),
             Role::Fixed => "fixed_patches".to_string(),
+            Role::Seal(s) => format!("patches of seal `{}`", index.seals[s].name),
         }
     }
 }
@@ -2438,8 +2658,8 @@ pub(crate) mod tests {
         // the certified range reaches before the start
         assert!(b.valid(1, 196.0) && !b.valid(1, 190.0));
         assert!(b.valid(0, 716.0) && b.valid(0, 200.0) && !b.valid(0, 201.0));
-        assert!(b.notes.iter().any(|n| n.contains("EN1")), "{:?}", b.notes);
-        // events that do not fit the epochs, and seals (stage EN2)
+        assert!(b.notes.is_empty(), "{:?}", b.notes);
+        // events that do not fit the epochs, and seals in a format without
         let e = Bundle::from_json(
             &text.replace(
                 r#""theta": 200.0, "from": 0"#,
@@ -2454,7 +2674,7 @@ pub(crate) mod tests {
             Path::new("."),
         )
         .unwrap_err();
-        assert!(format!("{e}").contains("EN2"), "{e}");
+        assert!(format!("{e}").contains("version 0.4 on"), "{e}");
 
         let whole = Bundle::from_json(&index(CRANK, ""), Path::new(".")).unwrap();
         assert_eq!(whole.epoch_at(12_345.0), 0);
@@ -2469,5 +2689,126 @@ pub(crate) mod tests {
         assert_eq!(whole.role("liner"), Some(Role::Sliding));
         assert_eq!(whole.role("head"), Some(Role::Fixed));
         assert_eq!(whole.role("port"), None);
+    }
+
+    /// The two epochs with a valve that is closed in the second one.
+    fn with_a_seal() -> String {
+        two_epochs()
+            .replace(r#""format_version": "0.2""#, r#""format_version": "0.4""#)
+            .replace(
+                r#""events": ["#,
+                r#""seals": [{"name": "intake", "patches": ["seat_port", "seat_cylinder"]}],
+  "regions": [{"name": "port", "patch": "head"}, {"name": "cylinder", "patch": "piston"}],
+  "events": ["#,
+            )
+            .replace(
+                r#""end": 720.0,
+     "valid_from": 195.0"#,
+                r#""end": 720.0, "closed_seals": ["intake"],
+     "valid_from": 195.0"#,
+            )
+            .replace(
+                r#""seals_closed": [], "regions_joined": [], "regions_split": []"#,
+                r#""seals_closed": ["intake"], "regions_split": [["port", "cylinder"]]"#,
+            )
+            .replace(
+                r#""transfer": "transfer_001.h5""#,
+                r#""transfer": "transfer_001.h5",
+     "seals_opened": ["intake"], "regions_joined": [["port", "cylinder"]]"#,
+            )
+    }
+
+    /// The transfer files have a format version of their own: KoflCraft
+    /// writes 0.3 into a bundle of 0.4 (found with its first bundle of a
+    /// closing valve, which this reader refused).
+    #[test]
+    fn a_transfer_file_has_a_version_of_its_own() {
+        for (bundle, transfer) in [("0.2", "0.2"), ("0.3", "0.3"), ("0.4", "0.3")] {
+            assert_eq!(transfer_version(bundle), transfer);
+        }
+    }
+
+    /// Format 0.4 (engine stage EN2): the seal patches are on the epochs
+    /// in which the seal is closed only, and what an event says about seals
+    /// and regions must be what its two epochs say.
+    #[test]
+    fn a_seal_belongs_to_the_epochs_that_name_it() {
+        let text = with_a_seal();
+        let b = Bundle::from_json(&text, Path::new(".")).unwrap();
+        assert!(b.notes.is_empty(), "{:?}", b.notes);
+        assert!(b.has_seals());
+        assert_eq!(b.role("seat_port"), Some(Role::Seal(0)));
+        assert_eq!(b.seal_of("seat_cylinder").unwrap().name, "intake");
+        assert!(!b.on_epoch("seat_port", 0) && b.on_epoch("seat_port", 1));
+        assert!(b.on_epoch("head", 0) && b.on_epoch("head", 1));
+        assert!(b.index.events.iter().all(Event::changes_seals));
+        // a bundle without seals has none
+        let plain = Bundle::from_json(&two_epochs(), Path::new(".")).unwrap();
+        assert!(!plain.has_seals() && plain.on_epoch("head", 1));
+
+        for (old, new, words) in [
+            // the seals belong to format 0.4
+            (
+                r#""format_version": "0.4""#,
+                r#""format_version": "0.3""#,
+                "version 0.4 on",
+            ),
+            // events against the epochs
+            (
+                r#""seals_closed": ["intake"]"#,
+                r#""seals_closed": []"#,
+                "event 0: seals_closed",
+            ),
+            (
+                r#""seals_opened": ["intake"]"#,
+                r#""seals_opened": ["exhaust"]"#,
+                "event 1: seals_opened",
+            ),
+            (
+                r#""closed_seals": ["intake"]"#,
+                r#""closed_seals": []"#,
+                "seals_closed",
+            ),
+            (
+                r#""closed_seals": ["intake"]"#,
+                r#""closed_seals": ["intake", "intake"]"#,
+                "names `intake` twice",
+            ),
+            // the seal
+            (
+                r#"[{"name": "intake", "#,
+                r#"[{"name": "", "#,
+                "is empty or taken",
+            ),
+            (
+                r#"[{"name": "intake", "#,
+                r#"[{"name": "intake", "body": "poppet", "#,
+                "which is no body",
+            ),
+            (r#"["seat_port", "seat_cylinder"]"#, "[]", "has no patches"),
+            (r#"["seat_port", "seat_cylinder"]"#, r#"["head"]"#, "head"),
+            // the regions
+            (
+                r#""regions_split": [["port", "cylinder"]]"#,
+                r#""regions_split": [["port", "crankcase"]]"#,
+                "not two regions",
+            ),
+            (
+                r#""patch": "head"}"#,
+                r#""patch": "seat_port"}"#,
+                "not on every epoch mesh",
+            ),
+            (
+                r#"{"name": "cylinder", "#,
+                r#"{"name": "port", "#,
+                "is empty or taken",
+            ),
+        ] {
+            let changed = text.replace(old, new);
+            assert_ne!(changed, text, "{old} is not in the index");
+            let e = Bundle::from_json(&changed, Path::new(".")).unwrap_err();
+            assert_eq!(code(&e), "MOV005", "{new}: {e}");
+            assert!(format!("{e}").contains(words), "{new}: {e}");
+        }
     }
 }

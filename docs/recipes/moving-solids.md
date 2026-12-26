@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 307 | [Run a deforming mesh on ranks and continue it from a restart file](#deforming-mesh-ranks) |
 | engine-motion-bundle | [Move the mesh with a motion bundle of the mesher, and replay a bundle without flow](#engine-motion-bundle) |
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
+| 593 | [Close and open a valve during a run](#engine-valve-closure) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
@@ -228,7 +229,7 @@ foehn motion example output/piston_poly --kind poly --cells 8,6,6 --perturb 0.15
 
 | Code | Meaning |
 |---|---|
-| MOV005 | `motion.json` is not format 0.2, breaks a rule of the format, or holds something this stage must not ignore (`knots`, seals, regions) |
+| MOV005 | `motion.json` is not format 0.2 to 0.4, breaks a rule of the format, or holds something this stage must not ignore (`knots`) |
 | MOV006 | a file of the bundle is missing, has another digest, or its mesh or weights do not fit the index (a weight outside 0 to 1, not exactly 1 on a body patch, a patch in no list) |
 | MOV007 | the run reaches an event that it cannot pass: the case has something the hand-over does not carry ([recipe engine-epoch-handover](#engine-epoch-handover)), or the crank angle leaves the certified range of its epoch |
 | MOV008 | a check of the replay failed |
@@ -282,7 +283,7 @@ height, and the exact transfer files:
 
 ```sh
 foehn motion example output/handover/bundle --cells 12,6,6 --layers 4,7,12 --keep 2 --period 360
-foehn motion replay output/handover/bundle           # 13 checks; transfer_closure holds the transfer files
+foehn motion replay output/handover/bundle           # 14 checks; transfer_closure holds the transfer files
 foehn flow examples/cases/flow/engine_piston_layer_events.toml --out output/handover/events
 ```
 
@@ -336,7 +337,7 @@ of the next epoch is partitioned anew.
 |---|---|
 | MOV009 | the transfer file of an event the run reaches is missing, damaged, or does not close against the two meshes within `certificate.limits.closure` |
 | MOV007 | the case has something the hand-over does not carry and its end lies behind an event: field statistics, a volume-of-fluid interface, a two-fluid model, chemistry in the cells, fog, a time-saving loop of the energy equation. End the run at the event or run without it |
-| MOV005 | an event of another kind than cell layers that this stage must not ignore (seals, regions of closing valves: stage EN2) |
+| MOV015, MOV016 | a valve that closes or opens at the event ([recipe 593](#engine-valve-closure)) |
 
 **Check the whole feature with one command** (builds, runs the tests, the
 case and the picture, one PASS or FAIL line per step):
@@ -346,6 +347,92 @@ python3 tools/check/engine_epoch_handover.py
 ```
 
 Gallery: [engine-epoch-handover](../gallery/moving-solids.md#engine-epoch-handover).
+
+---
+
+<a id="engine-valve-closure"></a>
+## 593. Close and open a valve during a run
+
+**What the bundle does.** A valve rests at the smallest lift of its law
+while it is closed, and the mesh of that epoch is cut along the seat line:
+the two sides of the cut are the patches of a **seal** (L55, D404, stage
+EN2; bundle format 0.4). Nothing passes a closed valve, and the gas behind
+it has a mass and a pressure of its own.
+
+**What the case needs.** One thing more than without a closing valve: a
+wall condition for the patches of every seal, although they are on the mesh
+only while the valve is closed. The rest is as in
+[recipe engine-epoch-handover](#engine-epoch-handover).
+
+```toml
+[mesh_motion]
+bundle = "../../bundles/piston_valve"
+
+[engine]
+speed = 1200.0
+start_angle = 180.0
+max_pressure_jump = 0.1   # the default: how far the pressures may differ when a valve opens
+
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"   # of every region without an inlet or outlet
+
+[boundary.seat_port]       # the side of the port
+type = "wall"
+[boundary.seat_cylinder]   # the side of the cylinder
+type = "wall"
+```
+
+**Try it without the mesher.** `foehn motion example` with `--valve` writes
+a flat chamber with a port, a plate valve and a piston. The keys of the
+JSON object are optional (`foehn commands` lists them):
+
+```sh
+foehn motion example output/valve/engine --valve
+foehn motion example output/valve/fine --valve '{"cell": 0.001, "gap_cells": 4}'
+foehn motion example output/valve/channel --valve '{"channel": true}'    # no piston: the valve stops a through-flow
+foehn motion example output/valve/leaking --valve '{"seals": false}'     # the gap stays open at the smallest lift
+foehn motion replay output/valve/engine --check-host                      # check seal_regions: the regions of every event
+foehn flow examples/cases/flow/engine_valve_cycle.toml
+foehn flow examples/cases/flow/engine_valve_channel.toml
+```
+
+**Read the result.**
+
+| Where | What |
+|---|---|
+| log | when every seal is closed, and a line per event with the seals and the regions before and after |
+| `history.csv`, columns `p0_<region>` | the thermodynamic pressure of every region the bundle names; the operating pressure for a region that is open |
+| `events.csv`, `seals_closed`, `seals_opened` | which event closed or opened what |
+| `result.json`, `transient.mesh_motion.events` | also `regions_before`, `regions_after` (volume, mass, p₀) and `pressure_jump` |
+| `forces.csv` | the forces on the walls that are on every mesh; the two sides of a seal are left out |
+
+**Choose the angles of the events.** With the low-Mach form (`density =
+"variable"`) a region has one pressure, and an opening valve equalises the
+pressures of its two sides within the event. Open the valve where they are
+close: `pressure_jump` says how close they were. An exhaust valve that
+opens at several bar is a compressible flow with a choked gap; the run
+stops with MOV016 instead of guessing it.
+
+**With a constant density** a valve can close a channel or a port. A closed
+region whose volume changes has no solution and is refused (MOV004).
+
+**What stops a run.**
+
+| Code | Meaning |
+|---|---|
+| MOV015 | a side of a seal without `type = "wall"`; a region that has an inlet but no pressure boundary while the valve is closed; more than one rank; regions of the index that the meshes do not have |
+| MOV016 | the pressures of the regions that an opening valve joins differ by more than `[engine] max_pressure_jump` |
+| MOV004 | a closed region of constant density changes its volume |
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/engine_valve_closure.py
+```
+
+Gallery: [593](../gallery/moving-solids.md#engine-valve-closure).
 
 ---
 

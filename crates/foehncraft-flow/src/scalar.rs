@@ -9285,22 +9285,64 @@ impl CompressionWork {
         let pressure_storage = terms.iter().exact_sum() / dt;
         let mut boundaries = Vec::new();
         if let Some(g) = grid {
-            let w = g.pressure_work(a, dt, p_old);
-            for b in &mesh.boundaries {
-                let r = b.start..b.start + b.len;
-                if w.len() < r.end || w[r.clone()].iter().all(|x| *x == 0.0) {
-                    continue;
-                }
-                boundaries.push(WallWork {
-                    boundary: b.name.clone(),
-                    work: w[r].iter().exact_sum(),
-                });
-            }
+            boundaries = Self::walls(&g.pressure_work(a, dt, |_| p_old), mesh);
         }
         Self {
             power,
             pressure_storage,
             boundaries,
+        }
+    }
+
+    /// The work `w` of the faces summed over the boundaries that sweep a
+    /// volume.
+    fn walls(w: &[f64], mesh: &Mesh) -> Vec<WallWork> {
+        let mut boundaries = Vec::new();
+        for b in &mesh.boundaries {
+            let r = b.start..b.start + b.len;
+            if w.len() < r.end || w[r.clone()].iter().all(|x| *x == 0.0) {
+                continue;
+            }
+            boundaries.push(WallWork {
+                boundary: b.name.clone(),
+                work: w[r].iter().exact_sum(),
+            });
+        }
+        boundaries
+    }
+
+    /// As [`CompressionWork::of`] where every closed part of the domain has
+    /// a p₀ of its own (`levels` of a cell: n + 1, n, n − 1; `None` in an
+    /// open part, whose p₀ is constant): the sums over the closed parts.
+    pub(crate) fn of_parts(
+        power: f64,
+        levels: impl Fn(usize) -> Option<[f64; 3]>,
+        (a, dt): ([f64; 3], f64),
+        disc: &Discretisation,
+        grid: Option<&crate::motion::Grid>,
+        mesh: &Mesh,
+    ) -> Self {
+        let vol = &disc.cell_volume[..disc.n_cells];
+        let old = grid.map(|g| g.old_volumes());
+        let mut terms = Vec::new();
+        for (c, &v) in vol.iter().enumerate() {
+            let Some(p) = levels(c) else { continue };
+            let [v1, v2] = old.map_or([v, v], |o| [o[0][c], o[1][c]]);
+            terms.push(a[0] * p[0] * v);
+            terms.push(-a[1] * p[1] * v1);
+            if a[2] != 0.0 {
+                terms.push(-a[2] * p[2] * v2);
+            }
+        }
+        Self {
+            power,
+            pressure_storage: terms.iter().exact_sum() / dt,
+            boundaries: grid.map_or(Vec::new(), |g| {
+                let w = g.pressure_work(a, dt, |f| {
+                    levels(disc.owner[f] as usize).map_or([0.0; 2], |p| [p[1], p[2]])
+                });
+                Self::walls(&w, mesh)
+            }),
         }
     }
 }
@@ -9519,6 +9561,16 @@ pub(crate) fn summaries_on(
         fl.density_time,
         g.is_none() && fl.compressible.is_none(),
     ) {
+        (Some((_, power)), Some(d), Some(at), true) if d.has_parts() => {
+            Some(CompressionWork::of_parts(
+                power,
+                |c| d.part_levels(c),
+                at,
+                &fl.disc,
+                fl.grid.as_deref(),
+                mesh,
+            ))
+        }
         (Some(c), Some(d), Some(at), true) => Some(CompressionWork::of(
             c,
             d.p0_old(),

@@ -175,7 +175,7 @@ pub struct Example;
 impl Tool for Example {
     const ID: &'static str = "motion.example";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Write an example motion bundle (a box-shaped chamber with a piston on a crank: one epoch, or with `layers` several epochs with layer events and transfer files) for the reader, the replay, the hand-over between epochs and the gallery.";
+    const SUMMARY: &'static str = "Write an example motion bundle (a box-shaped chamber with a piston on a crank: one epoch, or with `layers` several epochs with layer events and transfer files; or with `valve` a chamber or a channel with a plate valve that closes and opens) for the reader, the replay, the hand-over between epochs and the gallery.";
     const CATEGORY: Category = Category::Motion;
     const ACTION: Action = Action::WriteFiles;
     type Input = ExampleInput;

@@ -1880,6 +1880,10 @@ pub struct CheckContext {
     /// of a sliding interface that is imprinted in every step (D182, variant
     /// B). They need no condition.
     pub interface: Vec<String>,
+    /// Boundaries that the solved mesh need not have: the patches of the
+    /// seals of a motion bundle, which are walls while a valve is closed
+    /// (engine stage EN2).
+    pub sometimes: Vec<String>,
     /// The flow has a drive that is no boundary condition: gravity on the
     /// two fluids of a volume-of-fluid case and their phase change (MP2),
     /// a moving mesh pushes the fluid out of an outlet, or the start fields
@@ -2214,7 +2218,7 @@ pub fn check<'a>(
         }
     }
     for name in bcs.keys() {
-        if mesh.boundary(name).is_none() && !paired(name) {
+        if mesh.boundary(name).is_none() && !paired(name) && !ctx.sometimes.contains(name) {
             push(
                 Level::Error,
                 diag::BC_NO_BOUNDARY,
