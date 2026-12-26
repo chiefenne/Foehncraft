@@ -14,6 +14,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 566 | [Short fibres: turned along the flow by shear, across it where the melt spreads](#fibre-orientation) | P6 | `[fibres]`: `interaction`, `aspect_ratio`, `closure`, `initial`; scalars `fibre_xx` … `fibre_zx` |
 | 568 | [A plate that buckles from the shrinkage of its own fibre pattern](#fibre-warpage) | R4 | structure `[materials.<name>.fibres]`, `[[fibre_fields]]`, `orientation`; `[analysis] buckling`, `large_deflection`, `imperfection` |
 | 572 | [A resin that cures in a hot mould: cured skins, then a core hotter than the mould](#cure) | P7 | `[vof.phase.cure]`: rate of Kamal and Sourour, induction time, `heat`, `gel`; scalars `cure`, `cure_induction` |
+| 590 | [A moulded strip against its measured pressures and its measured stress](#measured-moulding) | P3, R2 | `mould_compliance` in `[vof.phase.pvt]` |
 
 ---
 
@@ -1026,3 +1027,67 @@ Cases: `cure_isothermal.toml`, `cure_insulated.toml`,
 `rubber_scorch_isothermal.toml`, `mould_filling_cure.toml`; one check
 command `python3 tools/check/cure.py`;
 [recipe 572](../recipes/plastics.md#cure).
+
+---
+
+<a id="measured-moulding"></a>
+## 590. A moulded strip against its measured pressures and its measured stress
+
+<img src="../figures/gallery/moulding_measured.png" alt="Above a strip of ABS 300 mm long and 2.5 mm thick, 5 s after the start: the temperature with a hot yellow core and cold black skins, the pressure falling from 49 MPa at the gate on the left to 31 MPa at the far end, the density, highest at the cold walls. Below left the pressure over time at two places: the computed lines rise steeply at 1.2 s and fall along the measured circles, a little faster at the far place. Below right the stress along the strip over the thickness: about +1 MPa in the core and down to -10 MPa near both faces, the measured circles close to the line" width="800" height="697">
+
+**The measurement.** Zoetelief, Douven and Ingen Housz (Polym. Eng. Sci. 36
+(1996) 1886) moulded strips of ABS, 300 × 75 × 2.5 mm, with three pressure
+transducers in the cavity, and measured the stress left in the cold strip by
+milling off layer after layer and watching it bend. They print the laws of
+their material: viscosity, specific volume, relaxation. That makes the
+strip a test of the whole chain, filling, holding, cooling, stress, with
+numbers that belong together.
+
+`mould_abs_strip.toml` starts at the first transducer and is given its
+pressure. The other two pressures and the stress are results.
+
+| | Measured | Computed | Limit, set before the first run |
+|---|---|---|---|
+| Pressure at 50 mm after 2 s | 46.5 MPa | 47.9 MPa | 10 % |
+| the same from 2 to 12 s | | 2.4 MPa off (rms) | 6 MPa |
+| Pressure at 255 mm after 2 s | 44.0 MPa | 43.5 MPa | 10 % |
+| the same from 2 to 12 s | | 5.2 MPa off (rms) | 6 MPa |
+| Pressure at 255 mm gone after | 12.2 s | 10.5 s | 15 % |
+| Stress in the core | 2.0 MPa | 1.2 MPa | 2 MPa |
+| Stress over the thickness | | 1.1 MPa off (rms, 14 places) | 4 MPa |
+| Lowest stress | −8.0 and −7.2 MPa | −11.5 and −11.3 MPa | factor 2 |
+| Place of the lowest stress, over half the thickness | 0.90 and 0.94 | 1.00: **not met** | 0.80 to 0.98 |
+
+@WALL@
+
+**What it took.**
+
+- **The mould gives.** At 50 MPa a mould opens by hundredths of a
+  millimetre. `mould_compliance` in
+  `[vof.phase.pvt]` (1/Pa) is the share by which the gap widens per pressure.
+  The less it gives, the faster the pressure falls. The paper gives 6.0·10⁻¹³ m/Pa
+  and does not say whether for the whole gap or for half of it. The case reads
+  it for the half gap; over the whole gap the pressure at the far transducer
+  is 11 MPa off in place of 5. So this one number is chosen with the result in
+  sight, between the two readings of the paper.
+- **A frozen layer makes no heat of friction.** The viscosity of cold melt is
+  a cap, not a property. The heat of friction now leaves out the faces at that
+  cap; it broke the run down after 12 s before.
+- **Flat cells keep their profile.** The cells of the strip are 3 mm long and
+  0.1 mm high. The temperatures that the stress march took from them were
+  wrong by a layer; distances are now measured in units of the cell.
+
+**What it does not say.** It is one strip, in one plane along the flow. The
+stress of the flow itself, frozen orientation, is left out, as in the paper's
+simpler model, and the relaxation is one time over the temperature in place of
+their six; here it changes the stress by less than 0.1 MPa.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/mould_abs_strip.toml      # 7 minutes
+target/release/foehn call structure.run --input '{ "case": "examples/cases/structure/mould_abs_slab.toml" }'
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/moulding_measured.py`;
+[recipe 590](../recipes/plastics.md#measured-moulding).

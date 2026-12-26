@@ -44,6 +44,7 @@ at = [0.1425, 0.0025, 0.0]
 fix = ["uz"]
 
 [solidification]
+solver = "direct"               # the melt beside the solid is too soft for the iterative one
 series = "../../../output/mould_abs_strip/series.json"
 pressure = "pressure"
 pressure_reference = 101325.0
