@@ -1,6 +1,7 @@
 //! The integration tests of foehncraft-flow, second of two test programs
 //! (`flow`, `tests/main.rs`, and `flow2`, this file). See `tests/main.rs`.
 
+mod casting;
 mod cht_acceleration;
 mod cht_cycle;
 mod cht_frozen;
