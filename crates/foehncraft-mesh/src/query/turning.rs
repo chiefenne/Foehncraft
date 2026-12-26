@@ -29,7 +29,7 @@
 //! the point turned back), and every cell is an independent query: any
 //! number of threads gives the same result (D93).
 
-use super::bvh::{Bvh, SurfaceFaces, closest_on_triangle};
+use super::bvh::{Bvh, MeshFaces, SurfaceFaces, build, closest_on_triangle};
 use crate::imprint::rotate;
 use crate::{Geometry, Mesh};
 use rayon::prelude::*;
@@ -114,11 +114,11 @@ impl TurningWallDistance {
         let ft: Vec<_> = walls.iter().map(face_tris).collect();
         let walls: Vec<Option<Bvh>> = walls
             .into_iter()
-            .map(|w| (!w.is_empty()).then(|| Bvh::build(w)))
+            .map(|w| (!w.is_empty()).then(|| build(w)))
             .collect();
         let open: Vec<Option<Bvh>> = open
             .into_iter()
-            .map(|o| (!o.is_empty()).then(|| Bvh::build(o)))
+            .map(|o| (!o.is_empty()).then(|| build(o)))
             .collect();
         let others_have_walls = |p: usize| (0..np).any(|q| q != p && walls[q].is_some());
         let pairs: Vec<(f64, bool)> = (0..centroid.len())

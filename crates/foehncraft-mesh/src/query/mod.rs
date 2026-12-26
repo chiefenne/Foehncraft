@@ -12,14 +12,15 @@
 //! of [`crate::locate`] and the donor-candidate search; ray casting on the
 //! surface hierarchy with an exact, watertight segment–triangle test
 //! ([`Bvh::first_hit`], [`Bvh::ray_first_hit`], [`Bvh::occluded`]).
-//! Winding numbers follow with their users (D108 part 3).
+//! Part 3, the winding numbers, is in [`crate::surface`]. The hierarchy, the
+//! rays and the winding numbers are the crate `mesh-query`, shared with
+//! KoflCraft and MurmelCraft.
 
 pub mod bvh;
 pub mod cells;
-pub mod ray;
 pub mod turning;
 
-pub use bvh::{Bvh, Closest, SurfaceFaces, wall_distance};
+pub use bvh::{Bvh, Closest, MeshFaces, SurfaceFaces, wall_distance};
 pub use cells::CellTree;
-pub use ray::{End, Hit, SegmentHit, segment_triangle};
+pub use mesh_query::ray::{End, Hit, SegmentHit, segment_triangle};
 pub use turning::TurningWallDistance;

@@ -725,12 +725,13 @@ pub fn build(case: &FlowCase, mesh: &Mesh, geo: &Geometry) -> Result<Vec<Built>>
                         _ => {}
                     }
                 }
+                use foehncraft_mesh::query::MeshFaces;
                 let mut sf = foehncraft_mesh::query::SurfaceFaces::default();
                 for &(f, _) in &faces {
                     sf.push_face(mesh, geo, f);
                 }
                 let bvh =
-                    (!faces.is_empty()).then(|| Box::new(foehncraft_mesh::query::Bvh::build(sf)));
+                    (!faces.is_empty()).then(|| Box::new(foehncraft_mesh::query::bvh::build(sf)));
                 (
                     Facets::Faces(faces),
                     None,
@@ -778,7 +779,7 @@ pub fn build(case: &FlowCase, mesh: &Mesh, geo: &Geometry) -> Result<Vec<Built>>
                     Facets::Cut(cut),
                     None,
                     Shape::Surface(Surface::Triangles {
-                        bvh: Box::new(foehncraft_mesh::query::Bvh::build(sf)),
+                        bvh: Box::new(foehncraft_mesh::query::bvh::build(sf)),
                     }),
                 )
             }

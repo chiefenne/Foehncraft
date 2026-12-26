@@ -92,7 +92,7 @@ impl Surface {
     /// The surface triangles whose boxes overlap the box `lo`–`hi`, in
     /// increasing order.
     pub fn triangles_in_box(&self, lo: [f64; 3], hi: [f64; 3]) -> Vec<usize> {
-        let bvh = &self.bvh;
+        let bvh = self.bvh();
         let mut out = Vec::new();
         if bvh.nodes.is_empty() {
             return out;
@@ -390,7 +390,7 @@ fn straddles(t: &[[f64; 3]; 3], f: &[[f64; 3]; 3]) -> bool {
 /// crossings of each triangle's edges with the other, the two farthest
 /// apart.
 fn tri_tri_segment(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> Option<([f64; 3], [f64; 3])> {
-    use crate::query::ray::{End, segment_triangle};
+    use crate::query::{End, segment_triangle};
     let mut pts: Vec<[f64; 3]> = Vec::with_capacity(6);
     let mut add_hits = |s: &[[f64; 3]; 3], t: &[[f64; 3]; 3]| {
         for k in 0..3 {

@@ -25,6 +25,7 @@ mod generated;
 mod gmsh;
 mod gmsh_fingerprint;
 mod golden;
+mod heal;
 mod joined_boundary;
 mod locate;
 mod multizone;
