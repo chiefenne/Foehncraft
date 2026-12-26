@@ -324,6 +324,164 @@ pub fn eval(code: &[u32], consts: &[f64], tables: &[f64], vars: &[f64]) -> f64 {
     if sp == 1 { st[0] } else { f64::NAN }
 }
 
+/// d f/da of the one-argument functions.
+fn slope1(f: u32, a: f64) -> f64 {
+    let c = |x: f64| 1.0 / (x * x);
+    match f {
+        fn1::SIN => m::cos(a),
+        fn1::COS => -m::sin(a),
+        fn1::TAN => c(m::cos(a)),
+        fn1::ASIN => 1.0 / m::sqrt(1.0 - a * a),
+        fn1::ACOS => -1.0 / m::sqrt(1.0 - a * a),
+        fn1::ATAN => 1.0 / (1.0 + a * a),
+        fn1::SINH => m::cosh(a),
+        fn1::COSH => m::sinh(a),
+        fn1::TANH => c(m::cosh(a)),
+        fn1::EXP => m::exp(a),
+        fn1::LOG => 1.0 / a,
+        fn1::LOG10 => 1.0 / (a * core::f64::consts::LN_10),
+        fn1::SQRT => 0.5 / m::sqrt(a),
+        fn1::ABS => m::sign(a),
+        // constant between their jumps
+        fn1::FLOOR | fn1::CEIL | fn1::ROUND | fn1::SIGN => 0.0,
+        fn1::ERF => core::f64::consts::FRAC_2_SQRT_PI * m::exp(-a * a),
+        fn1::ERFC => -core::f64::consts::FRAC_2_SQRT_PI * m::exp(-a * a),
+        _ => f64::NAN,
+    }
+}
+
+/// The slope of a power by the exponent, 0 where the exponent is constant
+/// (a negative base has no logarithm).
+fn power_slope(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let by_base = if a.1 == 0.0 || b.0 == 0.0 {
+        0.0
+    } else {
+        b.0 * m::pow(a.0, b.0 - 1.0) * a.1
+    };
+    if b.1 == 0.0 {
+        by_base
+    } else {
+        by_base + m::pow(a.0, b.0) * m::ln(a.0) * b.1
+    }
+}
+
+/// The value of a program and its derivative along the direction `rates` of
+/// the variables: the objectives of the adjoint (L17) that are expressions
+/// of monitors. The value has the bits of [`eval`]; comparisons and
+/// rounding functions are constant between their jumps, `min`, `max`, `abs`
+/// and `if` take the derivative of the branch they are on.
+pub fn eval_rate(
+    code: &[u32],
+    consts: &[f64],
+    tables: &[f64],
+    vars: &[f64],
+    rates: &[f64],
+) -> (f64, f64) {
+    let nan = (f64::NAN, f64::NAN);
+    let mut st = [(0.0f64, 0.0f64); STACK];
+    let mut sp = 0usize;
+    for &w in code {
+        let (o, arg) = (w & 0xFF, (w >> 8) as usize);
+        let takes = match o {
+            op::CONST | op::VAR => 0,
+            op::NEG | op::NOT | op::FN1 | op::TABLE => 1,
+            op::SELECT | op::CLAMP => 3,
+            _ => 2,
+        };
+        if sp < takes || sp - takes >= STACK {
+            return nan;
+        }
+        sp -= takes;
+        let a = st[sp];
+        let (b, c) = (
+            if takes > 1 { st[sp + 1] } else { (0.0, 0.0) },
+            if takes > 2 { st[sp + 2] } else { (0.0, 0.0) },
+        );
+        // the value by the instruction itself, on constants
+        let value = {
+            let (one, constants) = (
+                [word(op::CONST, 0), word(op::CONST, 1), word(op::CONST, 2)],
+                [a.0, b.0, c.0],
+            );
+            match o {
+                op::CONST => consts[arg],
+                op::VAR => vars[arg],
+                _ => {
+                    let mut p = [0; 4];
+                    p[..takes].copy_from_slice(&one[..takes]);
+                    p[takes] = w;
+                    eval(&p[..=takes], &constants, tables, &[])
+                }
+            }
+        };
+        let rate = match o {
+            op::VAR => rates[arg],
+            op::NEG => -a.1,
+            op::FN1 if a.1 != 0.0 => slope1(arg as u32, a.0) * a.1,
+            op::TABLE if a.1 != 0.0 => table_slope(tables, arg, a.0) * a.1,
+            op::SELECT => {
+                if a.0 != 0.0 {
+                    b.1
+                } else {
+                    c.1
+                }
+            }
+            op::CLAMP => {
+                if a.0 < b.0 {
+                    b.1
+                } else if a.0 > c.0 {
+                    c.1
+                } else {
+                    a.1
+                }
+            }
+            op::ADD => a.1 + b.1,
+            op::SUB => a.1 - b.1,
+            op::MUL => a.1 * b.0 + a.0 * b.1,
+            op::DIV => (a.1 - value * b.1) / b.0,
+            op::MOD => a.1 - m::floor(a.0 / b.0) * b.1,
+            op::POW => power_slope(a, b),
+            op::FN2 => match arg as u32 {
+                fn2::ATAN2 if a.1 != 0.0 || b.1 != 0.0 => {
+                    (a.1 * b.0 - a.0 * b.1) / (a.0 * a.0 + b.0 * b.0)
+                }
+                fn2::POW => power_slope(a, b),
+                fn2::MIN => {
+                    if b.0 < a.0 {
+                        b.1
+                    } else {
+                        a.1
+                    }
+                }
+                fn2::MAX => {
+                    if b.0 > a.0 {
+                        b.1
+                    } else {
+                        a.1
+                    }
+                }
+                fn2::HYPOT if a.1 != 0.0 || b.1 != 0.0 => (a.0 * a.1 + b.0 * b.1) / value,
+                _ => 0.0,
+            },
+            _ => 0.0,
+        };
+        st[sp] = (value, rate);
+        sp += 1;
+    }
+    if sp == 1 { st[0] } else { nan }
+}
+
+/// The slope of the profile table at `x`, 0 beyond its ends.
+fn table_slope(tables: &[f64], off: usize, x: f64) -> f64 {
+    let n = tables[off] as usize;
+    let xs = &tables[off + 1..off + 1 + n];
+    let ys = &tables[off + 1 + n..off + 1 + 2 * n];
+    match xs.iter().rposition(|&v| v <= x) {
+        Some(i) if i + 1 < n => (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]),
+        _ => 0.0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
