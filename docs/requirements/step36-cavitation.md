@@ -32,7 +32,9 @@ right (0.49 K of cooling at the first thermocouple, as measured); the
 nitrogen runs 312B, 312C and 312D run through with a momentum relaxation
 switched on where the sheet forms, and cool the wall by about half of
 Hord's; turbulent heat diffusion is ruled out, the cause is the cell-mean
-liquid at the cavity surface. The assessment (model families, what the
+liquid at the cavity surface. **CV4 implemented 2026-12-24, CV5 (propeller),
+CV6 and CV7 2026-12-25**; open are Twist-11, the size groups (MP6) and the
+deferred V4 and V7. The assessment (model families, what the
 code has, data, risks) is the [cavitation assessment](../assessments/cavitation-model.md);
 its sections 1 to 9 are the first draft (mixture transport on the volume of
 fluid as the lead), sections 10 and 11 the decisions that stand.
@@ -126,10 +128,10 @@ fit).
 | CV2b | Dense vapour clouds (the slot at 8 kPa diverges with k-ω SST after about 3 ms, laminar it runs on: the turbulence in the cloud), V4 (Rouse–McNown, data digitised from the figures), V7 (NACA 66), cryogen properties and V13 (Hord) (**implemented 2026-12-12**: dense clouds run with drops of 10 µm, laminar broke too; nitrogen and parahydrogen, `density = "saturated"`, thermal bound of the rate; V13 run: liquid 0.67 K colder under the cavity, Hord 1.60 K; V5 at σ = 0.40 run 20 ms; V4 and V7 deferred by the maintainer) | CV2 | about 2 h | about 3 h |
 | CV3 | Thermal cavitation done properly: the nitrogen gap of V13, runs 312B and 312C, a parahydrogen case (Hord's run 349B) (**implemented 2026-12-21**, [gallery 454](../gallery/multiphase.md#two-fluid-cavitation-thermal): hydrogen wall temperatures as measured; every run passes the sheet onset with a momentum relaxation scheduled there; nitrogen's delay about half of Hord's in all three runs, cause the cell-mean liquid at the cavity surface, a model of that layer needs its own card) | CV2b | about 1 h | about 5 h |
 | CV4 | Nozzle hand-over file, injector table reader; V10 (Winklhofer), V11 and V12 (ECN Spray C, A) (**implemented 2026-12-24**, [gallery 502](../gallery/multiphase.md#injector-nozzle-handover): `[[output.nozzle]]` writes `nozzle.json`, `nozzle_file` of an injector reads it; throttle +3 to +7 % in mass flow and choked from about 70 bar as measured, Spray C 10.36 g/s against 10.1 measured, Spray A C_d 0.904 against 0.90) | CV1, CV2, SP6, step 28 | 1.5 to 2 h | 2 to 4 h |
-| MP6, MP5f | Size groups; rotating zones, ranks, GPU | MP plan | not sized yet | not sized yet |
-| CV6 | Erosion indicators (collapse pressure and energy) | CV2 | not sized yet | not sized yet |
-| CV5 | Pumps and propellers (PPTC), Twist-11 in 3D | MP5f | not sized yet | not sized yet |
-| CV7 | Euler–Lagrange nuclei, hybrid with the dispersed vapour | particles, CV2 | not sized yet | not sized yet |
+| MP6, MP5f | Size groups; rotating zones, ranks, GPU (**rotating zones implemented 2026-12-25** as the part CV5 needs, with turned periodic pairs for one blade passage, [gallery 551](../gallery/multiphase.md#two-fluid-rotating-zone); sliding interfaces, ranks, GPU and the size groups open) | MP plan | not sized yet | not sized yet |
+| CV6 | Erosion indicators (collapse energy, its share on every wall face, aggressiveness); V14 (**implemented 2026-12-25**, [gallery 554](../gallery/multiphase.md#cavitation-erosion): on the LEGI rig the strongest attack at 14.4 mm, deepest damage measured at about 22 mm; the sheet of the wedge collapses as a whole; compressible water needed) | CV2 | – | – |
+| CV5 | Pumps and propellers (PPTC), Twist-11 in 3D (**propeller implemented 2026-12-25**, [gallery 561](../gallery/multiphase.md#cavitating-propeller): VP1304 at J = 1.019, K_T −0.4 % and K_Q −0.8 % with cavitation (measured −1.8 % and −0.7 %), K_T 0.387 without on the finer mesh (measured 0.387); Twist-11 not run) | MP5f | – | – |
+| CV7 | Euler–Lagrange nuclei, hybrid with the dispersed vapour (**implemented 2026-12-25**, [gallery 558](../gallery/multiphase.md#cavitation-nuclei): `[nuclei]` with the equation of Keller and Miksis per parcel, `[nuclei.hybrid]`; in the slot orifice Blake's threshold sorts the sizes; the hybrid makes the sheet from nuclei; no measurement compared) | particles, CV2 | – | – |
 
 First milestone CV0 to CV2 and CV4: about 8 to 11.5 h of code and 7 to 12 h of
 runs after MP5c; long runs are tracked background tasks.
@@ -146,7 +148,9 @@ runs after MP5c; long runs are tracked background tasks.
 | V7 | NACA 66 hydrofoil, pressure under a sheet cavity | measurement | Shen and Dimotakis 1989 | deferred 2026-12-12 (raw listings, no-commercial-reproduction note) |
 | V10 | Throttle channel: flow rate, pressure, vapour (done: mass flow at drops of 45, 60, 65, 70 and 80 bar) | measurement | Winklhofer et al. 2001 | CV4 |
 | V11, V12 | ECN Spray C (cavitating) and Spray A nozzles: C_d, C_a, exit vapour | measurement | ecn.sandia.gov; the geometry is never shipped in the repository (no redistribution licence); the public cases use round holes of rounded sizes (done) | CV4 |
+| V14 | Radial nozzle of LEGI Grenoble at σ = 0.9: eroded radii of the plate (19 to 32 mm) and of the upper wall | measurement | Franc et al. 2011, quoted by Arabnejad et al. 2021 | CV6 (run; 7 to 8 mm too close to the inlet) |
 | V8 | Twist-11 hydrofoil in 3D, shedding frequency | measurement | Foeth 2008 | after MP5f |
+| V15 | Potsdam propeller VP1304 (PPTC): thrust and torque with and without cavitation, case 2.3.1 | measurement | SVA Potsdam, reports 3752 and 3753, smp'11 workshop (downloaded by the user; not in the repository) | CV5 (J = 1.019 run) |
 
 Every stage puts at least one of its cases in the gallery with 1 to 3
 colourful field images (vapour fraction, pressure coefficient, void profile),
@@ -207,6 +211,11 @@ Verified against the publisher or institutional record unless marked
 - Winklhofer, E., Kull, E., Kelz, E. & Morozov, A. (2001) Comprehensive
   hydraulic and flow field documentation in model throttle experiments under
   cavitation conditions. ILASS-Europe 2001, Zurich *(to check)*.
+- Franc, J.-P., Riondet, M., Karimi, A. & Chahine, G. L. (2011) Impact load
+  measurements in an erosive cavitating flow. J. Fluids Eng. 133, 121301.
+- Arabnejad, M. H., Svennberg, U. & Bensow, R. E. (2021) Numerical assessment
+  of cavitation erosion risk using incompressible simulation of cavitating
+  flows. Wear 464–465, 203529.
 - Foeth, E.-J. (2008) The structure of three-dimensional sheet cavitation.
   PhD thesis, TU Delft.
 - Som, S. & Aggarwal, S. K. (2010) Effects of primary breakup modeling on
@@ -217,3 +226,22 @@ Verified against the publisher or institutional record unless marked
   geometry on spray characteristics. Fuel 84, 551–561.
 - Payri, R., Gimeno, J., Cuisano, J. & Arco, J. (2016) Hydraulic
   characterization of diesel engine single-hole injectors. Fuel 180, 357–366.
+- Keller, J. B. & Miksis, M. (1980) Bubble oscillations of large amplitude.
+  J. Acoust. Soc. Am. 68, 628–633.
+- Johnson, V. E. & Hsieh, T. (1966) The influence of the trajectories of gas
+  nuclei on cavitation inception. 6th Symposium on Naval Hydrodynamics,
+  Washington *(pages to check)*.
+- Hsiao, C.-T. & Chahine, G. L. (2004) Prediction of tip vortex cavitation
+  inception using coupled spherical and nonspherical bubble models and
+  Navier–Stokes computations. J. Mar. Sci. Technol. 8, 99–108.
+- Hsiao, C.-T., Ma, J. & Chahine, G. L. (2017) Multiscale two-phase flow
+  modeling of sheet and cloud cavitation. Int. J. Multiphase Flow 90,
+  102–117.
+- Ghahramani, E., Ström, H. & Bensow, R. E. (2021) Numerical simulation and
+  analysis of multi-scale cavitating flows. J. Fluid Mech. 922, A22.
+- Hairer, E. & Wanner, G. (1996) Solving Ordinary Differential Equations II:
+  Stiff and Differential-Algebraic Problems. 2nd ed., Springer.
+- Barkmann, U., Heinke, H.-J. & Lübke, L. (2011) Potsdam Propeller Test Case
+  (PPTC), test case description. 2nd Int. Symposium on Marine Propulsors
+  (smp'11), Hamburg; SVA Potsdam reports 3752 (open water) and 3753
+  (cavitation), https://www.sva-potsdam.de.

@@ -478,3 +478,45 @@ fn convective_only_inlet_keeps_the_age_balance() {
     let (out, mass) = run_age("");
     assert!(out < mass * 0.99, "a plain inlet: ṁ τ {out}, Σ ρV {mass}");
 }
+
+/// `[energy] pressure_work = "hydrostatic"` (D570): a gas that rises 1000 m
+/// in a shaft without heat cools by g/c_p per metre, and what it loses is
+/// ṁ g L, to round-off; without gravity the setting is refused.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_rising_gas_cools_by_the_dry_adiabatic_rate() {
+    let base = text("vd_heated_duct.toml")
+        .replace("upper = [1.0, 0.1, 0.01]", "upper = [1000.0, 100.0, 10.0]")
+        .replace(
+            "source = \"if(x > 0.4, if(x < 0.6, 5.9131e5, 0.0), 0.0)\"",
+            "pressure_work = \"hydrostatic\"",
+        );
+    let (code, message) = refused(&base);
+    assert_eq!(code, "ENE006", "{message}");
+    let case = base.replacen(
+        "[energy]",
+        "[gravity]\nvector = [-9.81, 0.0, 0.0]\n\n[energy]",
+        1,
+    );
+    let rep = run_case(&parse(&case), "shaft");
+    let s = &rep.solves[0];
+    assert!(s.converged);
+    let t = s.scalars.iter().find(|x| x.name == "temperature").unwrap();
+    let e = t.energy.as_ref().unwrap();
+    let work = P_OP / (R_GAS * 300.0) * 1000.0 * 9.81 * 1000.0; // ṁ g L
+    assert!(
+        (e.source + work).abs() < 1e-8 * work,
+        "the work {} against {work}",
+        -e.source
+    );
+    assert!(e.relative.abs() < 1e-8, "heat imbalance {}", e.relative);
+    // the outlet reports its cell, half a cell of 10 m below the end
+    let t_out = t
+        .boundaries
+        .iter()
+        .find(|x| x.boundary == "xmax")
+        .and_then(|x| x.mixed_mean)
+        .unwrap();
+    let exact = 300.0 - 9.81 * 995.0 / CP;
+    assert!((t_out - exact).abs() < 0.03, "{t_out} K against {exact} K");
+}

@@ -1,126 +1,129 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 876" width="800" height="876" font-family="Helvetica, Arial, sans-serif" font-size="12">
-<rect width="800" height="876" fill="white"/>
-<text x="400.0" y="22" text-anchor="middle" font-size="15" font-weight="bold">Verification grades of 275 features (D199)</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 904" width="800" height="904" font-family="Helvetica, Arial, sans-serif" font-size="12">
+<rect width="800" height="904" fill="white"/>
+<text x="400.0" y="22" text-anchor="middle" font-size="15" font-weight="bold">Verification grades of 296 features (D199)</text>
 <rect x="230" y="36" width="14" height="14" fill="#2e9d5b"/>
 <text x="250" y="48">verified (51)</text>
 <rect x="380" y="36" width="14" height="14" fill="#e9a23b"/>
-<text x="400" y="48">partial (223)</text>
+<text x="400" y="48">partial (244)</text>
 <rect x="530" y="36" width="14" height="14" fill="#d64541"/>
 <text x="550" y="48">unverified (1)</text>
 <text x="220" y="84.0" text-anchor="end">Meshes</text>
-<rect x="230.0" y="70" width="13.9" height="20" fill="#2e9d5b"/>
-<text x="237.0" y="84.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
-<rect x="243.9" y="70" width="153.4" height="20" fill="#e9a23b"/>
-<text x="320.7" y="84.0" text-anchor="middle" fill="white" font-weight="bold">11</text>
+<rect x="230.0" y="70" width="12.3" height="20" fill="#2e9d5b"/>
+<text x="236.2" y="84.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
+<rect x="242.3" y="70" width="147.9" height="20" fill="#e9a23b"/>
+<text x="316.3" y="84.0" text-anchor="middle" fill="white" font-weight="bold">12</text>
 <text x="220" y="112.0" text-anchor="end">Numerics</text>
-<rect x="230.0" y="98" width="27.9" height="20" fill="#2e9d5b"/>
-<text x="243.9" y="112.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
-<rect x="257.9" y="98" width="41.8" height="20" fill="#e9a23b"/>
-<text x="278.8" y="112.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
+<rect x="230.0" y="98" width="24.7" height="20" fill="#2e9d5b"/>
+<text x="242.3" y="112.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
+<rect x="254.7" y="98" width="37.0" height="20" fill="#e9a23b"/>
+<text x="273.1" y="112.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
 <text x="220" y="140.0" text-anchor="end">Linear solvers</text>
-<rect x="230.0" y="126" width="13.9" height="20" fill="#2e9d5b"/>
-<text x="237.0" y="140.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
-<rect x="243.9" y="126" width="69.7" height="20" fill="#e9a23b"/>
-<text x="278.8" y="140.0" text-anchor="middle" fill="white" font-weight="bold">5</text>
+<rect x="230.0" y="126" width="12.3" height="20" fill="#2e9d5b"/>
+<text x="236.2" y="140.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
+<rect x="242.3" y="126" width="61.6" height="20" fill="#e9a23b"/>
+<text x="273.1" y="140.0" text-anchor="middle" fill="white" font-weight="bold">5</text>
 <text x="220" y="168.0" text-anchor="end">Pressure–velocity coupling</text>
-<rect x="230.0" y="154" width="41.8" height="20" fill="#2e9d5b"/>
-<text x="250.9" y="168.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
-<rect x="271.8" y="154" width="13.9" height="20" fill="#e9a23b"/>
-<text x="278.8" y="168.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
+<rect x="230.0" y="154" width="37.0" height="20" fill="#2e9d5b"/>
+<text x="248.5" y="168.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
+<rect x="267.0" y="154" width="12.3" height="20" fill="#e9a23b"/>
+<text x="273.1" y="168.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
 <text x="220" y="196.0" text-anchor="end">Adjoint</text>
-<rect x="230.0" y="182" width="13.9" height="20" fill="#e9a23b"/>
-<text x="237.0" y="196.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
+<rect x="230.0" y="182" width="24.7" height="20" fill="#e9a23b"/>
+<text x="242.3" y="196.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
 <text x="220" y="224.0" text-anchor="end">Time stepping</text>
-<rect x="230.0" y="210" width="41.8" height="20" fill="#2e9d5b"/>
-<text x="250.9" y="224.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
-<rect x="271.8" y="210" width="55.8" height="20" fill="#e9a23b"/>
-<text x="299.7" y="224.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
+<rect x="230.0" y="210" width="37.0" height="20" fill="#2e9d5b"/>
+<text x="248.5" y="224.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
+<rect x="267.0" y="210" width="49.3" height="20" fill="#e9a23b"/>
+<text x="291.6" y="224.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
 <text x="220" y="252.0" text-anchor="end">Boundary conditions</text>
-<rect x="230.0" y="238" width="111.6" height="20" fill="#2e9d5b"/>
-<text x="285.8" y="252.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
-<rect x="341.6" y="238" width="83.7" height="20" fill="#e9a23b"/>
-<text x="383.4" y="252.0" text-anchor="middle" fill="white" font-weight="bold">6</text>
-<rect x="425.3" y="238" width="13.9" height="20" fill="#d64541"/>
-<text x="432.2" y="252.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
+<rect x="230.0" y="238" width="98.6" height="20" fill="#2e9d5b"/>
+<text x="279.3" y="252.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
+<rect x="328.6" y="238" width="74.0" height="20" fill="#e9a23b"/>
+<text x="365.6" y="252.0" text-anchor="middle" fill="white" font-weight="bold">6</text>
+<rect x="402.6" y="238" width="12.3" height="20" fill="#d64541"/>
+<text x="408.7" y="252.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
 <text x="220" y="280.0" text-anchor="end">Turbulence models</text>
-<rect x="230.0" y="266" width="27.9" height="20" fill="#2e9d5b"/>
-<text x="243.9" y="280.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
-<rect x="257.9" y="266" width="153.4" height="20" fill="#e9a23b"/>
-<text x="334.6" y="280.0" text-anchor="middle" fill="white" font-weight="bold">11</text>
+<rect x="230.0" y="266" width="24.7" height="20" fill="#2e9d5b"/>
+<text x="242.3" y="280.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
+<rect x="254.7" y="266" width="135.6" height="20" fill="#e9a23b"/>
+<text x="322.4" y="280.0" text-anchor="middle" fill="white" font-weight="bold">11</text>
 <text x="220" y="308.0" text-anchor="end">Wall treatments</text>
-<rect x="230.0" y="294" width="27.9" height="20" fill="#2e9d5b"/>
-<text x="243.9" y="308.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
-<rect x="257.9" y="294" width="69.7" height="20" fill="#e9a23b"/>
-<text x="292.8" y="308.0" text-anchor="middle" fill="white" font-weight="bold">5</text>
+<rect x="230.0" y="294" width="24.7" height="20" fill="#2e9d5b"/>
+<text x="242.3" y="308.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
+<rect x="254.7" y="294" width="61.6" height="20" fill="#e9a23b"/>
+<text x="285.5" y="308.0" text-anchor="middle" fill="white" font-weight="bold">5</text>
 <text x="220" y="336.0" text-anchor="end">Heat and passive scalars</text>
-<rect x="230.0" y="322" width="13.9" height="20" fill="#2e9d5b"/>
-<text x="237.0" y="336.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
-<rect x="243.9" y="322" width="55.8" height="20" fill="#e9a23b"/>
-<text x="271.8" y="336.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
+<rect x="230.0" y="322" width="12.3" height="20" fill="#2e9d5b"/>
+<text x="236.2" y="336.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
+<rect x="242.3" y="322" width="49.3" height="20" fill="#e9a23b"/>
+<text x="267.0" y="336.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
 <text x="220" y="364.0" text-anchor="end">Energy</text>
-<rect x="230.0" y="350" width="41.8" height="20" fill="#2e9d5b"/>
-<text x="250.9" y="364.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
-<rect x="271.8" y="350" width="97.6" height="20" fill="#e9a23b"/>
-<text x="320.7" y="364.0" text-anchor="middle" fill="white" font-weight="bold">7</text>
+<rect x="230.0" y="350" width="37.0" height="20" fill="#2e9d5b"/>
+<text x="248.5" y="364.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
+<rect x="267.0" y="350" width="86.3" height="20" fill="#e9a23b"/>
+<text x="310.1" y="364.0" text-anchor="middle" fill="white" font-weight="bold">7</text>
 <text x="220" y="392.0" text-anchor="end">Conjugate heat transfer</text>
-<rect x="230.0" y="378" width="55.8" height="20" fill="#2e9d5b"/>
-<text x="257.9" y="392.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
-<rect x="285.8" y="378" width="181.3" height="20" fill="#e9a23b"/>
-<text x="376.4" y="392.0" text-anchor="middle" fill="white" font-weight="bold">13</text>
+<rect x="230.0" y="378" width="49.3" height="20" fill="#2e9d5b"/>
+<text x="254.7" y="392.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
+<rect x="279.3" y="378" width="160.2" height="20" fill="#e9a23b"/>
+<text x="359.4" y="392.0" text-anchor="middle" fill="white" font-weight="bold">13</text>
 <text x="220" y="420.0" text-anchor="end">Flow models</text>
 <rect x="230.0" y="406" width="530.0" height="20" fill="#e9a23b"/>
-<text x="495.0" y="420.0" text-anchor="middle" fill="white" font-weight="bold">38</text>
+<text x="495.0" y="420.0" text-anchor="middle" fill="white" font-weight="bold">43</text>
 <text x="220" y="448.0" text-anchor="end">Radiation</text>
-<rect x="230.0" y="434" width="125.5" height="20" fill="#e9a23b"/>
-<text x="292.8" y="448.0" text-anchor="middle" fill="white" font-weight="bold">9</text>
+<rect x="230.0" y="434" width="110.9" height="20" fill="#e9a23b"/>
+<text x="285.5" y="448.0" text-anchor="middle" fill="white" font-weight="bold">9</text>
 <text x="220" y="476.0" text-anchor="end">Buoyancy</text>
-<rect x="230.0" y="462" width="27.9" height="20" fill="#2e9d5b"/>
-<text x="243.9" y="476.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
-<rect x="257.9" y="462" width="27.9" height="20" fill="#e9a23b"/>
-<text x="271.8" y="476.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
+<rect x="230.0" y="462" width="24.7" height="20" fill="#2e9d5b"/>
+<text x="242.3" y="476.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
+<rect x="254.7" y="462" width="37.0" height="20" fill="#e9a23b"/>
+<text x="273.1" y="476.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
 <text x="220" y="504.0" text-anchor="end">Rotating machinery</text>
-<rect x="230.0" y="490" width="55.8" height="20" fill="#2e9d5b"/>
-<text x="257.9" y="504.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
-<rect x="285.8" y="490" width="55.8" height="20" fill="#e9a23b"/>
-<text x="313.7" y="504.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
+<rect x="230.0" y="490" width="49.3" height="20" fill="#2e9d5b"/>
+<text x="254.7" y="504.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
+<rect x="279.3" y="490" width="49.3" height="20" fill="#e9a23b"/>
+<text x="304.0" y="504.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
 <text x="220" y="532.0" text-anchor="end">Cases and properties</text>
-<rect x="230.0" y="518" width="13.9" height="20" fill="#2e9d5b"/>
-<text x="237.0" y="532.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
-<rect x="243.9" y="518" width="41.8" height="20" fill="#e9a23b"/>
-<text x="264.9" y="532.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
+<rect x="230.0" y="518" width="12.3" height="20" fill="#2e9d5b"/>
+<text x="236.2" y="532.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
+<rect x="242.3" y="518" width="37.0" height="20" fill="#e9a23b"/>
+<text x="260.8" y="532.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
 <text x="220" y="560.0" text-anchor="end">Runs and results</text>
-<rect x="230.0" y="546" width="111.6" height="20" fill="#2e9d5b"/>
-<text x="285.8" y="560.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
-<rect x="341.6" y="546" width="111.6" height="20" fill="#e9a23b"/>
-<text x="397.4" y="560.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
+<rect x="230.0" y="546" width="98.6" height="20" fill="#2e9d5b"/>
+<text x="279.3" y="560.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
+<rect x="328.6" y="546" width="123.3" height="20" fill="#e9a23b"/>
+<text x="390.2" y="560.0" text-anchor="middle" fill="white" font-weight="bold">10</text>
 <text x="220" y="588.0" text-anchor="end">Backends and interfaces</text>
-<rect x="230.0" y="574" width="83.7" height="20" fill="#2e9d5b"/>
-<text x="271.8" y="588.0" text-anchor="middle" fill="white" font-weight="bold">6</text>
-<rect x="313.7" y="574" width="181.3" height="20" fill="#e9a23b"/>
-<text x="404.3" y="588.0" text-anchor="middle" fill="white" font-weight="bold">13</text>
+<rect x="230.0" y="574" width="74.0" height="20" fill="#2e9d5b"/>
+<text x="267.0" y="588.0" text-anchor="middle" fill="white" font-weight="bold">6</text>
+<rect x="304.0" y="574" width="160.2" height="20" fill="#e9a23b"/>
+<text x="384.1" y="588.0" text-anchor="middle" fill="white" font-weight="bold">13</text>
 <text x="220" y="616.0" text-anchor="end">Sprays</text>
-<rect x="230.0" y="602" width="265.0" height="20" fill="#e9a23b"/>
-<text x="362.5" y="616.0" text-anchor="middle" fill="white" font-weight="bold">19</text>
-<text x="220" y="644.0" text-anchor="end">Immersed bodies</text>
-<rect x="230.0" y="630" width="111.6" height="20" fill="#e9a23b"/>
-<text x="285.8" y="644.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
-<text x="220" y="672.0" text-anchor="end">Particles without a mesh</text>
-<rect x="230.0" y="658" width="27.9" height="20" fill="#e9a23b"/>
-<text x="243.9" y="672.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
-<text x="220" y="700.0" text-anchor="end">Structures</text>
-<rect x="230.0" y="686" width="167.4" height="20" fill="#e9a23b"/>
-<text x="313.7" y="700.0" text-anchor="middle" fill="white" font-weight="bold">12</text>
-<text x="220" y="728.0" text-anchor="end">Moving meshes and solids</text>
-<rect x="230.0" y="714" width="41.8" height="20" fill="#e9a23b"/>
-<text x="250.9" y="728.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
-<text x="220" y="756.0" text-anchor="end">Multiphase</text>
-<rect x="230.0" y="742" width="278.9" height="20" fill="#e9a23b"/>
-<text x="369.5" y="756.0" text-anchor="middle" fill="white" font-weight="bold">20</text>
-<text x="220" y="784.0" text-anchor="end">Turbulence</text>
-<rect x="230.0" y="770" width="139.5" height="20" fill="#e9a23b"/>
-<text x="299.7" y="784.0" text-anchor="middle" fill="white" font-weight="bold">10</text>
-<text x="220" y="812.0" text-anchor="end">Lagrangian sprays</text>
-<rect x="230.0" y="798" width="13.9" height="20" fill="#e9a23b"/>
-<text x="237.0" y="812.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
-<text x="495.0" y="860" text-anchor="middle" fill="#555">features per area, grades computed from docs/verification/features.toml</text>
+<rect x="230.0" y="602" width="246.5" height="20" fill="#e9a23b"/>
+<text x="353.3" y="616.0" text-anchor="middle" fill="white" font-weight="bold">20</text>
+<text x="220" y="644.0" text-anchor="end">Species and reacting flows</text>
+<rect x="230.0" y="630" width="12.3" height="20" fill="#e9a23b"/>
+<text x="236.2" y="644.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
+<text x="220" y="672.0" text-anchor="end">Immersed bodies</text>
+<rect x="230.0" y="658" width="98.6" height="20" fill="#e9a23b"/>
+<text x="279.3" y="672.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
+<text x="220" y="700.0" text-anchor="end">Particles without a mesh</text>
+<rect x="230.0" y="686" width="24.7" height="20" fill="#e9a23b"/>
+<text x="242.3" y="700.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
+<text x="220" y="728.0" text-anchor="end">Structures</text>
+<rect x="230.0" y="714" width="172.6" height="20" fill="#e9a23b"/>
+<text x="316.3" y="728.0" text-anchor="middle" fill="white" font-weight="bold">14</text>
+<text x="220" y="756.0" text-anchor="end">Moving meshes and solids</text>
+<rect x="230.0" y="742" width="37.0" height="20" fill="#e9a23b"/>
+<text x="248.5" y="756.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
+<text x="220" y="784.0" text-anchor="end">Multiphase</text>
+<rect x="230.0" y="770" width="320.5" height="20" fill="#e9a23b"/>
+<text x="390.2" y="784.0" text-anchor="middle" fill="white" font-weight="bold">26</text>
+<text x="220" y="812.0" text-anchor="end">Turbulence</text>
+<rect x="230.0" y="798" width="123.3" height="20" fill="#e9a23b"/>
+<text x="291.6" y="812.0" text-anchor="middle" fill="white" font-weight="bold">10</text>
+<text x="220" y="840.0" text-anchor="end">Lagrangian sprays</text>
+<rect x="230.0" y="826" width="24.7" height="20" fill="#e9a23b"/>
+<text x="242.3" y="840.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
+<text x="495.0" y="888" text-anchor="middle" fill="#555">features per area, grades computed from docs/verification/features.toml</text>
 </svg>

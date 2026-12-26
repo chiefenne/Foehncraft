@@ -1586,6 +1586,153 @@ fn bubbles_collapse_above_the_vapour_pressure() {
     assert!(e.abs() < 1e-2, "vapour mass off by {e}");
 }
 
+/// The collapse box with the erosion indicators of `extra`.
+fn erosion_case(steps: usize, extra: &str) -> FlowCase {
+    let table = format!(
+        "[two_fluid.cavitation.erosion]\ndriving_pressure = 5000.0\n{extra}\n[boundary.xmin]"
+    );
+    cavitation_case(
+        steps,
+        &[
+            ("pressure = 1000.0", "pressure = 5000.0"),
+            ("initial = 0.0\n", "initial = 0.01\n"),
+            ("[boundary.xmin]", &table),
+        ],
+    )
+}
+
+fn erosion_last(dir: &Path, name: &str) -> f64 {
+    let (head, rows) = table(&dir.join("erosion.csv"));
+    let c = head.iter().position(|h| h == name).unwrap();
+    rows.last().unwrap()[c]
+}
+
+/// Erosion indicators (CV6): vapour that collapses at 5000 Pa gives the
+/// energy (p_d − p_v) V of the vapour condensed, whichever way it is
+/// released; the books close, the three walls of the open box take their
+/// solid angle of it, the wall files sum to the same energy, and the flow
+/// is the flow without the indicators, bit for bit.
+#[test]
+fn collapse_energy_reaches_the_walls() {
+    let plain = out("ero_plain");
+    let base = cavitation_case(
+        80,
+        &[
+            ("pressure = 1000.0", "pressure = 5000.0"),
+            ("initial = 0.0\n", "initial = 0.01\n"),
+        ],
+    );
+    run(&base, "ero_plain", &plain, |_| {}).unwrap();
+    let vapour = cavitation_column(&plain, "vapour_volume");
+    let rho_v = last_of(&plain, "density_vapour_max");
+    let condensed = *cavitation_column(&plain, "condensed_sum").last().unwrap() / rho_v;
+    let mut wall = Vec::new();
+    for (name, release) in [("rate", "rate"), ("end", "collapse-end")] {
+        let dir = out(&format!("ero_{name}"));
+        let case = erosion_case(80, &format!("release = \"{release}\""));
+        run(&case, "ero", &dir, |_| {}).unwrap();
+        assert_eq!(cavitation_column(&dir, "vapour_volume"), vapour, "{name}");
+        let get = |k: &str| erosion_last(&dir, k);
+        let exact = (5000.0 - 2339.0) * condensed;
+        let made = get("collapse_energy");
+        assert!(
+            (made / exact - 1.0).abs() < 1e-3,
+            "{name}: {made} against {exact}"
+        );
+        let books = get("released_energy")
+            + get("returned_energy")
+            + get("outflow_energy")
+            + get("held_energy");
+        assert!(
+            (books / made - 1.0).abs() < 1e-10,
+            "{name}: books {books}, {made}"
+        );
+        // four cells about the centre, three of the four sides are walls
+        let share = get("wall_energy") / get("released_energy");
+        assert!(share > 0.5 && share < 0.95, "{name}: share {share}");
+        let mut sum = 0.0;
+        for w in ["xmin", "xmax", "ymin"] {
+            let (h, rows) = table(&dir.join(format!("erosion_{w}.csv")));
+            let at = |n: &str| h.iter().position(|x| x == n).unwrap();
+            for r in &rows {
+                sum += r[at("area")] * r[at("energy")];
+                assert!(r[at("aggressiveness")] <= r[at("power_max")] * (1.0 + 1e-12));
+                assert!(r[at("aggressiveness")] >= r[at("power_mean")]);
+                assert!((r[at("wall_pressure_max")] - 5000.0).abs() < 100.0);
+            }
+        }
+        assert!((sum / get("wall_energy") - 1.0).abs() < 1e-10);
+        wall.push(get("wall_power_max"));
+        if name == "end" {
+            // nothing leaves before the bubbles are nuclei (0.47 ms)
+            let (h, rows) = table(&dir.join("erosion.csv"));
+            let c = h.iter().position(|x| x == "released_energy").unwrap();
+            assert_eq!(rows[30][c], 0.0);
+            assert!(get("released_energy") > 0.5 * made);
+        }
+    }
+}
+
+/// A restart continues the erosion indicators: 20 + 60 steps against 80,
+/// and starts them when the first run had none.
+#[test]
+fn restart_continues_the_erosion_indicators() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let release = "release = \"collapse-end\"";
+    let whole = out("ero_whole");
+    run(&erosion_case(80, release), "ero_whole", &whole, |_| {}).unwrap();
+    let a = out("ero_a");
+    let mut first = erosion_case(20, release);
+    first.run.restart_final = true;
+    run(&first, "ero_a", &a, |_| {}).unwrap();
+    let mut second = erosion_case(80, release);
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("ero_b");
+    run(&second, "ero_b", &b, |_| {}).unwrap();
+    for name in [
+        "collapse_energy",
+        "released_energy",
+        "outflow_energy",
+        "wall_energy",
+    ] {
+        let (x, y) = (erosion_last(&whole, name), erosion_last(&b, name));
+        assert!((x - y).abs() <= 1e-9 * x.abs(), "{name}: {x} against {y}");
+    }
+    let mut none = first.clone();
+    none.two_fluid.cavitation.as_mut().unwrap().erosion = None;
+    let c = out("ero_c");
+    run(&none, "ero_c", &c, |_| {}).unwrap();
+    second.run.restart = Some(c.join("restart.h5"));
+    let d = out("ero_d");
+    run(&second, "ero_d", &d, |_| {}).unwrap();
+    let (x, y) = (
+        erosion_last(&whole, "collapse_energy"),
+        erosion_last(&d, "collapse_energy"),
+    );
+    assert!(y > 0.0 && y < x, "{y} against {x}");
+}
+
+/// The settings `[two_fluid.cavitation.erosion]` refuses.
+#[test]
+fn erosion_refusals() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_cavitation_box.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for table in [
+        "driving_pressure = -1.0",
+        "driving_pressure = 1e5\nfrom = -1.0",
+        "driving_pressure = \"mean\"\nwalls = [\"ymax\"]",
+    ] {
+        let text = base.replace(
+            "[boundary.xmin]",
+            &format!("[two_fluid.cavitation.erosion]\n{table}\n[boundary.xmin]"),
+        );
+        assert_eq!(refused(&text), "CAV001", "{table}");
+    }
+}
+
 /// A restart continues cavitation: 50 + 50 steps give the vapour, the
 /// bubbles and their size of 100.
 #[test]
@@ -1674,5 +1821,295 @@ fn cavitation_refusals() {
             &format!("maximum_diameter = 5.0e-3\nvapour_max = {m}"),
         );
         assert_eq!(refused(&cap), "CAV001");
+    }
+}
+
+/// In the turning box the water stays in solid-body rotation, and the
+/// bubbles drift towards the axis with the terminal speed of the
+/// centripetal acceleration Ω²r; with the virtual mass the Coriolis
+/// acceleration 2 Ω × w of the drift turns them aside by 2 C_VM w²/(Ω r).
+#[test]
+fn bubbles_drift_inward_in_a_rotating_zone() {
+    for (tag, extra, vm) in [
+        ("plain", "initial = 0.005", 0.0),
+        (
+            "mass",
+            "initial = 0.005\ntransport = \"bounded\"\nvirtual_mass = 0.5",
+            0.5,
+        ),
+    ] {
+        let case = edited("two_fluid_turning_box.toml", &[("initial = 0.005", extra)]);
+        let dir = out(&format!("turning_{tag}"));
+        run(&case, "turning", &dir, |_| {}).unwrap();
+        let (head, rows) = table(&dir.join("line_ray.csv"));
+        let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+        let (cx, cy) = (col("x"), col("y"));
+        let (cu, cv, gu, gv) = (col("u"), col("v"), col("u_gas"), col("v_gas"));
+        let c = foehncraft_flow::twofluid::TwoFluid::constants(&case).unwrap();
+        let mut n = 0;
+        for r in rows.iter().filter(|r| r[cx] > 0.012 && r[cx] < 0.03) {
+            let (x, y) = (r[cx], r[cy]);
+            let rad = x.hypot(y);
+            let (ex, ey) = (x / rad, y / rad);
+            let turn = -r[cu] * ey + r[cv] * ex;
+            let (sx, sy) = (r[gu] - r[cu], r[gv] - r[cv]);
+            let (inward, aside) = (-(sx * ex + sy * ey), -sx * ey + sy * ex);
+            let w = foehncraft_flow::twofluid::terminal_speed(
+                &foehncraft_kernels::twofluid::Constants {
+                    g: [0.0, -400.0 * rad, 0.0],
+                    ..c
+                },
+            );
+            // (one minus the gas fraction and the shear of the closed box
+            // are the differences left)
+            let side = vm * 2.0 * w * w / (20.0 * rad);
+            assert!(
+                (turn - 20.0 * rad).abs() < 2e-3 * 20.0 * rad,
+                "{tag} r {rad:.4}: water {turn:.6}"
+            );
+            assert!(
+                (inward - w).abs() < 0.015 * w,
+                "{tag} r {rad:.4}: inward {inward:.6} against {w:.6}"
+            );
+            assert!(
+                (aside - side).abs() < 1.5e-4,
+                "{tag} r {rad:.4}: aside {aside:.3e} against {side:.3e}"
+            );
+            n += 1;
+        }
+        assert!(n >= 3, "{n} points");
+    }
+}
+
+/// A run in a rotating zone continued from a restart file gives the
+/// velocities of the run in one go (the file holds the absolute fluxes).
+#[test]
+fn restart_continues_a_rotating_zone() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let steps = |n: usize| {
+        let mut c = edited(
+            "two_fluid_turning_box.toml",
+            &[(
+                "initial = 0.005",
+                "initial = 0.005\ntransport = \"bounded\"\nvirtual_mass = 0.5",
+            )],
+        );
+        c.time.as_mut().unwrap().steps = Some(n);
+        c
+    };
+    let (whole, a, b) = (out("turn_whole"), out("turn_first"), out("turn_second"));
+    run(&steps(10), "turn_whole", &whole, |_| {}).unwrap();
+    let mut first = steps(5);
+    first.run.restart_final = true;
+    run(&first, "turn_first", &a, |_| {}).unwrap();
+    let mut second = steps(10);
+    second.run.restart = Some(a.join("restart.h5"));
+    run(&second, "turn_second", &b, |_| {}).unwrap();
+    let (_, r1) = table(&whole.join("line_ray.csv"));
+    let (_, r2) = table(&b.join("line_ray.csv"));
+    for (p, q) in r1.iter().flatten().zip(r2.iter().flatten()) {
+        assert!(
+            (p - q).abs() < 1e-9 * (1.0 + p.abs()),
+            "{p} against {q} after the restart"
+        );
+    }
+}
+
+/// A fifth of a ring of turning water with a turned periodic pair as its
+/// sides, in a frame that turns at half the speed of the water, so that the
+/// phases cross the sides: the drift of the bubbles is that of the closed
+/// box at every angle, next to the sides as in the middle.
+#[test]
+fn bubbles_cross_the_sides_of_a_turning_sector() {
+    let mut text = String::from(
+        r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.01, 0.0]
+upper = [0.005, 0.05, 1.0]
+cells = [1, 16, 8]
+wedge = 72.0
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+operating_pressure = 101325.0
+[initial]
+velocity = [0.0, "-20.0*z", "20.0*y"]
+pressure = "101325.0 + 0.5*998.2*400.0*(y*y + z*z)"
+[[mrf]]
+axis = [1.0, 0.0, 0.0]
+omega = 10.0
+[two_fluid]
+surface_tension = 0.072
+lift = "none"
+wall_lubrication = "none"
+initial = 0.005
+transport = "bounded"
+virtual_mass = 0.5
+[two_fluid.gas]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 2.0e-4
+[boundary.ymin]
+type = "wall"
+velocity = [0.0, "-20.0*z", "20.0*y"]
+[boundary.ymax]
+type = "wall"
+velocity = [0.0, "-20.0*z", "20.0*y"]
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+rotation_angle = 72.0
+rotation_axis = [1.0, 0.0, 0.0]
+[boundary.zmax]
+type = "periodic"
+[solver]
+algorithm = "piso"
+outer_iterations = 20
+outer_tolerance = 1.0e-8
+[time]
+scheme = "bdf1"
+time_step = 1.0e-3
+steps = 40
+[verification]
+require_convergence = false
+"#,
+    );
+    let angles = [-31.5_f64, 4.5, 31.5];
+    for (i, a) in angles.iter().enumerate() {
+        let (s, c) = a.to_radians().sin_cos();
+        text += &format!(
+            "[[output.lines]]\nname = \"ray{i}\"\nfrom = [0.0025, {}, {}]\nto = [0.0025, {}, {}]\npoints = 5\n",
+            0.01875 * c,
+            0.01875 * s,
+            0.02875 * c,
+            0.02875 * s
+        );
+    }
+    let case = FlowCase::from_toml(&text, &cases()).unwrap();
+    let dir = out("turning_sector");
+    run(&case, "turning_sector", &dir, |_| {}).unwrap();
+    let c = foehncraft_flow::twofluid::TwoFluid::constants(&case).unwrap();
+    let mut all = Vec::new();
+    for i in 0..angles.len() {
+        let (head, rows) = table(&dir.join(format!("line_ray{i}.csv")));
+        let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+        let (cy, cz) = (col("y"), col("z"));
+        let (cv, cw, gv, gw) = (col("v"), col("w"), col("v_gas"), col("w_gas"));
+        let mut ray = Vec::new();
+        for r in &rows {
+            let rad = r[cy].hypot(r[cz]);
+            let (ey, ez) = (r[cy] / rad, r[cz] / rad);
+            let turn = -r[cv] * ez + r[cw] * ey;
+            let inward = -((r[gv] - r[cv]) * ey + (r[gw] - r[cw]) * ez);
+            let w = foehncraft_flow::twofluid::terminal_speed(
+                &foehncraft_kernels::twofluid::Constants {
+                    g: [0.0, -400.0 * rad, 0.0],
+                    ..c
+                },
+            );
+            println!(
+                "ray {i} r {rad:.4}: water {turn:.6} against {:.6}, inward {inward:.6} against {w:.6}",
+                20.0 * rad
+            );
+            ray.push((turn / (20.0 * rad) - 1.0, inward / w - 1.0, inward));
+        }
+        all.push(ray);
+    }
+    for ray in &all {
+        for (p, q) in ray.iter().zip(&all[1]) {
+            assert!(p.0.abs() < 5e-3 && p.1.abs() < 0.02, "{p:?}");
+            assert!((p.2 - q.2).abs() < 1e-4 * q.2, "{p:?} against {q:?}");
+        }
+    }
+}
+
+/// A two-fluid run that starts from the restart file of a steady run of the
+/// liquid alone takes its velocity for the bubbles too: after one short
+/// step both phases have the developed profile of the channel.
+#[test]
+fn a_steady_run_of_the_liquid_starts_a_two_fluid_run() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let base = r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.05, 0.01, 0.01]
+cells = [20, 10, 1]
+[fluid]
+density = 998.2
+viscosity = 0.1
+[initial]
+velocity = [0.1, 0.0, 0.0]
+pressure = 101325.0
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.1, 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[verification]
+require_convergence = false
+[[output.lines]]
+name = "across"
+from = [0.03875, 0.0005, 0.005]
+to = [0.03875, 0.0095, 0.005]
+points = 10
+"#;
+    let steady = format!(
+        "{base}\n[solver]\nalgorithm = \"simplec\"\nmax_iterations = 200\n[run]\nrestart_final = true\n"
+    );
+    let (a, b) = (out("steady_liquid"), out("steady_bubbles"));
+    let case = FlowCase::from_toml(&steady, &cases()).unwrap();
+    run(&case, "steady_liquid", &a, |_| {}).unwrap();
+    let bubbles = format!(
+        "{base}\n[solver]\nalgorithm = \"piso\"\n[time]\nscheme = \"bdf1\"\ntime_step = 1.0e-6\n\
+         steps = 1\n[two_fluid]\nsurface_tension = 0.072\nlift = \"none\"\nwall_lubrication = \"none\"\n\
+         initial = 0.01\ntransport = \"bounded\"\nvirtual_mass = 0.5\n[two_fluid.gas]\ndensity = 1.2\n\
+         viscosity = 1.8e-5\ndiameter = 1.0e-3\n[two_fluid.inflow.xmin]\nalpha = 0.01\n"
+    );
+    let mut case = FlowCase::from_toml(&bubbles, &cases()).unwrap();
+    case.run.restart = Some(a.join("restart.h5"));
+    run(&case, "steady_bubbles", &b, |_| {}).unwrap();
+    let (h1, one) = table(&a.join("line_across.csv"));
+    let (h2, two) = table(&b.join("line_across.csv"));
+    let at = |h: &[String], n: &str| h.iter().position(|x| x == n).unwrap();
+    let (u1, u2, g2) = (at(&h1, "u"), at(&h2, "u"), at(&h2, "u_gas"));
+    // a profile, not the plug of the inlet
+    let peak = one.iter().map(|r| r[u1]).fold(0.0, f64::max);
+    assert!(peak > 0.13, "{peak}");
+    for (r, s) in one.iter().zip(&two) {
+        assert!(
+            (r[u1] - s[u2]).abs() < 1e-3 * peak,
+            "liquid {} {}",
+            r[u1],
+            s[u2]
+        );
+        assert!(
+            (r[u1] - s[g2]).abs() < 0.02 * peak,
+            "bubbles {} {}",
+            r[u1],
+            s[g2]
+        );
     }
 }

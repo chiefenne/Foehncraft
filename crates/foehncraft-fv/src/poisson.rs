@@ -250,9 +250,7 @@ impl PoissonCase {
             .with_context(|| format!("in case file {}", path.display()))?;
         c.case_format = Some(foehncraft_mesh::case_format::CURRENT.into());
         let dir = path.parent().unwrap_or(Path::new("."));
-        if let Some(f) = &c.mesh.file {
-            c.mesh.file = Some(dir.join(f));
-        }
+        c.mesh.resolve_paths(dir);
         c.problem.link();
         c.validate()?;
         Ok(c)

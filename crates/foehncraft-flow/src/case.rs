@@ -859,6 +859,10 @@ pub struct OutputSection {
     /// efficiency and Euler work between an inlet and an outlet (D184).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<crate::rotor::MachineSection>,
+    /// Heat exchangers: duty, effectiveness, NTU and UA between a hot and a
+    /// cold stream of a conjugate case (D194).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exchangers: Vec<crate::exchanger::ExchangerSection>,
     /// The holes of an injector: mass flow, momentum flux and the flow
     /// coefficients at their exits, written into `nozzle.json` for the
     /// injector of a spray (`nozzle_file`) (step 36, D475).
@@ -894,6 +898,7 @@ impl Default for OutputSection {
             flashback: None,
             frame: None,
             machines: Vec::new(),
+            exchangers: Vec::new(),
             nozzle: Vec::new(),
             statistics: None,
         }
@@ -1037,6 +1042,9 @@ pub struct FlowCase {
     /// Lagrangian parcels of the sprays (L12): `[spray]`.
     #[serde(skip_serializing_if = "foehncraft_particles::SpraySection::is_empty")]
     pub spray: foehncraft_particles::SpraySection,
+    /// Nuclei of cavitation as bubble parcels (step 36, CV7): `[nuclei]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nuclei: Option<foehncraft_particles::nuclei::NucleiSection>,
     /// Datums of the reports (SP1b, D262): `[[datum]]` tables, named planes,
     /// boundaries, interfaces, surfaces and volumes whose gas and liquid
     /// flows go to `datums.csv`.
@@ -1052,6 +1060,10 @@ pub struct FlowCase {
         skip_serializing_if = "crate::monitors::MonitorsSection::is_empty"
     )]
     pub monitors_cadence: crate::monitors::MonitorsSection,
+    /// Derivatives of monitors by numbers of the case (L17): `[adjoint]`,
+    /// read by `foehn adjoint`.
+    #[serde(skip_serializing_if = "crate::adjoint::AdjointSection::is_empty")]
+    pub adjoint: crate::adjoint::AdjointSection,
     /// Generic conservative volume sources (step 35, BFB-4a):
     /// `[[sources]]` tables of mass with its temperature, composition and
     /// velocity, heat and momentum ([`crate::sources`]).
@@ -1106,6 +1118,11 @@ pub struct FlowCase {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(with = "Vec<serde_json::Value>")]
     pub bodies: Vec<foehncraft_structure::body::BodySection>,
+    /// Elastic structures whose surface is a wall of the flow (stage MS6,
+    /// `docs/cases/structures.md`): the `[[structures]]` tables, named in
+    /// `[mesh_motion] structure`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub structures: Vec<crate::fsi::StructureSection>,
     /// The settings of the all-speed compressible form (step 33; with
     /// `[energy] density = "compressible"`): the `[compressible]` table.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1297,6 +1314,7 @@ impl FlowCase {
             sph: _,
             two_fluid: _,
             spray: _,
+            nuclei: _,
             datums: _,
             monitors: _,
             monitors_cadence: _,
@@ -1315,11 +1333,13 @@ impl FlowCase {
             mesh_motion: _,
             engine: _,
             bodies: _,
+            structures: _,
             compressible: _,
             circuits: _,
             bed: _,
             les: _,
             synthetic_inflow: _,
+            adjoint: _,
         } = from;
         self.notes = notes.clone();
         self.boundary_scalar = boundary_scalar.clone();
@@ -1331,6 +1351,7 @@ impl FlowCase {
         self.pressure_frame = pressure_frame.clone();
         // the mechanism's species data (stage H0), not part of the TOML
         crate::species::attach_mechanism_records(self);
+        crate::fog::attach_liquid(self);
     }
 
     /// Reads and validates a case file; relative paths are taken from its
@@ -1456,16 +1477,22 @@ impl FlowCase {
         c.boundary_energy = boundary_energy;
         c.boundary_species = boundary_species;
         crate::species::attach_mechanism_records(&mut c);
+        crate::fog::attach_liquid(&mut c);
+        // before the species names, whose message knows nothing of [fog]
+        if let Some(f) = &c.fog {
+            crate::fog::validate_liquid(&c, f)?;
+        }
         c.notes = notes;
         c.overrides = sets.to_vec();
-        if let Some(f) = &c.mesh.file {
-            c.mesh.file = Some(dir.join(f));
-        }
+        c.mesh.resolve_paths(dir);
         if let Some(f) = &c.corrections.file {
             c.corrections.file = Some(dir.join(f));
         }
         if let Some(b) = c.mesh_motion.as_mut().and_then(|m| m.bundle.as_mut()) {
             *b = dir.join(&*b);
+        }
+        for s in &mut c.structures {
+            s.case = dir.join(&s.case);
         }
         if let Some(r) = &c.run.restart
             && r.as_os_str() != LATEST
@@ -1538,6 +1565,7 @@ impl FlowCase {
     pub fn boundary_pressure(&self, name: &str) -> Option<f64> {
         match self.boundary.get(name)? {
             BoundaryCondition::StaticPressureInlet { pressure, .. }
+            | BoundaryCondition::FarField { pressure, .. }
             | BoundaryCondition::StaticPressureOutlet { pressure, .. } => pressure.number(),
             BoundaryCondition::TotalPressureInlet { total_pressure, .. }
             | BoundaryCondition::TotalPressureOutlet { total_pressure, .. } => {
@@ -1807,7 +1835,9 @@ impl FlowCase {
         crate::sliding::validate(self)?;
         crate::motion::validate(self)?;
         crate::rotor::validate(self)?;
+        crate::exchanger::validate(self)?;
         crate::spray::validate(self)?;
+        crate::nuclei::validate(self)?;
         crate::vof::validate(self)?;
         crate::sph::validate(self)?;
         crate::twofluid::validate(self)?;
@@ -1815,6 +1845,7 @@ impl FlowCase {
         crate::datum::validate(self)?;
         crate::nozzle::validate(self)?;
         crate::monitors::validate(self)?;
+        self.adjoint.validate()?;
         if let Some(d) = &self.fluid.density
             && let Some(v) = d.number()
         {
@@ -2073,7 +2104,11 @@ impl FlowCase {
                 .flat_map(|e| [e.rotor_interface.clone(), e.stator_interface.clone()])
                 .flatten()
                 .collect(),
-            volume_source: !self.vof.is_empty() || self.mesh_motion.is_some(),
+            // (in time steps of the all-speed form the start fields may
+            // drive waves)
+            volume_source: !self.vof.is_empty()
+                || self.mesh_motion.is_some()
+                || (crate::compressible::wanted(self) && self.time.is_some()),
             compressible: crate::compressible::wanted(self),
         }
     }
@@ -2234,6 +2269,9 @@ pub struct Solve {
     /// the end (D184).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotors: Option<crate::rotor::Values>,
+    /// The heat exchangers of `[[output.exchangers]]` at the end (D194).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exchangers: Vec<crate::exchanger::Exchanger>,
     /// The holes of `[[output.nozzle]]` (step 36, CV4): the values of
     /// `nozzle.json`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -2247,6 +2285,9 @@ pub struct Solve {
     /// The sprays at the end of the run (SP1b, D265, D267).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spray: Option<crate::spray::SpraySummary>,
+    /// The nuclei of cavitation at the end of the run (step 36, CV7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nuclei: Option<crate::nuclei::NucleiSummary>,
     /// The steady spray (D260, SP2s): the final stream pass of a steady
     /// run.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2318,6 +2359,65 @@ pub struct Solve {
     /// column of `monitors.csv`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub monitors: Vec<crate::monitors::MonitorValue>,
+    /// The explicit path of the compressible form (relief valve plan,
+    /// stage RV6): its ledger, highest pressure and detonation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit: Option<crate::explicit::Summary>,
+}
+
+impl Solve {
+    /// A solve on the mesh `mesh` of `cells` cells with nothing in it yet.
+    pub(crate) fn empty(mesh: String, mesh_hash: String, cells: usize) -> Self {
+        Self {
+            mesh,
+            mesh_hash,
+            device: String::new(),
+            cells,
+            iterations: 0,
+            converged: false,
+            residuals: Residuals::default(),
+            timings: Timings::default(),
+            amg_setups: 0,
+            sweep_setups: 0,
+            turbulence_setups: 0,
+            ns_per_cell_iteration: 0.0,
+            errors: None,
+            reference: None,
+            boundaries: Vec::new(),
+            mass_imbalance: 0.0,
+            coefficients: None,
+            rotors: None,
+            nozzles: Vec::new(),
+            transient: None,
+            datums: None,
+            spray: None,
+            spray_steady: None,
+            nuclei: None,
+            circuits: None,
+            bed: None,
+            phase_change: Vec::new(),
+            heat_pipe: Vec::new(),
+            radiation: None,
+            sources: Vec::new(),
+            benchmark: None,
+            balance: None,
+            remediation: None,
+            operators: None,
+            scalars: Vec::new(),
+            periodic: Vec::new(),
+            wall_probes: Vec::new(),
+            wall_crossings: Vec::new(),
+            turbulence: None,
+            statistics: None,
+            density: None,
+            immersed: Vec::new(),
+            chemistry: None,
+            topology: None,
+            monitors: Vec::new(),
+            exchangers: Vec::new(),
+            explicit: None,
+        }
+    }
 }
 
 /// The value of a wall probe at the end of a solve.
@@ -2927,22 +3027,23 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
 /// What a case with a turned periodic pair (the sides of a sector, D29)
 /// has that the turned pair does not run with yet, or `None`. The solver
 /// turns the neighbour's velocity, velocity gradient, pressure gradient and
-/// scalar gradients across the pair in the face kernels of steady laminar
-/// incompressible flow; the rest is refused by name until a case checks
-/// it. The face kernels are the device kernels of every backend and the
+/// scalar gradients across the pair in the face kernels of incompressible
+/// flow, steady or in time, laminar or with k-omega SST, in rotating zones
+/// (`[[mrf]]`) and with the phases of `[two_fluid]`; the rest is refused by
+/// name until a case checks it. The face kernels are the device kernels of every backend and the
 /// coupled momentum solve of the pair goes through the device's buffers,
 /// so a GPU backend runs it (GPU plan G9).
 fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
     use crate::simplec::Algorithm;
     let alg = case.solver.algorithm;
-    Some(if case.time.is_some() {
-        "a `[time]` table (a transient run)"
-    } else if matches!(alg, Some(Algorithm::Coupled | Algorithm::Piso)) {
-        "the coupled or the PISO algorithm"
+    Some(if alg == Some(Algorithm::Coupled) {
+        "the coupled algorithm"
     } else if case.run.rank_count > 1 {
         "ranks"
-    } else if !case.turbulence.is_laminar() {
-        "a turbulence model"
+    } else if !case.turbulence.is_laminar()
+        && case.turbulence.model != crate::turbulence::TurbulenceModel::KOmegaSst
+    {
+        "a turbulence model other than k-omega-sst"
     } else if case.energy.is_some() || !case.boundary_energy.is_empty() {
         "`[energy]`"
     } else if !case.regions.is_empty() {
@@ -2951,10 +3052,10 @@ fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
         "large-eddy simulation"
     } else if !case.vof.phase.is_empty() {
         "`[vof]`"
-    } else if !case.two_fluid.is_empty() {
-        "`[two_fluid]`"
     } else if !case.spray.is_empty() {
         "a spray"
+    } else if case.nuclei.is_some() {
+        "`[nuclei]`"
     } else if case.species.is_some() || case.chemistry.is_some() {
         "species or chemistry"
     } else if case.radiation.is_some() {
@@ -2963,8 +3064,8 @@ fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
         "gravity"
     } else if !case.immersed.is_empty() {
         "immersed bodies"
-    } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
-        "rotating zones or sliding interfaces"
+    } else if !case.sliding.is_empty() {
+        "sliding interfaces"
     } else if case.mesh_motion.is_some() || case.engine.is_some() || !case.bodies.is_empty() {
         "a moving mesh"
     } else if case.fog.is_some() || case.circuits.is_some() || case.bed.is_some() {
@@ -3154,6 +3255,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         geometry: None,
         cht: crate::cht::restart_part(fl, None, None)?,
         spray: None,
+        nuclei: None,
         density: None,
         all_speed: fl.compressible_restart(),
         two_fluid: None,
@@ -3341,6 +3443,9 @@ pub fn run_steered(
     steer: &mut Steer,
     log: impl FnMut(&str),
 ) -> Result<FlowReport> {
+    if crate::explicit::wanted(case) {
+        return crate::explicit::run(case, name, out, steer, log);
+    }
     if case.time.is_some() {
         return crate::unsteady::run(case, name, out, steer, log);
     }
@@ -3879,6 +3984,19 @@ pub fn run_steered(
             &head,
             table_cont,
         )?;
+        let mut clock = crate::run_timing::RunTiming::new(
+            out,
+            &suffix,
+            name,
+            crate::run_timing::Facts {
+                unit: "iteration",
+                cells: nc,
+                spread: crate::run_timing::spread(&mesh),
+                ..Default::default()
+            },
+            &fl.dev.device(),
+            table_cont,
+        )?;
         let mut bhead = balance::csv_head(false, !case.turning().is_empty(), false, false);
         // the first-law summary of the domain (with the energy equation),
         // on the final row
@@ -3933,6 +4051,7 @@ pub fn run_steered(
         let mut res = Residuals::default();
         let ts = Instant::now();
         let mut cols = crate::logcols::Columns::build(&case, &mesh, &geo, &loc, false)?;
+        let exchangers = crate::exchanger::Exchangers::new(&mut fl, &case, &mesh)?;
         let mut table = cols.table("Iter", case.log.style, case.log.header_every);
         if steer.record.on() {
             steer.record.row(&cols.record_header("iteration", "Iter"));
@@ -4075,6 +4194,9 @@ pub fn run_steered(
                         }
                     };
                     let e = divergence::keep_code(&first_error, e);
+                    // the rows since the last one of the log
+                    csv.flush()?;
+                    clock.flush()?;
                     lg.sync(&mut steer.record);
                     steer.record.flush();
                     std::fs::write(out.join("flow.log"), &lg.text)?;
@@ -4233,7 +4355,22 @@ pub fn run_steered(
                     ));
                 }
             }
-            if it == first + 1 || it % case.solver.log_every == 0 || done {
+            clock.settings(&case.solver);
+            if let Some(m) = clock.finished(it, &fl.timings, &fl.multigrid_slots(), &res) {
+                if clock.prints_slow() {
+                    lg.note(&format!("{}: {m}", crate::run_timing::SLOW));
+                }
+                steer.event(crate::run_timing::SLOW, it, &m);
+            }
+            for l in clock.early()? {
+                lg.note(&l);
+            }
+            // a slow run shows a row at least every half minute; on ranks
+            // the clock of rank 0 decides for all
+            let due = clock.log_due();
+            let due = on.as_ref().map_or(due, |o| o.agree(u32::from(due)) != 0);
+            if it == first + 1 || it % case.solver.log_every == 0 || done || due {
+                clock.flush()?;
                 lg.sync(&mut steer.record);
                 steer.record.flush();
                 // the tables reach the disk with every log line (D425), so
@@ -4271,6 +4408,15 @@ pub fn run_steered(
                     &mut |m| lg.warn(m),
                     steer,
                 );
+                let exchanger_row = match exchangers.as_ref().filter(|_| cols.needs_exchangers()) {
+                    Some(x) => {
+                        let (d, on) = (dimension(&case), on.as_ref());
+                        x.values(&crate::scalar::summaries_on(
+                            &mut fl, &case, &mesh, &geo, d, 0.0, on,
+                        )?)
+                    }
+                    None => Vec::new(),
+                };
                 let sol = if cols.needs_state() {
                     Some(out_sol!())
                 } else {
@@ -4286,6 +4432,7 @@ pub fn run_steered(
                         time: None,
                         sol: sol.as_ref(),
                         rotors: rotors.as_ref(),
+                        exchangers: &exchanger_row,
                         monitors: monitors
                             .as_ref()
                             .filter(|_| !mon_last.is_empty())
@@ -4942,6 +5089,9 @@ pub fn run_steered(
             iters - first,
             "iterations",
         ));
+        for l in clock.analysis()?.lines() {
+            lg.note(&l);
+        }
         // the final row is written with the first-law summary, below
         let mut final_row = balance::csv_row(&bal);
         if steer.record.on() {
@@ -5025,6 +5175,14 @@ pub fn run_steered(
         )?;
         // the air that leaves a dryer (moist porous matrices)
         crate::moisture::outlet_air(&case, &mut scalars);
+        let exchanger_final = (exchangers.as_ref()).map_or_else(Vec::new, |x| x.values(&scalars));
+        if !exchanger_final.is_empty() {
+            lg.frame(&crate::exchanger::frame(&exchanger_final));
+            for d in crate::exchanger::unbalanced(&exchanger_final) {
+                lg.warn(&format!("{}: {}", d.code, d.message));
+                rep.warnings.push(d);
+            }
+        }
         // the volume sources (BFB-4a)
         let source_reports = crate::sources::reports(&mut fl)?;
         for l in crate::sources::report_lines(&source_reports) {
@@ -5150,6 +5308,7 @@ pub fn run_steered(
             }
         }
         rep.solves.push(Solve {
+            explicit: None,
             monitors: monitors
                 .as_ref()
                 .map_or_else(Vec::new, |m| m.values(&mon_last)),
@@ -5172,10 +5331,12 @@ pub fn run_steered(
             mass_imbalance,
             coefficients,
             rotors: rotor_values,
+            exchangers: exchanger_final,
             nozzles: nozzle_values,
             transient: None,
             datums: None,
             spray: None,
+            nuclei: None,
             spray_steady: spray_final.map(|x| x.0),
             circuits: circuit_final.map(|x| x.0),
             bed: bed_final.map(|x| x.0),
@@ -6300,6 +6461,10 @@ pub(crate) fn write_fields(
     // and the density of each fluid (D194), with that of the solid regions
     let rho_out: Option<Vec<f64>> = fl.phys.rho_var.as_ref().map(|r| {
         let mut v = r.0.clone();
+        // (the gas itself, without the room of a spray's liquid, D316)
+        if let Some(e) = &fl.phys.gas_fraction {
+            v.iter_mut().zip(e.iter()).for_each(|(r, e)| *r /= e);
+        }
         if fl.phys.zones && v.len() == mesh.n_cells {
             for (name, reg) in &case.regions {
                 if reg.kind != crate::materials::RegionKind::Solid {
@@ -6322,6 +6487,22 @@ pub(crate) fn write_fields(
         fields.push(CellField {
             name: "density",
             values: r,
+        });
+    }
+    // the liquid volume fraction of a spray that displaces the gas (D316)
+    let liquid: Option<Vec<f64>> = fl
+        .phys
+        .gas_fraction
+        .as_ref()
+        .map(|e| e.iter().map(|e| 1.0 - e).collect());
+    if let Some(a) = &liquid {
+        fields.push(CellField {
+            name: if case.spray.dense.is_some() {
+                "solid_volume_fraction"
+            } else {
+                "liquid_volume_fraction"
+            },
+            values: a,
         });
     }
     // the volume fraction of phase 1 of a volume-of-fluid case (L3)

@@ -343,10 +343,19 @@ fn bad_scalar_tables_are_refused() {
         "flux = 1.0",
     ));
     assert_eq!(code, "SCAL001", "{msg}");
-    // anything at an outlet
+    // a flux at an outlet, and a value at an outlet that takes none (a
+    // static-pressure outlet takes the value of what enters through it)
+    let outlet = "[boundary.xmax]\ntype = \"static-pressure-outlet\"\npressure = 0.0\n";
+    assert!(t.contains(outlet));
     let (code, msg) = refused(&t.replace(
-        "[boundary.xmax]\ntype = \"static-pressure-outlet\"\npressure = 0.0\n",
-        "[boundary.xmax]\ntype = \"static-pressure-outlet\"\npressure = 0.0\n[boundary.xmax.scalar.theta]\nvalue = 0.0\n",
+        outlet,
+        &format!("{outlet}[boundary.xmax.scalar.theta]\nflux = 0.0\n"),
+    ));
+    assert_eq!(code, "SCAL001", "{msg}");
+    let total = "[boundary.xmax]\ntype = \"total-pressure-outlet\"\ntotal_pressure = 0.0\n";
+    let (code, msg) = refused(&t.replace(
+        outlet,
+        &format!("{total}[boundary.xmax.scalar.theta]\nvalue = 0.0\n"),
     ));
     assert_eq!(code, "SCAL001", "{msg}");
     // a reserved name (the temperature of the energy equation)
@@ -355,6 +364,76 @@ fn bad_scalar_tables_are_refused() {
     // a negative diffusivity
     let (code, msg) = refused(&t.replace("diffusivity = 1e-3", "diffusivity = -1e-3"));
     assert_eq!(code, "CASE004", "{msg}");
+}
+
+/// A slip channel whose left side draws the fluid in through the outlet on
+/// the right, with a scalar that starts at 0.25 and is 0.75 at the left
+/// side; `outlet` is the table of the scalar at the outlet.
+fn drawn_in(outlet: &str) -> FlowCase {
+    parse(&format!(
+        r#"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.5, 0.1]
+cells = [8, 4, 1]
+[fluid]
+viscosity = 0.1
+[initial]
+velocity = [-1.0, 0.0, 0.0]
+[scalars.c]
+diffusivity = 1e-3
+initial = 0.25
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [-1.0, 0.0, 0.0]
+[boundary.xmin.scalar.c]
+value = 0.75
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+backflow = "zero-gradient"
+{outlet}
+[boundary.ymin]
+type = "slip-wall"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+tolerance = 1e-9
+max_iterations = 500
+[output]
+vtkhdf = false
+wall_csv = false
+"#
+    ))
+}
+
+/// The value given at a static-pressure outlet is that of the fluid that
+/// enters through it (step 33, stage AS10a): the channel fills with it.
+#[test]
+fn outlet_value_is_that_of_the_entering_fluid() {
+    let case = drawn_in("[boundary.xmax.scalar.c]\nvalue = 0.75");
+    let r = run_case(&case, "entering");
+    let sc = &r.solves[0].scalars[0];
+    assert!((sc.min - 0.75).abs() < 1e-8, "{}", sc.min);
+    assert!((sc.max - 0.75).abs() < 1e-8, "{}", sc.max);
+}
+
+/// A scalar that grows out of range ends the run as a divergence. Without a
+/// value at the outlet the fluid that enters has the value of the cell, so
+/// nothing fixes the level and the solution grows; its infinite scale once
+/// read as a residual of zero, and the run ended as converged.
+#[test]
+fn scalar_out_of_range_is_a_divergence() {
+    let dir = out("out_of_range");
+    let r = run(&drawn_in(""), "out_of_range", &dir, |_| {});
+    let _ = std::fs::remove_dir_all(&dir);
+    let e = r.err().unwrap();
+    assert_eq!(diag::of_error(&e).code, diag::RUN_DIVERGED, "{e:#}");
 }
 
 /// The resolved case (`case.resolved.toml`) keeps the boundary tables of

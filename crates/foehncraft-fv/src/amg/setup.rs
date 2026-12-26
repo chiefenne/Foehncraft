@@ -72,6 +72,8 @@ pub struct HierarchyInfo {
 /// index, so it is not orthogonal to the dominant eigenvector).
 fn start_vector(n: usize) -> Vec<f64> {
     (0..n)
+        .into_par_iter()
+        .with_min_len(4096)
         .map(|i| {
             let mut z = (i as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
             z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -164,57 +166,57 @@ fn strength(a: &Csr, diag: &[f64], theta: f64) -> Csr {
     )
 }
 
-/// Whether row `i` of a strength matrix is empty.
-fn no_strong(strong: &Csr, i: usize) -> bool {
-    strong.row_ptr[i] == strong.row_ptr[i + 1]
-}
-
 /// Three-phase greedy aggregation (Vaněk, Mandel, Brezina 1996) in row
 /// order. Returns the aggregate of every node (`NONE` for isolated nodes)
 /// and the number of aggregates.
 pub fn aggregate(strong: &Csr) -> (Vec<u32>, usize) {
     let n = strong.n_rows;
+    let cols = |i: usize| &strong.col[strong.row_ptr[i]..strong.row_ptr[i + 1]];
     let mut agg = vec![NONE; n];
     let mut k = 0u32;
-    // phase 1: whole untouched neighbourhoods
+    // phase 1: whole untouched neighbourhoods (each depends on the ones
+    // before: one thread)
     for i in 0..n {
-        if no_strong(strong, i) || agg[i] != NONE {
+        let row = cols(i);
+        if row.is_empty() || agg[i] != NONE {
             continue;
         }
-        if strong.row(i).all(|(j, _)| agg[j] == NONE) {
+        if row.iter().all(|&j| agg[j as usize] == NONE) {
             agg[i] = k;
-            for (j, _) in strong.row(i) {
-                agg[j] = k;
+            for &j in row {
+                agg[j as usize] = k;
             }
             k += 1;
         }
     }
     // phase 2: join the strongest neighbour aggregated in phase 1
-    let phase1 = agg.clone();
-    for (i, slot) in agg.iter_mut().enumerate() {
-        if *slot != NONE || no_strong(strong, i) {
-            continue;
-        }
-        let mut best: Option<(f64, u32)> = None;
-        for (j, s) in strong.row(i) {
-            let a = phase1[j];
-            if a != NONE && best.is_none_or(|(bs, _)| s > bs) {
-                best = Some((s, a));
+    let mut agg: Vec<u32> = (0..n)
+        .into_par_iter()
+        .with_min_len(4096)
+        .map(|i| {
+            if agg[i] != NONE {
+                return agg[i];
             }
-        }
-        if let Some((_, a)) = best {
-            *slot = a;
-        }
-    }
+            let mut best: Option<(f64, u32)> = None;
+            for (j, s) in strong.row(i) {
+                let a = agg[j];
+                if a != NONE && best.is_none_or(|(bs, _)| s > bs) {
+                    best = Some((s, a));
+                }
+            }
+            best.map_or(NONE, |b| b.1)
+        })
+        .collect();
     // phase 3: the rest with their unaggregated strong neighbours
     for i in 0..n {
-        if agg[i] != NONE || no_strong(strong, i) {
+        let row = cols(i);
+        if agg[i] != NONE || row.is_empty() {
             continue;
         }
         agg[i] = k;
-        for (j, _) in strong.row(i) {
-            if agg[j] == NONE {
-                agg[j] = k;
+        for &j in row {
+            if agg[j as usize] == NONE {
+                agg[j as usize] = k;
             }
         }
         k += 1;
@@ -625,7 +627,11 @@ pub(crate) fn build_on(
             });
         }
         levels.push(Level {
-            dinv: diag.iter().map(|d| 1.0 / d).collect(),
+            dinv: diag
+                .par_iter()
+                .with_min_len(4096)
+                .map(|d| 1.0 / d)
+                .collect(),
             steps: smoother_steps(s, lambda),
             lambda_max: lambda,
             a: cur,
@@ -1026,7 +1032,11 @@ pub(crate) mod tests {
                 let coarse = r.matmul(&cur.matmul(&p));
                 let lambda = lambda_max(&cur, &diag, s.power_iterations);
                 levels.push(Level {
-                    dinv: diag.iter().map(|d| 1.0 / d).collect(),
+                    dinv: diag
+                        .par_iter()
+                        .with_min_len(4096)
+                        .map(|d| 1.0 / d)
+                        .collect(),
                     steps: smoother_steps(s, lambda),
                     lambda_max: lambda,
                     a: cur,

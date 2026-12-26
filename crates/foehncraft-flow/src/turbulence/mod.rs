@@ -1662,6 +1662,8 @@ pub struct Turbulence {
     /// C_μ (β* of SST): inlet values and floors.
     c_mu: f64,
     treatment: u32,
+    /// The cap of ν_t/ν (`max_viscosity_ratio`).
+    max_ratio: f64,
     nu: f64,
     rho: f64,
     /// ν and ρ per cell and per boundary face (its owner's) of a case of
@@ -2006,7 +2008,9 @@ impl Turbulence {
         // (the fine jet start: ω from 1e-7 to 2e17 in a few iterations).
         // The tangent linearisation (Patankar 1980, section 7.2) lets the
         // term at most double ω per iteration and has the same converged
-        // solution.
+        // solution. A negative cross diffusion is bounded by ten times
+        // the destruction (stage AS9, `CROSS_SINK_FACTOR`), or ω stays at
+        // its floor in cells that air with a large ω enters.
         if !transient && crate::compressible::wanted(case) {
             o.cross_newton = 1;
         }
@@ -2510,6 +2514,7 @@ impl Turbulence {
             zero_cell: dev.alloc(nc)?,
             t_set: f64::NAN,
             wall_distance: Vec::new(),
+            max_ratio: case.turbulence.max_viscosity_ratio,
             health: TurbHealth::default(),
         };
         if t.settings.viscosity_relaxation < 1.0 {
@@ -4878,7 +4883,7 @@ pub struct TurbulenceSummary {
 }
 
 /// The summary of the turbulence model of `fl`, the findings it gives
-/// (TURB001) and the log lines.
+/// (TURB001, TURB002, TURB008) and the log lines.
 pub fn summary(
     fl: &mut crate::simplec::Flow,
     mesh: &Mesh,
@@ -4927,6 +4932,20 @@ pub(crate) fn summary_on(
                 ),
             ));
         }
+    }
+    // the cap still acts at the end: some cell sits on it (round-off aside)
+    if rmax >= t.max_ratio * (1.0 - 1e-9) {
+        finds.push(Diagnostic::new(
+            diag::TURB_CAP,
+            format!(
+                "ν_t is held at `turbulence.max_viscosity_ratio` = {:e} times ν at the end of \
+                 the run, in at most {} cells in one iteration: the flow mixes less than the \
+                 model asks for. Large air spaces and the atmosphere need more (ν_t/ν is about \
+                 1e6 in the wind 100 m over the ground): raise the cap; in a small device \
+                 check the inlet values and the mesh",
+                t.max_ratio, t.health.capped_max
+            ),
+        ));
     }
     for (b, _, _, _, out) in &walls {
         if *out > 0.1 {

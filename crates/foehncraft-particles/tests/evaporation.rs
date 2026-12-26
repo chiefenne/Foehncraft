@@ -43,6 +43,7 @@ struct Cell {
 impl Gas for Cell {
     fn at(&self, _: usize, _: [f64; 3]) -> GasState {
         GasState {
+            void: 1.0,
             u: [0.0; 3],
             rho: self.rho,
             mu: 1.85e-5,
@@ -445,8 +446,12 @@ fn a_humid_box_at_a_long_step_keeps_its_books_and_swings_little() {
     closed_box_with(false, 330.0, 0.95, 280.0, 2e-3, 0.05);
 }
 
+/// The dry box in steps of 1 ms, where it settles to 1e-5 K on its end
+/// state. At 2 ms it swings from step to step as the humid box does: the
+/// gas ends anywhere between 0.003 and 0.011 K below, by the rounding of
+/// the platform.
 fn closed_box(pr: bool) {
-    closed_box_with(pr, 400.0, 0.0, 300.0, 2e-3, 0.01);
+    closed_box_with(pr, 400.0, 0.0, 300.0, 1e-3, 1e-3);
 }
 
 /// The closed box: gas at `t0` with `sat` times its saturation, 1e-7 kg of
@@ -489,15 +494,12 @@ fn closed_box_with(pr: bool, t0: f64, sat: f64, t_drop: f64, dt: f64, tol_gas: f
         true,
         pr,
     );
-    // the vapour enthalpy of the parcels' reference, c_l T + L(T): written
-    // out for Raoult's law, the spray's own with Peng-Robinson
+    // the vapour enthalpy of the ideal gas in the parcels' reference,
+    // c_l T + L(T) at low pressure, for both surface laws (D312)
     let liq = sp.config().liquid.clone();
     let c_l = liq.specific_heat;
     let wv = Vapour::water();
     let hv = |t: f64| {
-        if pr {
-            return probe.vapour_enthalpy(t);
-        }
         c_l * t + liq.latent_heat + wv.h(t)
             - wv.h(liq.latent_heat_temperature)
             - c_l * (t - liq.latent_heat_temperature)

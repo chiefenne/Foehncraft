@@ -33,7 +33,8 @@ turbulence models and the species.
 
 **Boundary conditions.** Every boundary kind has a default: zero flux on
 walls, slip walls, symmetry planes and wedges, the value 0 at inlets, zero
-gradient at outlets (no diffusion across them). A
+gradient at outlets (no diffusion across them; what enters through an
+outlet has the value of the cell). A
 `[boundary.<boundary>.scalar.<scalar>]` table changes it with exactly one
 of the two keys:
 
@@ -42,10 +43,13 @@ of the two keys:
 value = "h * (2 * (y / h)^3 - (y / h)^4 - y / h)"   # inlets and walls
 [boundary.wall.scalar.theta]
 flux = "q"          # Γ ∂φ/∂n into the fluid; for a temperature q_w/(ρ c_p) in K m/s
+[boundary.outlet.scalar.theta]
+value = 0.0         # static-pressure outlets and far fields: what enters there
 ```
 
-A flux at an inlet, anything at an outlet, an unknown scalar or boundary,
-or both keys at once is `SCAL001`.
+A flux at an inlet or an outlet, a value at an outlet other than a
+static-pressure outlet, an unknown scalar or boundary, or both keys at once
+is `SCAL001`.
 
 **Settings.** `[solver.scalar]` takes the convection scheme
 (`linear-upwind` by default, `upwind`, `central`), the limiter, the

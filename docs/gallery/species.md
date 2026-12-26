@@ -25,6 +25,8 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | 406o | [A reduced fluidized bed holds its preset temperature under a radiating freeboard](#bed-reduced) | BFB-6a (D463) | `foehn fuel bed`, tool `fuel.bed`, `[bed.heat]` (`surface_area`, `emissivity`, `incident_radiation`, `tubes`, `walls`, `other`), `[bed]` of a flow case (`file`, `boundary`, `every`, `tolerance`, `relaxation`), `bed.csv`, `result.json` `bed` (FUE003 to FUE005), `tools/check/bed_reduced_bfb6.py` |
 | 406t | [The reacting furnace radiates to its membrane walls](#furnace-radiation) | BFB-3 (D460) | `[radiation]` with `[radiation.gas] composition = "local"`, `emissivity`, `surroundings` of the bed and the openings, `conserve = true`, `radiation_walls.csv`, `tools/check/furnace_radiation.py` |
 | 406u | [Our own fit of the CO burnout to GRI-Mech 3.0](#fuel-gas-refit) | BFB-2d (D461) | mechanism `fuel-gas-gri-refit`, `tools/data/fuel_gas_refit.py`, `compare_fuel_gas_refit.toml` and its hold-out, `tools/check/fuel_gas_refit.py` |
+| 540 | [A jet of supercritical fuel is twice as dense and colder than both streams: the Peng-Robinson mixture](#real-gas-mixture) | Spray A SA5 (D317) | `[species] equation_of_state = "peng-robinson"`, `k_ij`, `tools/check/real_gas_mixture.py` |
+| 538 | [A reacting afterburner: from Mach 0.2 in the flame to Mach 3 in the plume in one run](#reacting-afterburner) | step 33 | `[energy] density = "compressible"` with `[species]` and `[chemistry]`, `edm = { kinetic_limit = false }`, `far-field`, `examples/meshes/afterburner.py`, `tools/plot/afterburner.py` |
 
 ---
 
@@ -1836,3 +1838,125 @@ python3 -m tools.plot.fuel_gas refit docs/figures/gallery output/compare_fuel_ga
 ```
 
 [Recipe 406u](../recipes/species.md#fuel-gas-refit) · [↑ back to top](#species-and-reacting-flows)
+
+<a id="real-gas-mixture"></a>
+## 540. A jet of supercritical fuel is twice as dense and colder than both streams: the Peng-Robinson mixture
+
+<img src="../figures/gallery/fuel_jet_supercritical.png" alt="Two rows of jet fields, 40 mm long: above with the ideal gas, below with the Peng-Robinson equation of state. Left, the density: the ideal jet leaves the slot at 176 kg/m³ and thins out within 20 mm, the real-gas jet leaves at 351 kg/m³ and keeps a dense core over 30 mm. Middle, the temperature: the ideal jet lies between 700 and 900 K and spreads to a half-width of 6 mm, the real-gas jet is narrower and cools to 683 K, below the 700 K of the fuel. Right, the temperature of every cell over the n-dodecane mass fraction: both clouds of cells lie on the black mixing line of their equation of state; the real-gas line dips below 700 K near a mass fraction of 0.87." width="1600" height="520">
+
+`fuel_jet_supercritical.toml`: n-dodecane at 700 K leaves a slot of 1 mm
+into nitrogen at 900 K and 6 MPa that moves along at 5 m/s. The fuel is
+above its critical point (658 K, 1.82 MPa) and the mixture is one phase
+everywhere. Both runs feed the same fuel mass flow of 4 kg/s per metre of
+slot; one takes density, enthalpy and c_p from the ideal gas, the other
+from the Peng-Robinson equation of state (`equation_of_state =
+"peng-robinson"`), the one the droplet surface of a spray already uses.
+
+| | Ideal gas | Peng-Robinson |
+|---|---|---|
+| fuel density at the slot | 176 kg/m³ | 351 kg/m³ |
+| slot velocity at the same mass flow | 22.8 m/s | 11.4 m/s |
+| the axis falls below 95 % fuel at | 17 mm | 33 mm |
+| half-width of the fuel mass fraction at the exit (40 mm) | 3.3 mm | 2.4 mm |
+| coldest cell | 700 K | 683 K |
+| cells against the exact mixing line | mean 0.06 K, 99 % within 0.6 K | mean 0.14 K, 99 % within 1.1 K |
+
+**Why the mixture is colder than both streams.** A real dense vapour
+attracts itself: its enthalpy lies below that of the ideal gas. Mixed with
+nitrogen the molecules part, and that takes heat from the mixture. The line
+on the right is the exact adiabatic mixing line of the two streams, computed
+on its own from the same equation. The cells land on it because the turbulence
+mixes mass and heat alike here (Sc_t = Pr_t = 0.85). A few cells in the
+first 2 mm at the lip of the slot lie off the line, by up to 12 K (24 K with
+the ideal gas), where a single cell spans the whole jump.
+
+**The check that decides** is the box test of the same feature: liquid
+n-dodecane at 363 K evaporates in nitrogen at 900 K and ends on the mixing
+line within 1.4 K, the density within 0.4 %.
+
+Limitations:
+* **No measured jet yet.** This page shows that the solver solves the
+  equation of state it is given. The Spray A case against measurements
+  comes next.
+* **The sudden start in time is not covered.** A jet 16 times denser than
+  the gas in front of it diverges within the outer iterations of a time step
+  with second-order species and energy transport; upwind converges. This
+  case is steady.
+* **One phase:** no split into liquid and vapour inside the gas; viscosity
+  and conductivity are those of the dilute gas.
+* The real-gas run took 3.5 minutes on two cores, the ideal one 1.3 minutes
+  on four.
+
+```sh
+python3 tools/check/real_gas_mixture.py --long
+```
+
+[Recipe 540](../recipes/species.md#real-gas-mixture) · [↑ back to top](#species-and-reacting-flows)
+---
+
+<a id="reacting-afterburner"></a>
+## 538. A reacting afterburner: from Mach 0.2 in the flame to Mach 3 in the plume in one run
+
+<img src="../figures/gallery/afterburner_lit.png" alt="The engine with its afterburner lit. Above the axis the temperature: green exhaust gas at 1000 K, two flames behind two rings that join into a dark red core of 2200 K, and a yellow plume with hot cells behind the nozzle. Below the axis the Mach number: dark in the pipe, bright in the plume with its shock cells." width="800" height="313">
+
+<img src="../figures/gallery/afterburner_pipe.png" alt="The jet pipe and nozzle in three maps, lit above the axis and unlit below: the temperature with two flames between the flame holders and the nozzle, the fuel as two streaks that fade towards the nozzle, and the oxygen that the flames use up, with a cold layer of unburnt gas left along the wall." width="800" height="849">
+
+**All parts of the all-speed solver together (step 33).** An afterburner
+burns fuel in the exhaust gas behind the turbine, which still has 17 %
+oxygen, and lets the hotter gas leave through a wider nozzle. The case has
+slow flow with mixing and reactions, a throat, and an under-expanded jet
+in a stream of Mach 0.8, so it needs one solver for all speeds, species
+with c_p(T), heat release, turbulence, and a [far field](energy.md#far-field).
+
+Exhaust gas at 3.1 bar and 1000 K enters a round pipe of 0.8 m diameter.
+Methane (2.4 kg/s) leaves two thin rings, passes two V-shaped flame
+holders and burns in and behind their wakes; the reactions are limited by
+the mixing of the turbulence (eddy dissipation model with the two steps of
+Westbrook & Dryer). The outside is the air at 11 km. The second run is the
+same engine with the afterburner off and its nozzle closed, as a real one
+does, so that the same air flows through.
+
+| | lit | unlit |
+|---|---|---|
+| radius of the throat | 280 mm | 227.5 mm |
+| air (with the fuel) | 59.8 (62.2) kg/s | 59.7 kg/s |
+| mean total temperature at the nozzle exit | 1973 K | 999 K |
+| gross thrust | 88.9 kN | 60.3 kN |
+| outer iterations to 10⁻⁶ (18 770 cells) | 1068 | 635 |
+
+The flame adds 48 % to the thrust, from 4.0 % of fuel in the air. A nozzle
+at a fixed pressure ratio gives a thrust per kilogram of gas that grows
+with the square root of its temperature: 1.41 expected from the two
+temperatures, 1.42 in the runs.
+
+<img src="../figures/gallery/afterburner_axis.png" alt="Three curves along the pipe: the mean total temperature rises from 1000 to 1970 K behind the flame holders and stays at 1000 K unlit; the mean Mach number rises from 0.2 to 1.8 lit and 1.9 unlit; the released share of the fuel's heat climbs to 76 % at the nozzle exit." width="800" height="257">
+
+**What closes.** The first law of the whole run closes to 7·10⁻⁵ of its
+energy flows. Read from the cells of one cross-section at the nozzle exit, the carbon
+is 0.7 % above that of fuel and exhaust gas and the heat of the gas 2.1 % above
+that of the reactions (from the fuel and CO left). 76 % of the fuel's heat is released in the
+pipe; 21 % of the fuel leaves unburnt in the rich streaks, and 7 % of its
+carbon as CO. On 9 265, 18 770 and 36 162 cells the thrust is 88.6, 88.9
+and 89.1 kN, the temperature 2007, 1973 and 1955 K, the released share 76 %.
+
+**What it is not.** No validation: no public measurement has this
+geometry, and the efficiency depends on the mixing model. The walls
+have no friction and no cooling, the plume burns no more fuel below 800 K, and
+soot and radiation are missing.
+
+**Two lessons on the way.** Fuel rings straight ahead of the flame holders
+make the wakes too rich and the flame goes out. And without its Arrhenius
+cap the eddy dissipation model also ran the reverse step of the CO
+oxidation: it took the CO₂ of the lean exhaust gas apart and cooled it by
+200 K. It now runs the first reaction of a pair only.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/afterburner.toml
+target/release/foehn flow examples/cases/flow/afterburner_unlit.toml
+python3 -m tools.plot.afterburner --check output/afterburner output/afterburner_unlit
+pip install matplotlib h5py
+python3 -m tools.plot.afterburner docs/figures/gallery output/afterburner output/afterburner_unlit
+```
+
+[Recipe 538](../recipes/species.md#reacting-afterburner) · [↑ back to top](#species-and-reacting-flows)

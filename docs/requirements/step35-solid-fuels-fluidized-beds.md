@@ -98,7 +98,7 @@ Sizes are agent code time; runs separately.
 | BFB-8a | Particle absorption and emission in the Monte Carlo transport | N | RA5 | 90–120 min | 30–60 min |
 | BFB-8b | Thermally thick particles: radial conduction, drying and pyrolysis fronts, Biot check | N | — | 90–120 min | minutes |
 | BFB-9 | Generic BFB furnace demonstrator: operating points, air staging, recirculation, temperature and residence time, wall fluxes, burnout | S | SF9 | 60 min + meshing | 2–4 h; 3D on ranks not sized |
-| BFB-10 | Level 4 assessment (MP-PIC first, D466) | — | MP-PIC of L31 | doc | — |
+| BFB-10 | Level 4 assessment (MP-PIC first, D466) | — | MP-PIC of L31 (the parcel layer: #549, `[spray.dense]`) | doc | — |
 
 Before the 3D BFB-9: an MPI stage that lifts gravity, regions, chemistry,
 sprays and radiation on ranks, shared with SF9 (D467). New kernels are

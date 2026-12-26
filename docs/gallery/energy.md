@@ -15,6 +15,10 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 202 | [A thin-skin wall under a pulsating channel: the skin swing, fully coupled cycles at the end and the CHT restart](#cht-cycle-skin) | 7 | `[energy.cycle]` `skin`, `skin_harmonics`, `resolved_cycles`, `cycle_faces.csv` `t_wall_amplitude`, CHT `restart.h5` |
 | 208 | [A heated wall warmed up with the flow held, and a pulsating channel warmed up by the cycle loop](#cht-frozen-flow) | 7 | `[energy.frozen_flow]` `time_step`, `refresh_change`, `start`, `result.json` `frozen_flow`; `[energy.cycle] solid = "transient"`, `march_cycles`, `march_steps`, `cycle_coupling.csv` `march_jump` |
 | 206 | [Water and oil in counterflow across a steel plate: two fluids in one conjugate case](#two-fluids) | 7 | `[regions.<name>] kind = "fluid"` with `material`, `temperature`, fluid parts, REG003–REG006 |
+| 534 | [Laminar air in a narrow gap beside turbulent water: a turbulence model per fluid region](#region-models) | 7 | `[regions.<name>] turbulence = "laminar"`, `turbulent_prandtl`, REG011 |
+| 541 | [A triple-glazed window in winter: argon and krypton sealed between the panes, each with its own pressure](#closed-parts) | 7 | closed fluid parts, `[regions.<name>.buoyancy]`, `thermodynamic_pressure = "closed-volume"`, `density.closed_parts` |
+| 543 | [Heat recovery between six air channels: corrugated foils as thin walls, and the numbers of the exchanger](#exchanger) | 7 | `[interfaces.<name>] thin_wall` between two fluids, `[[output.exchangers]]`, `exchanger.<name>.*`, EXC002 |
+| 548 | [Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell](#tube-fin-cell) | 7 | two fluids and two solids, a laminar beside a turbulent region, meshed fins, fin efficiency, `[[output.exchangers]]` |
 | 396 | [Heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface](#heat-pipe) | step 31 | `[interfaces.<name>] phase_change`, `porous.effective_conductivity`, variable density with several fluids |
 | 396b | [Laptop heat pipe: a flattened pipe in 3D with a two-layer wick, two chips and a fin stack](#laptop-heat-pipe) | step 31 | `[interfaces.<name>] phase_change` in 3D on a Gmsh mesh, two porous regions of one liquid |
 | 396f | [Heat pipe report: thermal resistance, equivalent conductivity, wall uniformity and the heat transport limits over the operating temperature](#heat-pipe-report) | step 31 | the `heat_pipe` block of `result.json` (HP4) |
@@ -43,6 +47,10 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 403a | [Hydrogen and air in the all-speed form: a shock rolls up a cylinder of hydrogen, a hydrogen-driven shock tube, and a closed vessel that burns to its exact equilibrium](#all-speed-species) | step 33 | `[species]` and `[chemistry]` with `density = "compressible"`, `[analytic]` `right_gas_constant`, `right_heat_capacity_ratio`, sound-pulse `density`, `tools/plot/two_gas_tube_exact.py`, `tools/plot/closed_vessel_exact.py` |
 | 403b | [A transonic diffuser with k-ω SST: a weak and a strong shock, and the layer that separates behind the strong one](#all-speed-turbulence) | step 33 | `[turbulence]` with `density = "compressible"`, `examples/meshes/sajben.py`, `tools/plot/sajben_diffuser.py` |
 | 403d | [An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive](#all-speed-jet-start) | step 33 | `[solver.pseudo_time]` `courant`, `courant_acoustic`, `courant_start`, `energy`, `[solver.limits]`, expressions in `[initial]` `velocity` and `pressure`, steady `fields_at`, `flow.json` `local_step`, CMP013, `examples/meshes/jet_plume.py`, `tools/plot/jet_start.py` |
+| 524 | [The Mach disk of a round under-expanded jet against its measured place](#mach-disk) | step 33, V10 | `[mesh] wedge`, `[compressible] blending_threshold`, `k` and `omega` of open boundaries, `examples/meshes/round_jet.py`, `tools/plot/round_jet.py` |
+| 536 | [A far field: an airfoil at Mach 2 in a box of one boundary type, and a sound pulse that leaves without an echo](#far-field) | step 33 | `type = "far-field"`, `examples/meshes/diamond_airfoil.py`, `tools/plot/diamond_airfoil.py`, `tools/plot/pressure_pulse.py` |
+| 552 | [An exhaust valve: choked in its gap, supersonic in the port, held open and opening while the cylinder empties](#exhaust-valve) | step 33, V9 | `examples/meshes/poppet_valve.py`, `[mesh_motion] displacement`, `[mesh] wedge`, `tools/plot/poppet_valve.py` |
+| 539 | [Water hammer, and a vessel that is not meshed](#water-hammer) | step 33 | `density = { form = "compressible-liquid" }`, `plenum` of an outlet, `tools/plot/water_hammer.py`, `tools/plot/plenum.py` |
 | 403g | [Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed](#low-mach-contact) | step 33 | `[species]` with `properties = "mixture"`, `[solver.scalar] limiter = "barth-jespersen"`, `examples/cases/flow/hydrogen_air_contact.toml`, `tools/plot/hydrogen_air_contact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
@@ -1070,6 +1078,147 @@ pip install matplotlib h5py numpy
 python3 -m tools.plot.cht_triple_glazing docs/figures/gallery output/triple_glazing
 python3 -m tools.plot.cht_triple_glazing --check output/triple_glazing
 python3 tools/check/heat_exchanger.py          # the checks in one command
+```
+
+<a id="exchanger"></a>
+## 543. Heat recovery between six air channels: corrugated foils as thin walls, and the numbers of the exchanger
+
+<img src="../figures/gallery/cht_plate_stack.png" alt="Three panels of a stack of six wavy channels, 84 mm long and 18 mm high. Top: the temperature, warm air at 295 K enters three channels at the left and cools towards the right, cold air at 275 K enters the other three at the right and warms towards the left. Middle: the speed, a fast core of 2 m/s winds from crest to crest and leaves slow air in the hollows. Bottom: the bulk temperatures of the two streams along the stack fall almost in straight lines, with corrugated plates a little faster than with flat ones: effectiveness 0.449 against 0.426" width="800" height="669">
+
+**The case.** `cht_plate_stack.toml` is a small heat recovery unit: warm room
+air (295 K) and cold outdoor air (275 K) in counterflow through six channels
+of 3 mm, 84 mm long, at 0.8 m/s (Re = 330, laminar). Plastic foils of 0.4 mm
+part them, with waves of 12 mm length and 2 mm amplitude. The foils have
+**no cells**: the meshes of the two streams touch, and one entry makes every
+face between them a wall (D194, stage MF-D). A second entry asks for the
+numbers of the exchanger:
+
+```toml
+[interfaces.foil]
+regions = ["warm", "cold"]
+thin_wall = { thickness = 4e-4, conductivity = 0.2 }
+
+[[output.exchangers]]
+name = "recovery"
+hot = "warm"
+cold = "cold"
+```
+
+In the flow each foil is a no-slip wall of either stream; in the energy
+equation its faces carry t/k in series with the two fluid sides. The warm
+stream is three separate channels and so is the cold one; the exchanger adds
+them up.
+
+**Result** on 45 696 cells (in brackets on the 11 424 of the case file):
+
+| | corrugated | flat |
+|---|---|---|
+| effectiveness ε | 0.449 (0.464) | 0.426 (0.424) |
+| NTU | 0.814 (0.867) | 0.741 (0.735) |
+| UA per metre of depth | 7.30 W/K | 6.64 W/K |
+| pressure drop | 8.4 Pa | 1.9 Pa |
+| warm air leaves at | 286.0 K | 286.5 K |
+
+A third mesh of 182 784 cells gives ε = 0.444 with corrugated foils: order
+1.8, grid uncertainty (GCI) 0.5 %.
+
+The heat the warm air gives and the heat the cold air takes agree to better
+than 10⁻⁶. The flat stack follows a model in one dimension (six streams
+that exchange heat through 1/U = 1/h + t/k + 1/h, with the developed Nusselt
+numbers 8.235 and 5.385 of Shah & London and the entry correction of
+Edwards, Denny & Mills): ε = 0.414, 3 % below the solver.
+
+**What the waves are worth.** They add 20 % of foil area and 10 % of UA, for
+4.4 times the pressure drop. The picture of the speed shows why: at this
+Reynolds number the air runs in a core that cuts from crest to crest, and
+the hollows fill with slow air that insulates the foil. Waves in phase pay
+once the flow becomes unsteady or when crossed corrugations stir it.
+
+**The thin wall against a wall with cells.** The water / oil exchanger of
+[206](#two-fluids) with its steel plate as a thin wall gives the duty of the
+meshed plate within 0.07 % and its NTU within 0.3 % (check V7.33, band
+0.5 %); two turbulent air streams on a plastic plate, with wall functions on
+both sides, agree within 0.01 %.
+
+**The solver.** The cells lean by up to 46° where the foils are steepest. The
+coupled algorithm converges on every mesh (116 iterations, 13 s in the case
+file); SIMPLEC converges on the coarse mesh and does not settle on the finer
+one.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack
+python3 examples/meshes/plate_stack.py target/plate_stack_fine.msh --level 1
+python3 examples/meshes/plate_stack.py target/plate_stack_flat.msh --level 1 --flat
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack_fine --set 'mesh.file="../../../target/plate_stack_fine.msh"'
+target/release/foehn flow examples/cases/flow/cht_plate_stack.toml --out output/stack_flat --set 'mesh.file="../../../target/plate_stack_flat.msh"'
+pip install matplotlib h5py numpy pillow
+python3 -m tools.plot.cht_plate_stack docs/figures/gallery output/stack_fine output/stack_flat
+python3 tools/check/heat_exchanger.py --only build plates    # the check in one command
+```
+
+<a id="tube-fin-cell"></a>
+## 548. Tube-and-fin heat exchanger: water, air, copper and aluminium in one cell
+
+<img src="../figures/gallery/cht_tube_fin_cell.png" alt="Three panels of two rows of three tubes in an air stream from the left. Top: the air in the middle of the gap between two fins, 300 K before the tubes, hot in the wakes that join tube to tube, cool in the free lanes between the rows. Middle: the speed, up to 5.7 m/s in the lanes and nearly still air between the tubes. Bottom: the temperature of the fin, 330 K at the tubes and 324 K at its front edge between the rows" width="800" height="950">
+
+**The case.** `cht_tube_fin_cell.toml` is the coil of an air heater: copper
+tubes of 10 mm in rows of three along the air (22 mm apart, 25 mm across),
+aluminium fins of 0.2 mm every 2.5 mm. Air arrives at 300 K and 2 m/s, water
+at 330 K and 1 m/s. Symmetry leaves a quarter: half the transverse pitch,
+from the middle of a fin to the middle of the gap (D194, check V7.35).
+
+Two fluids and two solids are in one run, each fluid with its own flow model
+(stage MF-C): the air between the fins is laminar, the water (Re = 18 000)
+runs with k-ω SST. Fins and tube walls have cells, so the fin efficiency is a
+result, no input.
+
+**Result.**
+
+| | 18 333 cells | 56 920 | 192 105 |
+|---|---|---|---|
+| heat of the cell | 0.5945 W | 0.5909 W | 0.5890 W |
+| air-side pressure drop | 20.2 Pa | 20.2 Pa | 20.1 Pa |
+| iterations, time (2 threads) | 400, 2 min | 390, 7 min | 376, 26 min |
+
+- **Grid**: order 1.6, uncertainty (GCI) of the heat 0.4 % on the finest
+  mesh (band 2 %).
+- **Balance**: the water gives what the air takes to 10⁻¹⁰, although 12 kW
+  flow through the cell with it and it gives 0.6 W of them. (0.1 % of the
+  heat reaches the water by conduction through its inlet, which is at a fixed
+  temperature; the exchanger counts it.)
+- **Fin efficiency**: 0.911 against 0.928 by the formula of Schmidt (1949)
+  for plate fins, 1.9 % lower (band 2 %), on the coarse and on the middle
+  mesh. The formula takes one h for the whole fin; here h is highest at the
+  front edge, farthest from the tube. A straight fin with a given h meets the
+  exact tanh(mL)/(mL) to 0.005 % (test `fins`).
+- 94 % of the heat enters the air through the fins.
+
+**What the pictures show.** The wakes join tube to tube: the air between the
+tubes hardly moves and is almost as warm as the water, so the tubes behind
+the first and the fin around them give little. The free lanes between the
+rows leave at 310 K. Staggered tubes would cut into these lanes.
+
+**Limits.** The flow is steady and laminar, also in the wake behind the fins,
+where a real one would swing. The wake reaches the outlet; an outflow four
+times as long changes the heat by 0.2 %. Air that comes back in through the outlet is
+taken off the outflow in the numbers of the exchanger. The water enters every cell with a
+uniform profile, so its thermal resistance (2 % of the total) is that of an
+entry.
+
+**The solver.** Fins and tubes conduct so well that the energy equation needs
+no under-relaxation and the multigrid preconditioner: `[solver.energy]
+relaxation = 1.0`, `preconditioner = "reduction"` ([recipe
+548](../recipes/energy.md#tube-fin-cell)).
+
+```
+cargo build --release -p foehncraft-cli
+mkdir -p target/tube_fin
+python3 examples/meshes/tube_fin_cell.py target/tube_fin/cell.msh           # --n 0.667, --n 1.5 for the study
+target/release/foehn flow examples/cases/flow/cht_tube_fin_cell.toml --out output/tube_fin
+pip install matplotlib h5py numpy pillow
+python3 -m tools.plot.cht_tube_fin_cell docs/figures/gallery output/tube_fin
+python3 tools/check/heat_exchanger.py --only build fins      # the check in one command, coarse mesh
 ```
 
 <a id="heat-pipe"></a>
@@ -3096,9 +3245,9 @@ python3 -m tools.plot.sajben_diffuser docs/figures/gallery output/sajben_weak ou
 <a id="all-speed-jet-start"></a>
 ## 403d. An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive
 
-<img src="../figures/gallery/jet_start_mach.png" alt="Three maps of the Mach number stacked, x from −0.28 to 1.6 m and y from −0.35 to 0.35 m, on a rainbow scale from 0 (blue) to 3 (red), white lines at Mach 1. On the left in each a plane nozzle narrows from 0.18 m to a throat at x = −0.15 m and widens to 0.1 m at its exit at x = 0. Top, after 100 outer iterations: the jet leaves the nozzle at about Mach 2 and spreads into an arrow-shaped head reaching x = 0.7 m, red and orange arms bending back to the top and bottom near x = 0.25 m, cyan and green gas round them, the air on the right still blue. Middle, after 300: a long red core at Mach 3 and more to x = 1.0 m ends at a bright shock, behind which the gas spreads in a wide yellow and green fan to the right edge; the air round the core dark blue. Bottom, at the end of the run: a straight plume about 0.2 m wide with dark red cells at x = 0.25 m and 0.9 m and narrower orange waists at 0.6 m and 1.25 m, framed by thin white sonic lines, the air round it blue" width="640" height="694">
+<img src="../figures/gallery/jet_start_mach.png" alt="Three maps of the Mach number stacked, on a rainbow scale from 0 (blue) to 3 (red), white lines at Mach 1. On the left in each a plane nozzle with its throat at x = −0.15 m and its exit at x = 0. Top, after 100 outer iterations: the jet has a long red core at Mach 2.5 to 3 and an arrow-shaped head at x = 1.5 m, green and cyan gas round it. Middle, after 300: a straight plume with red cells at x = 0.25 m and 0.9 m and orange waists at 0.6 m and 1.2 m, the air round it blue. Bottom, at the end of the run: the same plume, hardly changed." width="640" height="694">
 
-<img src="../figures/gallery/jet_start_temperature.png" alt="The temperature of the same plume at the end of the run on a rainbow scale from 150 K (blue) to 1750 K (red): the nozzle red at its inlet, orange behind the throat, yellow further on and green at the exit (about 800 K); the plume green and turquoise (600 to 900 K) with lighter diamond patterns at x = 0.3 m and 0.6 m and yellow-green spots at 0.6 m and 1.25 m, edged by turquoise and dark blue mixing layers that widen to the right; a thin black line marks the edge of the hot gas; the air round it dark blue at 300 K" width="800" height="332">
+<img src="../figures/gallery/jet_start_temperature.png" alt="The temperature of the same plume at the end of the run on a rainbow scale from 150 K (blue) to 1750 K (red): the nozzle red at its inlet, orange behind the throat and green at the exit (about 900 K); the plume with cool turquoise cells at x = 0.25 m and 0.9 m and warm yellow-green ones at 0.6 m and 1.2 m, edged by turquoise and dark blue mixing layers that widen to the right; a thin black line marks the edge of the hot gas; the air round it dark blue at 300 K" width="800" height="332">
 
 **A jet from rest (step 33, stage AS9a).** A plane converging–diverging
 nozzle (exit Mach 2.0) is fed from a reservoir at 13.9 times the ambient
@@ -3107,24 +3256,24 @@ into a box of still air at 1 bar and 300 K. The jet leaves the nozzle
 under-expanded (about 1.8 times the ambient pressure at the exit) and
 forms shock cells. A steady run has to march it there from rest: the
 head of the starting jet pushes a strong wave into the still air (top
-picture), the core over-expands to above Mach 3 before a shock closes it
-(middle), and the plume settles into its shock cells (bottom). Before
+picture) while the core over-expands to Mach 3, and the plume then settles
+into its shock cells (middle and bottom). Before
 this stage the run stopped with a negative pressure in its second outer
-iteration. Now it runs 3000 outer iterations on 31 284 cells in about
-13 minutes (three threads), with k-ω SST, the hybrid shock flux and the
-coupled algorithm. The limits act in 457 outer iterations, all during
+iteration. Now it converges on 31 284 cells in 1226 outer iterations
+(every residual below 10⁻⁷), with k-ω SST, the hybrid shock flux and the
+coupled algorithm. The limits act in 64 outer iterations, all during
 the start (the inlet in the first, then the jet head on its way to the
-outlet, the last near iteration 500), none at the end; the residuals
-fall to 9·10⁻⁵ (momentum) and 2 to 6·10⁻⁵ (continuity, turbulence) at
-3000, the mean of a turbulent plume that is nearly steady, and the net
-mass flow out of the box is 2·10⁻⁷ of the inflow (at 2000 it still
-swings by about 10⁻⁶). The plume reaches Mach 2.96 at most and
-40.9 kPa at the least, no cell is hotter than the total temperature of
-the inlet (1704.7 K at most against 1709.7 K), and the air stays above
-298 K. With `courant_acoustic_start = 5` (stage AS9b,
-[gallery 403h](#start-from-coarse)) the acoustic Courant number grows
-from 5 to 20 over 500 outer iterations: the limits act in 215, and the
-same plume settles about 500 outer iterations later.
+outlet), none at the end; the net mass flow out of the box is 4·10⁻¹¹ of
+the largest boundary flow. The plume reaches Mach 2.89 at most and
+44.9 kPa at the least, no cell is hotter than the total temperature of
+the inlet (1704.9 K at most against 1709.7 K), and the air stays above
+295 K. As first built the case had no turbulence values for the air
+that the jet draws in and the default shock sensor: its plume still
+widened after 3000 outer iterations, with residuals of 10⁻⁴; both
+settings came with the round jet of [gallery 524](#mach-disk). In the older
+set-up `courant_acoustic_start = 5` (stage AS9b,
+[gallery 403h](#start-from-coarse)) cut the limited outer iterations
+from 457 to 215.
 
 **What changed.** A steady run of the all-speed form with the coupled
 algorithm takes a pseudo-time step per cell,
@@ -3155,7 +3304,7 @@ temperature and the friction of van Driest (848 iterations, 906 before),
 the coupled cavity at Mach 0.003 the flow of SIMPLEC, and the gas film
 on two and four ranks the bits of one rank. All 56 tests of the
 all-speed form pass. The Mach-disk position of under-expanded jets
-against measurements is check V10 of stage AS9. More in
+against measurements is [gallery 524](#mach-disk). More in
 [recipe 403d](../recipes/energy.md#all-speed-jet-start).
 
 ```
@@ -3217,6 +3366,209 @@ target/release/foehn flow examples/cases/flow/hydrogen_air_contact.toml --out ou
     --set energy.initial=300.0
 pip install matplotlib
 python3 -m tools.plot.hydrogen_air_contact docs/figures/gallery output/h2_contact output/h2_contact_300
+```
+
+---
+
+<a id="mach-disk"></a>
+## 524. The Mach disk of a round under-expanded jet against its measured place
+
+<img src="../figures/gallery/round_jet_fields.png" alt="Two round jets, cut through the axis, Mach number above it and temperature below. Each jet bulges out of the nozzle, speeds up from Mach 1 to about 4 and cools from 300 to about 60 K, and ends in a flat shock across the axis that stands just behind the dashed line of the measured position; behind the shock a slow, warm core runs inside a fast ring." width="800" height="710">
+
+<img src="../figures/gallery/round_jet_disk.png" alt="Left: Mach number along the axis for 10 and 15 times the ambient pressure, rising along one common curve and falling through the disk close to the dashed measured positions. Right: computed distances of the disk against pressure ratio, a little above the two measured laws." width="800" height="331">
+
+**A jet with a measured shock (step 33, stage AS9, check V10).** Air at
+300 K from a reservoir at 10 or 15 times the ambient pressure leaves a
+round nozzle at Mach 1. Outside it expands to Mach 4 and more and cools
+to 61 K; the pressure of the still air turns it back in the barrel
+shock, and a shock square to the flow, the Mach disk, closes the barrel.
+Its distance from the exit follows a simple measured law,
+x/D = 0.67 √(p₀/pₐ) (Ashkenas & Sherman 1966), which makes this jet the
+standard check of a solver for strong expansions and shocks. The runs are
+axisymmetric on a wedge of 2 degrees, steady, with k-ω SST:
+
+| p₀/pₐ | measured x/D | 30 cells across the exit | 40 cells (the case) |
+|---|---|---|---|
+| 10 | 2.119 | 2.259 (+6.6 %) | 2.153 (+1.6 %) |
+| 15 | 2.595 | 2.706 (+4.3 %) | 2.681 (+3.3 %) |
+| 20 | 2.996 | 3.163 (+5.6 %) | does not settle |
+
+The computed disk stands a little downstream of the measured one and
+comes closer on the finer mesh: the shock is spread over about six cells.
+At a ratio of 20 the jet settles on 30 cells across the exit but not on
+40: the gas just ahead of the disk loses entropy near the axis and its
+Mach number spikes. That limit is open.
+
+**What it took.** Three findings on the way, all in
+[the step page, section 9.18](../requirements/step33-all-speed-compressible.md):
+the energy equation booked friction heat on the planes of the wedge,
+which have no shear, and the axis broke down; the still air needs its own
+turbulence values where the jet draws it in, or its eddy viscosity feeds
+itself and moves the disk 10 to 19 % downstream; and ω stuck at its lower
+limit in the cells where that air enters. With them the residuals of
+the two jets fall to 10⁻⁸ (ratio 15) and 10⁻⁵ (ratio 10). More in [recipe 524](../recipes/energy.md#mach-disk).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/round_jet.py examples/meshes/round_jet.su2 --cells 40
+target/release/foehn flow examples/cases/flow/underexpanded_round_jet.toml --out output/jet_15 --threads 4
+target/release/foehn flow examples/cases/flow/underexpanded_round_jet.toml --out output/jet_10 --threads 4 \
+    --set boundary.nozzle_inlet.total_pressure=1013250.0
+python3 -m tools.plot.round_jet --disk output/jet_10 output/jet_15
+pip install matplotlib h5py numpy
+python3 -m tools.plot.round_jet docs/figures/gallery output/jet_10 output/jet_15
+```
+
+---
+
+<a id="exhaust-valve"></a>
+## 552. An exhaust valve: choked in its gap, supersonic in the port, and opening while the cylinder empties
+
+<img src="../figures/gallery/poppet_valve_bench.png" alt="Three rows for lifts of 1, 4 and 6 mm, Mach number on the left and pressure on the right, in a cut through the axis. At 1 mm a thin jet with shock cells clings to the back of the valve; at 4 mm a supersonic jet fills the lower two thirds of the pipe with slow gas above it; at 6 mm the whole pipe is supersonic, with a fan and an oblique shock from the seat." width="800" height="679">
+
+<img src="../figures/gallery/poppet_valve_blowdown.png" alt="Four pictures of the Mach number while the valve moves away from its seat, at 2.0, 4.0, 6.0 and 7.1 mm and 4.9 to 4.1 bar in the cylinder: first a jet along the valve's back, then a flow of up to Mach 3 that reaches the pipe's wall and fills the pipe." width="800" height="429">
+
+<img src="../figures/gallery/poppet_valve_curve.png" alt="Left: the discharge coefficient over the lift, computed values on a nearly flat line at 0.96 to 0.97, measured points at 0.90 to 0.94 and one at 0.75 for the smallest lift. Right: cylinder pressure over seat pressure, both rising from 1.5 to 2.5, the computed line up to 0.16 below the points." width="800" height="322">
+
+<img src="../figures/gallery/poppet_valve_mass_flow.png" alt="Left: mass flow over the lift, the computed line just below the line of a flow without losses, the measured points a quarter to a third lower. Right: the pressure in the cylinder falls from 4.97 to 4.06 bar while the valve opens." width="800" height="322">
+
+**The first milliseconds of an exhaust stroke (step 33, stage AS9, check
+V9).** When an exhaust valve opens, the gas in the cylinder still has
+several bar. The gap between valve and seat is choked, and behind it the
+gas shoots into the port at Mach 2 to 3. Both cases repeat a bench of
+Winroth, Ford & Alfredsson (2018): a valve of 41 mm between a cylinder of
+2 litres and a pipe, without an engine around it.
+
+- **Held open at 1 to 6 mm, 3 bar.** The jet first clings to the valve's
+  back and fills the pipe from 5 to 6 mm on. The mass flow over that of a flow without
+  losses is 0.96 to 0.97, measured are 0.90 to 0.94 from 2 mm up: 3 to
+  7 % too much. At 1 mm the bench gives 0.745, and the run 29 % more.
+  Finer and coarser meshes, other shock settings and even no turbulence
+  model change the computed number by half a percent. A lift 0.13 to
+  0.22 mm smaller than the nominal one would explain all six points; the
+  paper does not say so. This is a comparison with a known difference,
+  not a validation.
+- **Opening while a cylinder of 5 bar empties**, from 1 to 7.1 mm in
+  4.7 ms, as at 1350 rpm. The run passes at every lift what the valve
+  held at that lift passes, less up to 2 % (0.94 to 0.97 of the flow without losses): the flow
+  follows the valve at once. The bench measured 23 to 30 % less than the run,
+  and less than its own values at fixed lifts; its authors conclude that
+  the discharge is not quasi-steady. This run does not show that, and
+  the cause of the difference is open. The gas in the cylinder keeps
+  to its exact isentrope within 0.003 %.
+- **The mesh** is one block of quadrilaterals from a script, for any lift
+  from 1 to 8 mm. In the second case it moves with the valve by one
+  formula in the case file. The paper has no dimensioned drawing: the
+  shape of valve and seat is read off a sketch in it, to about 0.05 mm,
+  which is 5 % of the gap at 1 mm of lift and 1 % at 4 mm.
+
+How to set it up: [recipe 552](../recipes/energy.md#exhaust-valve).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/poppet_valve_bench.toml
+for lift in 1 2 3 5 6; do
+  python3 examples/meshes/poppet_valve.py examples/meshes/poppet_valve_$lift.su2 --lift $lift
+  target/release/foehn flow examples/cases/flow/poppet_valve_bench.toml --out output/valve_$lift \
+    --set mesh.file="\"../../meshes/poppet_valve_$lift.su2\""
+done
+target/release/foehn flow examples/cases/flow/poppet_valve_blowdown.toml
+pip install matplotlib h5py numpy
+python3 -m tools.plot.poppet_valve --numbers output/poppet_valve_bench --blowdown output/poppet_valve_blowdown
+python3 -m tools.plot.poppet_valve docs/figures/gallery output/valve_1 output/valve_2 output/valve_3 \
+  output/poppet_valve_bench output/valve_5 output/valve_6 --blowdown output/poppet_valve_blowdown
+```
+
+---
+
+<a id="water-hammer"></a>
+## 539. Water hammer, and a vessel that is not meshed
+
+<img src="../figures/gallery/water_hammer.png" alt="Left: a map of the pressure in a pipe over place and time, red and blue wedges in turn that start at the valve and run to the reservoir and back. Right: the pressure at the valve, a square wave between 5 and 35 bar on the dashed exact line." width="800" height="433">
+
+<img src="../figures/gallery/nozzle_fills_vessel.png" alt="Left: the Mach number along a nozzle over the time: supersonic colours behind the throat end at a shock that walks from the back of the nozzle towards the throat along the dashed exact line. Right: the pressure in the vessel rises on the straight exact line." width="800" height="433">
+
+**Liquids that carry sound, and vessels behind an outlet (step 33, stage
+AS10).** Two additions to the all-speed form, each against an exact
+solution:
+
+- **Water hammer.** Water flows with 1 m/s through a pipe of 10 m, and a
+  valve at its end shuts within a millisecond. The pressure behind the
+  front rises by ρ c Δu = 14.79 bar (Joukowsky 1898), the front runs to
+  the reservoir with the speed of sound and comes back with its sign
+  turned. Computed: the rise to 0.03 %, the fall to 0.1 %, the period
+  4 L/c to 0.07 %; the pressure at the valve differs from the exact one by
+  1.1 % of the rise (root mean square over two periods), with an overshoot
+  of 7 % for a few steps where the front ends.
+- **A vessel behind an outlet.** `plenum` gives a pressure outlet a volume
+  instead of a fixed pressure: a receiver, a manifold or a crank case
+  that needs no mesh. Here a nozzle fills one of 0.6 litres. The pressure
+  rises with 0.997 of the exact rate of the choked flow (the nozzle
+  itself fills as well, 0.7 % of the vessel), and the shock walks
+  back to the throat along its exact place. A tube with a vessel of its
+  own volume at the end (`plenum_resonator.toml`) swings with its exact
+  tone, tan(k L) = −k V/A, to 0.01 %, and with 99.95 % of its strength after two
+  periods.
+
+How to set both up: [recipe 539](../recipes/energy.md#water-hammer).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/water_hammer.toml
+python3 -m tools.plot.water_hammer --check output/water_hammer
+target/release/foehn flow examples/cases/flow/nozzle_fills_vessel.toml
+python3 -m tools.plot.plenum --filling output/nozzle_fills_vessel
+target/release/foehn flow examples/cases/flow/plenum_resonator.toml
+python3 -m tools.plot.plenum --resonator output/plenum_resonator
+pip install matplotlib h5py
+python3 -m tools.plot.water_hammer docs/figures/gallery output/water_hammer
+python3 -m tools.plot.plenum docs/figures/gallery output/nozzle_fills_vessel
+```
+
+---
+
+<a id="far-field"></a>
+## 536. A far field: an airfoil at Mach 2, and a sound pulse that leaves without an echo
+
+<img src="../figures/gallery/diamond_airfoil_fields.png" alt="Mach number around a thin diamond airfoil in a stream of Mach 2 that comes from slightly below: a slower band behind the shock at the nose on each side, stronger below, then a fast band fanning out from the middle of the airfoil, all leaving the box undisturbed along the dashed exact lines." width="800" height="633">
+
+<img src="../figures/gallery/pressure_pulse_far_field.png" alt="Six pressure maps of a square box. Upper row, far field: a red ring with a green ring inside grows, drifts to the upper right and leaves the box, with almost nothing behind it. Lower row, fixed pressure: blue bands come back from the top and the right side when the ring reaches them." width="800" height="522">
+
+**One boundary for the open air (step 33, stage AS10).** A flow in the
+open needs a box that ends somewhere, and the end must not be felt.
+`type = "far-field"` takes the stream far away and lets every face find
+out by itself whether gas enters or leaves, below or above the speed of
+sound. Both pictures have an exact solution:
+
+- **A diamond airfoil** (10 % thick) at Mach 2 and 3 degrees of
+  incidence. All four sides of the box are the same far field, and the
+  incidence is only in its velocity: turning the wing needs no new mesh.
+  The pressures on the four faces are 1.163, 0.593, 1.598 and
+  0.853 of that of the stream (exact 1.162, 0.595, 1.597, 0.858), the lift
+  0.2 % below and the wave drag 0.4 % above the exact shock-expansion
+  solution.
+- **A round pressure pulse** in a stream of Mach 0.5 along the diagonal of
+  the box, the benchmark of Tam & Webb (1993) for open boundaries.
+  Over 2 ms the pressure stays within 4 % of the pulse of the exact
+  solution at every point of the box (0.8 % root mean square), although the
+  ring meets the sides at every angle. The lower row has the usual conditions, a given
+  velocity where the stream enters and a given pressure where it leaves:
+  the ring comes back, and the difference grows to 22 %.
+
+Settings, and where not to use it (behind a body and around a jet in
+still air), in [recipe 536](../recipes/energy.md#far-field).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/diamond_airfoil.py examples/meshes/diamond_airfoil.su2
+target/release/foehn flow examples/cases/flow/diamond_airfoil_mach2.toml
+python3 -m tools.plot.diamond_airfoil --forces output/diamond_airfoil_mach2
+target/release/foehn flow examples/cases/flow/pressure_pulse_far_field.toml
+python3 -m tools.plot.pressure_pulse --errors output/pressure_pulse_far_field
+target/release/foehn flow examples/cases/flow/pressure_pulse_fixed_outlets.toml
+pip install matplotlib h5py
+python3 -m tools.plot.diamond_airfoil docs/figures/gallery output/diamond_airfoil_mach2
+python3 -m tools.plot.pressure_pulse docs/figures/gallery output/pressure_pulse_far_field output/pressure_pulse_fixed_outlets
 ```
 
 ---
@@ -4009,8 +4361,8 @@ KOFL=/path/to/kofl MURMEL=/path/to/murmel FOEHN=target/release/foehn \
   examples/quickstart/check.sh output/quickstart
 ```
 
-runs the whole chain without a window (about 13 minutes on 4 cores) and
-prints PASS or FAIL for each of its 13 steps.
+runs the whole chain without a window (about 15 minutes on 4 cores) and
+prints PASS or FAIL for each of its 14 steps.
 
 **Four ways to mesh it.** The same case on a mesh of 27 blocks that KoflCraft
 proposes from the STL, and on two meshes that a script refines where the
@@ -4024,5 +4376,6 @@ on the blocks, 1.3 K and 1.1 K on the refined meshes (55 173 and 60 069
 cells) and 0.9 K on the mesh that is finer everywhere (87 055 cells).
 Further behind, only the last one is better than the coarse mesh
 ([quick start, step 7](../quickstart.md#7-refine-only-where-it-matters)).
+The blocks refined by splitting their cells: [gallery 557](meshes.md#refine-by-result).
  How to set up such a case:
 [recipe 528](../recipes/energy.md#quickstart-t-junction).

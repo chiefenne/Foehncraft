@@ -8,6 +8,7 @@
 use super::{Eddy, Env, Fate, Gas, One, Outcome, Pass, Release, Spray, TrackOpts};
 use crate::config::{BoundaryMode, DragLaw, Tracker};
 use crate::coupling::Record;
+use crate::spreading::SpreadGas;
 use anyhow::{Result, bail};
 use foehncraft_core::rng::stream;
 use foehncraft_kernels::parcel_track::{
@@ -357,6 +358,7 @@ impl Spray {
     pub fn kernel_tracks(&self) -> bool {
         self.cfg.tracker == Tracker::Kernel
             && !self.is_wet()
+            && self.cfg.dense.is_none()
             && self.datums.is_empty()
             && !self.cfg.breakup.needs_properties()
             && self.cfg.breakup.drag == DragLaw::Sphere
@@ -711,6 +713,14 @@ impl Spray {
                 self.fast_eddies.store(v, Ordering::Relaxed);
             }
         }
+        let spreading = self.spreading(env)?;
+        let spread = gas
+            .zip(spreading.as_deref())
+            .map(|(g, s)| SpreadGas::new(g, s));
+        let gas = match &spread {
+            Some(g) => Some(g as &dyn Gas),
+            None => gas,
+        };
         let kernel = (out.is_none() && !input.is_empty())
             .then(|| (self.fast_mesh(env), self.track_config()));
         let tracked: Vec<Outcome> = (0..n)
@@ -733,7 +743,10 @@ impl Spray {
                 Ok(self.track(env, gas, p, time, t1, TrackOpts::default()))
             })
             .collect::<Result<_>>()?;
-        Ok(self.pass_of(release, tracked, t1, dt))
+        let local = (self.cfg.dense.is_some())
+            .then(|| spread.as_ref().map(|g| g.local()))
+            .flatten();
+        self.pass_of(env, release, tracked, local, t1, dt)
     }
 
     /// For tests: tracks every parcel of a pass from `t0` over `dt` with

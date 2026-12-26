@@ -1,6 +1,6 @@
 # Fog in the gas
 
-Part of the [Example gallery](../gallery.md): water droplets that nucleate
+Part of the [Example gallery](../gallery.md): droplets that nucleate
 and grow in a supersaturated gas, carried by the moments of their size
 distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 
@@ -12,6 +12,8 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 | 407z | [Fog that absorbs and scatters thermal radiation](#fog-optics) | C9 | `[fog.optics]`: a Lorenz-Mie table of liquid water (Hale & Querry), Planck-mean absorption and scattering of the droplets from the QMOM nodes, Henyey-Greenstein scattering in the Monte Carlo radiation, the droplets added to every grey gas, the derived field `fog-optics` (visible extinction, visibility, liquid content, Sauter diameter), the tool `radiation.mie` |
 | 450 | [Wet steam and humid air condensing in a supersonic nozzle](#fog-compressible) | C10 | `[fog]` in the all-speed form: the local pressure in each cell's fog step, the latent heat in the total energy, droplets that grow after the droplet-temperature law (Young/Gyarmathy in pure steam, Stefan flow through air), Kantrowitz's non-isothermal nucleation rate, the condensation shock against the measured onset of the ITSM/Barschdorff nozzle |
 | 504 | [Fog droplets that merge, settle and deposit on the walls](#fog-drift) | C8 | `[fog.coagulation]`: Brownian, turbulent and gravitational merging on the quadrature nodes; `[fog.drift]`: every droplet size falls at its own speed and deposits on the walls, from a turbulent flow after Wood (1981); fog that enters with an inlet (`fog.boundary`); `fog_deposition.csv`, ledger rows for the liquid on the walls |
+| 523 | [Fog of another vapour, and fog in a gas that still reacts](#fog-vapours) | C11 | `[fog]` with `[chemistry]`: reactions and condensation in one time step; `fog.vapour` with the liquids of n-heptane, n-dodecane, iso-octane, methanol and ammonia, `[fog.liquid_properties]` for any other; the derived field `fog-saturation`; a hydrogen exhaust on the exact mixing line of Schmidt and Appleman, n-heptane in a supersonic nozzle against measured nucleation |
+| 569 | [The plumes of two cooling towers against photographs](#fog-towers) | C12 | `[fog]` in the open air: droplets that leave a tower grow and evaporate in the measured sounding of the day; `energy.pressure_work = "hydrostatic"`, the cooling of rising air by g/c_p; the visible plumes of Lünen (1972) and Gardanne (1975) against photographs, nothing fitted |
 
 ---
 
@@ -491,3 +493,155 @@ python3 -m tools.plot.fog_coagulation docs/figures/gallery output/fog_settling_c
 
 Recipe: [504](../recipes/fog.md#fog-drift). Cases:
 [case catalogue](../cases/flow.md).
+
+---
+
+<a id="fog-vapours"></a>
+## 523. Fog of another vapour, and fog in a gas that still reacts
+
+<img src="../figures/gallery/fog_hydrogen_exhaust.png" alt="The exhaust of a hydrogen burner blown from the left into air at −35 °C, mirrored about its axis, four field panels. Temperature: a narrow hot core above 400 °C for the first 5 cm cools through yellow, green and cyan within 0.4 m. Heat release, the first 0.3 m enlarged: an oval of reacting gas of 100 MW per m³ at the nozzle that ends at x = 0.1 m. Saturation ratio: 0.8 in the outside air, zero in the hot core, and a thin bright shell of up to 1.8 around the plume that widens downstream. Fog liquid: none near the nozzle, two bright bands in that shell that grow to 0.16 g per kg at the end." width="1200" height="1100">
+
+<img src="../figures/gallery/fog_mixing_line.png" alt="Two charts of the vapour pressure of the water over the temperature. Left, air at −35 °C: the cells of the plume lie on a straight line from the outside air to the warm exhaust; between −34 and −7 °C the line runs above the blue saturation curve, the shaded supersaturated region. Right, air at −20 °C: the same line lies below the saturation curve everywhere." width="1300" height="560">
+
+<img src="../figures/gallery/fog_heptane_nozzle.png" alt="A Laval nozzle of 0.1 m, mirrored about its axis, four field panels and two charts. Temperature: from red (298 K) at the inlet through yellow at the throat to dark blue (167 K) 22 mm behind it, then a warmer light blue band of 190 K where the vapour condenses, and dark blue again towards the outlet. Saturation ratio: from 0.05 at the inlet to nearly 10⁴ at 22 mm, about 10 behind it. Droplets per cm³: none up to 10 mm, then a steep rise to 2·10¹². Fog liquid: none up to 25 mm, 36 g per kg from 40 mm on. Chart of the temperature on the axis: with fog it turns up at 167 K, close to the measured 165 K, without condensation it falls on to 119 K. Chart of the droplets on the axis: a plateau of 1.6 to 2.5·10¹² per cm³, the measured point at 70 mm lies at 0.8·10¹²." width="1200" height="1500">
+
+Until now fog was water, in a gas that does not react. Two cases show the
+two new things: `[fog]` runs together with `[chemistry]`, and any vapour
+can condense ([keys and physics](../cases/flow-keys.md#fog-vapours)).
+
+**The white plume of a hydrogen exhaust.** Burning a kilogram of hydrogen
+makes nine kilograms of water, so in cold weather a hydrogen engine or
+burner trails a white plume. `fog_hydrogen_exhaust.toml` blows the gas of a
+lean burner (equivalence ratio 0.3, 60 % burnt, 515 °C) at 30 m/s out of a
+nozzle of 5 mm radius into air at −35 °C and 80 % relative humidity. The
+rest of the hydrogen burns in the first 10 cm. The hot core is far too warm
+for fog; the plume has to mix with some hundred times its mass of cold air
+first. The fog therefore forms in a thin shell around the plume, on the 10¹⁰
+particles per kg of the outside air: 14 000 droplets per cm³ of 3 µm,
+0.2 g of water per m³.
+
+*Checked against exact mixing.* If heat and water spread alike, every
+mixture of exhaust and air lies on one straight line in the chart of vapour
+pressure over temperature, whatever the flow does. Schmidt (1941) and
+Appleman (1953) used it for the condensation trails of aircraft. Without
+particles nothing holds the saturation down, and the run can be read against
+the line:
+
+| Air, 80 % humidity | Highest saturation ratio, exact line | Run (behind 0.1 m) | Fog |
+|---|---|---|---|
+| −35 °C | 1.830 | 1.826 | yes |
+| −20 °C | 0.848 | 0.847 | none |
+
+The line puts the limit at −24.8 °C. In the first centimetres, where a
+cell can lie between gas at 600 °C and air at −35 °C, single cells reach 2.0.
+
+**n-Heptane in a supersonic nozzle.** Wyslouzil's group measures how fast
+vapours nucleate in small Laval nozzles, with a pressure probe for the state
+of the gas and X-ray scattering for the droplets. `fog_heptane_nozzle.toml`
+rebuilds one of their runs: argon with 1.46 % n-heptane at 30 °C and 30 kPa.
+The vapour starts at a twentieth of its saturation pressure. 22 mm behind the
+throat the gas has cooled by 135 K and the vapour is 7 500 times
+supersaturated. The burst of nucleation lasts 13 µs; some 40 µs later all the
+vapour is in droplets of 17 nm, and their latent heat has warmed the gas by 23
+K.
+
+| n-Heptane, 440 Pa at the inlet | Measured (Ogunronbi et al. 2018) | Run |
+|---|---|---|
+| Temperature at the peak of the nucleation | 165.1 K | 167.2 K |
+| Vapour pressure there | 83.6 Pa | 84.7 Pa |
+| Nucleation rate there | 1.9·10¹⁷ cm⁻³ s⁻¹ | 2.2·10¹⁷ cm⁻³ s⁻¹ |
+| Droplets 7 cm behind the throat | 7.9·10¹¹ cm⁻³ | 1.6·10¹² cm⁻³ |
+
+Nothing is fitted: the vapour pressure and the surface tension are those of
+the NIST tables, continued below the melting point (183 K), and the rate is
+the self-consistent one (`fog.factor = 1`). The plain classical rate would be
+five to eight decades too low. The paper gives the opening angle of the
+nozzle but not its throat, inlet or side walls; those are assumed (see the
+head of the case), and the walls have no boundary layer. So read the
+agreement as "the right temperature and the right decade", not closer.
+
+**Limits.** One vapour at a time; the droplets stay liquid (real ones would
+freeze in a plume at −35 °C); the exhaust is checked against mixing theory,
+not against a measured plume.
+
+**Cases:** [`examples/cases/flow/fog_hydrogen_exhaust.toml`](../../examples/cases/flow/fog_hydrogen_exhaust.toml)
+(about 6 minutes on 4 cores),
+[`examples/cases/flow/fog_heptane_nozzle.toml`](../../examples/cases/flow/fog_heptane_nozzle.toml)
+(about 8 minutes, mesh by
+[`examples/meshes/arc_nozzle.py`](../../examples/meshes/arc_nozzle.py)).
+Everything at once: `python3 tools/check/fog_vapours.py`.
+**Picture:** `tools/plot/fog_vapours.py`. Recipe:
+[523](../recipes/fog.md#fog-vapours). Decision D551.
+
+<a id="fog-towers"></a>
+## 569. The plumes of two cooling towers against photographs
+
+<img src="../figures/gallery/fog_towers.png" alt="Side views of two cooling towers in a wind from the left, four panels. Lünen, fog liquid along the line of sight: a white and light blue plume bends out of the grey tower, rises to 188 m and dissolves at 174 m downwind; the orange dashed outline of the photographs starts lower and reaches 226 m. Lünen, temperature above the air: a red core at the tower turns yellow, green and blue within 200 m. Gardanne, fog liquid: a longer plume whose upper edge follows the orange points of the photograph up to 200 m downwind and lies below them further on; a thin rest of fog reaches the edge of the picture at 880 m. Gardanne, temperature: the warm core ends after about 400 m." width="800" height="526">
+
+<img src="../figures/gallery/fog_towers_visible.png" alt="Two charts over the liquid from which on a plume counts as visible, 0.01 to 1 g/kg. End of the plume: Lünen falls slowly from 197 m to 70 m, below the observed 226 m; Gardanne stays at 880 m up to 0.12 g/kg, then drops steeply and crosses the observed 330 m at 0.32 g/kg. Top of the plume: Lünen falls from 195 to 162 m around the observed 174 m, Gardanne from 453 to 214 m around the observed 327 m." width="800" height="305">
+
+A cooling tower breathes out saturated air at 20 to 25 °C. In the cold air
+outside it makes the same fog as the plumes above, a thousand times larger,
+and it stays visible until enough dry air has mixed in to take up the
+droplets. How far that is, is a question neighbours and planners ask.
+Two towers were photographed while balloons measured the temperature, the
+humidity and the wind over the height (Policastro and Wastag, EPRI CS-1683,
+1981):
+
+- **Lünen**, 30 November 1972: 109 m high, 25 °C, 4.4 m/s, in a strong wind
+  (7.6 m/s at the rim) and rather dry air of 54 to 64 % humidity;
+- **Gardanne**, 9 December 1975: 120 m high, 14 K above the air, 2.8 m/s, in
+  a light wind and humid air of 83 to 93 %.
+
+| | Lünen, photographs | Lünen, run | Gardanne, photograph | Gardanne, run |
+|---|---|---|---|---|
+| Upper edge 30 m downwind (Gardanne: 42 m) | 139 m | 164 m | 180 m | 198 m |
+| Upper edge 100 m downwind (Gardanne: 145 m) | 158 m | 185 m | 229 m | 238 m |
+| Upper edge 150 m downwind (Gardanne: 230 m) | 167 m | 188 m | 289 m | 260 m |
+| Upper edge, mean and r.m.s. difference | | +22 m, 23 m | | 0 m, 28 m |
+| End of the visible plume | 226 m | 174 m | about 330 m | beyond 880 m |
+
+Nothing is fitted. The rise comes out to about 25 m, the length only
+roughly. At Lünen the wind is almost twice as fast as the air that leaves
+the tower; on the photographs the plume is drawn down into the wake of the
+tower and starts below the rim, in the run it rises more steeply and
+dissolves earlier. At Gardanne the outside air is close to saturation: from
+300 m on the plume holds 0.1 to 0.4 g/kg over hundreds of metres, so a
+little less liquid, or a little drier air, ends it much sooner. Counted from
+0.3 g/kg instead of 0.1 it ends at 344 m. The photograph is one moment of a
+plume in gusts, the run a mean.
+
+**What rising air does.** A plume that climbs 100 m expands and cools by
+1 K, also without mixing. The solver now has this work of the pressure
+(`energy.pressure_work = "hydrostatic"`, D570). It meets g/c_p in a shaft
+of 1000 m: 9.7 K. At Lünen the plume
+without it is visible to 152 m instead of 174 m: the warmer plume keeps its
+droplets for a shorter time.
+
+**What leaves the tower decides.** Without droplets in the exit air the
+plume of Lünen has to make its fog on the particles of the air, and is
+visible to 70 m only.
+
+**What was assumed.** The report has no measured liquid at the exit for
+these two days, so the cases take values from the same report (1.7 g/kg, the
+winter mean of the Neurath tower, and the authors' estimate of 2.9 g/kg),
+in droplets of 2 µm median radius. The air above the ground has the
+turbulence of a neutral wind over open country. The tower is a closed body:
+the air it draws in at its foot is not in the model. A plume counts as
+visible from 0.1 g of liquid per kg of air; the second picture shows how
+much that choice matters: little at Lünen, a great deal at Gardanne.
+
+**Limits.** One pressure for density and saturation: at 200 m over the rim
+the real one is 2.4 % lower. The turbulence model has no production by
+buoyancy. The mesh is not the reason for the differences: with 285 296
+cells instead of 110 760 the plume of Lünen is visible to 178 m instead of
+174 m, and its upper edge stays 22 m too high. The observed outlines are read off printed figures, to about
+5 m (Lünen) and 15 m (Gardanne); at Gardanne only points on the edge were
+measured.
+
+**Cases:** [`examples/cases/flow/fog_tower_luenen.toml`](../../examples/cases/flow/fog_tower_luenen.toml)
+and [`examples/cases/flow/fog_tower_gardanne.toml`](../../examples/cases/flow/fog_tower_gardanne.toml),
+meshes by [`examples/meshes/cooling_tower.py`](../../examples/meshes/cooling_tower.py)
+(not committed). Everything at once: `python3 tools/check/fog_towers.py`.
+**Picture:** `tools/plot/fog_towers.py`. Recipe:
+[569](../recipes/fog.md#fog-towers). Decision D570.

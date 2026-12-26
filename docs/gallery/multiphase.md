@@ -28,6 +28,10 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 492 | [Bubbles in a pipe without a false swirl](#two-fluid-closed-faces) | MP3 | `[two_fluid]` with `type = "wedge"` |
 | 502 | [Cavitation in injector nozzles, handed over to the spray](#injector-nozzle-handover) | CV4 | `[[output.nozzle]]`, `nozzle.json`, `nozzle.csv`, `nozzle_file`, `nozzle_name`, `rate_shape`, `examples/meshes/injector_nozzle.py`, `examples/studies/injector_nozzles/compare.py`, `tools.plot.nozzle` |
 | 526 | [Layers at rest stay at rest, and a water surface sloshes at the right period](#two-fluid-face-force) | D555 | `[two_fluid] pressure_force = "face"`, `initial = "<expression>"`, `tools.plot.two_fluid layers`, `sloshing` |
+| 558 | [The nuclei decide which water cavitates](#cavitation-nuclei) | CV7 | `[nuclei]`, `[nuclei.hybrid]`, `nuclei.csv`, `nuclei/parcels_*.vtkhdf`, `tools.plot.nuclei` |
+| 554 | [Where a cavitating flow erodes its walls](#cavitation-erosion) | CV6 | `[two_fluid.cavitation.erosion]`, `erosion.csv`, `erosion_<wall>.csv`, `examples/meshes/radial_nozzle.py`, `examples/studies/radial_nozzle/compare.py`, `tools.plot.erosion` |
+| 551 | [Bubbles in a rotating zone: a stirred vessel with air, and one blade in place of all](#two-fluid-rotating-zone) | CV5 (part), MP5f | `[[mrf]]` and `type = "periodic"` with `[two_fluid]`, `rotation_angle` in time and with `k-omega-sst`, `examples/studies/mixer/aerated.toml`, `tools.plot.aerated` |
+| 561 | [A propeller that cavitates](#cavitating-propeller) | CV5 | `[[mrf]]` with `[two_fluid.cavitation]`, `--restart` of a steady run, `examples/studies/pptc_propeller/`, `examples/meshes/pptc_propeller.py`, `tools.plot.propeller` |
 
 ---
 
@@ -853,4 +857,184 @@ target/release/foehn flow examples/cases/flow/two_fluid_oil_water_layers.toml --
 python3 -m tools.plot.two_fluid layers docs/figures/gallery output/two_fluid_layers/settling output/two_fluid_layers/settling_cell
 target/release/foehn flow examples/cases/flow/two_fluid_sloshing_layers.toml --out output/two_fluid_layers/sloshing
 python3 -m tools.plot.two_fluid sloshing docs/figures/gallery output/two_fluid_layers/sloshing
+```
+
+<a id="cavitation-nuclei"></a>
+## 558. The nuclei decide which water cavitates
+
+<img src="../figures/gallery/cavitation_nuclei_inception.png" alt="Top, 200 paths of nuclei through the slot orifice, coloured by the size of the bubble: they come from the left at 2 to 40 micrometres, bend round the sharp edge, and many turn red, above 100 micrometres, inside the first millimetre of the slot. Behind the slot they circle in the chamber. Bottom left, the share that cavitated over the size of the nucleus: zero up to 4 micrometres, 30 % at 10, 41 % at 40. Bottom right, the threshold of Blake from minus 58 kPa at 2 micrometres to plus 1 kPa at 40; the lowest pressure on a path, minus 30 kPa, crosses it at 3.5 micrometres." width="800" height="529">
+
+<img src="../figures/gallery/cavitation_nuclei_hybrid.png" alt="Top, the slot orifice, above the axis the hybrid with small white circles for the bubble parcels, below the axis the vapour model alone. In both a sheet of vapour, dark red, hangs under the wall of the slot from its sharp edge to about 1.7 mm, and a larger cloud sits at the outer wall of the chamber from 3.5 mm on. The circles crowd where the sheet ends. Bottom, the vapour volume over time: the red and the blue curve rise together from 2 ms to 0.124 cubic millimetres at 3 ms." width="800" height="624">
+
+Vapour bubbles grow from nuclei, tiny gas bubbles that float in every water. How low the pressure must fall depends on their size: the surface tension squeezes a small bubble far harder than a large one. `[nuclei]` puts them into the flow as parcels. Each bubble moves on its own path (added mass, pressure gradient, drag) and its radius follows the equation of Keller and Miksis, which knows inertia, gas, surface tension, viscosity and the sound that a collapse sends out.
+
+**Which nuclei cavitate (first image).** Water flows at 1.6 m/s through a sharp-edged slot into a chamber at 12 kPa. The pressure at the edge falls below zero. Water can bear that for a moment, as long as no nucleus gives way. The run carries nuclei of ten sizes:
+
+| Diameter at 1 atm | Threshold of Blake | Released | Cavitated |
+|---|---|---|---|
+| 2 µm | −57.9 kPa | 390 | 0 |
+| 3 µm | −35.6 kPa | 397 | 0 |
+| 4 µm | −24.7 kPa | 376 | 1 (0.3 %) |
+| 5 µm | −18.4 kPa | 399 | 5 (1.3 %) |
+| 6 µm | −14.3 kPa | 373 | 22 (5.9 %) |
+| 8 µm | −9.4 kPa | 384 | 82 (21.4 %) |
+| 10 µm | −6.6 kPa | 407 | 120 (29.5 %) |
+| 15 µm | −3.0 kPa | 361 | 127 (35.2 %) |
+| 20 µm | −1.4 kPa | 399 | 148 (37.1 %) |
+| 40 µm | +0.8 kPa | 374 | 153 (40.9 %) |
+
+The lowest pressure on any of the recorded paths is about −30 kPa, close to the edge of the slot. It lies between the thresholds of the two sizes where cavitation sets in: none of the 397 nuclei of 3 µm gave way, and one of the 376 of 4 µm did. Even of the largest nuclei only two fifths cavitate, because the others pass through the middle of the slot, where the pressure stays higher.
+
+The step in the table is the threshold of Blake: a nucleus grows without limit only below the pressure at which its gas, its vapour and the surface tension have no balance left. Nothing in the run knows that formula. It comes out of the bubble equation and the path of each nucleus.
+
+**From nuclei to vapour (second image).** With `[nuclei.hybrid]` a bubble that has passed its threshold and is larger than a tenth of its cell turns into vapour of the two-fluid model, where it takes room and pushes the water aside. Vapour that shrinks comes back as a parcel. Of the 3 540 nuclei released, 165 changed over, 113 vapour bubbles came back, and none was lost. The vapour is that of the model without parcels, which holds the same number of nuclei as a smooth field:
+
+| At 3 ms | Hybrid, nuclei of 20 µm | Vapour model alone |
+|---|---|---|
+| Vapour in the flow | 0.1234 mm³ | 0.1240 mm³ |
+| Pressure 3 mm before the plate | 51.71 kPa | 51.75 kPa |
+
+How the pieces were tested: the collapse time of an empty cavity (Rayleigh), the ringing frequency and damping of a bubble, Blake's threshold, order four in time, the drift of bubbles to the axis of a vortex (0.5 %), and the growth in a box, where the bubbles of the hybrid grow as fast as those of the vapour model to 0.1 %.
+
+What is open, and said plainly:
+
+- **No measurement is compared.** That needs the nuclei spectrum of the water of an experiment, and few experiments report it.
+- **Small bubbles take no room.** Their volume reaches the water only when they become vapour, and then over ten time steps. Given in one step it made pulses of pressure that ended the run.
+- **The two runs agree because the nuclei are the same.** The gain of the parcels is in what a smooth field cannot show: which sizes give way, when the first bubble comes, and how far bubbles drift from the water.
+- **Without the hybrid the water does not feel the bubbles.** One that is caught in the low pressure of the slot would grow past the width of the slot. At `cavity_diameter`, 0.5 mm here, it leaves the run and is counted: 632 of 3 860.
+- **Bubbles that reach the sheet.** Two fifths of the volume that changed over did not fit: those bubbles came to cells already full of vapour. `result.json` lists it as `clipped_volume`. The number of bubbles is kept.
+- One process on the CPU; no rotating zones, moving meshes or periodic sides yet (NUC002). Bubbles do not merge, split or exchange gas with the water.
+
+```sh
+python3 tools/check/cavitation_nuclei.py --quick     # the tests, one line per step
+target/release/foehn flow examples/cases/flow/cavitation_nuclei_inception.toml --out output/inception
+python3 -m tools.plot.nuclei inception inception.png output/inception
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_nuclei.toml --out output/hybrid
+python3 -m tools.plot.nuclei hybrid hybrid.png output/hybrid
+<a id="cavitation-erosion"></a>
+## 554. Where a cavitating flow erodes its walls
+
+<img src="../figures/gallery/cavitation_erosion_fields.png" alt="Three maps of the gap of the erosion rig from the axis to a radius of 40 mm. Top, the speed of the water: 30 m/s in the inlet, a red jet of 65 m/s that turns round the edge at 8 mm and runs along the plate, and lifts off in a wave at 24 mm. Middle, the pressure: 21 bar on the axis, close to zero in the gap from 10 to 23 mm, about 8 bar further out. Bottom, the vapour: a sheet that starts at the edge, full to about 12 mm and in shreds under the upper wall to 18 mm, with torn-off clouds at 22 and 27 mm." width="800" height="524">
+
+<img src="../figures/gallery/cavitation_erosion_damage.png" alt="Top, the collapse energy per volume in the gap on a logarithmic scale: dark red along the lower side of the vapour sheet from 9 to 24 mm, then weaker out to 28 mm. Bottom, the round plate from above: a red ring of the largest energy at 14 mm, fading to blue at 26 mm, and two dashed white circles at 19 and 32 mm, between which the plate of the experiment eroded." width="800" height="596">
+
+<img src="../figures/gallery/cavitation_erosion_wall.png" alt="Energy and aggressiveness along the radius of the plate and of the upper wall, each divided by its largest value, for two choices of the driving pressure. The red energy curve peaks at 14.4 mm and falls to 0.44 at 22 mm; the blue one peaks at 15.5 mm and still has 0.62 at 22 mm. Grey bands mark the eroded places of the experiment, 19 to 32 mm on the plate, up to 11 mm and 17 to 27 mm on the upper wall." width="800" height="589">
+
+Vapour bubbles that collapse next to a wall pit the metal. Pumps, valves and injectors wear out that way. `[two_fluid.cavitation.erosion]` shows where a wall is hit:
+
+- **Energy.** Vapour of the volume V, which the pressure p_d around it closes, holds the energy (p_d − p_v) V. Each cell books what it gives up when its vapour condenses.
+- **On the wall.** The energy leaves the cell in all directions. A wall face gets the part of the sphere that it covers. In a wedge the face stands for the whole ring.
+- **Strong or weak.** The same energy does more harm in a few hard blows than in a trickle. `aggressiveness`, the mean power weighted with the energy, tells the two apart and needs no threshold.
+- The indicators only watch. The flow is the same with and without them.
+
+The test is the erosion rig of LEGI Grenoble. Water at 31 m/s hits a plate and turns into a gap 2.5 mm high, at 10.1 bar behind it (cavitation number 0.9). In the experiment the plate eroded between radii of 19 and 32 mm, deepest at about 22 mm, and the upper wall between 17 and 27 mm and close to the edge, up to 11 mm (Franc, Riondet, Karimi & Chahine 2011, as quoted by Arabnejad, Svennberg & Bensow 2021).
+
+| From 4 to 12 ms | Outlet pressure drives the collapse | Local mean pressure drives it | Measured |
+|---|---|---|---|
+| Plate, largest energy at | 14.4 mm | 15.5 mm | deepest at about 22 mm |
+| Plate, middle 80 % of the energy | 12.8 to 26.8 mm | 13.2 to 27.4 mm | eroded 19 to 32 mm |
+| Plate, largest aggressiveness at | 15.2 mm | 11.1 mm | – |
+| Upper wall, middle 80 % of the energy | 12.8 to 25.4 mm | 13.1 to 26.5 mm | eroded 17 to 27 mm, and up to 11 mm |
+| Vapour comes and goes at | 560 Hz | 530 Hz | – |
+
+The first column is the shipped case, from rest. The second is a run of its own that went on from an earlier one at 4.3 ms.
+
+**The model finds the ring, but too close to the inlet.** The strongest attack comes out 7 to 8 mm inside the deepest damage. The reason lies in the flow, not in the indicator: the sheet of the model grows and dies as a whole about every 2 ms, and most of its vapour collapses where the sheet was. In the experiment clouds tear off, travel outwards and collapse beyond the end of the sheet. The two choices of the driving pressure change the picture less than that.
+
+What is open, and said plainly:
+
+- **The flow is a 2° wedge.** Clouds that shed one after another round the ring cannot form, so the whole ring collapses at once. A 3D sector is the next thing to try.
+- **The mesh is coarse** (7 952 cells, y⁺ about 8 on the plate, 1.4 µs steps), and only one mesh was run. Inside the sheet the vapour fraction shows a small checkerboard.
+- **Few cycles.** The run averages over 8 ms, about four cycles of the sheet; the experiment ran for hours.
+- The map says where a wall is hit and which of two designs is hit harder. It says nothing about the depth of the pits: the jet of a single bubble and the metal are not in the model.
+
+One lesson for every cavitating run: the water has to be compressible (`liquid_density = "if97"`). When the last vapour of a cycle collapses, water of constant density stops at once, and the run ended there. With compressible water the same moment is a water hammer of about 100 bar, and the run goes on.
+
+```sh
+python3 tools/check/cavitation_erosion.py --quick     # tests, mesh and the first steps, one line per step
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_erosion.toml --out output/erosion     # two to three hours
+python3 examples/studies/radial_nozzle/compare.py output/erosion --chart wall.png
+python3 -m tools.plot.erosion damage damage.png output/erosion
+<a id="two-fluid-rotating-zone"></a>
+## 551. Bubbles in a rotating zone: a stirred vessel with air, and one blade in place of all
+
+<img src="../figures/gallery/two_fluid_stirred_air.png" alt="Two views of a round stirred vessel from above, with three blades and three baffles. Left: the gas fraction, with pockets of air behind each blade and small ones in the eddies behind the baffles. Right: the speed of the water, highest between the blades, with arrows that show the bubbles slipping towards the hub" width="800" height="382">
+
+A stirrer, a pump and a propeller throw the water outwards, and what is lighter than water goes the other way. Until now the two-fluid model could not run with a rotor. Now `[[mrf]]` works with `[two_fluid]`: the cells around the rotor take the equations of a frame that turns with it.
+
+- **Each phase by itself.** Air and water move at different speeds, so each has its own flux relative to the turning zone and its own Coriolis force. The files show the absolute velocities of both.
+- **The added mass turns too.** A bubble that is speeded up drags some water along. In a turning frame part of that acceleration comes from the turning itself, and the model counts it.
+- **One blade is enough.** The two cut sides of a sector are a periodic pair with an angle (`rotation_angle`). Vectors of both phases turn when they cross. For one fluid such pairs ran steady and laminar only ([425](boundary-conditions.md#periodic-sector)); now they also run in time, with k-ω SST and with rotating zones. A pump or propeller needs the mesh of one passage.
+
+The picture shows a vessel of 0.2 m with three blades and three baffles, at 20 rad/s, that starts with 1 % of air everywhere in bubbles of 0.5 mm. After 1.2 s (3.8 turns) the inner quarter of the area (r < 50 mm) holds 58 % of the air. It gathers where the pressure is low: behind the three blades (10 to 16 %) and in the eddies behind the baffles. The bubbles slip through the water at 0.03 m/s in the middle of the range and at 0.14 m/s at most.
+
+| Check | Found |
+|---|---|
+| Water that turns as a solid body with 0.2 mm bubbles, in a rotating zone at 20 rad/s | water within 0.2 % of Ω r; the bubbles drift to the axis within 1 % of the speed at which the drag of Ishii & Zuber (1979) holds (ρ_l − ρ_g) Ω² r |
+| The sideways part of that drift with the added mass (Coriolis force) | within 1.5·10⁻⁴ m/s of the exact balance |
+| Restart in the middle of a run | same fields as one run |
+| Bubbles in a sector of 72° | the same drift on every ray, also next to the cut sides; the rays agree to six digits |
+| One fluid, k-ω SST in time in a rotating zone, with five waves that cross the cuts: sector against the whole ring | velocities and k equal to 2·10⁻¹⁰ |
+
+What is open, and said plainly:
+
+- **A frozen rotor.** The blades stand still against the baffles. For the beat of the two a sliding interface is needed, which `[two_fluid]` does not take yet (TWF002).
+- **Places that fill with air.** Right at the hub 55 cells hold more than half air, and there the picture is only a hint: a model of bubbles in water does not describe a gas pocket. With 3 % of air in bubbles of 1 mm single cells filled completely after about 0.5 s and the run stopped, at every time step tried. The gas volume grows by 0.23 % over the run, because fractions are cut off at zero and one.
+- **The vessel is a slab without gravity**, so the air cannot rise and leave. It shows where a rotor sends the air. It is not compared with a measurement.
+- One process; the GPU entries are built but were never run on a GPU.
+
+```sh
+python3 tools/check/two_fluid_rotating_zone.py     # every check of the table, one line per step
+pip install gmsh
+python3 examples/meshes/mixer.py --blades 3 --baffles 3 --size 2.4e-3
+target/release/foehn flow examples/studies/mixer/aerated.toml --out output/aerated
+python3 -m tools.plot.aerated docs/figures/gallery/two_fluid_stirred_air.png output/aerated
+```
+
+<a id="cavitating-propeller"></a>
+## 561. A propeller that cavitates
+
+<img src="../figures/gallery/propeller_cavitation.png" alt="The five-bladed propeller seen from upstream and from downstream, coloured by the pressure coefficient. From upstream the blades are green and blue, and a white sheet of vapour runs along the leading edge from the middle of the blade to the tip; white tails leave the tips and a small white pocket sits at each root. From downstream the blades are red and orange, the side that pushes, with no vapour on them." width="800" height="406">
+
+<img src="../figures/gallery/propeller_cavitation_cut.png" alt="Means round the ring over length and radius. Top, the axial speed: the propeller speeds the water up from green, 1.0, to orange, 1.4 times the inflow, in a jet as wide as the blades. Middle, the pressure: green to light blue at the hub between the blades, orange behind them, and a deep blue core behind the hub. Bottom, the share of vapour: a faint arc along the leading edge, a bright spot at the tip and one at the hub." width="800" height="900">
+
+<img src="../figures/gallery/propeller_cavitation_thrust.png" alt="Top, the vapour on one blade over time: it starts at 6.5 ms, when the pressure behind the propeller has fallen, peaks at 2.3 cubic centimetres at 10.5 ms, falls to 1.4 at 18 ms and settles at 1.7. Bottom, the thrust coefficient: it swings between 0.37 and 0.41 while the pressure falls and from 20 ms on lies flat, just below the dashed line of the run without cavitation." width="800" height="533">
+
+A ship's propeller pulls the water so hard over its blades that the pressure falls to the vapour pressure and the water boils cold. The vapour costs thrust, makes noise and wears the blades. The Potsdam propeller VP1304 is the public test case for this: five blades, 250 mm in diameter, measured in the cavitation tunnel of SVA Potsdam.
+
+The run holds one blade passage of 72° in the frame of the blade, 104 000 hexahedra, k-ω SST. It is case 2.3.1 of the workshop of 2011: 25 turns per second, water at 6.37 m/s (J = 1.019), cavitation number σ_n = 2.024. First the propeller runs without cavitation, steady. From that flow the pressure behind it falls from 2 bar to 42 kPa.
+
+| J = 1.019 | Computed | Measured |
+|---|---|---|
+| Thrust coefficient K_T without cavitation | 0.393 (152 000 cells: 0.387) | 0.387 |
+| Change of K_T with cavitation | −0.4 % | −1.8 % |
+| Change of the torque coefficient K_Q | −0.8 % | −0.7 % |
+| Vapour on one blade | 1.8 cm³ | – |
+
+The computed change is the mean from 22 to 30 ms against the steady run on the same mesh. The measured change is that of the tunnel tests at nearly the same loading (J = 0.995), from σ_n = 5.08 to 2.07 (report 3753 of SVA Potsdam).
+
+**The vapour sits in three places:** as a thin sheet behind the leading edge on the suction side of the outer blade, in the vortex that leaves the tip, and in a small pocket at the root, next to the hub. **Thrust and torque fall a little**, as in the tunnel: the pressure under the sheet cannot fall below that of the vapour, so the blade pulls less. The torque falls as measured, the thrust less than measured. From 22 ms on both are steady to 0.3 %: the sheet stays where it is and sheds no clouds.
+
+Two things in the solver had to change for it:
+
+- **The turning frame in twisted cells.** The flux of the rotation through a warped cell face was taken at its centre. In the twisted layers round a blade the sum over a cell then missed by up to 30 %, and a run in time broke. It is now exact for any face.
+- **A start from the steady flow.** A two-fluid run can start from the restart file of a steady run of the liquid.
+
+What is open, and said plainly:
+
+- **The loss of thrust is about a fifth of the measured one.** Both are small: 1.8 % is 0.007 in K_T, about as much as the step from this mesh to the finer one changes K_T without cavitation. A finer mesh with vapour is the next thing to run.
+- **Loose tolerances.** The volume account of a step misses by 2·10⁻⁵ to 8·10⁻⁵ of the flow, and `foehn` reports that as a failed check. Full convergence costs two minutes per step.
+- **The mesh is coarse for the tip vortex.** A tip vortex keeps its low pressure over a long way behind the blade; here the vapour in it ends close to the tip, where the cells grow.
+- **One operating point.** The workshop has two more (J = 1.269 and 1.408), and the pictures of the vapour from the tunnel are not compared yet.
+- **Hub and tunnel are simplified.** Shaft, hub and cap are one round body that runs out into a thin rod, and the square tunnel became a round one of the same area.
+
+The CAD file of the propeller belongs to SVA Potsdam, which offers it for download with the measurements ([Potsdam Propeller Test Case](https://www.sva-potsdam.de/en/potsdam-propeller-test-case-pptc/)). It is not part of this repository, and neither is a mesh made from it. The measured values are data courtesy of SVA Potsdam.
+
+```sh
+python3 tools/check/propeller.py                                  # the tests, one line per step
+python3 examples/meshes/pptc_propeller.py BLADE.stp examples/studies/pptc_propeller/pptc_propeller.su2
+target/release/foehn flow examples/studies/pptc_propeller/steady.toml --out pptc/steady
+target/release/foehn flow examples/studies/pptc_propeller/cavitation.toml --restart pptc/steady/restart.h5 --out pptc/cavitation
+python3 examples/studies/pptc_propeller/compare.py pptc/steady pptc/cavitation --from 0.022 --out thrust.png
+python3 -m tools.plot.propeller blades blades.png pptc/cavitation "Potsdam propeller, J = 1.019"
 ```

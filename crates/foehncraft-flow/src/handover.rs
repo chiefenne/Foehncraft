@@ -1186,6 +1186,7 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         transient,
         geometry,
         spray,
+        nuclei,
         cht,
         density,
         // (a bundle of several epochs is refused with the all-speed form)
@@ -1212,6 +1213,9 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
     };
     if spray.is_some() {
         return Err(refuse("a spray"));
+    }
+    if nuclei.is_some() {
+        return Err(refuse("nuclei of cavitation"));
     }
     if cht.is_some() {
         return Err(refuse("solid regions"));
@@ -1475,6 +1479,8 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
             rho: now_new,
             old: vec![older.clone(), older],
             parts: d.parts.clone(),
+            // (the sprays give theirs in the next step)
+            gas_fraction: Vec::new(),
         }
     });
 
@@ -1554,6 +1560,7 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         transient: Some((new_levels, clock, dt_next, scheme)),
         geometry: Some(new_geometry),
         spray: None,
+        nuclei: None,
         cht: None,
         density: new_density,
         all_speed: None,

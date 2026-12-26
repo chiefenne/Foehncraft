@@ -112,6 +112,9 @@ enum Command {
     /// Control files in the output directory steer a running case: `.stop`,
     /// `.result_N`, `.read_toml_N`.
     Flow(FlowArgs),
+    /// Derivatives of the monitors of a steady laminar case by numbers of
+    /// the case (L17), from its `[adjoint]` table.
+    Adjoint(AdjointArgs),
     /// Benchmarks.
     Bench {
         #[command(subcommand)]
@@ -149,6 +152,12 @@ enum Command {
     Fuel {
         #[command(subcommand)]
         fuel: FuelCmd,
+    },
+    /// Studies over many runs of a case: the search for the solver
+    /// settings that run it fastest at the same answer (D566).
+    Study {
+        #[command(subcommand)]
+        study: StudyCmd,
     },
     /// Bodies with one degree of freedom moved by forces (relief valve
     /// stage RV1): run a body case without flow, or print the spring law
@@ -236,6 +245,36 @@ enum DiagCmd {
 }
 
 #[derive(clap::Args)]
+struct AdjointArgs {
+    /// Flow case file (TOML).
+    case: PathBuf,
+    /// Override a case key, `key=value` with a TOML value (repeatable).
+    #[arg(long = "set", value_name = "KEY=VALUE")]
+    set: Vec<String>,
+    /// A monitor to differentiate (repeatable; overrides `[adjoint]
+    /// objectives`).
+    #[arg(long = "objective", value_name = "MONITOR")]
+    objectives: Vec<String>,
+    /// A key of the case to differentiate by (repeatable; overrides
+    /// `[adjoint] parameters`).
+    #[arg(long = "parameter", value_name = "KEY")]
+    parameters: Vec<String>,
+    /// Check the derivatives against the tangent, the complex step and
+    /// finite differences of full solves instead of writing results.
+    #[arg(long, conflicts_with = "out")]
+    check: bool,
+    /// Output directory (default: that of the case).
+    #[arg(long, value_name = "DIR")]
+    out: Option<PathBuf>,
+    /// CPU threads.
+    #[arg(long)]
+    threads: Option<usize>,
+    /// Do not write the fields file.
+    #[arg(long)]
+    no_vtkhdf: bool,
+}
+
+#[derive(clap::Args)]
 struct ExpressionArgs {
     /// The expression, as in a case file.
     source: String,
@@ -318,6 +357,19 @@ enum Post {
     /// fields of rotors and turbulence models) from a restart file of the
     /// case, the same numbers as `[output] derived` at write time.
     Derive(DeriveArgs),
+    /// Where the wall time of a flow run goes, also while it runs: seconds
+    /// per phase, busy cores, slow iterations, and the settings that help
+    /// (from `timing.json`; every iteration is in `timing.csv`).
+    Timing(TimingArgs),
+}
+
+#[derive(clap::Args)]
+struct TimingArgs {
+    /// Output directory of the run.
+    directory: PathBuf,
+    /// Allow reading only below this directory (repeatable, D82).
+    #[arg(long, value_name = "DIR")]
+    read_root: Vec<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -383,6 +435,37 @@ struct CompareArgs {
     /// CSV file of the results (default: output/(case name)/compare.csv).
     #[arg(long)]
     csv: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum StudyCmd {
+    /// Search the solver settings of a flow case: candidates over case
+    /// keys run against a reference with tight tolerances; the result is
+    /// the Pareto front of cost against deviation, the effect of every
+    /// setting, the fastest settings with the same answer and, with
+    /// `transfer`, their check on a finer mesh (`settings.md`,
+    /// `settings.json`, `front.csv`, `front.svg`).
+    Settings(SettingsArgs),
+}
+
+#[derive(clap::Args)]
+struct SettingsArgs {
+    /// Search file: TOML with a `[search]` table, or JSON (the input of
+    /// the tool `study.settings`).
+    file: PathBuf,
+    /// The budget: candidate runs after the baseline (overrides
+    /// `evaluations` of the file).
+    #[arg(long)]
+    evaluations: Option<usize>,
+    /// Seed of the search (overrides `seed`).
+    #[arg(long)]
+    seed: Option<u64>,
+    /// CPU threads of every run (overrides `threads`).
+    #[arg(long)]
+    threads: Option<usize>,
+    /// Output directory (overrides `out`; default output/settings-search).
+    #[arg(long)]
+    out: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -889,6 +972,7 @@ fn main() {
         Command::Scalar(_) => "scalar",
         Command::Poisson(_) => "poisson",
         Command::Flow(_) => "flow",
+        Command::Adjoint(_) => "adjoint",
         Command::Bench { .. } => "bench",
         Command::Schema(_) => "schema",
         Command::Materials(_) => "materials",
@@ -898,6 +982,7 @@ fn main() {
         Command::Motion { .. } => "motion",
         Command::Fuel { .. } => "fuel",
         Command::Body { .. } => "body",
+        Command::Study { .. } => "study",
         Command::Chemistry { .. } => "chemistry",
         Command::Diag { .. } => "diag",
         Command::Expression(_) => "expression",
@@ -912,6 +997,7 @@ fn main() {
         Command::Scalar(a) => scalar(a, out),
         Command::Poisson(a) => poisson(a, out),
         Command::Flow(a) => flow(a, out),
+        Command::Adjoint(a) => adjoint(a, out),
         Command::Schema(a) => schema(a, out),
         Command::Materials(a) => materials(a, out),
         Command::Steam(a) => typed::<tools::materials::Steam>(
@@ -941,6 +1027,9 @@ fn main() {
         Command::Post {
             post: Post::Derive(a),
         } => derive(a, out),
+        Command::Post {
+            post: Post::Timing(a),
+        } => timing(a, out),
         Command::Motion {
             motion: MotionCmd::Replay(a),
         } => typed::<tools::motion::Replay>(
@@ -958,6 +1047,9 @@ fn main() {
         Command::Motion {
             motion: MotionCmd::Example(a),
         } => motion_example(a, out),
+        Command::Study {
+            study: StudyCmd::Settings(a),
+        } => settings(a, out),
         Command::Body {
             body: BodyCmd::Run(a),
         } => typed::<tools::body::Run>(
@@ -1158,6 +1250,22 @@ fn derive(a: DeriveArgs, out: Out) -> Result<Done> {
     Ok(Done { code, json: o })
 }
 
+/// `foehn post timing`.
+fn timing(a: TimingArgs, out: Out) -> Result<Done> {
+    let roots = Roots {
+        read: a.read_root,
+        write: Vec::new(),
+    };
+    let input = tools::post::TimingInput {
+        directory: a.directory,
+    };
+    let (o, code) = tools::run::<tools::post::Timing>(input, &mut ctx(out).roots(roots))?;
+    Ok(Done {
+        code,
+        json: serde_json::to_value(o)?,
+    })
+}
+
 /// The features of this build.
 fn features() -> Vec<String> {
     [
@@ -1286,6 +1394,29 @@ fn typed<T: tools::Tool>(input: T::Input, out: Out) -> Result<Done> {
         code,
         json: serde_json::to_value(o)?,
     })
+}
+
+/// `foehn adjoint`.
+fn adjoint(a: AdjointArgs, out: Out) -> Result<Done> {
+    let input = tools::adjoint::AdjointInput {
+        case: a.case,
+        set: a.set,
+        objectives: a.objectives,
+        parameters: a.parameters,
+        out: a.out,
+        threads: a.threads,
+        no_vtkhdf: a.no_vtkhdf,
+    };
+    let mut c = ctx(out);
+    c.interrupts = signals();
+    let (code, json) = if a.check {
+        let (o, code) = tools::run::<tools::adjoint::Check>(input, &mut c)?;
+        (code, serde_json::to_value(o)?)
+    } else {
+        let (o, code) = tools::run::<tools::adjoint::Solve>(input, &mut c)?;
+        (code, serde_json::to_value(o)?)
+    };
+    Ok(Done { code, json })
 }
 
 /// `foehn motion example`.
@@ -1578,6 +1709,30 @@ fn poisson(a: PoissonArgs, out: Out) -> Result<Done> {
     };
     let (o, _) = tools::run::<tools::study::Poisson>(input, &mut ctx(out))?;
     Ok(failures(&o.failures, serde_json::to_value(&o)?))
+}
+
+/// `foehn study settings`.
+fn settings(a: SettingsArgs, out: Out) -> Result<Done> {
+    let mut input = tools::settings::SettingsInput::from_file(&a.file)?;
+    if a.evaluations.is_some() {
+        input.evaluations = a.evaluations;
+    }
+    if a.seed.is_some() {
+        input.seed = a.seed;
+    }
+    if a.threads.is_some() {
+        input.threads = a.threads;
+    }
+    if a.out.is_some() {
+        input.out = a.out;
+    }
+    let mut c = ctx(out);
+    c.interrupts = signals();
+    let (o, code) = tools::run::<tools::settings::Settings>(input, &mut c)?;
+    Ok(Done {
+        code,
+        json: serde_json::to_value(o)?,
+    })
 }
 
 fn suite(a: SuiteArgs, out: Out) -> Result<Done> {

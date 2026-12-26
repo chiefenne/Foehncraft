@@ -1,0 +1,62 @@
+# The elastic bottom of a liquid layer (stage MS6): a strip 1 m long and
+# 10 mm thick under 0.5 m of water-like liquid with a constant pressure on
+# top. Loads put on at t = 0 excite the shape cos(pi x). The liquid moves
+# with the strip and adds 29 times its mass: a coupling with one pass per
+# time step is unstable here, whatever the step.
+#
+# Exact (potential flow, thin beam): the added mass per area is
+# rho tanh(k H) / k with k = pi, the period 1.2118 s, the amplitude at the
+# end 1.88 mm. This case: 0.57 % of the amplitude over two periods; about
+# 20 s on one core (`--threads 1`, the mesh is small).
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.5, 0.1]
+cells = [40, 20, 1]
+
+[fluid]
+pressure_values = "gauge"
+density = 1000.0
+viscosity = 1e-6
+
+[mesh_motion]
+structure = "strip"
+
+[[structures]]
+name = "strip"
+case = "../structure/liquid_beam.toml"
+boundaries = ["ymin"]
+width = 1.0
+rho_infinity = 1.0
+
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.01
+end_time = 2.5
+
+[solver]
+outer_iterations = 3
+[solver.pressure]
+tolerance = 1e-10
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

@@ -219,6 +219,24 @@ impl<'a> Locator<'a> {
         }
     }
 
+    /// The vertices of tetrahedron (cell, face, edge), apex, fan point and
+    /// the two mesh points, with their numbers among the nodes of the
+    /// decomposition: the cells, then the faces, then the points.
+    pub fn tet_nodes(&self, cell: usize, face: usize, edge: usize) -> ([usize; 4], [[f64; 3]; 4]) {
+        let m = self.mesh;
+        let nodes = m.face(face);
+        let mut p = nodes[edge] as usize;
+        let mut q = nodes[(edge + 1) % nodes.len()] as usize;
+        if m.owner[face] as usize != cell {
+            std::mem::swap(&mut p, &mut q);
+        }
+        let at = m.n_cells + m.n_faces();
+        (
+            [cell, m.n_cells + face, at + p, at + q],
+            self.tet(cell, face, edge),
+        )
+    }
+
     /// The position of point `x` if it lies in cell `c`.
     pub fn position_in(&self, c: usize, x: [f64; 3]) -> Option<Position> {
         self.find_tet(c, x).map(|(face, edge)| Position {

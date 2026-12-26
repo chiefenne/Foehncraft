@@ -3,6 +3,7 @@
 use crate::config::{BoundaryMode, Dispersion, Injector, Penetration, SpraySection};
 use crate::coupling::{CellSources, Record, StepBooks};
 use crate::datum::{Crossing, Datum, DatumTally, Moments, Shape, Surface, plane_crossing};
+use crate::dense::Deposit;
 use crate::equilibrium::{SurfacePoint, SurfaceTable};
 use anyhow::{Result, bail};
 use foehncraft_core::Real;
@@ -11,7 +12,7 @@ use foehncraft_kernels::breakup as brk;
 use foehncraft_kernels::distortion as cdm;
 use foehncraft_kernels::evaporation::{self as evap, EvapInput, EvapStep};
 use foehncraft_kernels::particle::{
-    HeatInput, ParcelInput, eddy_times, heat_step, parcel_step_drag,
+    HeatInput, ParcelInput, drag_correction, eddy_times, heat_step_nu, nusselt, parcel_step_drag,
 };
 use foehncraft_mesh::geometry::Geometry;
 use foehncraft_mesh::locate::{Locator, Position, TrackEnd, WalkEnd, step_limit};
@@ -22,6 +23,7 @@ use std::collections::BTreeMap;
 
 mod fast;
 mod steady;
+use crate::spreading::{SpreadGas, Spreading};
 pub use fast::{Begun, FastMesh, Round, Tracks};
 pub use steady::{MomentumFlows, StreamBooks, StreamPass, Streams};
 
@@ -53,6 +55,9 @@ pub struct GasState {
     pub m_gas: f64,
     /// Diffusivity of the vapour in the gas (m²/s).
     pub diff: f64,
+    /// The share of the volume the gas fills (1: a dilute flow; a dense
+    /// flow takes its drag and its transfer from it, `[spray.dense]`).
+    pub void: f64,
 }
 
 impl GasState {
@@ -72,6 +77,7 @@ impl GasState {
             p0: 101_325.0,
             m_gas: 0.028_965,
             diff: 0.0,
+            void: 1.0,
         }
     }
 
@@ -640,6 +646,23 @@ pub struct WetBook {
 /// (fog track C3, D400): no injector of a case reaches it.
 pub const FOG_INJECTOR: u64 = 0xFFFF;
 
+/// The injector slot of the identities of the parcels of `[[spray.fill]]`.
+pub const FILL_INJECTOR: u64 = 0xFFFE;
+
+/// The box around the mesh points of cell `c`.
+fn cell_box(m: &Mesh, c: usize) -> ([f64; 3], [f64; 3]) {
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for &k in &m.cell_faces[m.cell_ptr[c] as usize..m.cell_ptr[c + 1] as usize] {
+        for &q in m.face(foehncraft_kernels::unpack_face(k).0) {
+            for i in 0..3 {
+                lo[i] = lo[i].min(m.points[q as usize][i]);
+                hi[i] = hi[i].max(m.points[q as usize][i]);
+            }
+        }
+    }
+    (lo, hi)
+}
+
 /// The diameter and the liquid mass of a parcel of `count` droplets that
 /// takes over `mass` kg of the fog's liquid at the liquid density `rho_p`
 /// (fog track C3, D400): the mass is that of the diameter, to the bit the
@@ -694,6 +717,12 @@ pub struct Pass {
     /// The sorted per-cell sums of the exchange records (two-way coupling;
     /// empty one way).
     pub sources: CellSources,
+    /// The impulse of the parcels on the mirror planes the spreading
+    /// reflects at (kg m/s; D316): what they give up and no gas cell
+    /// receives. Zero without spreading.
+    pub plane_impulse: [f64; 3],
+    /// The gas of the cells the parcels met (a dense flow).
+    local: Option<crate::spreading::LocalGas>,
     /// End of the step (s).
     pub t1: f64,
     /// Length of the step (s).
@@ -779,6 +808,12 @@ pub struct Spray {
     ecn_mirrors: Vec<Vec<(String, MirrorPlane)>>,
     /// The tables of `[spray.wet_solid]` in the kernel's form.
     wet_tables: crate::config::WetTables,
+    /// The weights of the spreading of the exchange (D316), kept while the
+    /// mesh does not change.
+    spreading: std::sync::Mutex<Option<std::sync::Arc<Spreading>>>,
+    /// The weights of the solids share of a dense flow, kept while the mesh
+    /// does not change.
+    deposit: std::sync::Mutex<Option<std::sync::Arc<Deposit>>>,
     /// The mesh arrays of the tracking kernel (`spray/fast.rs`), kept
     /// while the mesh does not change.
     fast: std::sync::Mutex<Option<std::sync::Arc<fast::FastMesh>>>,
@@ -874,7 +909,7 @@ impl Spray {
 
     /// The feed state of one wet particle of core diameter `d` at `t` (of
     /// droplet diameter `d` for `film = "solution"`).
-    fn wet_feed(&self, d: f64, t: f64) -> Wet {
+    fn wet_feed(&self, d: f64, t: f64, moisture: Option<f64>) -> Wet {
         let Some(w) = &self.cfg.wet_solid else {
             return Wet::default();
         };
@@ -899,7 +934,8 @@ impl Spray {
             crate::config::FeedFilm::Water | crate::config::FeedFilm::Solution => 0.0,
         };
         // film water x and dissolved r x with x/(core + (1 + r) x) = X_wb
-        let x = w.moisture * core / (1.0 - w.moisture * (1.0 + r));
+        let x_wb = moisture.unwrap_or(w.moisture);
+        let x = x_wb * core / (1.0 - x_wb * (1.0 + r));
         let mut f = Wet {
             core,
             water: x,
@@ -953,6 +989,7 @@ impl Spray {
             cp_v,
             model: self.cfg.evaporation.code(),
             latent: self.latent_heat(tp),
+            void: if self.gunn() { gs.void } else { 1.0 },
         })
     }
 
@@ -1057,6 +1094,8 @@ impl Spray {
                 .as_ref()
                 .map(|w| w.tables())
                 .unwrap_or_default(),
+            spreading: std::sync::Mutex::new(None),
+            deposit: std::sync::Mutex::new(None),
             fast: std::sync::Mutex::new(None),
             fast_records: std::sync::atomic::AtomicUsize::new(fast::FIRST_RECORDS),
             fast_eddies: std::sync::atomic::AtomicUsize::new(fast::FIRST_EDDIES),
@@ -1237,25 +1276,31 @@ impl Spray {
         self.cfg.evaporation.on() && self.vapour.is_some()
     }
 
-    /// Latent heat of the liquid at `t` (J/kg): L(T_ref) + h_v(T) −
-    /// h_v(T_ref) − c_l (T − T_ref) (Kirchhoff's law with the vapour
-    /// enthalpy of the species data and the constant c_l of the liquid);
-    /// with the Peng-Robinson surface times L_PR(T, p₀)/L_PR,sat(T) (D312),
-    /// 0 at and above the critical mixing state (D314). The gas receives
-    /// the vapour at c_l T + L, so the books close either way.
+    /// Latent heat of the liquid at `t` (J/kg):
+    /// `low_pressure_latent_heat`; with
+    /// the Peng-Robinson surface times L_PR(T, p₀)/L_PR,sat(T) (D312),
+    /// 0 at and above the critical mixing state (D314). A parcel gives its
+    /// vapour to the gas at c_l T + L.
     pub fn latent_heat(&self, t: f64) -> f64 {
+        let low = self.low_pressure_latent_heat(t);
+        match &self.surface {
+            Some(tab) => low * tab.at(t).latent_ratio,
+            None => low,
+        }
+    }
+
+    /// L(T_ref) + h_v(T) − h_v(T_ref) − c_l (T − T_ref) (J/kg): Kirchhoff's
+    /// law with the ideal-gas enthalpy of the vapour (species data) and the
+    /// constant c_l of the liquid.
+    fn low_pressure_latent_heat(&self, t: f64) -> f64 {
         let l = &self.cfg.liquid;
-        let low = match &self.vapour {
+        match &self.vapour {
             Some(v) => {
                 l.latent_heat + v.h(t)
                     - v.h(l.latent_heat_temperature)
                     - l.specific_heat * (t - l.latent_heat_temperature)
             }
             None => l.latent_heat,
-        };
-        match &self.surface {
-            Some(tab) => low * tab.at(t).latent_ratio,
-            None => low,
         }
     }
 
@@ -1376,10 +1421,20 @@ impl Spray {
         Ok(())
     }
 
-    /// Enthalpy of the vapour at `t` in the reference of the parcels (J/kg):
-    /// c_l T + L(T), so the liquid at 0 K has none.
+    /// Enthalpy a parcel at `t` gives its vapour, in the reference of the
+    /// parcels (J/kg): c_l T + L(T), so the liquid at 0 K has none.
     pub fn vapour_enthalpy(&self, t: f64) -> f64 {
         self.cfg.liquid.specific_heat * t + self.latent_heat(t)
+    }
+
+    /// Enthalpy of the vapour in the gas at `t` in the reference of the
+    /// parcels (J/kg): the ideal gas of the gas solver, c_l T + the low-pressure
+    /// L(T), which is h_v(T) of the species data and a constant. With the
+    /// Peng-Robinson surface a parcel gives its vapour less than this at the
+    /// same temperature; the gas makes up the difference from its sensible
+    /// heat (D312).
+    pub fn gas_vapour_enthalpy(&self, t: f64) -> f64 {
+        self.cfg.liquid.specific_heat * t + self.low_pressure_latent_heat(t)
     }
 
     /// Specific heat of the vapour at `t` (J/(kg K)); 0 without one.
@@ -1451,7 +1506,13 @@ impl Spray {
             (gs.rho, gs.mu, gs.k, gs.cp, gs.diff, cp_v, re)
         };
         let (pr, sc) = (mu * cp / k, mu / (rho * diff));
-        let (sh_factor, nu_factor) = if self.cfg.breakup.corrected() {
+        let (sh_factor, nu_factor) = if self.gunn() && gs.void < 1.0 {
+            use foehncraft_kernels::dense_bed::gunn;
+            (
+                gunn(gs.void, re, sc) / nusselt(re, sc),
+                gunn(gs.void, re, pr) / nusselt(re, pr),
+            )
+        } else if self.cfg.breakup.corrected() {
             let lambda = self.liquid_viscosity(tp) / mu;
             (
                 cdm::transfer_factor(re, sc, lambda, y),
@@ -1667,6 +1728,9 @@ impl Spray {
     /// (D249).
     pub fn pass(&self, env: &Env, gas: &dyn Gas, t0: f64, dt: f64) -> Result<Pass> {
         let t1 = t0 + dt;
+        let spreading = self.spreading(env)?;
+        let spread = spreading.as_deref().map(|s| SpreadGas::new(gas, s));
+        let gas = spread.as_ref().map_or(gas, |g| g as &dyn Gas);
         let release = self.release(env, t1)?;
         let n_old = self.parcels.len();
         let fresh = &release.fresh;
@@ -1693,34 +1757,198 @@ impl Spray {
                 self.track(env, gas, p, time, t1, TrackOpts::default())
             })
             .collect();
-        Ok(self.pass_of(release, tracked, t1, dt))
+        let local = self
+            .cfg
+            .dense
+            .is_some()
+            .then(|| spread.as_ref().map(|g| g.local()));
+        self.pass_of(env, release, tracked, local.flatten(), t1, dt)
+    }
+
+    /// The weights of the spreading of the exchange (D316) on the mesh of
+    /// `env`; `None` without `[spray.coupling] spreading_radius`.
+    pub fn spreading(&self, env: &Env) -> Result<Option<std::sync::Arc<Spreading>>> {
+        if let Some(dep) = self.deposit(env) {
+            // a dense flow: the weights of the parcels as the step finds
+            // them (forgotten when they change)
+            let mut kept = self.spreading.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(s) = kept.as_ref() {
+                return Ok(Some(s.clone()));
+            }
+            let p = &self.parcels;
+            let v = (0..p.len())
+                .map(|i| {
+                    let d = p.d[i];
+                    let v = p.count[i] * std::f64::consts::PI / 6.0 * d * d * d;
+                    (p.cell[i], p.id[i], p.x[i], v)
+                })
+                .collect();
+            let s = std::sync::Arc::new(Spreading::of_rows(env, dep.exchange(env, v)));
+            *kept = Some(s.clone());
+            return Ok(Some(s));
+        }
+        let Some(radius) = self.cfg.coupling.spreading_radius else {
+            return Ok(None);
+        };
+        let mut kept = self.spreading.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(s) = kept.as_ref().filter(|s| s.is_for(env)) {
+            return Ok(Some(s.clone()));
+        }
+        let planes = flat_mirrors(env, &self.rules);
+        let s = std::sync::Arc::new(Spreading::new(env, planes, radius)?);
+        *kept = Some(s.clone());
+        Ok(Some(s))
+    }
+
+    /// Forgets the weights of the exchange of a dense flow: its parcels
+    /// changed.
+    fn parcels_changed(&mut self) {
+        if self.cfg.dense.is_some() {
+            *self.spreading.get_mut().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+
+    /// The weights of the solids share of a dense flow on the mesh of `env`;
+    /// `None` without `[spray.dense]`.
+    pub fn deposit(&self, env: &Env) -> Option<std::sync::Arc<Deposit>> {
+        self.cfg.dense.as_ref()?;
+        let mut kept = self.deposit.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(d) = kept.as_ref().filter(|d| d.is_for(env)) {
+            return Some(d.clone());
+        }
+        let d = std::sync::Arc::new(Deposit::new(env, &self.rules));
+        *kept = Some(d.clone());
+        Some(d)
+    }
+
+    /// The transfer of the particles is that of a bed (Gunn).
+    fn gunn(&self) -> bool {
+        self.cfg
+            .dense
+            .as_ref()
+            .is_some_and(|d| d.transfer == crate::config::DenseTransfer::Gunn)
+    }
+
+    /// The Nusselt number of a particle without evaporation.
+    fn nusselt_of(&self, gs: &GasState, re: f64) -> f64 {
+        let pr = gs.mu * gs.cp / gs.k;
+        if self.gunn() && gs.void < 1.0 {
+            foehncraft_kernels::dense_bed::gunn(gs.void, re, pr)
+        } else {
+            nusselt(re, pr)
+        }
+    }
+
+    /// The sums of the records `all` as the gas takes them, spread over
+    /// the spheres of D316 when the case asks for it, and the impulse on
+    /// the mirror planes.
+    fn gas_sources(
+        &self,
+        env: &Env,
+        all: &[Record],
+        local: Option<&crate::spreading::LocalGas>,
+    ) -> Result<(CellSources, [f64; 3])> {
+        let own = CellSources::from_records(all);
+        Ok(match self.spreading(env)? {
+            Some(s) => {
+                let (mut to, plane) = s.spread(&own);
+                if let Some(g) = local {
+                    s.feel_own_gas(&own, &mut to, g);
+                }
+                (to, plane)
+            }
+            None => (own, [0.0; 3]),
+        })
     }
 
     /// The pass of the tracked parcels `tracked` of a step that ends at
     /// `t1`.
-    fn pass_of(&self, release: Release, tracked: Vec<Outcome>, t1: f64, dt: f64) -> Pass {
+    fn pass_of(
+        &self,
+        env: &Env,
+        release: Release,
+        tracked: Vec<Outcome>,
+        local: Option<crate::spreading::LocalGas>,
+        t1: f64,
+        dt: f64,
+    ) -> Result<Pass> {
         // a parcel's children follow it (SP6): the order depends on the
         // parcels alone, not on the threads
         let mut outcomes = Vec::with_capacity(tracked.len());
         for o in tracked {
             o.flatten(&mut outcomes);
         }
-        let sources = if self.cfg.coupling.two_way() {
+        let (sources, plane_impulse) = if self.cfg.coupling.two_way() {
             let all: Vec<Record> = outcomes
                 .iter()
                 .flat_map(|o| o.records.iter().copied())
                 .collect();
-            CellSources::from_records(&all)
+            self.gas_sources(env, &all, local.as_ref())?
         } else {
-            CellSources::default()
+            (CellSources::default(), [0.0; 3])
         };
-        Pass {
+        Ok(Pass {
             release,
             outcomes,
             sources,
+            plane_impulse,
+            local,
             t1,
             dt,
+        })
+    }
+
+    /// The liquid volume per cell (m³, ascending cells) of the parcels in
+    /// the flow at the end of `pass`, before the closing step, spread as
+    /// the sources are (D316): what the liquid takes from the gas.
+    pub fn liquid_volume(&self, env: &Env, pass: &Pass) -> Result<Vec<(u32, f64)>> {
+        let active = pass
+            .outcomes
+            .iter()
+            .filter(|o| o.fate == Fate::Active)
+            .map(|o| &o.p);
+        self.volume_of(
+            env,
+            active.map(|p| (p.cell as u32, p.id, p.x, p.count, p.d)),
+        )
+    }
+
+    /// As [`Spray::liquid_volume`] of the parcels as they are.
+    pub fn liquid_volume_now(&self, env: &Env) -> Result<Vec<(u32, f64)>> {
+        let p = &self.parcels;
+        self.volume_of(
+            env,
+            (0..p.len()).map(|i| (p.cell[i], p.id[i], p.x[i], p.count[i], p.d[i])),
+        )
+    }
+
+    fn volume_of(
+        &self,
+        env: &Env,
+        of: impl Iterator<Item = (u32, u64, [f64; 3], f64, f64)>,
+    ) -> Result<Vec<(u32, f64)>> {
+        let volume = |n: f64, d: f64| n * std::f64::consts::PI / 6.0 * d * d * d;
+        // a dense flow: a share that changes smoothly as a parcel moves
+        if let Some(dep) = self.deposit(env) {
+            let v = of
+                .map(|(c, id, x, n, d)| (c, id, x, volume(n, d)))
+                .collect();
+            return Ok(dep.solids(env, v));
         }
+        let mut v: Vec<(u32, u64, f64)> =
+            of.map(|(c, id, _, n, d)| (c, id, volume(n, d))).collect();
+        v.sort_by_key(|x| (x.0, x.1));
+        let mut own: Vec<(u32, f64)> = Vec::new();
+        for (c, _, x) in v {
+            match own.last_mut() {
+                Some(l) if l.0 == c => l.1 += x,
+                _ => own.push((c, x)),
+            }
+        }
+        Ok(match self.spreading(env)? {
+            Some(s) => s.spread_scalar(&own),
+            None => own,
+        })
     }
 
     /// Commits pass `pass` (D250, D252): the closing step, when `du` gives
@@ -1748,9 +1976,43 @@ impl Spray {
             release,
             mut outcomes,
             sources,
+            local: _,
+            plane_impulse,
             t1,
             dt: pass_dt,
         } = pass;
+        // with the spreading a parcel receives the change of the gas it
+        // sees, Σ_j g_cj Δφ_j (D316)
+        let spreading = match self.spreading(env) {
+            Ok(s) => s.filter(|_| du.is_some()),
+            // (the pass has made it for this mesh)
+            Err(_) => None,
+        };
+        let seen: BTreeMap<u32, crate::coupling::Delta> = match (&spreading, du) {
+            (Some(s), Some(du)) => {
+                let cells: std::collections::BTreeSet<u32> = outcomes
+                    .iter()
+                    .flat_map(|o| o.records.iter().map(|r| r.cell))
+                    .collect();
+                cells
+                    .into_iter()
+                    .map(|c| {
+                        let mut d = crate::coupling::Delta::default();
+                        let row = s.row(c);
+                        for (&j, g) in row.cells.iter().zip(&row.g) {
+                            let x = du(j);
+                            for (a, b) in d.u.iter_mut().zip(x.u) {
+                                *a += g * b;
+                            }
+                            d.t += g * x.t;
+                            d.y += g * x.y;
+                        }
+                        (c, d)
+                    })
+                    .collect()
+            }
+            _ => BTreeMap::new(),
+        };
         // the release of the step (counters, mass book)
         for (ii, &r) in release.released.iter().enumerate() {
             self.injectors[ii].released = r;
@@ -1783,7 +2045,10 @@ impl Spray {
                 let mut dh = 0.0;
                 let mut dm = 0.0;
                 for r in &o.records {
-                    let d = du(r.cell);
+                    let d = match seen.get(&r.cell) {
+                        Some(d) => *d,
+                        None => du(r.cell),
+                    };
                     for (p, u) in dp.iter_mut().zip(d.u) {
                         *p += r.slope * u;
                     }
@@ -1861,6 +2126,10 @@ impl Spray {
             let m = c.mass;
             let spec = self.datums[di].hist;
             self.datum_tally[di].book(&spec, c, m);
+        }
+        // what the mirror planes took of the impulse of the parcels (D316)
+        for (w, p) in books.walls.iter_mut().zip(plane_impulse) {
+            *w -= p;
         }
         // the books in the order of the parcel identities
         let mut order: Vec<usize> = (0..outcomes.len()).collect();
@@ -1991,7 +2260,22 @@ impl Spray {
             self.tally.merged_parcels += t.merged_parcels;
             self.tally.collision_capped_cells += t.capped_cells;
         }
+        // the collisions and the stress of a dense flow: they change the
+        // velocities; what the walls give through the stress is booked
+        if let (Some(d), Some(dep)) = (&self.cfg.dense, self.deposit(env)) {
+            let mass: Vec<f64> = (0..kept.len())
+                .into_par_iter()
+                .map(|i| self.m_one(&kept.get(i)))
+                .collect();
+            let s = crate::dense::step(&mut kept, &mass, env, &dep, d, self.planar, pass_dt);
+            for k in 0..3 {
+                books.end[k] += s.impulse[k];
+                books.walls[k] += s.reaction[k];
+            }
+            books.dense = s;
+        }
         self.parcels = kept;
+        self.parcels_changed();
         self.time = t1;
         books
     }
@@ -2050,7 +2334,15 @@ impl Spray {
     /// temperature of the record, with the momentum it carried, before the
     /// gas sees the sources. Returns the
     /// cells limited and the mass held back (kg).
-    pub fn limit_vapour(&self, pass: &mut Pass, factor: &dyn Fn(u32) -> f64) -> (u32, f64) {
+    ///
+    /// With the spreading (D316) `factor` belongs to the cells of the gas;
+    /// a record takes its mean over the sphere of its cell.
+    pub fn limit_vapour(
+        &self,
+        env: &Env,
+        pass: &mut Pass,
+        factor: &dyn Fn(u32) -> f64,
+    ) -> Result<(u32, f64)> {
         let (mut cells, mut back) = (0u32, 0.0);
         for &c in &pass.sources.cells {
             if factor(c) < 1.0 {
@@ -2058,8 +2350,22 @@ impl Spray {
             }
         }
         if cells == 0 {
-            return (0, 0.0);
+            return Ok((0, 0.0));
         }
+        let spreading = self.spreading(env)?;
+        let mut of: BTreeMap<u32, f64> = BTreeMap::new();
+        if let Some(s) = &spreading {
+            for r in pass.records() {
+                of.entry(r.cell)
+                    .or_insert_with(|| s.mean(r.cell, factor).min(1.0));
+            }
+        }
+        let of_record = |c: u32| of.get(&c).copied().unwrap_or_else(|| factor(c));
+        let factor: &dyn Fn(u32) -> f64 = if spreading.is_some() {
+            &of_record
+        } else {
+            factor
+        };
         let mut per: Vec<(u64, f64)> = Vec::new();
         for o in &mut pass.outcomes {
             let x = self.hold_back(o, factor, true);
@@ -2072,8 +2378,8 @@ impl Spray {
             back += x;
         }
         let all: Vec<Record> = pass.records().copied().collect();
-        pass.sources = CellSources::from_records(&all);
-        (cells, back)
+        (pass.sources, pass.plane_impulse) = self.gas_sources(env, &all, pass.local.as_ref())?;
+        Ok((cells, back))
     }
 
     /// One parcel or stream of the limiter of D253: each evaporating record
@@ -2146,6 +2452,17 @@ impl Spray {
         h
     }
 
+    /// Mean temperature of the parcels in the flow by their mass (K).
+    pub fn mean_temperature(&self) -> f64 {
+        let (mut mt, mut m) = (0.0, 0.0);
+        for i in self.by_id() {
+            let mi = self.parcel_mass(i);
+            m += mi;
+            mt += mi * self.parcels.temp[i];
+        }
+        mt / m
+    }
+
     /// Momentum of the parcels in the flow (kg m/s), summed in the order of
     /// their identities.
     pub fn momentum(&self) -> [f64; 3] {
@@ -2159,6 +2476,90 @@ impl Spray {
         p
     }
 
+    /// Lays the beds of `[[spray.fill]]` into the mesh at time `time`: in
+    /// every cell with its centre in the box the parcels of the cell, evenly
+    /// spread (an additive recurrence of the golden ratio of three
+    /// dimensions), at rest. All parcels of a cell hold the same volume. They
+    /// count as injected. The identities take the slot [`FILL_INJECTOR`].
+    pub fn fill(&mut self, env: &Env, time: f64) -> Result<()> {
+        self.parcels_changed();
+        let mut k = 0u64;
+        for (n, f) in self.cfg.fills.clone().iter().enumerate() {
+            let mut any = false;
+            let temp = f.temperature.unwrap_or(self.cfg.liquid.temperature);
+            for c in 0..env.mesh.n_cells {
+                let x = env.geo.cell_centroid[c];
+                if (0..3).any(|i| x[i] < f.lower[i] || x[i] > f.upper[i]) {
+                    continue;
+                }
+                any = true;
+                let (lo, hi) = cell_box(env.mesh, c);
+                let per = f.solid_fraction * env.geo.cell_volume[c] / f64::from(f.parcels_per_cell);
+                // every cell starts at another place of the sequence
+                let s = rng::uniform_keyed([stream::SPRAY_INJECTION, c as u64, n as u64, 3]);
+                let (mut placed, mut tries) = (0, 0u64);
+                while placed < f.parcels_per_cell {
+                    tries += 1;
+                    if tries > 10_000 * u64::from(f.parcels_per_cell) {
+                        bail!("[[spray.fill]] {}: cell {c} takes no parcels", n + 1);
+                    }
+                    // 1/g, 1/g², 1/g³ of the root g of g⁴ = g + 1
+                    const A: [f64; 3] = [
+                        0.819_172_513_396_164_4,
+                        0.671_043_606_703_789_3,
+                        0.549_700_477_901_970_5,
+                    ];
+                    let x: [f64; 3] = std::array::from_fn(|i| {
+                        lo[i] + (hi[i] - lo[i]) * (s + tries as f64 * A[i]).fract()
+                    });
+                    // the points of the sequence that lie in the cell
+                    if !env.loc.contains(c, x) {
+                        continue;
+                    }
+                    placed += 1;
+                    let id = (FILL_INJECTOR << 48) | k;
+                    k += 1;
+                    let d = match &f.size {
+                        Some(z) => {
+                            z.quantile(rng::uniform_keyed([stream::SPRAY_INJECTION, id, 1, 0]))
+                        }
+                        None => f.diameter,
+                    };
+                    let (d, wet) = if self.is_wet() {
+                        let w = self.wet_feed(d, temp, f.moisture);
+                        (self.wet_diameter(&w), w)
+                    } else {
+                        (d, Wet::default())
+                    };
+                    let p = One {
+                        id,
+                        x,
+                        v: [0.0; 3],
+                        d,
+                        count: per / (std::f64::consts::PI / 6.0 * d * d * d),
+                        born: time,
+                        temp,
+                        eddy: Eddy::default(),
+                        brk: BreakupState::default(),
+                        wet,
+                        cell: c,
+                        face: None,
+                    };
+                    self.tally.injected_parcels += 1;
+                    self.tally.injected_mass += self.m_one(&p);
+                    self.parcels.push(&p);
+                }
+            }
+            if !any {
+                bail!(
+                    "[[spray.fill]] {}: no cell has its centre in the box",
+                    n + 1
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// Takes over droplets of the fog (fog track C3, D400): one parcel per
     /// entry, at the centroid of its cell with the given velocity and
     /// temperature, `count` droplets of the radius `r` (the diameter from
@@ -2168,6 +2569,7 @@ impl Spray {
     /// per entry the parcel's mass (kg, `mass_of` of its diameter and
     /// count, which the gas must give up) and the books of the handover.
     pub fn adopt(&mut self, env: &Env, time: f64, fog: &[FogDrops]) -> (Vec<f64>, FogBooks) {
+        self.parcels_changed();
         let rho_p = self.cfg.liquid.density;
         let cp_p = self.cfg.liquid.specific_heat;
         let mut books = FogBooks::default();
@@ -2284,7 +2686,7 @@ impl Spray {
                 // comes on top (`[spray.wet_solid]`; with `film =
                 // "solution"` it is the droplet's)
                 let (d, count, wet) = if self.is_wet() {
-                    let w = self.wet_feed(d, temp);
+                    let w = self.wet_feed(d, temp, None);
                     (self.wet_diameter(&w), m_parcel / w.mass(), w)
                 } else {
                     (
@@ -2482,7 +2884,7 @@ impl Spray {
             *uk = sigma * normal([stream::SPRAY_DISPERSION, p.id, p.eddy.n, 2 * k as u64]);
         }
         let ug = [gs.u[0] + u[0], gs.u[1] + u[1], gs.u[2] + u[2]];
-        let drag = self.drag_factor(p, ug, gs.rho, gs.mu);
+        let drag = self.drag_factor(p, &GasState { u: ug, ..*gs });
         let s = parcel_step_drag(
             &ParcelInput {
                 v: p.v,
@@ -2537,17 +2939,20 @@ impl Spray {
                 (e.state, n * e.vapour, n * e.latent, decay)
             }
             None if gs.has_heat() => {
-                let h = heat_step(&HeatInput {
-                    tp: p.temp,
-                    tg: gs.t,
-                    re,
-                    pr: gs.mu * gs.cp / gs.k,
-                    k_g: gs.k,
-                    d: p.d,
-                    rho_p: self.rho_one(p),
-                    cp_p: s0.heat_capacity(wm) / s0.mass().max(1e-300),
-                    dt,
-                });
+                let h = heat_step_nu(
+                    &HeatInput {
+                        tp: p.temp,
+                        tg: gs.t,
+                        re,
+                        pr: gs.mu * gs.cp / gs.k,
+                        k_g: gs.k,
+                        d: p.d,
+                        rho_p: self.rho_one(p),
+                        cp_p: s0.heat_capacity(wm) / s0.mass().max(1e-300),
+                        dt,
+                    },
+                    self.nusselt_of(gs, re),
+                );
                 (
                     foehncraft_kernels::wet_particle::WetState { t: h.tp, ..s0 },
                     0.0,
@@ -2717,7 +3122,7 @@ impl Spray {
             }
             let d_start = p.d;
             // the drag of a distorted drop (D303, D316)
-            let drag = self.drag_factor(&p, gs.u, gs.rho, gs.mu);
+            let drag = self.drag_factor(&p, &gs);
             let input = |dt: f64| ParcelInput {
                 v: p.v,
                 u: gs.u,
@@ -2903,17 +3308,20 @@ impl Spray {
                 let (tp1, heat_decay) = match &ev {
                     Some(e) => (e.tp, e.decay),
                     None if gs.has_heat() => {
-                        let h = heat_step(&HeatInput {
-                            tp: p.temp,
-                            tg: gs.t,
-                            re,
-                            pr: gs.mu * gs.cp / gs.k,
-                            k_g: gs.k,
-                            d: p.d,
-                            rho_p,
-                            cp_p,
-                            dt,
-                        });
+                        let h = heat_step_nu(
+                            &HeatInput {
+                                tp: p.temp,
+                                tg: gs.t,
+                                re,
+                                pr: gs.mu * gs.cp / gs.k,
+                                k_g: gs.k,
+                                d: p.d,
+                                rho_p,
+                                cp_p,
+                                dt,
+                            },
+                            self.nusselt_of(&gs, re),
+                        );
                         (h.tp, h.decay)
                     }
                     None => (p.temp, 1.0),
@@ -3368,12 +3776,19 @@ impl Spray {
         (tau > 0.0 && tau.is_finite()).then_some((a, rc, tau))
     }
 
-    /// The factor on the sphere drag of parcel `p` in the gas of velocity
-    /// `u`, density `rho_g` and viscosity `mu_g`: 1 for a sphere,
+    /// The factor on the sphere drag of parcel `p` in the gas `gs`: that of
+    /// the crowd in a dense flow; else 1 for a sphere,
     /// 1 + 2.632 y with the dynamic drag (D303), the Corrected Distortion
     /// factor (viscous drop and spheroid, D316) at the Reynolds number of
     /// the slip at the start of the sub-step.
-    fn drag_factor(&self, p: &One, u: [f64; 3], rho_g: f64, mu_g: f64) -> f64 {
+    fn drag_factor(&self, p: &One, gs: &GasState) -> f64 {
+        let (u, rho_g, mu_g) = (gs.u, gs.rho, gs.mu);
+        if let Some(d) = &self.cfg.dense {
+            let slip = norm([u[0] - p.v[0], u[1] - p.v[1], u[2] - p.v[2]]);
+            let re = rho_g * p.d * slip / mu_g;
+            return foehncraft_kernels::dense_bed::drag_factor(d.drag.code(), gs.void, re)
+                / drag_correction(re);
+        }
         match self.cfg.breakup.drag {
             crate::config::DragLaw::Sphere => 1.0,
             crate::config::DragLaw::Dynamic => brk::dynamic_drag(p.brk.y),
@@ -3713,6 +4128,7 @@ impl Spray {
         }
         self.injectors = s.injectors;
         self.parcels = parcels;
+        self.parcels_changed();
         self.tally = s.tally;
         self.time = s.time;
         // the sums of the datums of the same name continue; a new datum
@@ -3981,12 +4397,40 @@ pub const MAX_IMAGES: usize = 64;
 
 /// One image x' = m x + c of the spray.
 #[derive(Clone, Copy, Debug)]
-struct Image {
+pub(crate) struct Image {
     m: [[f64; 3]; 3],
     c: [f64; 3],
 }
 
 impl Image {
+    /// The spray itself.
+    pub(crate) fn identity() -> Self {
+        Image {
+            m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            c: [0.0; 3],
+        }
+    }
+
+    /// The rotation or reflection m.
+    pub(crate) fn rotation(&self) -> &[[f64; 3]; 3] {
+        &self.m
+    }
+
+    /// The vector v taken back, mᵀ v.
+    pub(crate) fn turn_back(&self, v: [f64; 3]) -> [f64; 3] {
+        let m = &self.m;
+        [
+            m[0][0] * v[0] + m[1][0] * v[1] + m[2][0] * v[2],
+            m[0][1] * v[0] + m[1][1] * v[1] + m[2][1] * v[2],
+            m[0][2] * v[0] + m[1][2] * v[1] + m[2][2] * v[2],
+        ]
+    }
+
+    /// The point whose image is `x`, mᵀ (x − c).
+    pub(crate) fn back(&self, x: [f64; 3]) -> [f64; 3] {
+        self.turn_back([x[0] - self.c[0], x[1] - self.c[1], x[2] - self.c[2]])
+    }
+
     fn apply(&self, x: [f64; 3]) -> [f64; 3] {
         let m = &self.m;
         [
@@ -4002,10 +4446,12 @@ impl Image {
 /// they do not close within [`MAX_IMAGES`] (two planes at an angle that is
 /// not 180°/n, or parallel planes apart).
 fn mirror_images(planes: &[MirrorPlane]) -> Option<Vec<Image>> {
-    let one = Image {
-        m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-        c: [0.0; 3],
-    };
+    mirror_images_within(planes, MAX_IMAGES)
+}
+
+/// As [`mirror_images`] with at most `most` images.
+pub(crate) fn mirror_images_within(planes: &[MirrorPlane], most: usize) -> Option<Vec<Image>> {
+    let one = Image::identity();
     let reflections: Vec<Image> = planes
         .iter()
         .map(|p| {
@@ -4049,7 +4495,7 @@ fn mirror_images(planes: &[MirrorPlane]) -> Option<Vec<Image>> {
                 }
             }
             if !set.iter().any(|s| same(s, &h)) {
-                if set.len() == MAX_IMAGES {
+                if set.len() == most {
                     return None;
                 }
                 set.push(h);
@@ -4085,36 +4531,71 @@ pub fn axis_mirrors(
         if rule.mode != BoundaryMode::Mirror {
             continue;
         }
-        let faces: Vec<usize> = b
-            .range()
-            .filter(|&f| norm(env.geo.face_area[f]) > 0.0)
-            .collect();
-        let Some(&f0) = faces.first() else {
+        let Some((p, ext, true)) = plane_of(env, b.range()) else {
             continue;
         };
-        let n = unit(env.geo.face_area[f0]);
-        let c0 = env.geo.face_centroid[f0];
-        let d = dot(n, c0);
-        let ext = faces
-            .iter()
-            .map(|&f| {
-                let c = env.geo.face_centroid[f];
-                norm([c[0] - c0[0], c[1] - c0[1], c[2] - c0[2]])
-            })
-            .fold(0.0, f64::max);
-        let flat = faces.iter().all(|&f| {
-            1.0 - dot(unit(env.geo.face_area[f]), n) <= 1e-8
-                && (dot(n, env.geo.face_centroid[f]) - d).abs() <= 1e-7 * ext
-        });
         let tol = (0.5 * inj.hole_diameter.unwrap_or(inj.diameter)).max(1e-4 * ext);
-        if flat && dot(n, axis).abs() <= 1e-6 && (dot(n, inj.position) - d).abs() <= tol {
-            out.push((
-                b.name.clone(),
-                MirrorPlane {
-                    normal: n,
-                    offset: d,
-                },
-            ));
+        if dot(p.normal, axis).abs() <= 1e-6
+            && (dot(p.normal, inj.position) - p.offset).abs() <= tol
+        {
+            out.push((b.name.clone(), p));
+        }
+    }
+    out
+}
+
+/// The plane through the first face of the faces `range`, the extent of the
+/// faces (m), and whether all of them lie in that plane; `None` without
+/// faces.
+fn plane_of(env: &Env, range: std::ops::Range<usize>) -> Option<(MirrorPlane, f64, bool)> {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let faces: Vec<usize> = range
+        .filter(|&f| norm(env.geo.face_area[f]) > 0.0)
+        .collect();
+    let &f0 = faces.first()?;
+    let n = unit(env.geo.face_area[f0]);
+    let c0 = env.geo.face_centroid[f0];
+    let d = dot(n, c0);
+    let ext = faces
+        .iter()
+        .map(|&f| {
+            let c = env.geo.face_centroid[f];
+            norm([c[0] - c0[0], c[1] - c0[1], c[2] - c0[2]])
+        })
+        .fold(0.0, f64::max);
+    let flat = faces.iter().all(|&f| {
+        1.0 - dot(unit(env.geo.face_area[f]), n) <= 1e-8
+            && (dot(n, env.geo.face_centroid[f]) - d).abs() <= 1e-7 * ext
+    });
+    Some((
+        MirrorPlane {
+            normal: n,
+            offset: d,
+        },
+        ext,
+        flat,
+    ))
+}
+
+/// The flat boundaries where the parcels mirror (by `rules`): the planes
+/// the spreading of the exchange reflects at (SA4 part 2, D316). Planes
+/// that coincide count once; a curved slip wall cuts the sphere like a
+/// wall.
+pub(crate) fn flat_mirrors(env: &Env, rules: &[BoundaryRule]) -> Vec<MirrorPlane> {
+    let mut out: Vec<MirrorPlane> = Vec::new();
+    for (b, rule) in env.mesh.boundaries.iter().zip(rules) {
+        if rule.mode != BoundaryMode::Mirror {
+            continue;
+        }
+        let Some((p, ext, true)) = plane_of(env, b.range()) else {
+            continue;
+        };
+        let same = |q: &MirrorPlane| {
+            (0..3).all(|i| (q.normal[i] - p.normal[i]).abs() <= 1e-8)
+                && (q.offset - p.offset).abs() <= 1e-7 * ext
+        };
+        if !out.iter().any(same) {
+            out.push(p);
         }
     }
     out
