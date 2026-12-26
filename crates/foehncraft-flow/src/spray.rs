@@ -135,6 +135,20 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             ));
         }
     }
+    if s.displaces_gas()
+        && case
+            .energy
+            .as_ref()
+            .is_none_or(|e| e.density != crate::density::DensityModel::Variable)
+    {
+        return Err(err(
+            diag::SPRAY_CONFIG,
+            "spray.coupling.liquid_volume",
+            "[spray.coupling] liquid_volume = \"displaces-gas\" and [spray.dense] need [energy] \
+             density = \"variable\": the room of the parcels enters through the density of the gas"
+                .into(),
+        ));
+    }
     if s.coupling.two_way() {
         let refuse = |what: &str| {
             Err(err(
@@ -294,7 +308,8 @@ struct StillGas<'a> {
 
 impl Gas for StillGas<'_> {
     fn at(&self, cell: usize, _x: [f64; 3]) -> GasState {
-        let mut g = GasState::isothermal([0.0; 3], self.phys.rho_at(cell), self.phys.mu);
+        let mut g = GasState::isothermal([0.0; 3], self.phys.gas_density_at(cell), self.phys.mu);
+        g.void = self.phys.gas_fraction.as_ref().map_or(1.0, |e| e[cell]);
         if let Some(h) = self.heat {
             g.t = h.t[cell];
             g.cp = h.cp[cell];
@@ -518,7 +533,7 @@ impl GasVapour {
             } else {
                 sp.cell[c].molar_mass
             });
-            let rho = phys.rho_at(c);
+            let rho = phys.gas_density_at(c);
             diff.push(if link.lewis {
                 heat.k[c] / (rho * heat.cp[c] * link.number)
             } else {
@@ -663,7 +678,12 @@ impl Gas for FlowGas<'_> {
             let g = self.fields.grad_u[i].get(cell);
             *ui += g[0] * d[0] + g[1] * d[1] + g[2] * d[2];
         }
-        let mut g = GasState::isothermal(u, self.fields.phys.rho_at(cell), self.fields.phys.mu);
+        let mut g = GasState::isothermal(
+            u,
+            self.fields.phys.gas_density_at(cell),
+            self.fields.phys.mu,
+        );
+        g.void = (self.fields.phys.gas_fraction.as_ref()).map_or(1.0, |e| e[cell]);
         if let Some(h) = self.heat {
             g.t = h.t[cell];
             g.cp = h.cp[cell];
@@ -738,6 +758,12 @@ pub fn csv_head(sp: &foehncraft_particles::Spray) -> String {
         h.push_str(
             ",collisions,coalescences,drop_collisions,merged_parcels,collision_capped_cells",
         );
+    }
+    if sp.config().displaces_gas() {
+        h.push_str(",liquid_share_max,liquid_capped_cells");
+    }
+    if sp.config().dense.is_some() {
+        h.push_str(",solids_max,stress_max_pa,collision_loss_j,stress_newton,stress_cg");
     }
     h
 }
@@ -1181,7 +1207,30 @@ pub fn create(
             )
         })?;
     }
+    sp.fill(&env, 0.0)
+        .map_err(|e| err(diag::SPRAY_CONFIG, "spray.fill", format!("{e:#}")))?;
     Ok(Some(sp))
+}
+
+/// Gives the gas of the start state the room the parcels leave it (a bed of
+/// `[[spray.fill]]`), before the first step, so that the bed does not push
+/// its volume of gas out at once.
+pub fn start_room(
+    fl: &mut crate::simplec::Flow,
+    sp: &foehncraft_particles::Spray,
+    env: &foehncraft_particles::Env,
+) -> Result<()> {
+    if !sp.config().displaces_gas() || sp.parcels.is_empty() {
+        return Ok(());
+    }
+    let volume = sp.liquid_volume_now(env)?;
+    if let Some(d) = fl.density.as_deref_mut() {
+        let most = sp.config().max_displaced();
+        let (e, _) = gas_fraction(&volume, &env.geo.cell_volume, d.rho.len(), most);
+        d.set_gas_fraction(Some(e));
+        fl.refresh_density()?;
+    }
+    Ok(())
 }
 
 /// The state for a restart file.
@@ -1204,6 +1253,8 @@ pub fn csv_row(
         .stats(&foehncraft_particles::HistSpec::default())
         .d32;
     let t_mean = match sp.mass_in_flow() {
+        // (sugar and film have their own specific heats: the mean by mass)
+        m if m > 0.0 && sp.is_wet() => sp.mean_temperature(),
         m if m > 0.0 => sp.enthalpy() / (m * sp.config().liquid.specific_heat),
         _ => f64::NAN,
     };
@@ -1275,6 +1326,17 @@ pub fn csv_row(
             t.drop_collisions,
             t.merged_parcels,
             t.collision_capped_cells
+        ));
+    }
+    if sp.config().displaces_gas() {
+        let (a, n) = c.map_or((0.0, 0), |c| (c.liquid_share_max, c.liquid_capped_cells));
+        extra.push_str(&format!(",{a:e},{n}"));
+    }
+    if sp.config().dense.is_some() {
+        let d = c.map(|c| c.books.dense).unwrap_or_default();
+        extra.push_str(&format!(
+            ",{:e},{:e},{:e},{},{}",
+            d.solids_max, d.stress_max, d.collision_loss, d.newton, d.cg
         ));
     }
     format!(
@@ -1425,6 +1487,16 @@ pub struct CouplingSummary {
     /// run (J; D330): negative, what the drops took out of k.
     #[serde(skip_serializing_if = "is_zero")]
     pub gas_turbulence_work: f64,
+    /// Largest liquid volume fraction the gas equations took (D316).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub liquid_share_max: f64,
+    /// Most cells of a step held at `max_liquid_fraction` (D316).
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub liquid_capped_cells: u32,
+}
+
+fn is_zero_u32(x: &u32) -> bool {
+    *x == 0
 }
 
 fn is_zero(x: &f64) -> bool {
@@ -1456,6 +1528,8 @@ impl CouplingSummary {
             self.limiter_mass += dt * c.limiter_mass;
         }
         self.gas_turbulence_work += dt * c.gas_turbulence;
+        self.liquid_share_max = self.liquid_share_max.max(c.liquid_share_max);
+        self.liquid_capped_cells = self.liquid_capped_cells.max(c.liquid_capped_cells);
     }
 }
 
@@ -1851,6 +1925,9 @@ pub struct TwoWay<'a> {
     /// The saturation limiter on the last pass (D253): cells, mass held
     /// back per second.
     limited: (u32, f64),
+    /// Cells whose liquid volume fraction the gas equations took at
+    /// `max_liquid_fraction` in the last pass (D316).
+    capped: u32,
 }
 
 /// A pass with the frozen gas state of its cells.
@@ -1895,6 +1972,7 @@ impl<'a> TwoWay<'a> {
             vapour: vapour.filter(|_| sp.evaporates()),
             y_old: Vec::new(),
             limited: (0, 0.0),
+            capped: 0,
         }
     }
 
@@ -1906,6 +1984,7 @@ impl<'a> TwoWay<'a> {
             unconverged: self.unconverged(),
             last: self.pass.take(),
             limited: self.limited,
+            capped: self.capped,
         }
     }
 
@@ -1933,6 +2012,8 @@ pub struct Passes {
     pub last: Option<Frozen>,
     /// The saturation limiter on the last pass (D253): cells, kg/s.
     pub limited: (u32, f64),
+    /// Cells at `max_liquid_fraction` in the last pass (D316).
+    pub capped: u32,
 }
 
 /// The coupling lag of D252: the largest change of the gas velocity of a
@@ -2176,7 +2257,7 @@ impl TwoWay<'_> {
             if fr.tstar.len() == src.cells.len() {
                 let ts = fr.tstar[j];
                 let g = src.heat_slope[j] / dt;
-                let hv = self.sp.vapour_enthalpy(ts);
+                let hv = self.sp.gas_vapour_enthalpy(ts);
                 let cpv = self.sp.vapour_cp(ts);
                 let mut a = src.heat[j] / dt + g * ts
                     - src.vapour_slope_h[j] / dt * (y[j] - ys)
@@ -2276,6 +2357,11 @@ pub(crate) fn device_pass(
     vapour: Option<crate::device::ParcelVapour<'_>>,
     begun: &foehncraft_particles::spray::Begun,
 ) -> Result<Option<foehncraft_particles::spray::Tracks>> {
+    // the averaged gas and the room of the liquid (D316) are the host's
+    let c = &sp.config().coupling;
+    if c.spreading_radius.is_some() || sp.config().displaces_gas() {
+        return Ok(None);
+    }
     let mut tracks = foehncraft_particles::spray::Tracks::default();
     let fm = sp.fast_mesh(env);
     let mesh = fm.mesh(env);
@@ -2428,10 +2514,14 @@ impl crate::transient::OuterHook for TwoWay<'_> {
                 &|c| phys.rho_at(c) * vol[c],
             );
             let cells = pass.sources.cells.clone();
-            let (n, back) = self.sp.limit_vapour(&mut pass, &|c| {
+            let (n, back) = self.sp.limit_vapour(&self.env, &mut pass, &|c| {
                 cells.binary_search(&c).map_or(1.0, |j| f[j])
-            });
+            })?;
             self.limited = (n, back / self.dt);
+        }
+        // the room the liquid of this pass leaves the gas (D316)
+        if self.sp.config().displaces_gas() {
+            self.capped = self.make_room(fl, &pass)?;
         }
         // the frozen velocity of the spray cells: of the host copy, or
         // these cells alone from the device
@@ -2543,6 +2633,26 @@ impl crate::transient::OuterHook for TwoWay<'_> {
 }
 
 impl TwoWay<'_> {
+    /// Gives the density equation the share of every cell the liquid of
+    /// `pass` leaves to the gas (D316), at least 1 − `max_liquid_fraction`;
+    /// returns the number of cells held there. The density is refreshed, so
+    /// the continuity of this iterate takes the gas the liquid pushes out.
+    fn make_room(
+        &self,
+        fl: &mut crate::simplec::Flow,
+        pass: &foehncraft_particles::Pass,
+    ) -> Result<u32> {
+        let volume = self.sp.liquid_volume(&self.env, pass)?;
+        let most = self.sp.config().max_displaced();
+        let Some(d) = fl.density.as_deref_mut() else {
+            return Ok(0);
+        };
+        let (e, capped) = gas_fraction(&volume, &self.geo.cell_volume, d.rho.len(), most);
+        d.set_gas_fraction(Some(e));
+        fl.refresh_density()?;
+        Ok(capped)
+    }
+
     /// The coupling lag after the solves of an outer iteration, and
     /// whether the passes go on (D252).
     fn lag_after_solve(&mut self, fl: &mut crate::simplec::Flow) -> Result<bool> {
@@ -2595,6 +2705,23 @@ impl TwoWay<'_> {
     }
 }
 
+/// The share of every cell (`n` of them) the gas fills beside the liquid
+/// volumes `liquid` (m³ per cell), at least 1 − `most`, and the number of
+/// cells held at that (D316).
+fn gas_fraction(liquid: &[(u32, f64)], vol: &[f64], n: usize, most: f64) -> (Vec<f64>, u32) {
+    let mut e = vec![1.0; n];
+    let mut capped = 0;
+    for &(c, v) in liquid {
+        let c = c as usize;
+        let a = v / vol[c];
+        if a > most {
+            capped += 1;
+        }
+        e[c] = 1.0 - a.min(most);
+    }
+    (e, capped)
+}
+
 /// The cell velocities of `fl` at `cells`, in their order (GPU plan G8).
 fn velocity_at(fl: &mut crate::simplec::Flow, cells: &[u32]) -> Result<Vec<[f64; 3]>> {
     let u = fl.f.u;
@@ -2638,6 +2765,12 @@ pub struct StepCoupling {
     pub coupling_share: f64,
     /// Largest liquid volume fraction of a cell (D254 (5)).
     pub liquid_fraction_max: f64,
+    /// Largest liquid volume fraction the gas equations took, and the cells
+    /// held at `max_liquid_fraction` (D316, `liquid_volume =
+    /// "displaces-gas"`).
+    pub liquid_share_max: f64,
+    /// See `liquid_share_max`.
+    pub liquid_capped_cells: u32,
     /// Most parcels in one cell.
     pub parcels_per_cell_max: u32,
     /// Whether the step evaporated liquid into the gas (SP5).
@@ -2715,6 +2848,7 @@ pub fn close(
         unconverged,
         last,
         limited,
+        capped,
     } = done;
     let Some(Frozen {
         pass,
@@ -2771,8 +2905,12 @@ pub fn close(
         unconverged,
         limiter_cells: limited.0,
         limiter_mass: limited.1,
+        liquid_capped_cells: capped,
         ..Default::default()
     };
+    if let Some(e) = &phys.gas_fraction {
+        out.liquid_share_max = e.iter().fold(0.0, |m, e| f64::max(m, 1.0 - e));
+    }
     let (mut above, vol) = (0usize, &env.geo.cell_volume);
     out.heat = heat.is_some();
     out.vapour = y_new.is_some();

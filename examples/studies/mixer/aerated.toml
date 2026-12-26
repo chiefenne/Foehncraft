@@ -1,0 +1,85 @@
+# Air bubbles in a stirred vessel (step 36, stage CV5, rotating zones of the
+# two-fluid model): the baffled vessel of sliding.toml with three blades, seen
+# from above, water with 1 % of air in bubbles of 0.5 mm. The rotor turns in a
+# moving reference frame ([[mrf]], a frozen rotor in time). The water swirls,
+# its pressure rises outwards, and that drives the light bubbles inwards and
+# into the low pressure behind the blades.
+#
+#   pip install gmsh
+#   python3 examples/meshes/mixer.py --blades 3 --baffles 3 --size 2.4e-3
+#   foehn flow examples/studies/mixer/aerated.toml --out output/aerated
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/mixer3_conformal.msh"
+renumber = "rcm"
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+operating_pressure = 101325.0
+
+[constants]
+spin = 20.0               # rad/s: 0.9 m/s at the blade tips
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[[mrf]]
+zone = "rotor"
+axis = [0.0, 0.0, 1.0]
+omega = 20.0
+
+[two_fluid]
+surface_tension = 0.072
+lift = "none"
+wall_lubrication = "none"
+initial = 0.01
+transport = "bounded"
+virtual_mass = 0.5
+# the eddies of the water spread the bubbles
+turbulent_dispersion = 1.0
+
+# Behind the blades and in the eddies the air collects to pockets; where
+# they hold more air than water, the air is the continuous phase.
+[two_fluid.blending]
+liquid_diameter = 1.0e-4
+
+[two_fluid.gas]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 5.0e-4
+
+[boundary.blades]
+type = "wall"
+velocity = ["-spin * y", "spin * x", 0.0]
+[boundary.vessel]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-4
+log_every = 50
+
+[time]
+scheme = "bdf1"
+time_step = 5.0e-4
+end_time = 1.2            # 3.8 turns
+
+[output]
+fields_interval = 0.25
+
+[verification]
+require_convergence = false

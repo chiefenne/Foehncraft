@@ -1,0 +1,112 @@
+# A resin that cures at a constant temperature: the exact cure curve
+# (step 41, stage P7).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cure_isothermal.toml
+#
+# A closed box of resin at 400 K, walls at 400 K, no heat of the reaction.
+# The rate of Kamal and Sourour with m = n = 1,
+#
+#   dα/dt = (k₁ + k₂ α) (1 − α),   k_i = A_i exp(−E_i/(R T)),
+#
+# has the logistic curve
+#
+#   α(t) = k₁ (e^{(k₁+k₂) t} − 1)/(k₂ + k₁ e^{(k₁+k₂) t})
+#
+# at a constant temperature: slow at first (k₁ = 0.00177/s at 400 K), then
+# the cure speeds itself up (k₂ = 0.118/s), fastest near α = 0.5 at 35 s,
+# done by 100 s. The run follows the curve to 1e-9. The probe column
+# `centre_cure` is the degree of cure; the scalar `cure` is its field.
+
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.005, 0.001, 0.001]
+cells = [20, 8, 1]
+
+[fluid]
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "resin"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0
+index = 1.0
+source = "round numbers, no grade"
+
+[vof.phase.cure]               # dα/dt = (k₁ + k₂ αᵐ)(1 − α)ⁿ
+rate = 6.0e3                   # 1/s: k₁ = 0.00177/s at 400 K
+activation_energy = 5.0e4      # J/mol
+autocatalytic_rate = 4.0e5     # 1/s: k₂ = 0.118/s at 400 K
+autocatalytic_energy = 5.0e4   # J/mol
+exponent_m = 1.0
+exponent_n = 1.0
+source = "round numbers, no grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[energy]
+initial = 400.0
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 400.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 400.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 400.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 400.0
+
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 0.1
+steps = 1000
+
+[output]
+fields_every = 1000
+
+[[output.probes]]
+name = "centre"
+point = [0.002625, 0.0005625, 0.0005]
+
+[verification]
+require_convergence = false

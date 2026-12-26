@@ -28,8 +28,12 @@
 //! | `wall-normal` | `wall_normal_x`, `_y`, `_z` | n = ∇α/\|∇α\| of the elliptic-blending k-ε (0 where ∇α vanishes), for the GGDH of stage 7; α = 0 on walls, zero gradient elsewhere | - |
 //! | `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio`, `wet_bulb` | water vapour in the gas ([`foehncraft_kernels::humid`]): p_v/p_sat(T) over liquid water (not capped; the same number as the saturation ratio S, which marks with S > 1 where fog can form), the dew point T(p_sat = p_v), x = Y/(1 − Y), the thermodynamic wet bulb (adiabatic saturation, c_p of `[fluid]` or of dry air); p_v = X_v p₀ at the operating pressure; needs `[energy]` and the species `H2O` | -, -, K, kg/kg, K |
 //! | `fog-optics` | `fog_number_density`, `fog_liquid_content`, `fog_d32`, `fog_extinction`, `fog_visibility`, `fog_absorption`, `fog_scattering`, `fog_asymmetry` | the optics of the droplets of `[fog]` (fog track C9, D497) from the quadrature of their moments, the number scaled so that the droplets hold the conserved liquid ρ Y_l: the number, the liquid, the Sauter diameter 2 Σ w r³/Σ w r², the extinction β = Σ π r² Q_ext w of green light (0.50 to 0.60 µm), Koschmieder's visibility 3.912/β (at most `[fog.optics] clear_visibility`), and the Planck-mean absorption and scattering coefficients and asymmetry factor at the cell temperature that the radiation sees (`[fog.optics]`: the Mie table of liquid water or the geometric limit) | 1/m³, kg/m³, m, 1/m, m, 1/m, 1/m, - |
+//! | `fog-saturation` | `fog_saturation`, `fog_dew_point` | the vapour of `[fog]` (fog track C11, any vapour): S = p_v/p_sat(T) over its liquid (that of `[fog] vapour` in the library or of `[fog.liquid_properties]`) and the temperature at which p_sat = p_v (NaN without vapour); p_v = X_v p at the operating pressure (the local one in the all-speed form) | -, K |
 //! | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170; 1 in pure shear, above 1 where curvature or rotation destabilise, below where they stabilise); needs `turbulence.curvature_correction` | - |
 //! | `cell-diagnostics` | `mass_imbalance`, `skewness`, `non_orthogonality`, `volume_ratio` | where a run has trouble: the net mass flux out of each cell over the largest flux through one of its faces (0 where the flux field is continuous), and the worst face skewness (D50), non-orthogonality (degrees) and volume ratio to a neighbour of the cell | -, -, °, - |
+//! | `filling` | `weld_angle`, `air_trap` | a filling of `[vof]` (step 41, P2) from its `fill_time` t. Two fronts met in a cell that filled after two neighbours N₁, N₂ on opposite sides of it; the fronts came along n = ∇t/\|∇t\|, and the meeting angle is 180° − ∠(n(N₁), n(N₂)): 0° where two fronts met head-on, towards 180° where they ran side by side (a weld line below about 135°, a meld line above; 180° in every other cell). `air_trap` is 1 where the cell filled after all of its neighbours, the last place of a region to fill, where air is caught without a vent | °, - |
+//! | `crystallinity` | `crystallinity` | a phase of `[vof]` with a `crystallisation` table (step 41, P4): the mass share of crystal X∞ (1 − exp(−θⁿ)) from the scalar `nakamura` (θ); 0 in cells that hold less than half of the phase | - |
+//! | `packing` | `melt_density`, `volumetric_shrinkage` | a phase of `[vof]` with a `pvt` table (step 41, P3): its density 1/v(T, p) by the law, at the temperature and the pressure of the cell, and the share of its volume it still loses until it has the ambient temperature at the reference pressure, 1 − v_ambient/v (negative where the part is packed beyond its volume at rest); both 0 in cells that hold less than half of the phase | kg/m³, - |
 //!
 //! Boundary face fields, on the boundary blocks of the file (zero on boundaries
 //! that are not walls), from the same wall values as `wall_<boundary>.csv`:
@@ -191,14 +195,26 @@ pub enum Derived {
     /// extinction and visibility, Planck-mean absorption, scattering and
     /// asymmetry (C9, D497).
     FogOptics,
+    /// The saturation ratio and the dew point of the vapour of the fog (-, K;
+    /// C11): any vapour, where `humidity` is that of water.
+    FogSaturation,
     /// Where a run has trouble: the continuity imbalance of each cell and
     /// its worst face skewness, non-orthogonality and volume ratio (-).
     CellDiagnostics,
+    /// Where the fronts of a filling met and where it ended: the meeting
+    /// angle and the last places to fill (°, -; step 41, P2).
+    Filling,
+    /// The state of a melt with a `pvt` table: its density and the
+    /// shrinkage that is still to come (kg/m³, -; step 41, P3).
+    Packing,
+    /// The mass share of crystal of a phase that crystallises (-; step
+    /// 41, P4).
+    Crystallinity,
 }
 
 impl Derived {
     /// Every derived field, in the order they are written.
-    pub const ALL: [Derived; 29] = [
+    pub const ALL: [Derived; 33] = [
         Derived::Vorticity,
         Derived::QCriterion,
         Derived::Lambda2,
@@ -227,7 +243,11 @@ impl Derived {
         Derived::SolidFraction,
         Derived::Humidity,
         Derived::FogOptics,
+        Derived::FogSaturation,
         Derived::CellDiagnostics,
+        Derived::Filling,
+        Derived::Packing,
+        Derived::Crystallinity,
     ];
 
     /// The name in the case file.
@@ -261,7 +281,11 @@ impl Derived {
             Derived::SolidFraction => "solid-fraction",
             Derived::Humidity => "humidity",
             Derived::FogOptics => "fog-optics",
+            Derived::FogSaturation => "fog-saturation",
             Derived::CellDiagnostics => "cell-diagnostics",
+            Derived::Filling => "filling",
+            Derived::Packing => "packing",
+            Derived::Crystallinity => "crystallinity",
         }
     }
 
@@ -361,6 +385,9 @@ impl Derived {
             ],
             Derived::CurvatureCorrection => &[("rotation_function", "-")],
             Derived::SolidFraction => &[("solid_fraction", "-")],
+            Derived::Filling => &[("weld_angle", "°"), ("air_trap", "-")],
+            Derived::Packing => &[("melt_density", "kg/m³"), ("volumetric_shrinkage", "-")],
+            Derived::Crystallinity => &[("crystallinity", "-")],
             Derived::CellDiagnostics => &[
                 ("mass_imbalance", "-"),
                 ("skewness", "-"),
@@ -377,6 +404,7 @@ impl Derived {
                 ("fog_scattering", "1/m"),
                 ("fog_asymmetry", "-"),
             ],
+            Derived::FogSaturation => &[("fog_saturation", "-"), ("fog_dew_point", "K")],
             Derived::Humidity => &[
                 ("relative_humidity", "-"),
                 ("saturation_ratio", "-"),
@@ -721,11 +749,40 @@ pub fn validate_list(case: &FlowCase, list: &[Derived]) -> Result<()> {
              in [species] names"
         );
     }
+    if list.contains(&Derived::Filling) {
+        crate::need!(
+            case.vof.venting.is_some() || crate::rheology::phase(case).is_some(),
+            CASE_INCONSISTENT,
+            "derived field `filling` needs a filling: [vof] with [vof.venting] or with a \
+             `rheology` in one phase"
+        );
+    }
+    if list.contains(&Derived::Crystallinity) {
+        crate::need!(
+            crate::crystallisation::phase(case)?.is_some(),
+            CASE_INCONSISTENT,
+            "derived field `crystallinity` needs a phase of [vof] with a `crystallisation` table"
+        );
+    }
+    if list.contains(&Derived::Packing) {
+        crate::need!(
+            crate::pvt::phase(case)?.is_some(),
+            CASE_INCONSISTENT,
+            "derived field `packing` needs a phase of [vof] with a `pvt` table"
+        );
+    }
     if list.contains(&Derived::FogOptics) {
         crate::need!(
             case.fog.is_some(),
             CASE_INCONSISTENT,
             "derived field `fog-optics` needs the fog ([fog])"
+        );
+    }
+    if list.contains(&Derived::FogSaturation) {
+        crate::need!(
+            case.fog.is_some(),
+            CASE_INCONSISTENT,
+            "derived field `fog-saturation` needs the fog ([fog])"
         );
     }
     if list.contains(&Derived::NusseltNumber) {
@@ -998,6 +1055,122 @@ pub fn symmetric_eigenvalues(a: [[f64; 3]; 3]) -> [f64; 3] {
     e
 }
 
+/// The fields of [`Derived::Filling`] per cell from the fill time `t` (s;
+/// below zero where the melt has not come): the meeting angle of the
+/// fronts (°) and the mark of the last places to fill.
+///
+/// The front came to a cell along n = ∇t/|∇t| (least squares over the
+/// filled neighbours). Two fronts met in a cell that filled after two
+/// neighbours on opposite sides of it, a ridge of the fill time; inside
+/// one front the time rises from one side of a cell to the other (also in
+/// the bent front at a wall, where the normals of neighbours differ much).
+/// The meeting angle is the angle between the two fronts,
+/// 180° − ∠(n₁, n₂) of the two neighbours: 0° for a head-on meeting,
+/// towards 180° where the fronts ran side by side.
+pub fn filling(mesh: &Mesh, geo: &Geometry, t: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let nc = mesh.n_cells;
+    let inner = mesh.periodic_start();
+    // the filled neighbours of a cell: the cell and the way to it
+    let around = |c: usize| {
+        mesh.cell_face_iter(c)
+            .filter(move |(f, _)| *f < inner)
+            .map(move |(f, is_neighbour)| {
+                (if is_neighbour {
+                    mesh.owner[f]
+                } else {
+                    mesh.neighbour[f]
+                }) as usize
+            })
+    };
+    let normal: Vec<Option<[f64; 3]>> = (0..nc)
+        .map(|c| {
+            if t[c] < 0.0 {
+                return None;
+            }
+            let (mut a, mut b) = ([[0.0f64; 3]; 3], [0.0f64; 3]);
+            for o in around(c).filter(|&o| t[o] >= 0.0) {
+                let d = sub(geo.cell_centroid[o], geo.cell_centroid[c]);
+                let w = 1.0 / dot(d, d);
+                for i in 0..3 {
+                    b[i] += w * d[i] * (t[o] - t[c]);
+                    for j in 0..3 {
+                        a[i][j] += w * d[i] * d[j];
+                    }
+                }
+            }
+            // (a direction without neighbours, as the third of a 2D mesh,
+            // has no gradient)
+            let eps = 1.0e-9 * (a[0][0] + a[1][1] + a[2][2]);
+            if eps <= 0.0 {
+                return None;
+            }
+            for (i, row) in a.iter_mut().enumerate() {
+                row[i] += eps;
+            }
+            let g = solve3(a, b)?;
+            let n = norm(g);
+            (n > 0.0).then(|| [g[0] / n, g[1] / n, g[2] / n])
+        })
+        .collect();
+    let mut weld = vec![180.0f64; nc];
+    let mut trap = vec![0.0f64; nc];
+    let mut earlier: Vec<([f64; 3], [f64; 3])> = Vec::new();
+    for c in 0..nc {
+        if t[c] < 0.0 {
+            continue;
+        }
+        earlier.clear();
+        let (mut last, mut later) = (true, false);
+        for o in around(c) {
+            last &= t[o] >= 0.0 && t[o] <= t[c];
+            later |= t[o] >= 0.0 && t[o] < t[c];
+            if t[o] >= 0.0
+                && t[o] < t[c]
+                && let Some(n) = normal[o]
+            {
+                let d = sub(geo.cell_centroid[o], geo.cell_centroid[c]);
+                let l = norm(d);
+                earlier.push(([d[0] / l, d[1] / l, d[2] / l], n));
+            }
+        }
+        if last && later {
+            trap[c] = 1.0;
+        }
+        for (i, (di, ni)) in earlier.iter().enumerate() {
+            for (dj, nj) in &earlier[i + 1..] {
+                if dot(*di, *dj) < -0.5 {
+                    let meet = 180.0 - dot(*ni, *nj).clamp(-1.0, 1.0).acos().to_degrees();
+                    weld[c] = weld[c].min(meet);
+                }
+            }
+        }
+    }
+    (weld, trap)
+}
+
+/// The solution of the 3 × 3 system a x = b by Cramer's rule (none for a
+/// singular matrix).
+fn solve3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
+    let det = |m: [[f64; 3]; 3]| {
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+    };
+    let d = det(a);
+    if d == 0.0 || !d.is_finite() {
+        return None;
+    }
+    let mut x = [0.0; 3];
+    for (k, x) in x.iter_mut().enumerate() {
+        let mut m = a;
+        for i in 0..3 {
+            m[i][k] = b[i];
+        }
+        *x = det(m) / d;
+    }
+    Some(x)
+}
+
 /// The fields of [`Derived::FogOptics`] per cell (C9): number density,
 /// liquid content, d32, visible extinction, visibility, absorption,
 /// scattering, asymmetry.
@@ -1050,6 +1223,71 @@ fn fog_optics(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 8]
     Ok(out)
 }
 
+/// The fields of [`Derived::FogSaturation`] per cell (C11): S = p_v/p_sat(T)
+/// of the vapour of `[fog]` and its dew point (K; NaN without vapour), at
+/// the operating pressure (the local one in the all-speed form).
+fn fog_saturation(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 2]> {
+    let fail = |m: &str| {
+        crate::diag::err(crate::diag::Diagnostic::new(
+            crate::diag::CASE_INCONSISTENT,
+            m,
+        ))
+    };
+    let (Some(f), Some(sec)) = (&case.fog, &case.species) else {
+        return Err(fail("derived field `fog-saturation` needs [fog]"));
+    };
+    let law = f
+        .liquid_law()
+        .ok_or_else(|| fail("the vapour of [fog] has no liquid data"))?;
+    let r = crate::species::Resolved::of(sec)?;
+    let field = |n: &str| {
+        fl.state
+            .scalars
+            .iter()
+            .find(|s| s.name == n)
+            .map(|s| &s.phi)
+    };
+    let t = field(crate::energy::FIELD)
+        .ok_or_else(|| fail("derived field `fog-saturation` needs the temperature ([energy])"))?;
+    let y: Vec<&Vec<f64>> = r
+        .transported()
+        .iter()
+        .map(|n| {
+            field(&crate::species::field_name(n))
+                .ok_or_else(|| fail(&format!("derived field `fog-saturation`: no field of {n}")))
+        })
+        .collect::<Result<_>>()?;
+    let p0 = case.fluid.operating_pressure.unwrap_or(101_325.0);
+    let compressible = crate::compressible::wanted(case) && fl.state.p.len() >= nc;
+    let mut out: [Vec<f64>; 2] = Default::default();
+    for c in 0..nc {
+        let (mut mass, mut moles, mut vapour) = (0.0f64, 0.0, 0.0);
+        for (i, d) in r.data.iter().enumerate() {
+            // the closure species, the last one, is the rest
+            let yi = match y.get(i) {
+                Some(phi) => phi[c].max(0.0),
+                None => (1.0 - mass).max(0.0),
+            };
+            mass += yi;
+            if !d.is_condensed() {
+                moles += yi / d.molar_mass;
+                if r.names[i] == f.vapour {
+                    vapour = yi / d.molar_mass;
+                }
+            }
+        }
+        let p = if compressible { p0 + fl.state.p[c] } else { p0 };
+        let pv = if moles > 0.0 { p * vapour / moles } else { 0.0 };
+        out[0].push(pv / law.saturation_pressure(t[c]));
+        out[1].push(if pv > 0.0 {
+            law.saturation_temperature(pv)
+        } else {
+            f64::NAN
+        });
+    }
+    Ok(out)
+}
+
 /// The humidity fields of [`Derived::Humidity`] per cell: relative humidity,
 /// saturation ratio, dew point (K; NaN without vapour) and humidity ratio,
 /// from Y_H2O, the temperature and the operating pressure (the local
@@ -1071,7 +1309,7 @@ fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 5]> 
     // a condensed species (the fog liquid) has mass but no moles of gas:
     // f64::INFINITY makes its y/M vanish
     let molar = |n: &str| {
-        db.get(n).map(|r| {
+        sec.records.get(n).or_else(|| db.get(n)).map(|r| {
             if r.geometry == "condensed" {
                 f64::INFINITY
             } else {
@@ -1351,6 +1589,38 @@ pub fn compute(
                 out.cells.push(("non_orthogonality", cq.non_orthogonality));
                 out.cells.push(("volume_ratio", cq.volume_ratio));
             }
+            Derived::Filling => {
+                let t = fl.phys.fill_time.as_deref().ok_or_else(|| {
+                    crate::diag::err(crate::diag::Diagnostic::new(
+                        crate::diag::CASE_INCONSISTENT,
+                        "derived field `filling` needs the fill time of a filling ([vof])",
+                    ))
+                })?;
+                let (weld, trap) = filling(mesh, geo, t);
+                out.cells.push(("weld_angle", weld));
+                out.cells.push(("air_trap", trap));
+            }
+            Derived::Crystallinity => {
+                let x = (fl.phys.crystallinity.as_deref()).cloned().ok_or_else(|| {
+                    crate::diag::err(crate::diag::Diagnostic::new(
+                        crate::diag::CASE_INCONSISTENT,
+                        "derived field `crystallinity` needs a phase of [vof] with a \
+                         `crystallisation` table",
+                    ))
+                })?;
+                out.cells.push(("crystallinity", x));
+            }
+            Derived::Packing => {
+                let (density, shrinkage) =
+                    (fl.phys.packing.as_deref()).cloned().ok_or_else(|| {
+                        crate::diag::err(crate::diag::Diagnostic::new(
+                            crate::diag::CASE_INCONSISTENT,
+                            "derived field `packing` needs a phase of [vof] with a `pvt` table",
+                        ))
+                    })?;
+                out.cells.push(("melt_density", density));
+                out.cells.push(("volumetric_shrinkage", shrinkage));
+            }
             Derived::FogOptics => {
                 let [a, b, c, d, e, f, g, h] = fog_optics(case, fl, nc)?;
                 out.cells.push(("fog_number_density", a));
@@ -1361,6 +1631,11 @@ pub fn compute(
                 out.cells.push(("fog_absorption", f));
                 out.cells.push(("fog_scattering", g));
                 out.cells.push(("fog_asymmetry", h));
+            }
+            Derived::FogSaturation => {
+                let [s, dew] = fog_saturation(case, fl, nc)?;
+                out.cells.push(("fog_saturation", s));
+                out.cells.push(("fog_dew_point", dew));
             }
             Derived::Humidity => {
                 let [rh, s, dew, x, wb] = humidity(case, fl, nc)?;
