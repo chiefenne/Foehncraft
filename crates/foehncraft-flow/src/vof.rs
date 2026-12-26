@@ -354,6 +354,13 @@ pub struct VofSection {
     /// (the vents and gaps of a mould; step 41, P2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub venting: Option<VentingSection>,
+    /// The whole viscous stress μ(∇u + ∇uᵀ) of the two phases (step 41,
+    /// P8). Without it the part μ∇uᵀ is left out, which is right only where
+    /// the viscosity is uniform: beside a free surface of a thick melt it
+    /// is as large as the rest. Takes several `outer_iterations`. Default
+    /// false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub full_stress: bool,
 }
 
 /// `[vof.venting]`: walls that let the lighter phase out (step 41, P2). A
