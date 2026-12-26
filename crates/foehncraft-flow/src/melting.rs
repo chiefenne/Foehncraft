@@ -1283,7 +1283,25 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         crate::need!(
             s.casting.as_ref().is_none_or(|c| c.fits()),
             MELTING,
-            "[energy.melting.casting] needs 0 < niyama_at ≤ 0.5 and 0 ≤ feeding_limit < 1"
+            "[energy.melting.casting] needs 0 < niyama_at ≤ 0.5, 0 ≤ feeding_limit < 1, a \
+             dendrite_arm_spacing with coefficient > 0 and 0 < exponent ≤ 1, and a grain_size with \
+             smallest ≥ 0, growth ≥ 0 and restriction > 0"
+        );
+        let binary = |n: &String| {
+            crate::materials::lookup(n, &case.materials)
+                .ok()
+                .and_then(|m| m.melting.clone())
+                .is_none_or(|m| matches!(m.path, PathKind::Lever | PathKind::Scheil))
+        };
+        crate::need!(
+            !s.casting.as_ref().is_some_and(|c| c.needs_path())
+                || std::iter::once(&case.fluid.material)
+                    .chain(case.regions.values().map(|r| &r.material))
+                    .flatten()
+                    .all(binary),
+            MELTING,
+            "[energy.melting.casting] grain_size needs its `restriction` (K), or an alloy with \
+             path = \"lever\" or \"scheil\" that gives it"
         );
         crate::need!(
             s.casting.is_none() || case.vof.is_empty(),

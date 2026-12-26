@@ -364,6 +364,17 @@ fn casting_refuses_what_it_does_not_have() {
             "[energy.melting.casting]\nniyama_at = 0.6",
             "MEL001",
         ),
+        // (the path of a table gives no growth restriction)
+        (
+            "[energy.melting.casting]",
+            "[energy.melting.casting]\ngrain_size = { smallest = 1e-4, growth = 5e-3 }",
+            "MEL001",
+        ),
+        (
+            "[energy.melting.casting]",
+            "[energy.melting.casting]\ndendrite_arm_spacing = { coefficient = 0.0 }",
+            "MEL001",
+        ),
     ] {
         assert_eq!(code(&with(&base, a, b)), want, "{a} -> {b}");
     }
@@ -382,4 +393,55 @@ fn casting_refuses_what_it_does_not_have() {
     ] {
         assert_eq!(code(&with(&mould, a, b)), "CHT004", "{a} -> {b}");
     }
+}
+
+/// The index of Clyne and Davies, the arms and the grains of one cell of
+/// aluminium with copper that loses heat at a constant rate, in closed form:
+/// the time goes with the enthalpy. The index has its peak at a low copper
+/// content, where the last melt freezes over a long range and no eutectic is
+/// left to fill the gaps.
+#[cfg(feature = "hdf5")]
+#[test]
+fn a_cell_keeps_the_structure_of_its_cooling() {
+    let (te, tm, k, t0, c, latent) = (821.4, 933.5, 0.17_f64, 973.15, 1050.0, 3.9e5);
+    // 1 mm of 2550 kg/m³ at 1 MW/m²
+    let seconds = |h: f64| 2550.0 * 1e-3 * h / 1e6;
+    let mut found = Vec::new();
+    for copper in [0.3, 0.9, 1.8, 4.5] {
+        // 3.4 K for 1 % of copper
+        let tl = tm - 3.4 * copper;
+        let at = |f: f64| (tm - (tm - tl) * f.powf(-(1.0 - k))).max(te);
+        let when = |f: f64| seconds(c * (t0 - at(f)) + latent * (1.0 - f));
+        let want = (when(0.01) - when(0.1)) / (when(0.1) - when(0.6));
+        let end = (when(1e-9) / 0.01).ceil() * 0.01 + 0.5;
+        let table = format!("path = \"scheil\"\nsolvent_temperature = {tm:?}\npartition = {k:?}");
+        let t = with(&one_cell(&table, end, 0.0), "scalar_max_error = 1e-3\n", "");
+        let t = with(&t, "liquidus = 919.0", &format!("liquidus = {tl:?}"));
+        let t = with(&t, "exact = 0.0\n", "");
+        let t = with(
+            &t,
+            "[energy.melting.casting]",
+            "[energy.melting.casting]\nhot_tear_index = true\n\
+             dendrite_arm_spacing = { coefficient = 7.5e-6, exponent = 0.39 }\n\
+             grain_size = { smallest = 1.0e-4, growth = 5.0e-3 }",
+        );
+        let dir = out(&format!("structure_{copper}"));
+        let mut case = FlowCase::from_toml(&t, &cases()).unwrap();
+        case.run.restart_final = true;
+        run(&case, "structure", &dir, |_| {}).unwrap();
+        let r = foehncraft_flow::restart::read(&dir.join("restart.h5")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let field = |n: &str| r.state.scalars.iter().find(|s| s.name == n).unwrap().phi[0];
+        let index = field("hot_tear_index");
+        println!("{copper} % Cu: index {index}, closed form {want}");
+        assert!((index / want - 1.0).abs() < 0.02, "{index} for {want}");
+        let took = when(1e-9) - when(1.0);
+        let arms = 7.5e-6 * took.powf(0.39);
+        assert!((field("dendrite_arm_spacing") / arms - 1.0).abs() < 0.01);
+        let q = (tm - tl) * (1.0 - k);
+        let grains = 1.0e-4 + 5.0e-3 / (q * (1e6 / (2550.0 * 1e-3 * c)).sqrt());
+        assert!((field("grain_size") / grains - 1.0).abs() < 1e-6);
+        found.push(index);
+    }
+    assert!(found[1] > found[3] && found[2] > found[3], "{found:?}");
 }

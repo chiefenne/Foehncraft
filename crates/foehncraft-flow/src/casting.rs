@@ -21,6 +21,21 @@
 //!   where the number is low, shrinkage pores are to be expected. The
 //!   critical value belongs to the alloy and comes from measurements.
 //!
+//! With their keys (stage M3) the structure that the metal gets, by
+//! correlations over the cooling of the cell, no grain is resolved:
+//!
+//! - `dendrite_arm_spacing`: λ₂ = C t_sⁿ, the ripening of the secondary arms
+//!   over the local solidification time t_s (Kattamis and Flemings; n is
+//!   about a third);
+//! - `grain_size`: d = a + b/(Q √(−∂T/∂t)) (Easton and StJohn, Metall. Mater.
+//!   Trans. A 39 (2008) 1530) with the cooling rate of the melt just above
+//!   its liquidus and the growth restriction Q = (T_m − T_l)(1 − k);
+//! - `hot_tear_index`: the time a cell spends with 10 to 1 % of melt, when a
+//!   strain pulls the grains apart and hardly any melt gets there, over the
+//!   time from 60 to 10 %, when melt still heals a gap (Clyne and Davies,
+//!   Brit. Foundryman 74 (1981) 65). It compares places and alloys; it knows
+//!   no strain.
+//!
 //! All are −1 where the metal has not come so far. Metal that melts again
 //! starts anew.
 //!
@@ -34,16 +49,31 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::melting::Model;
+use crate::melting::{Model, Path};
 use crate::melting_front::Geometry;
 
 /// The fields, as in the output and the restart file.
-pub const FIELDS: [&str; 4] = [
+pub const FIELDS: [&str; 7] = [
     "solidification_time",
     "local_solidification_time",
     "solidification_cooling_rate",
     "niyama",
+    "dendrite_arm_spacing",
+    "grain_size",
+    "hot_tear_index",
 ];
+
+/// How many of them there are without the keys of stage M3.
+const SOUNDNESS: usize = 4;
+
+/// The liquid fractions of the index of Clyne and Davies: melt flows freely
+/// down to the first, heals a gap down to the second and is locked in until
+/// the last.
+const TEAR: [f64; 3] = [0.6, 0.1, 0.01];
+
+/// Where above the liquidus the cooling rate of the grain size begins, in
+/// parts of the freezing range.
+const ABOVE_LIQUIDUS: f64 = 0.1;
 
 /// The range of the cooling rate, in heights of the criterion temperature
 /// above the solidus.
@@ -52,6 +82,36 @@ const DOWN: f64 = 0.5;
 
 /// Nothing to say (yet) of a cell.
 const NONE: f64 = -1.0;
+
+/// `[energy.melting.casting] dendrite_arm_spacing`: λ₂ = C t_sⁿ.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArmSpacing {
+    /// The spacing after a local solidification time of 1 s (m).
+    pub coefficient: f64,
+    /// The exponent n of the time (default 1/3).
+    #[serde(default = "third")]
+    pub exponent: f64,
+}
+
+fn third() -> f64 {
+    1.0 / 3.0
+}
+
+/// `[energy.melting.casting] grain_size`: d = a + b/(Q √(−∂T/∂t)).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrainSize {
+    /// The size a that no cooling rate goes below, set by the number of
+    /// particles that start a grain (m).
+    pub smallest: f64,
+    /// The factor b (m K √(K/s)).
+    pub growth: f64,
+    /// The growth restriction Q (K); without it (T_m − T_l)(1 − k) of a path
+    /// `lever` or `scheil`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restriction: Option<f64>,
+}
 
 /// `[energy.melting.casting]`: the solidification times, the criterion of
 /// Niyama and the pools of melt.
@@ -65,6 +125,18 @@ pub struct CastingSection {
     /// feed the shrinkage (default 0.3): cells above it that touch are one
     /// pool.
     pub feeding_limit: f64,
+    /// The spacing of the secondary dendrite arms over the local
+    /// solidification time: field `dendrite_arm_spacing`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dendrite_arm_spacing: Option<ArmSpacing>,
+    /// The mean grain size over the cooling rate and the solute: field
+    /// `grain_size`. The melt has to start a tenth of the freezing range
+    /// above its liquidus or higher.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grain_size: Option<GrainSize>,
+    /// Whether to keep the index of Clyne and Davies for hot tears: field
+    /// `hot_tear_index`.
+    pub hot_tear_index: bool,
 }
 
 impl Default for CastingSection {
@@ -72,6 +144,9 @@ impl Default for CastingSection {
         Self {
             niyama_at: 0.1,
             feeding_limit: 0.3,
+            dendrite_arm_spacing: None,
+            grain_size: None,
+            hot_tear_index: false,
         }
     }
 }
@@ -83,27 +158,58 @@ impl CastingSection {
             && self.niyama_at <= 0.5
             && self.feeding_limit >= 0.0
             && self.feeding_limit < 1.0
+            && self
+                .dendrite_arm_spacing
+                .is_none_or(|x| x.coefficient > 0.0 && x.exponent > 0.0 && x.exponent <= 1.0)
+            && self.grain_size.is_none_or(|x| {
+                x.smallest >= 0.0 && x.growth >= 0.0 && x.restriction.is_none_or(|q| q > 0.0)
+            })
+    }
+
+    /// How many of [`FIELDS`] there are.
+    pub fn fields(&self) -> usize {
+        let more =
+            self.dendrite_arm_spacing.is_some() || self.grain_size.is_some() || self.hot_tear_index;
+        if more { FIELDS.len() } else { SOUNDNESS }
+    }
+
+    /// Whether the grain size takes its restriction from the freezing path.
+    pub(crate) fn needs_path(&self) -> bool {
+        self.grain_size.is_some_and(|x| x.restriction.is_none())
     }
 }
 
-/// The record of one cell: the four fields, and what they need on the way.
+/// The growth restriction Q of an alloy with the liquidus `liquidus` (K).
+fn restriction(m: &Model, liquidus: f64) -> Option<f64> {
+    match m.path {
+        Path::Lever(tm, k) | Path::Scheil(tm, k) => Some((tm - liquidus) * (1.0 - k)),
+        _ => None,
+    }
+}
+
+/// The record of one cell: the fields, and what they need on the way.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Record {
-    out: [f64; 4],
+    out: [f64; 7],
     /// The times at which it left the liquidus and came to the upper end of
-    /// the range of the cooling rate, and G at the criterion temperature.
-    way: [f64; 4],
+    /// the range of the cooling rate, G at the criterion temperature; the
+    /// times at which it had 60 and 10 % of melt and at which the melt came
+    /// near its liquidus.
+    way: [f64; 7],
 }
 
 const BLANK: Record = Record {
-    out: [NONE; 4],
-    way: [NONE; 4],
+    out: [NONE; 7],
+    way: [NONE; 7],
 };
 
 /// The places of `Record::way` (one is free: the fields travel in pairs).
 const FROM: usize = 0;
 const UPPER: usize = 2;
 const SLOPE: usize = 3;
+const OPEN: usize = 4;
+const CLOSING: usize = 5;
+const NEAR: usize = 6;
 
 /// A pool count of one region.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -179,15 +285,52 @@ impl Casting {
             let falls = |at: f64| told > at && t <= at;
             let when = |at: f64| s.time - s.dt * (at - t) / (told - t);
             let mut r = self.cells[j];
+            // the melt on its way to the liquidus
+            let near = liquidus + ABOVE_LIQUIDUS * (liquidus - solidus);
+            let near = if falls(near) {
+                when(near)
+            } else if t > near || (f >= 1.0 && fold < 1.0) {
+                NONE
+            } else {
+                r.way[NEAR]
+            };
             if f >= 1.0 {
                 r = BLANK;
+                r.way[NEAR] = near;
             } else if fold >= 1.0 || r.way[FROM] < 0.0 {
                 r = BLANK;
+                r.way[NEAR] = near;
                 r.way[FROM] = if falls(liquidus) {
                     when(liquidus)
                 } else {
                     s.time
                 };
+                let q = |g: &GrainSize| g.restriction.or_else(|| restriction(m, liquidus));
+                if let Some((g, q)) = self.settings.grain_size.and_then(|g| Some((g, q(&g)?)))
+                    && near >= 0.0
+                    && falls(liquidus)
+                    && q > 0.0
+                {
+                    let rate = ABOVE_LIQUIDUS * (liquidus - solidus) / (r.way[FROM] - near);
+                    r.out[5] = g.smallest + g.growth / (q * rate.sqrt());
+                }
+            }
+            if self.settings.hot_tear_index {
+                // the moment the cell came down to the liquid fraction `x`
+                let passed = |x: f64| fold > x && f <= x;
+                let at = |x: f64| s.time - s.dt * (x - f) / (fold - f);
+                let [open, closing, locked] = TEAR;
+                if passed(open) {
+                    r.way[OPEN] = at(open);
+                }
+                if passed(closing) {
+                    r.way[CLOSING] = at(closing);
+                }
+                if f > locked {
+                    r.out[6] = NONE;
+                } else if passed(locked) && r.way[OPEN] >= 0.0 && r.way[CLOSING] > r.way[OPEN] {
+                    r.out[6] = (at(locked) - r.way[CLOSING]) / (r.way[CLOSING] - r.way[OPEN]);
+                }
             }
             // T* ± half of its height above the solidus
             let high = self.settings.niyama_at * (liquidus - solidus);
@@ -213,9 +356,13 @@ impl Casting {
                 let part = latent / (latent + cp * (solidus - t).max(0.0));
                 r.out[0] = s.time - s.dt * (1.0 - part);
                 r.out[1] = r.out[0] - r.way[FROM];
+                if let Some(x) = self.settings.dendrite_arm_spacing {
+                    r.out[4] = x.coefficient * r.out[1].max(0.0).powf(x.exponent);
+                }
             } else if f > 0.0 {
                 r.out[0] = NONE;
                 r.out[1] = NONE;
+                r.out[4] = NONE;
             }
             if r != self.cells[j] {
                 self.undo.push((c, self.cells[j]));
@@ -451,5 +598,60 @@ pub(crate) mod tests {
         // melt beside it: not yet
         k.load(0, &[1.0, 5.0, 5.0, NONE, 3.0, 4.0, 4.0], &way);
         assert_eq!(k.hot_spots(&cells).len(), 1);
+    }
+
+    /// The structure of a cell by hand: a metal whose cooling
+    /// passes every mark at a known time.
+    #[test]
+    fn a_cell_gets_its_arms_its_grains_and_its_hot_tear_index() {
+        let mut m = model();
+        m.path = Path::Scheil(1000.0, 0.25);
+        let mut k = casting(1);
+        k.settings.dendrite_arm_spacing = Some(ArmSpacing {
+            coefficient: 1.0e-5,
+            exponent: 0.5,
+        });
+        k.settings.grain_size = Some(GrainSize {
+            smallest: 1.0e-4,
+            growth: 0.03,
+            restriction: None,
+        });
+        k.settings.hot_tear_index = true;
+        assert_eq!(k.settings.fields(), 7);
+        // (T, f) every 2 s
+        let way = [
+            (930.0, 1.0),
+            (915.0, 1.0),
+            (905.0, 1.0),
+            (895.0, 0.8),
+            (880.0, 0.4),
+            (850.0, 0.2),
+            (820.0, 0.0),
+        ];
+        for (i, w) in way.windows(2).enumerate() {
+            let s = Step {
+                t: [&[w[1].0], &[w[0].0]],
+                f: [&[w[1].1], &[w[0].1]],
+                time: 2.0 * (i + 1) as f64,
+                dt: 2.0,
+            };
+            k.advance(&s, &[0], &|_| Some(&m), &|_, m| [m.solidus, m.liquidus]);
+        }
+        let r = k.cells[0];
+        // 910 K after 3 s, 900 K after 5 s: 5 K/s; Q = 100 x 0.75 K
+        let d = 1.0e-4 + 0.03 / (75.0 * 5.0_f64.sqrt());
+        assert!((r.out[5] - d).abs() < 1e-15, "{r:?}");
+        // 60 % after 7 s, 10 % after 11 s, 1 % after 11.9 s
+        assert!((r.out[6] - 0.9 / 4.0).abs() < 1e-12, "{r:?}");
+        assert!((r.out[4] - 1.0e-5 * r.out[1].sqrt()).abs() < 1e-18 && r.out[1] > 6.0);
+        // it melts again
+        let s = Step {
+            t: [&[905.0], &[820.0]],
+            f: [&[1.0], &[0.0]],
+            time: 14.0,
+            dt: 2.0,
+        };
+        k.advance(&s, &[0], &|_| Some(&m), &|_, m| [m.solidus, m.liquidus]);
+        assert_eq!(k.cells[0], BLANK);
     }
 }
