@@ -11,6 +11,7 @@ mod corrections;
 mod coupled;
 mod crystallisation;
 mod csv_header;
+mod cure;
 mod dataset;
 mod datums;
 mod droplet_validation;

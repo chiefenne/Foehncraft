@@ -13,6 +13,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 564 | [Get the stress, the shrinkage and the warpage of the part](#moulding-stress) |
 | 566 | [Follow the orientation of short fibres](#fibre-orientation) |
 | 568 | [Find out whether a fibre-filled part buckles when it cools](#fibre-warpage) |
+| 572 | [Cure a thermoset, a rubber or a casting resin in its mould](#cure) |
 
 ---
 
@@ -826,3 +827,63 @@ Cases: `structure/fibre_plate_warpage.toml`,
 `structure/fibre_strip_shrinkage.toml`; check
 `python3 tools/check/fibre_warpage.py`;
 [gallery 568](../gallery/plastics.md#fibre-warpage).
+
+---
+
+<a id="cure"></a>
+## 572. Cure a thermoset, a rubber or a casting resin in its mould
+
+**The table** belongs to a phase of a filling (`[vof]`) with `[energy]`
+and `[time]`:
+
+```toml
+[vof.phase.cure]               # dα/dt = (k₁ + k₂ αᵐ)(1 − α)ⁿ
+rate = 2.4e6                   # A₁ (1/s), k₁ = A₁ exp(−E₁/(R T))
+activation_energy = 7.0e4      # E₁ (J/mol)
+autocatalytic_rate = 6.0e7     # A₂ (1/s); leave out for a reaction of order n
+autocatalytic_energy = 7.0e4   # E₂ (J/mol)
+exponent_m = 0.8               # default 1
+exponent_n = 1.6               # default 1
+heat = 1.5e5                   # ΔH (J/kg) of the whole cure; default 0
+gel = 0.6                      # gel point α_g; needs the phase's `rheology`
+viscosity_c1 = 2.0             # η · (α_g/(α_g − α))^(C₁ + C₂ α)
+viscosity_c2 = 2.0
+induction_time = 1.0e-6        # t₀ (s): rubber waits t_i = t₀ exp(E_i/(R T))
+induction_energy = 6.0e4       # E_i (J/mol)
+initial = 0.0                  # the cure at the start and at the inlets
+```
+
+1. **Get the numbers** from a calorimeter fit of your compound (the
+   paper or the data sheet in `source`); the cases here carry round
+   numbers. The heat of the whole cure over c_p is the temperature rise
+   of a part that loses no heat: check it against the mould temperature
+   before the run.
+2. **Fill hot, enter cool.** Give the walls the mould temperature and the
+   gate the temperature of the resin; a viscosity law with
+   `shift = "arrhenius"` makes the resin thinner at the walls.
+3. **Read the result.** The field `cure` is the degree of cure,
+   `cure_induction` the share of the induction time that has passed (1:
+   curing). A probe has the column `<name>_cure`. A part is ready to
+   leave the mould when its slowest place has the cure you need; the
+   place and the time of the highest temperature tell whether the core
+   scorches.
+4. **The gel point.** With `gel` the viscosity rises with the cure and
+   ends at `max` of the rheology table: set `max` high enough that the
+   gelled resin stands still (1e6 Pa s in the case).
+5. **Time step.** The cure is integrated inside the time step in
+   substeps of at most 0.02 of cure, so it sets no limit of its own; the
+   heat of a step enters the next step, so keep the step well below the
+   time the cure takes at its fastest (5 ms against about a second in
+   the case).
+
+**Limits.** See [gallery 572](../gallery/plastics.md#cure): no early
+stop at the glass transition, no cure shrinkage, `heat.csv` without the
+heat of the cure, host step (no GPU kernel), one rank. Refused: a case
+without `[energy]` or `[time]`, a `gel` point without `rheology`, both
+phases with a `cure` table, a `crystallisation` table of the same phase,
+`[vof.phase_change]` (CUR002); a table with a mistake (CUR001).
+
+Cases: `cure_isothermal.toml`, `cure_insulated.toml`,
+`rubber_scorch_isothermal.toml`, `mould_filling_cure.toml`; check
+`python3 tools/check/cure.py`;
+[gallery 572](../gallery/plastics.md#cure).
