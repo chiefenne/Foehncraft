@@ -37,7 +37,9 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::case::FlowCase;
+use crate::device::PlasticsOp;
 use crate::simplec::Flow;
+use foehncraft_kernels::plastics as kernels;
 
 /// The names of the six scalars: xx, yy, zz, xy, yz, zx.
 pub const SCALARS: [&str; 6] = [
@@ -45,10 +47,6 @@ pub const SCALARS: [&str; 6] = [
 ];
 /// The diffusivity of the scalars (m²/s): none to speak of (0 is refused).
 const DIFFUSIVITY: f64 = 1e-30;
-/// The strain |L| Δt of one Runge-Kutta substep at most.
-const SUBSTEP: f64 = 0.05;
-/// The substeps of one time step at most.
-const MOST: usize = 2000;
 
 /// The closure of the fourth-order orientation tensor.
 #[derive(
@@ -116,16 +114,6 @@ fn matrix(a: &[f64; 6]) -> [[f64; 3]; 3] {
     [[a[0], a[3], a[5]], [a[3], a[1], a[4]], [a[5], a[4], a[2]]]
 }
 
-fn six(m: &[[f64; 3]; 3]) -> [f64; 6] {
-    [m[0][0], m[1][1], m[2][2], m[0][1], m[1][2], m[2][0]]
-}
-
-fn det(m: &[[f64; 3]; 3]) -> f64 {
-    m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
-}
-
 impl Law {
     /// The law of a table, or what is wrong with it.
     pub fn new(s: &FibresSection) -> Result<Self> {
@@ -157,7 +145,7 @@ impl Law {
             m[0][0] * m[1][1] - m[0][1] * m[0][1],
             m[1][1] * m[2][2] - m[1][2] * m[1][2],
             m[0][0] * m[2][2] - m[0][2] * m[0][2],
-            det(&m),
+            kernels::det(&m),
         ];
         crate::need!(
             initial.iter().all(|v| v.is_finite())
@@ -175,89 +163,31 @@ impl Law {
         })
     }
 
+    /// The law as the kernels take it.
+    fn kernel(&self) -> kernels::FibreLaw {
+        kernels::FibreLaw {
+            interaction: self.interaction,
+            shape: self.shape,
+            closure: match self.closure {
+                Closure::Quadratic => kernels::CLOSURE_QUADRATIC,
+                Closure::Linear => kernels::CLOSURE_LINEAR,
+                Closure::Hybrid => kernels::CLOSURE_HYBRID,
+            },
+            initial: self.initial,
+        }
+    }
+
     /// dA/dt of the orientation `a` in the velocity gradient `l`
     /// (`l[i][j]` = ∂u_i/∂x_j, 1/s).
     pub fn rate(&self, a: &[f64; 6], l: &[[f64; 3]; 3]) -> [f64; 6] {
-        let m = matrix(a);
-        let mut d = [[0.0; 3]; 3];
-        let mut w = [[0.0; 3]; 3];
-        for i in 0..3 {
-            for j in 0..3 {
-                d[i][j] = 0.5 * (l[i][j] + l[j][i]);
-                w[i][j] = 0.5 * (l[i][j] - l[j][i]);
-            }
-        }
-        let mul = |x: &[[f64; 3]; 3], y: &[[f64; 3]; 3]| -> [[f64; 3]; 3] {
-            std::array::from_fn(|i| {
-                std::array::from_fn(|j| (0..3).map(|k| x[i][k] * y[k][j]).sum())
-            })
-        };
-        let (wa, aw, da, ad) = (mul(&w, &m), mul(&m, &w), mul(&d, &m), mul(&m, &d));
-        let mut a_d = 0.0; // A : D
-        let mut dd = 0.0;
-        for i in 0..3 {
-            for j in 0..3 {
-                a_d += m[i][j] * d[i][j];
-                dd += d[i][j] * d[i][j];
-            }
-        }
-        let trace = d[0][0] + d[1][1] + d[2][2];
-        let shear = (2.0 * dd).sqrt();
-        // the share of the quadratic closure
-        let f = match self.closure {
-            Closure::Quadratic => 1.0,
-            Closure::Linear => 0.0,
-            Closure::Hybrid => (1.0 - 27.0 * det(&m)).clamp(0.0, 1.0),
-        };
-        let mut out = [[0.0; 3]; 3];
-        for i in 0..3 {
-            for j in 0..3 {
-                let unit = if i == j { 1.0 } else { 0.0 };
-                let quadratic = m[i][j] * a_d;
-                let linear = -(unit * trace + 2.0 * d[i][j]) / 35.0
-                    + (m[i][j] * trace + unit * a_d + 2.0 * (ad[i][j] + da[i][j])) / 7.0;
-                let closed = f * quadratic + (1.0 - f) * linear;
-                out[i][j] = wa[i][j] - aw[i][j]
-                    + self.shape * (da[i][j] + ad[i][j] - 2.0 * closed)
-                    + 2.0 * self.interaction * shear * (unit - 3.0 * m[i][j]);
-            }
-        }
-        six(&out)
+        self.kernel().rate(a, l)
     }
 
     /// The orientation `a` after `dt` seconds in the velocity gradient `l`:
     /// classical Runge-Kutta substeps of at most 0.05 of strain, the
     /// trace set back to 1.
     pub fn after(&self, a: &[f64; 6], l: &[[f64; 3]; 3], dt: f64) -> [f64; 6] {
-        let size = l.iter().flatten().map(|v| v * v).sum::<f64>().sqrt();
-        if size * dt <= 0.0 || !(size * dt).is_finite() {
-            return *a;
-        }
-        let n = ((size * dt / SUBSTEP).ceil() as usize).clamp(1, MOST);
-        let h = dt / n as f64;
-        let mut a = *a;
-        let step = |a: &[f64; 6], k: &[f64; 6], h: f64| -> [f64; 6] {
-            std::array::from_fn(|i| a[i] + h * k[i])
-        };
-        for _ in 0..n {
-            let k1 = self.rate(&a, l);
-            let k2 = self.rate(&step(&a, &k1, 0.5 * h), l);
-            let k3 = self.rate(&step(&a, &k2, 0.5 * h), l);
-            let k4 = self.rate(&step(&a, &k3, h), l);
-            for i in 0..6 {
-                a[i] += h / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
-            }
-            let trace = a[0] + a[1] + a[2];
-            if trace > 0.0 {
-                for v in &mut a[..3] {
-                    *v /= trace;
-                }
-                for v in &mut a[3..] {
-                    *v /= trace;
-                }
-            }
-        }
-        a
+        self.kernel().after(a, l, dt)
     }
 }
 
@@ -351,39 +281,26 @@ pub fn advance(fl: &mut Flow, dt: f64) -> Result<()> {
     if dt <= 0.0 || dt.is_nan() {
         return Ok(());
     }
-    let Some(sc) = fl.scalars.as_mut() else {
+    let Some(sc) = fl.scalars.as_ref() else {
         return Ok(());
     };
-    let dev = fl.dev.as_mut();
-    let nc = fl.disc.n_cells;
-    let mut g: [[Vec<f64>; 3]; 3] = Default::default();
-    for (i, b) in fl.f.grad_u.iter().enumerate() {
-        g[i] = [dev.download(b.x)?, dev.download(b.y)?, dev.download(b.z)?];
-    }
-    let mut a: Vec<Vec<f64>> = Vec::with_capacity(6);
-    for name in SCALARS {
-        a.push(sc.field_cells(dev, name)?);
-    }
-    // in a filling: where the melt (the first phase) is
-    let melt = fl.vof.as_deref().map(|v| &v.alpha_host);
-    for c in 0..nc {
-        if melt.is_some_and(|m| m.get(c).copied().unwrap_or(0.0) < 0.5) {
-            for (i, v) in law.initial.iter().enumerate() {
-                a[i][c] = *v;
-            }
-            continue;
-        }
-        let l: [[f64; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| g[i][j][c]));
-        let old: [f64; 6] = std::array::from_fn(|i| a[i][c]);
-        let new = law.after(&old, &l, dt);
-        for (i, v) in new.iter().enumerate() {
-            a[i][c] = *v;
-        }
-    }
-    for (name, v) in SCALARS.iter().zip(&a) {
-        sc.set_field_cells(dev, name, v)?;
-    }
-    Ok(())
+    let [xx, yy, zz, xy, yz, zx] = SCALARS;
+    let a = [
+        sc.field_buffer(xx)?,
+        sc.field_buffer(yy)?,
+        sc.field_buffer(zz)?,
+        sc.field_buffer(xy)?,
+        sc.field_buffer(yz)?,
+        sc.field_buffer(zx)?,
+    ];
+    fl.dev.plastics(&PlasticsOp::Fibres {
+        law: law.kernel(),
+        grad_u: fl.f.grad_u,
+        dt,
+        // in a filling: where the melt (the first phase) is
+        melt: fl.vof.as_deref().map(|v| v.alpha),
+        a,
+    })
 }
 
 #[cfg(test)]
