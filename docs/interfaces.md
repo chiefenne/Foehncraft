@@ -371,6 +371,8 @@ same `case_hash` and `commit` are comparable bit for bit.
 | `foehncraft.info` | `foehn info --json` |
 | `foehncraft.command` | the other commands with `--json` (`mesh`, `scalar`, `poisson`, ...): `command` and the report; `post derive`: `file`, `restart`, `cells`, `iteration`, `step`, `time`, `derived`, `datasets` |
 | `foehncraft.divergence` | `divergence.json` after a divergence (above) |
+| `foehn.adjoint` | `adjoint.json` of `foehn adjoint` and the output of the tool `adjoint.solve` (L17): `cells`, `primal` (iterations, residual, the residuals of the Newton steps), `objectives` (per monitor `value`, `gradient` with `parameter`, `derivative` and `relative`, `converged`, `iterations`, `residuals`), `limitations`; keys on the [tools page](tools.md#adjointsolve) |
+| `foehn.adjoint-check` | `foehn adjoint --check --json` and the tool `gradient.check`: `comparisons` (per objective and parameter the adjoint, the tangent, the complex step and the finite difference), `max_error`, `passed` |
 | `foehncraft.verification-grades` | `docs/verification/grades.json` (D199, generated): per feature `id`, `title`, `grade` (`verified`, `partial`, `unverified`), `why` (the reasons for a lower grade), `gaps`, `range` (validated range: `y_plus_first`, `reynolds`, `prandtl`, `courant`, `skewness`, `mach`) |
 
 ## Limitations of a run (D199)
@@ -736,6 +738,11 @@ A code keeps its meaning; a retired code stays in the table.
 | `LIM010` | note | A frozen-flow run (D118): the flow was held during the march, so its history is that of the settled flow at the temperatures of the last freeze or refresh; exact for a flow that does not depend on the temperature. |
 | `LIM011` | note | Wall functions on the walls of cut bodies (L13 stage 2c, D229): the first-cell distance is the exact distance of each cut or merged cell to the body, so the first-cell y⁺ varies with the cut fraction from cell to cell along the wall; the message gives the smallest, mean and largest y⁺ of every body (the map is the `y_plus` of the wall output). |
 | `LIM012` | note | A large-eddy simulation of two fluids (`[les]` with `[vof]`, step 38, LM3) leaves out terms of the filtered equations at the interface: the message names each one, the subgrid flux of the volume fraction and the subgrid surface tension where `[les.interface]` does not model them, and always the subgrid correlation of the velocity with the time derivative of the momentum and the subgrid part of the viscous stress where the viscosity jumps, which have no model. |
+| `ADJ001` | error | A run that the adjoint (`adjoint.solve`, L17) does not cover yet: time steps, several ranks, turbulence, energy or scalars, a variable density, two phases, periodic boundaries, convective outlets, rotating zones, porous regions, sources, buoyancy, a moving mesh, or a limiter without a smooth derivative. |
+| `ADJ002` | error | An objective of `[adjoint]` that is no monitor of the case, or a monitor without a smooth derivative (`min`, `max`, a heat flow). |
+| `ADJ003` | error | A parameter of `[adjoint]` that is not a number in the case file, or that changes the mesh, a boundary kind or the scheme (the derivative by the shape is a later stage). |
+| `ADJ004` | error | The flow under the adjoint is not a solution of the steady equations: the solver stopped above its tolerance and Newton's method did not bring the residual down. A flow that is not steady has no steady derivative. |
+| `ADJ005` | warning | The linear solve of the adjoint stopped at `[adjoint] max_iterations` above its tolerance; the derivatives carry an error of about that size. |
 | `TOOL001` | error | A tool id that the registry does not have (with the nearest id as a hint); `foehn commands` lists them. |
 | `TOOL002` | error | A tool input that does not match the input schema of the tool (unknown field, wrong type, missing field). |
 | `TOOL003` | warning | The journal of tool calls (D197) could not be written: the calls run, but the journal misses them. |

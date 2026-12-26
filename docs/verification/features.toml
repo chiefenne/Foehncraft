@@ -424,9 +424,30 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/adjoint.rs::reverse_sweep_is_bitwise_reproducible", what = "bitwise equal on 1 and 4 threads" },
 ]
 gaps = [
-  "only the momentum face kernel has a reverse sweep; the gradient, limiter, boundary-value, Rhie-Chow and row kernels follow in A1, and with them the dot-product test on the whole R",
-  "periodic faces are not supported by the reverse sweep",
-  "no adjoint solve, objective or parameter yet (A1); laminar steady constant-density flow on one rank only",
+  "periodic faces are not supported by the reverse sweep of the momentum face",
+]
+
+[[feature]]
+id = "adjoint.steady-laminar"
+area = "Adjoint"
+title = "Adjoint stage A1: derivatives of monitors of a steady laminar flow by numbers of its case"
+switch = "[adjoint], foehn adjoint, adjoint.solve, gradient.check"
+decisions = ["D220", "D221", "D222", "D223"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-adjoint/tests/products.rs::the_reverse_sweep_is_the_transpose_of_the_tangent", what = "dot-product test of the whole residual for all inputs, four schemes, every boundary kind: below 1e-14", doc = "docs/verification/adjoint-a1.md" },
+  { kind = "exact", test = "crates/foehncraft-adjoint/tests/products.rs::the_tangent_is_the_complex_step", what = "the residual on dual numbers against the complex step: below 1e-14" },
+  { kind = "consistency", test = "crates/foehncraft-adjoint/tests/products.rs::the_reverse_sweep_is_bitwise_reproducible", what = "the same bits on 1 and 4 threads, with stored and recomputed blocks" },
+  { kind = "consistency", test = "crates/foehncraft-adjoint/tests/products.rs::the_preconditioners_are_transposes", what = "the preconditioner of the adjoint is the transpose of the forward one" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/adjoint_gradients.rs::duct_with_every_kind_of_objective", what = "25 derivatives (power, force component, coefficient, moment, mean speed by speed, viscosity, density, outlet pressure, wall velocity) against the tangent, a full solve in complex numbers and finite differences: 1e-9", doc = "docs/verification/adjoint-a1.md" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/adjoint_gradients.rs::limited_cavity_on_polygons", what = "the cavity on perturbed polygons with the limiter on, pressure fixed at a point: 4e-10" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/adjoint_gradients.rs::penalised_body_and_total_pressure", what = "a penalised body, a total-pressure inlet and a body force: 2e-11" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/adjoint_gradients.rs::runs_of_the_solver_agree", what = "central difference of two converged SIMPLEC runs of the solver itself: 1e-7" },
+  { kind = "exact", case = "adjoint_bend", what = "the 90 degree bend at Re 400: 6 derivatives within 5e-8; the relative derivatives by speed and viscosity add up to 2, those by viscosity and density to 1 (dimensional analysis), to 3e-9", doc = "docs/gallery/adjoint.md#adjoint-bend" },
+]
+gaps = [
+  "steady laminar flow of constant density on one rank and the CPU; turbulence, energy, scalars, periodic boundaries, porous regions, rotating zones and moving meshes are refused (ADJ001)",
+  "no derivative by the shape of the mesh (stage A2)",
+  "the monitors min, max and heat flow have no derivative (ADJ002), the limiter only in the form of Venkatakrishnan",
 ]
 
 [[feature]]

@@ -163,7 +163,7 @@ experiment-backed baseline.
 
 | Level | Case |
 |---|---|
-| exact | Helmholtz filter keeps constants and its transpose is exact; projection derivative; MMA on Svanberg's analytic test problems; gradient of every functional against central differences and, after A0b, complex step |
+| exact | Helmholtz filter keeps constants and its transpose is exact; projection derivative; MMA on Svanberg's analytic test problems; gradient of every functional against central differences and complex step (`gradient.check`) |
 | manufactured | penalised energy equation with smooth γ(x) and k(γ), order 2 |
 | analytic | penalised parallel-plate channel, walls as Brinkman solid: fully developed Nu = 8.235 (constant flux) and 7.54 (constant temperature) against Da and cells per wall; straight-fin efficiency tanh(mL)/(mL) for a penalised fin |
 | consistency | Borrvall-Petersson bend (exists) and double pipe; extruded 3D bend equals the 2D result per unit depth; each optimum re-simulated on cut cells and on a body-fitted mesh, difference recorded (D390) |
@@ -205,7 +205,7 @@ manifold, mixing) run alongside the thermal ones.
 | T1b | MMA/GCMMA crate; analytic tests; bend with an inlet-pressure constraint | — | code about 60 min; runs minutes |
 | T1c | extrusion constraint (D392) | T1a | code about 40 min; runs minutes |
 | T2 | penalised scalars and energy in the design region (D387); MMS, channel Nu, fin efficiency, leakage | — | code about 60 min; runs about 1 h |
-| T3 | L17 A1 and A4-lite (one-way scalar and energy adjoint); gradient checks per functional | L17 go, A0b decision | not sized yet |
+| T3 | L17 A1 and A4-lite (one-way scalar and energy adjoint); gradient checks per functional | L17 A1 built (#537, A0b dropped); A4-lite open | not sized yet |
 | T4 | general core D395 with functional registry; 2D heat sink at fixed Δp; pseudo-3D two-layer model on the D271 rows (D388); Δp Pareto sweep; re-check D390; flow-split manifold demo | T1, T2, T3 | code about 45 min per PR; runs 1 to 2 h |
 | T4b | primitives by geometry projection (D393), gradient check | T1b, T3 | code 60 to 90 min, two PRs; runs about 1 h |
 | T4c | primitive fitting (D394) and the four-step pipeline on the 2D heat sink | T4, T4b | code about 45 min; runs about 1 h |

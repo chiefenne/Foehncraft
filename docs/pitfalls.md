@@ -50,6 +50,7 @@ instead.
 - [HDF5 files and started programs](#hdf5-lock)
 - [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
 - [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
+- [Derivatives and their checks](#gradients)
 - [Volume sources and species next to a turbulent inlet](#volume-sources)
 - [Premixed flames by their speed on coarse meshes](#flame-speed)
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
@@ -2344,6 +2345,19 @@ From the fixes of the cellular hydrogen flame (stage H1, 2026-12-09).
   spreading jet does, with k of the shear layer and ε ~ k^1.5, puts the
   jet there from the first iteration. Judge a steady jet by its axis
   velocity too, not only by its temperatures.
+
+<a id="gradients"></a>
+## Derivatives and their checks
+
+Lessons of the adjoint (gallery 537).
+
+- **A finite difference across an upwind switch is wrong, not noisy.** A
+  face whose flux changes its sign between the two runs changes its upwind
+  cell, and the objective has a kink there: a step of 1 % of an inlet speed
+  put 2 × 10⁻⁴ of error into a derivative that three exact ways agreed on.
+  Compare gradients with a step near 10⁻⁵ of the parameter on states solved
+  to round-off, and show that the difference converges as the step falls
+  (`gradient.check` does both).
 
 <a id="volume-sources"></a>
 

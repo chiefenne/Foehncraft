@@ -112,6 +112,9 @@ enum Command {
     /// Control files in the output directory steer a running case: `.stop`,
     /// `.result_N`, `.read_toml_N`.
     Flow(FlowArgs),
+    /// Derivatives of the monitors of a steady laminar case by numbers of
+    /// the case (L17), from its `[adjoint]` table.
+    Adjoint(AdjointArgs),
     /// Benchmarks.
     Bench {
         #[command(subcommand)]
@@ -239,6 +242,36 @@ struct RunArgs {
 enum DiagCmd {
     /// List the diagnostic codes with their usual severity and meaning.
     Codes,
+}
+
+#[derive(clap::Args)]
+struct AdjointArgs {
+    /// Flow case file (TOML).
+    case: PathBuf,
+    /// Override a case key, `key=value` with a TOML value (repeatable).
+    #[arg(long = "set", value_name = "KEY=VALUE")]
+    set: Vec<String>,
+    /// A monitor to differentiate (repeatable; overrides `[adjoint]
+    /// objectives`).
+    #[arg(long = "objective", value_name = "MONITOR")]
+    objectives: Vec<String>,
+    /// A key of the case to differentiate by (repeatable; overrides
+    /// `[adjoint] parameters`).
+    #[arg(long = "parameter", value_name = "KEY")]
+    parameters: Vec<String>,
+    /// Check the derivatives against the tangent, the complex step and
+    /// finite differences of full solves instead of writing results.
+    #[arg(long, conflicts_with = "out")]
+    check: bool,
+    /// Output directory (default: that of the case).
+    #[arg(long, value_name = "DIR")]
+    out: Option<PathBuf>,
+    /// CPU threads.
+    #[arg(long)]
+    threads: Option<usize>,
+    /// Do not write the fields file.
+    #[arg(long)]
+    no_vtkhdf: bool,
 }
 
 #[derive(clap::Args)]
@@ -926,6 +959,7 @@ fn main() {
         Command::Scalar(_) => "scalar",
         Command::Poisson(_) => "poisson",
         Command::Flow(_) => "flow",
+        Command::Adjoint(_) => "adjoint",
         Command::Bench { .. } => "bench",
         Command::Schema(_) => "schema",
         Command::Materials(_) => "materials",
@@ -950,6 +984,7 @@ fn main() {
         Command::Scalar(a) => scalar(a, out),
         Command::Poisson(a) => poisson(a, out),
         Command::Flow(a) => flow(a, out),
+        Command::Adjoint(a) => adjoint(a, out),
         Command::Schema(a) => schema(a, out),
         Command::Materials(a) => materials(a, out),
         Command::Steam(a) => typed::<tools::materials::Steam>(
@@ -1327,6 +1362,29 @@ fn typed<T: tools::Tool>(input: T::Input, out: Out) -> Result<Done> {
         code,
         json: serde_json::to_value(o)?,
     })
+}
+
+/// `foehn adjoint`.
+fn adjoint(a: AdjointArgs, out: Out) -> Result<Done> {
+    let input = tools::adjoint::AdjointInput {
+        case: a.case,
+        set: a.set,
+        objectives: a.objectives,
+        parameters: a.parameters,
+        out: a.out,
+        threads: a.threads,
+        no_vtkhdf: a.no_vtkhdf,
+    };
+    let mut c = ctx(out);
+    c.interrupts = signals();
+    let (code, json) = if a.check {
+        let (o, code) = tools::run::<tools::adjoint::Check>(input, &mut c)?;
+        (code, serde_json::to_value(o)?)
+    } else {
+        let (o, code) = tools::run::<tools::adjoint::Solve>(input, &mut c)?;
+        (code, serde_json::to_value(o)?)
+    };
+    Ok(Done { code, json })
 }
 
 /// `foehn motion example`.

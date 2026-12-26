@@ -310,9 +310,21 @@
     "gaps written"
    ],
    "gaps": [
-    "only the momentum face kernel has a reverse sweep; the gradient, limiter, boundary-value, Rhie-Chow and row kernels follow in A1, and with them the dot-product test on the whole R",
-    "periodic faces are not supported by the reverse sweep",
-    "no adjoint solve, objective or parameter yet (A1); laminar steady constant-density flow on one rank only"
+    "periodic faces are not supported by the reverse sweep of the momentum face"
+   ],
+   "range": {}
+  },
+  {
+   "id": "adjoint.steady-laminar",
+   "title": "Adjoint stage A1: derivatives of monitors of a steady laminar flow by numbers of its case",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "steady laminar flow of constant density on one rank and the CPU; turbulence, energy, scalars, periodic boundaries, porous regions, rotating zones and moving meshes are refused (ADJ001)",
+    "no derivative by the shape of the mesh (stage A2)",
+    "the monitors min, max and heat flow have no derivative (ADJ002), the limiter only in the form of Venkatakrishnan"
    ],
    "range": {}
   },

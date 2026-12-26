@@ -47,6 +47,8 @@
 //! - [`adjoint`]: the transposed matrix and product for the adjoint (D59);
 //! - [`reverse`]: the reverse sweep of a face kernel from local dual
 //!   Jacobians, gathered over the inverse stencil (L17 stage A0, D221);
+//! - [`local`]: the face kernels of the flow solver on the values of one
+//!   face, safe and generic over the number type (L17 stage A1);
 //! - [`amg`]: the smoothers, transfers and coarse solve of the algebraic
 //!   multigrid V-cycle (stage 3), generic over float32 and float64;
 //! - [`amg_refresh`]: the value refresh of a multigrid hierarchy on the
@@ -122,6 +124,7 @@ pub mod fv;
 pub mod humid;
 pub mod les;
 pub mod liquids;
+pub mod local;
 pub mod motion;
 pub mod nucleation;
 pub mod nucleus;
