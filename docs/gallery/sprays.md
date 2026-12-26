@@ -34,6 +34,7 @@ Part of the [Example gallery](../gallery.md): droplets as Lagrangian parcels in 
 | 396d | [Sugar solution in a spray dryer](#sugar-spray-dryer) | sugar drying A | `[spray.wet_solid] film = "solution"`: droplets of solution without a core dry to amorphous particles, `shrinkage_curve` (shell diameter), `capture_sticky` and `capture_speed` (wall deposits, `deposited_kg`) |
 | 527 | [A dense fuel spray: liquid volume, exchange over a sphere, collisions](#spray-dense) | SA4 | `[spray.coupling] spreading_radius` and `liquid_volume = "displaces-gas"` (D316): the gas fills what the liquid leaves, the exchange does not follow the cells; with NTC collisions; ECN Spray A on two meshes |
 | 545 | [ECN Spray A against its measurements](#spray-a-validation) | SA6 | the inert diesel reference spray for 1.4 ms (`spray_a.toml`) against the ECN data: liquid 10.4 mm (measured 10.0 and 11.1), vapour 54.1 mm at 1.4 ms (55.1 and 53.8), the fuel on the axis 6 % (20 mm) to 24 % (40 mm) too lean |
+| 549 | [A sugar fluid bed dryer-cooler: dense particle flow (MP-PIC)](#sugar-fluid-bed) | sugar drying B | `[spray.dense]`: drag and transfer of a crowd (Gidaspow, Gunn), particle stress against over-packing, collision damping, `[[spray.fill]]` for the bed at the start; Ergun and the weight of the bed as checks |
 
 ---
 
@@ -2079,7 +2080,7 @@ silo with the `sucrose-film` isotherm writes `matrix_stickiness`
 ([gallery 392d](porous.md#porous-moisture)).
 
 **What this version does not do.** Dilute flow only: no particle contacts
-and no packing (a fluid bed is variant B, MP-PIC). The crystallisation
+and no packing in this case (a fluid bed is variant B, MP-PIC: [gallery 549](#sugar-fluid-bed)). The crystallisation
 constants are orders of magnitude (k_cr 0.016 kg/(m² s) per unit
 supersaturation at 70 °C, 50 kJ/mol); they decide how much of the film
 stays amorphous and need calibration against sugar data. Water diffusion
@@ -2390,3 +2391,112 @@ Files: `spray.csv` (`spray-a.liquid_length_1_m`,
 [Recipe 545](../recipes/sprays.md#spray-a-validation),
 [case row](../cases/flow.md#lagrangian-sprays),
 [plan](../requirements/step28-spray-a.md).
+---
+
+<a id="sugar-fluid-bed"></a>
+## 549. A sugar fluid bed dryer-cooler: dense particle flow (MP-PIC)
+
+<img src="../figures/gallery/sugar_fluid_bed.png" alt="Three panels of the fluid bed after 6 s, 0.8 m long and 0.3 m high. Top: the solids share, a bed about 45 mm high with bubbles as light spots in the left half, denser near the floor, and the thin stream of the feed falling in at the left. Middle: the gas temperature; the air of 100 °C and of 15 °C reaches the temperature of the crystals, about 54 °C, within the lowest two rows of cells, and above the bed it is even. Bottom: the crystals coloured by their moisture, red in the feed stream at 0.3 %, yellow and green over the first 0.1 m, blue behind it." width="1312" height="1437">
+
+A fluid bed dryer-cooler is the last machine of a sugar line: hot air from
+below dries the wet crystals, cold air cools them, and the bed itself
+carries them to the weir. `spray_sugar_fluid_bed.toml` is a slice of a
+small one, 0.8 m long. 18 g/s of wet crystals (0.35 to 0.9 mm, 55 °C, 0.3 %
+moisture as a film of saturated syrup) fall in on the left. Air of 100 °C
+blows at 0.7 m/s below the first half and of 15 °C at 0.55 m/s below the
+second, about three times what the crystals need to float. The crystals
+leave over a weir of 60 mm through an airlock, which lets no air out: with
+an open outlet there the air dragged them along and half of the bed was gone
+after three seconds.
+
+The crystals are the wet solid parcels of
+[gallery 396c](#sugar-flash-dryer). There they were a thin cloud; here they
+fill up to 60 % of the room, which `[spray.dense]` makes possible:
+
+- **The gas flows through the room they leave.** The gas equations are
+  solved for the gas share of each cell, and the solids share is spread
+  linearly over the neighbouring cells so that it has no jumps where a
+  parcel changes its cell. Drag, heat and vapour are exchanged with the
+  same weights.
+- **Drag and transfer of a crowd.** Gidaspow (1994) joins Ergun's packed
+  bed to Wen and Yu's (1966) thin suspension; Beetstra et al. (2007) is
+  available. Heat and vapour follow Gunn (1978).
+- **No over-packing.** A particle stress after Harris and Crighton (1994),
+  P_s φ^β/(φ_cp − φ), grows without bound at close packing (φ_cp = 0.63) and
+  pushes the parcels apart. It is solved implicitly, so its stiffness does
+  not limit the time step (the idea of MP-PIC, Andrews and O'Rourke 1996).
+- **Collisions** damp the velocity differences in a cell at the rate of
+  Haff (1983) for a restitution of 0.9 and leave the momentum alone.
+
+**What the run shows.** After 6 s the bed holds 200 g, about eleven
+seconds of feed, and loses water at 0.047 g/s, 86 % of what the feed
+brings: close to its working state, not yet in it.
+
+| Mean of 4.5 to 6 s | 0 to 0.1 m | 0.1 to 0.2 m | 0.3 to 0.4 m | 0.4 to 0.5 m | 0.7 to 0.8 m |
+|---|---|---|---|---|---|
+| Crystal moisture (wet basis) | 0.14 % | 0.061 % | 0.033 % | 0.025 % | 0.015 % |
+| Crystal temperature | 53.4 °C | 54.0 °C | 55.5 °C | 54.6 °C | 54.4 °C |
+
+- **The dryer works.** Three quarters of the water leave in the first
+  0.2 m. The crystals hardly warm up there, because the heat of the air
+  goes into the evaporation.
+- **The air reaches the temperature of the crystals within two cells**
+  (13 mm) of the floor. More height would not use it better; more air would.
+- **The cooler hardly cools, and the energy balance says why.** 2.7 g/s of
+  cold air meet 18 g/s of sugar. The air can warm up by 40 K, which takes
+  110 W, or 5 K from the sugar. Real coolers blow several times more air per
+  kilogram of sugar or put cooling plates into the bed. Since the crystals
+  leave at 54 °C, their film is still above its sticky point.
+
+<img src="../figures/gallery/sugar_fluid_bed_profile.png" alt="Moisture and temperature of the crystals along the bed, mean of 4.5 to 6 s: the moisture falls from 0.17 % at the feed to 0.04 % at 0.25 m and below 0.02 % at the weir; the temperature stays between 53 and 56 °C." width="1062" height="525">
+
+**The check of the bed.** Glass beads of 0.5 mm in a column, blown from
+below at six velocities (`spray_fluidisation.toml`). At rest the pressure
+gradient inside the bed is 97 to 99 % of Ergun's equation at the computed
+solids share. The pressure drop of the whole bed lies 7 to 11 % below the
+line for an even bed at a share of 0.626, because its upper layers are
+looser. Above the minimum fluidisation velocity the gas carries the bed and
+the pressure drop stays at its weight per area, 2022 Pa:
+
+| Gas velocity | 0.05 m/s | 0.1 m/s | 0.15 m/s | 0.2 m/s | 0.3 m/s | 0.5 m/s |
+|---|---|---|---|---|---|---|
+| Pressure drop (mean, 0.4 to 0.8 s) | 511 Pa | 1039 Pa | 1557 Pa | 1900 Pa | 1983 Pa | 2014 Pa |
+| Against Ergun, share 0.626 | -7 % | -8 % | -11 % | | | |
+| Against the weight | | | | -6.0 % | -1.9 % | -0.4 % |
+
+At 0.2 m/s, just above the minimum, the floor still carries 6 % of the
+bed.
+
+<img src="../figures/gallery/fluidisation_curve.png" alt="Left: the pressure drop of a bed of 0.5 mm glass beads against the gas velocity; three points rise along the line of Ergun's equation up to 0.15 m/s, the points at 0.2, 0.3 and 0.5 m/s lie at the weight of the bed, 2.0 kPa. Right: the solids share in the column of 50 mm by 300 mm at three velocities: at 0.1 m/s an even bed 0.13 m high, at 0.3 m/s 0.15 m high with loose spots near the top, at 0.5 m/s 0.19 m high with bubbles." width="1500" height="575">
+
+**What else is checked.**
+
+- An even bed has one solids share on hexahedra, tetrahedra and polyhedra
+  (within 2.2, 3.5 and 4.4 %); the volume of the parcels is kept to 1e-12.
+- A falling bed settles at 0.63 on hexahedra and the floor carries its
+  weight to 0.4 %. The stress only passes momentum on between the
+  particles: what the parcels get is the reaction of the walls, to 1e-9 in
+  every step.
+- The collisions follow Haff's law to 1e-6.
+- The same digits on any thread count and after a restart.
+
+**What this version does not do.** Particles have no static friction, so a
+heap has no angle of repose and a resting bed flows until it is level.
+There is no heat conduction through contacts, no cooling plate in the bed,
+no cohesion of moist crystals and no rotating drum; these are the next
+steps of this track. A crowded cell can pass close packing by some per cent
+for a few steps (0.76 at the start of this run; the fullest cell has 0.65 on average). Eight parcels per cell leave noise in the
+solids share, and cells of 6.7 mm in a bed of about 50 mm show only the
+largest bubbles; the 2D slice also lets bubbles grow larger than in a real
+bed. No measured bed is compared yet. The run uses the CPU, 51 minutes on four
+threads.
+
+```bash
+python3 tools/check/sugar_fluid_bed.py
+```
+
+Files: `spray.csv` (`solids_max`, `stress_max_pa`, `collision_loss_j`),
+`fields.vtkhdf` (`solid_volume_fraction`), `spray/parcels_<step>.vtkhdf`,
+`result.json` (`spray.wet_solids`).
+[Recipe 549](../recipes/sprays.md#sugar-fluid-bed),
+[case rows](../cases/flow.md#lagrangian-sprays).

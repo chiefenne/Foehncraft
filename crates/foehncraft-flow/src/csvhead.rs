@@ -747,6 +747,31 @@ const SPRAY: &[Rule] = &[
         "spray",
     ),
     (
+        "solids_max",
+        "-",
+        "Largest solids share of a dense flow",
+        "spray",
+    ),
+    ("stress_max_pa", "Pa", "Largest particle stress", "spray"),
+    (
+        "collision_loss_j",
+        "J",
+        "Kinetic energy the collisions took in the step",
+        "spray",
+    ),
+    (
+        "stress_newton",
+        "-",
+        "Newton steps of the particle stress",
+        "spray",
+    ),
+    (
+        "stress_cg",
+        "-",
+        "Conjugate-gradient steps of the particle stress",
+        "spray",
+    ),
+    (
         "parcels_per_cell_max",
         "-",
         "Most parcels in a cell",

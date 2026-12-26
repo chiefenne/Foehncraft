@@ -1184,6 +1184,129 @@ pub struct SpraySection {
     /// the film water and the injector diameters are those of the cores.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wet_solid: Option<WetSolid>,
+    /// Dense gas-solid flow (sugar drying, variant B; the multiphase
+    /// particle-in-cell method); off without the table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dense: Option<DenseFlow>,
+    /// Beds of particles at the start of the run.
+    #[serde(rename = "fill", skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<Fill>,
+}
+
+/// The drag law of a dense flow (`foehncraft_kernels::dense_bed`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DenseDrag {
+    /// Ergun (1952) in the dense and Wen and Yu (1966) in the dilute flow,
+    /// joined smoothly at a solids share of 0.2 (default).
+    #[default]
+    Gidaspow,
+    /// Wen and Yu (1966) at every solids share.
+    WenYu,
+    /// Beetstra, van der Hoef and Kuipers (2007), from lattice-Boltzmann
+    /// runs with equal spheres.
+    Beetstra,
+    /// Ergun (1952) at every solids share (a packed bed).
+    Ergun,
+}
+
+impl DenseDrag {
+    /// The law of the kernel.
+    pub fn code(self) -> u32 {
+        use foehncraft_kernels::dense_bed::law;
+        match self {
+            Self::Gidaspow => law::GIDASPOW,
+            Self::WenYu => law::WEN_YU,
+            Self::Beetstra => law::BEETSTRA,
+            Self::Ergun => law::ERGUN,
+        }
+    }
+}
+
+/// The heat and vapour transfer of a particle in a dense flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DenseTransfer {
+    /// Gunn (1978), for packed to dilute flow (default).
+    #[default]
+    Gunn,
+    /// The single sphere of Ranz and Marshall (1952).
+    RanzMarshall,
+}
+
+/// `[spray.dense]`: dense gas-solid flow by the multiphase particle-in-cell
+/// method (sugar drying, variant B): fluidised beds, packed layers. The
+/// particles take room from the gas, feel the drag of a crowd, push each
+/// other apart near close packing and lose their velocity fluctuations by
+/// collisions. Needs a transient case with `[spray.coupling] mode =
+/// "two-way"` and `[energy] density = "variable"`; `liquid_volume =
+/// "displaces-gas"` goes with it by itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct DenseFlow {
+    /// The drag law: `gidaspow` (default), `wen-yu`, `beetstra` or `ergun`.
+    pub drag: DenseDrag,
+    /// Heat and vapour transfer: `gunn` (default) or `ranz-marshall`.
+    pub transfer: DenseTransfer,
+    /// The solids share of close packing (default 0.63, spheres poured at
+    /// random). The stress holds the particles below it; a crowded cell can
+    /// pass it by some per cent for a few steps.
+    pub close_packing: f64,
+    /// The constant P_s of the particle stress P_s φ^β/(φ_cp − φ) (Pa,
+    /// default 10): larger values keep a resting bed looser.
+    pub stress_constant: f64,
+    /// Its exponent β (default 3; 2 to 5 in the literature).
+    pub stress_exponent: f64,
+    /// Restitution of the collisions between particles (default 0.9);
+    /// 1: no damping.
+    pub restitution: f64,
+}
+
+impl Default for DenseFlow {
+    fn default() -> Self {
+        Self {
+            drag: DenseDrag::Gidaspow,
+            transfer: DenseTransfer::Gunn,
+            close_packing: 0.63,
+            stress_constant: 10.0,
+            stress_exponent: 3.0,
+            restitution: 0.9,
+        }
+    }
+}
+
+/// `[[spray.fill]]`: particles that lie in a box at the start of the run (a
+/// bed), at rest and evenly spread. They count as injected.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Fill {
+    /// Lower corner of the box (m); the cells with their centre in the box
+    /// are filled.
+    pub lower: [f64; 3],
+    /// Upper corner of the box (m).
+    pub upper: [f64; 3],
+    /// The share of the volume the particles fill.
+    pub solid_fraction: f64,
+    /// Parcels per cell (default 10).
+    #[serde(default = "ten")]
+    pub parcels_per_cell: u32,
+    /// Diameter (m) when all have the same size; leave it out with `size`.
+    #[serde(default)]
+    pub diameter: f64,
+    /// Size distribution by mass, as for an injector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<crate::sizes::SizeDistribution>,
+    /// Temperature (K); default: that of the liquid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
+    /// Moisture of wet solids at the start (wet basis); default:
+    /// `[spray.wet_solid] moisture`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moisture: Option<f64>,
+}
+
+fn ten() -> u32 {
+    10
 }
 
 /// The drying kinetics of wet solid parcels.
@@ -1757,8 +1880,10 @@ impl Coupling {
         self.mode == CouplingMode::TwoWay
     }
 
-    /// True when the liquid takes room from the gas (D316).
-    pub fn displaces_gas(&self) -> bool {
+    /// True when the liquid takes room from the gas (D316), as asked for by
+    /// `liquid_volume` ([`SpraySection::displaces_gas`] has the dense flow
+    /// as well).
+    fn displaces_gas(&self) -> bool {
         self.liquid_volume == LiquidVolume::DisplacesGas
     }
 
@@ -1840,14 +1965,31 @@ impl Default for SpraySection {
             collision: Collision::default(),
             ecn: None,
             wet_solid: None,
+            dense: None,
+            fills: Vec::new(),
         }
     }
 }
 
 impl SpraySection {
+    /// True when the parcels take room from the gas: `[spray.coupling]
+    /// liquid_volume = "displaces-gas"` (D316) or a dense flow.
+    pub fn displaces_gas(&self) -> bool {
+        self.dense.is_some() || self.coupling.displaces_gas()
+    }
+
+    /// The largest share of a cell the gas equations give the parcels.
+    pub fn max_displaced(&self) -> f64 {
+        let m = self.coupling.max_liquid_fraction;
+        // (a bed may pass close packing by a little between two steps)
+        self.dense
+            .as_ref()
+            .map_or(m, |d| m.max(d.close_packing + 0.05))
+    }
+
     /// True when the case has no spray.
     pub fn is_empty(&self) -> bool {
-        self.include.is_none() && self.injectors.is_empty()
+        self.include.is_none() && self.injectors.is_empty() && self.fills.is_empty()
     }
 
     /// Resolves the include path against the case directory.
@@ -2395,6 +2537,75 @@ impl SpraySection {
                 "[spray.coupling] spreading_radius and liquid_volume are not available in the \
                  steady spray mode ([spray.steady]); run the case in time"
             );
+        }
+        if let Some(d) = &self.dense {
+            if !(d.close_packing > 0.1 && d.close_packing < 0.75) {
+                bail!("[spray.dense] close_packing must lie between 0.1 and 0.75");
+            }
+            if !pos(d.stress_constant) {
+                bail!("[spray.dense] stress_constant must be positive (Pa)");
+            }
+            if !(1.0..=10.0).contains(&d.stress_exponent) {
+                bail!("[spray.dense] stress_exponent must lie between 1 and 10");
+            }
+            if !(d.restitution > 0.0 && d.restitution <= 1.0) {
+                bail!("[spray.dense] restitution must lie in (0, 1]");
+            }
+            if c.spreading_radius.is_some() {
+                bail!(
+                    "[spray.dense] shares the exchange by the place of the parcels: leave out \
+                     [spray.coupling] spreading_radius"
+                );
+            }
+            if self.steady.is_some() {
+                bail!("[spray.dense] needs a case in time, not the steady spray mode");
+            }
+            if self.breakup.needs_properties() || self.collision.on() {
+                bail!(
+                    "[spray.dense] is for solid particles: leave out [spray.breakup] and \
+                     [spray.collision]"
+                );
+            }
+            if !self.coupling.two_way() {
+                bail!(
+                    "[spray.dense] needs [spray.coupling] mode = \"two-way\": the gas of a \
+                     dense flow feels the particles"
+                );
+            }
+        }
+        for (k, f) in self.fills.iter().enumerate() {
+            let what = format!("[[spray.fill]] {}", k + 1);
+            if !(0..3).all(|i| f.upper[i] > f.lower[i]) {
+                bail!("{what}: upper must lie above lower in every direction");
+            }
+            let most = self.dense.as_ref().map_or(0.75, |d| d.close_packing);
+            if !(f.solid_fraction > 0.0 && f.solid_fraction < most) {
+                bail!("{what}: solid_fraction must lie between 0 and the close packing {most}");
+            }
+            if f.parcels_per_cell == 0 {
+                bail!("{what}: parcels_per_cell must be at least 1");
+            }
+            match &f.size {
+                Some(s) => s
+                    .validate()
+                    .map_err(|e| anyhow::anyhow!("{what}: size: {e}"))?,
+                None if !pos(f.diameter) => {
+                    bail!("{what}: give a positive diameter (m) or a size distribution")
+                }
+                None => {}
+            }
+            if f.temperature.is_some_and(|t| !pos(t)) {
+                bail!("{what}: temperature must be positive (K)");
+            }
+            if f.moisture.is_some() && self.wet_solid.is_none() {
+                bail!("{what}: moisture needs [spray.wet_solid]");
+            }
+            if f.moisture.is_some_and(|x| !(0.0..0.5).contains(&x)) {
+                bail!("{what}: moisture (wet basis) must lie in [0, 0.5)");
+            }
+            if self.steady.is_some() {
+                bail!("{what}: a bed at the start needs a case in time");
+            }
         }
         if self.max_substeps == 0 {
             bail!("[spray] max_substeps must be at least 1");

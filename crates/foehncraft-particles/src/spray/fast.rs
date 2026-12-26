@@ -358,6 +358,7 @@ impl Spray {
     pub fn kernel_tracks(&self) -> bool {
         self.cfg.tracker == Tracker::Kernel
             && !self.is_wet()
+            && self.cfg.dense.is_none()
             && self.datums.is_empty()
             && !self.cfg.breakup.needs_properties()
             && self.cfg.breakup.drag == DragLaw::Sphere
@@ -742,7 +743,10 @@ impl Spray {
                 Ok(self.track(env, gas, p, time, t1, TrackOpts::default()))
             })
             .collect::<Result<_>>()?;
-        self.pass_of(env, release, tracked, t1, dt)
+        let local = (self.cfg.dense.is_some())
+            .then(|| spread.as_ref().map(|g| g.local()))
+            .flatten();
+        self.pass_of(env, release, tracked, local, t1, dt)
     }
 
     /// For tests: tracks every parcel of a pass from `t0` over `dt` with
