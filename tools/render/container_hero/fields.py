@@ -1,7 +1,13 @@
 """The fields of the 3D container run (hydrogen_container_3d.toml), reduced
 to what the hero video draws.
 
+    python3 -m tools.render.container_hero.fields --times
     python3 -m tools.render.container_hero.fields RUN OUT [--watch] [--delete]
+
+`--times` prints the value of `output.fields_times` of the run the video
+needs: beside `fields_interval` of the case (0.2 ms) a snapshot every
+0.025 ms from 24 ms on and every 0.0125 ms from 28.4 to 30.6 ms, so that
+the slow motion is smooth.
 
 RUN is the output directory of the flow case. For every snapshot
 `fields_<step>.vtkhdf` it writes OUT/frame_<step>.npz with the fields on the
@@ -108,7 +114,18 @@ def lifts(run):
     return t, lift
 
 
+def times():
+    """The extra snapshot times of the run (s), without the multiples of 0.2 ms."""
+    base = set(np.round(np.arange(2e-4, 0.0330001, 2e-4), 9).tolist())
+    t = set(np.round(np.arange(0.024, 0.0330001, 2.5e-5), 9).tolist())
+    t |= set(np.round(np.arange(0.0284, 0.0306001, 1.25e-5), 9).tolist())
+    return sorted(t - base)
+
+
 def main():
+    if "--times" in sys.argv:
+        print("[" + ",".join(f"{t:.7g}" for t in times()) + "]")
+        return
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if len(args) != 2:
         sys.exit(__doc__)

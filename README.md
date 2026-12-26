@@ -37,6 +37,17 @@
   <b><a href="#documentation">Documentation</a></b>
 </p>
 
+<p align="center">
+  <a href="docs/gallery/moving-solids.md#container-hero-video"><img src="assets/readme/hero_container.webp" alt="Rendered video of a steel container cut open: a hydrogen flame grows from the left end past four stacks of cargo, turns into a detonation, and a relief plate on four coil springs lifts off the roof" width="900" height="506"></a>
+</p>
+
+<sub>A loaded container with 30 vol% hydrogen in air, from the flame to the
+detonation and the relief plate on its four springs
+([gallery 588](docs/gallery/moving-solids.md#container-hero-video),
+[MP4](assets/readme/hero_container.mp4)). The gas is the result of the run,
+the container and the cargo are drawn. A demonstration, not a validated
+blast.</sub>
+
 <table>
   <tr>
     <td><a href="docs/gallery/energy.md#laptop-heat-pipe"><img src="assets/readme/hero_heat_pipe.jpg" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack: the far half shows the wick surface, red where water evaporates over the chips and blue where the vapour condenses over the fins; the near half shows the liquid pressure in the wick with white arrows of the liquid flowing back; stream lines of the vapour run from the chips to the cold end" width="900" height="506"></a></td>

@@ -159,16 +159,16 @@ def springs(status, out, err):
 def planned(status, out, err):
     from tools.render.container_hero import movie
 
-    jobs = movie.plan(30, (1920, 1080), 96)
+    jobs = movie.plan(24, (1280, 720), 4)
     times = [j["time"] for j in jobs]
     parts = [p[0] for p in movie.PARTS]
     ok, miss = all_of([
-        ("15 to 25 s", 15.0 <= len(jobs) / 30.0 <= 25.0),
+        ("15 to 25 s", 15.0 <= len(jobs) / 24.0 <= 25.0),
         ("times within the run", min(times) >= 0.0 and max(times) <= 0.033 + 1e-12),
         ("the wall fades in the first part only", all(j["wall"] == 0.0 for j in jobs if j["part"] != parts[0])),
         ("the camera stays off the top view", all(abs(j["camera"][0][1] - j["camera"][1][1]) > 2.0 for j in jobs)),
     ])
-    return ok, f"{len(jobs)} pictures, {len(jobs) / 30.0:.1f} s, parts {', '.join(parts)}{miss}"
+    return ok, f"{len(jobs)} pictures, {len(jobs) / 24.0:.1f} s, parts {', '.join(parts)}{miss}"
 
 
 def pictured(status, out, err):

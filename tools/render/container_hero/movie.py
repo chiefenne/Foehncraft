@@ -2,7 +2,7 @@
 renderer, the captions and the video files.
 
     python3 -m tools.render.container_hero.movie stills FRAMES COIL OUT [--blender PATH]
-    python3 -m tools.render.container_hero.movie video  FRAMES COIL OUT [--blender PATH] [--fps 30]
+    python3 -m tools.render.container_hero.movie video  FRAMES COIL OUT [--blender PATH]
     python3 -m tools.render.container_hero.movie encode FRAMES COIL OUT
 
 FRAMES is the folder of fields.py, COIL the output of `structure.coilcurve`
@@ -10,8 +10,13 @@ of relief_valve_coil.toml, OUT the folder of the pictures and videos.
 `stills` renders the few pictures that show the look (`--first`: only
 the first), `video` every picture
 of the plan (it goes on where it stopped), `encode` writes the captions on
-the pictures and makes hero.mp4, hero.webm, the small hero.webp and the
-poster hero.jpg from them.
+the pictures and makes hero.mp4, hero.webm, hero.webp (900 wide,
+for the README) and the poster hero.jpg from them.
+
+The video is 1280 x 720 at 24 frames per second with 4 samples a pixel and
+denoising (VIDEO_LOOK), about two hours on 8 cores; `--fps`, `--size`,
+`--samples` and `--look` change it. `stills` are 1920 x 1080 with 256
+samples.
 
 The plan: the container whole, its near wall fades away; the flame grows
 from the kernel (fast forward); the last milliseconds in slow motion, the
@@ -52,6 +57,10 @@ PARTS = (
 
 # the camera closes its aperture as the gas gets brighter: stops over the time of the run (s)
 EXPOSURE = ((0.0270, 0.0), (0.0292, -1.1))
+
+# the video trades light samples for time: the denoiser removes the noise,
+# and eight samples gave the same picture as four
+VIDEO_LOOK = {"noise": 0.2, "bounces": 3, "step_rate": 3}
 
 STILLS = (
     ("still_1_container", "whole", 0.9),
@@ -184,7 +193,7 @@ def encode(frames, out, fps):
     subprocess.run(ff + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "21", "-preset", "slow", "-movflags", "+faststart",
                          os.path.join(out, "hero.mp4")], check=True)
     subprocess.run(ff + ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-crf", "32", "-b:v", "0", os.path.join(out, "hero.webm")], check=True)
-    subprocess.run(ff + ["-vf", "fps=12,scale=560:-2:flags=lanczos", "-c:v", "libwebp", "-lossless", "0", "-q:v", "62",
+    subprocess.run(ff + ["-vf", "fps=12,scale=900:-2:flags=lanczos", "-c:v", "libwebp", "-lossless", "0", "-q:v", "62",
                          "-loop", "0", os.path.join(out, "hero.webp")], check=True)
     poster = min(range(len(jobs)), key=lambda n: (jobs[n]["part"] != "detonation", abs(jobs[n]["share"] - 0.62)))
     from PIL import Image
@@ -214,9 +223,9 @@ def main():
         sys.exit(__doc__)
     what, frames, coil, out = args
     frames, coil, out = (os.path.abspath(p) for p in (frames, coil, out))
-    fps = int(option("--fps", "30"))
-    size = tuple(int(v) for v in option("--size", "1920x1080").split("x"))
-    look = json.loads(option("--look", "{}"))
+    fps = int(option("--fps", "24"))
+    size = tuple(int(v) for v in option("--size", "1280x720" if what == "video" else "1920x1080").split("x"))
+    look = json.loads(option("--look", json.dumps(VIDEO_LOOK) if what == "video" else "{}"))
     threads = option("--threads")
     if what == "encode":
         encode(frames, out, fps)
@@ -238,7 +247,7 @@ def main():
                 caption(j["out"], j["out"][:-4] + ".jpg", j, lift(j["time"]), font)
                 print(j["out"][:-4] + ".jpg")
         sys.exit(status)
-    samples = int(option("--samples", "96"))
+    samples = int(option("--samples", "4"))
     jobs = plan(fps, size, samples)
     work = os.path.join(out, "video")
     for n, j in enumerate(jobs):
