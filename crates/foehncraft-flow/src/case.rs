@@ -1060,6 +1060,10 @@ pub struct FlowCase {
         skip_serializing_if = "crate::monitors::MonitorsSection::is_empty"
     )]
     pub monitors_cadence: crate::monitors::MonitorsSection,
+    /// Derivatives of monitors by numbers of the case (L17): `[adjoint]`,
+    /// read by `foehn adjoint`.
+    #[serde(skip_serializing_if = "crate::adjoint::AdjointSection::is_empty")]
+    pub adjoint: crate::adjoint::AdjointSection,
     /// Generic conservative volume sources (step 35, BFB-4a):
     /// `[[sources]]` tables of mass with its temperature, composition and
     /// velocity, heat and momentum ([`crate::sources`]).
@@ -1335,6 +1339,7 @@ impl FlowCase {
             bed: _,
             les: _,
             synthetic_inflow: _,
+            adjoint: _,
         } = from;
         self.notes = notes.clone();
         self.boundary_scalar = boundary_scalar.clone();
@@ -1842,6 +1847,7 @@ impl FlowCase {
         crate::datum::validate(self)?;
         crate::nozzle::validate(self)?;
         crate::monitors::validate(self)?;
+        self.adjoint.validate()?;
         if let Some(d) = &self.fluid.density
             && let Some(v) = d.number()
         {
@@ -6461,7 +6467,11 @@ pub(crate) fn write_fields(
         .map(|e| e.iter().map(|e| 1.0 - e).collect());
     if let Some(a) = &liquid {
         fields.push(CellField {
-            name: "liquid_volume_fraction",
+            name: if case.spray.dense.is_some() {
+                "solid_volume_fraction"
+            } else {
+                "liquid_volume_fraction"
+            },
             values: a,
         });
     }

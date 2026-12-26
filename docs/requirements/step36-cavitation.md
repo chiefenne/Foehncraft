@@ -127,7 +127,7 @@ fit).
 | CV3 | Thermal cavitation done properly: the nitrogen gap of V13, runs 312B and 312C, a parahydrogen case (Hord's run 349B) (**implemented 2026-12-21**, [gallery 454](../gallery/multiphase.md#two-fluid-cavitation-thermal): hydrogen wall temperatures as measured; every run passes the sheet onset with a momentum relaxation scheduled there; nitrogen's delay about half of Hord's in all three runs, cause the cell-mean liquid at the cavity surface, a model of that layer needs its own card) | CV2b | about 1 h | about 5 h |
 | CV4 | Nozzle hand-over file, injector table reader; V10 (Winklhofer), V11 and V12 (ECN Spray C, A) (**implemented 2026-12-24**, [gallery 502](../gallery/multiphase.md#injector-nozzle-handover): `[[output.nozzle]]` writes `nozzle.json`, `nozzle_file` of an injector reads it; throttle +3 to +7 % in mass flow and choked from about 70 bar as measured, Spray C 10.36 g/s against 10.1 measured, Spray A C_d 0.904 against 0.90) | CV1, CV2, SP6, step 28 | 1.5 to 2 h | 2 to 4 h |
 | MP6, MP5f | Size groups; rotating zones, ranks, GPU | MP plan | not sized yet | not sized yet |
-| CV6 | Erosion indicators (collapse pressure and energy) | CV2 | not sized yet | not sized yet |
+| CV6 | Erosion indicators (collapse energy, its share on every wall face, aggressiveness); V14 (**implemented 2026-12-25**, [gallery 554](../gallery/multiphase.md#cavitation-erosion): on the LEGI rig the strongest attack at 14.4 mm, deepest damage measured at about 22 mm; the sheet of the wedge collapses as a whole; compressible water needed) | CV2 | – | – |
 | CV5 | Pumps and propellers (PPTC), Twist-11 in 3D | MP5f | not sized yet | not sized yet |
 | CV7 | Euler–Lagrange nuclei, hybrid with the dispersed vapour (**implemented 2026-12-25**, [gallery 558](../gallery/multiphase.md#cavitation-nuclei): `[nuclei]` with the equation of Keller and Miksis per parcel, `[nuclei.hybrid]`; in the slot orifice Blake's threshold sorts the sizes; the hybrid makes the sheet from nuclei; no measurement compared) | particles, CV2 | – | – |
 
@@ -146,6 +146,7 @@ runs after MP5c; long runs are tracked background tasks.
 | V7 | NACA 66 hydrofoil, pressure under a sheet cavity | measurement | Shen and Dimotakis 1989 | deferred 2026-12-12 (raw listings, no-commercial-reproduction note) |
 | V10 | Throttle channel: flow rate, pressure, vapour (done: mass flow at drops of 45, 60, 65, 70 and 80 bar) | measurement | Winklhofer et al. 2001 | CV4 |
 | V11, V12 | ECN Spray C (cavitating) and Spray A nozzles: C_d, C_a, exit vapour | measurement | ecn.sandia.gov; the geometry is never shipped in the repository (no redistribution licence); the public cases use round holes of rounded sizes (done) | CV4 |
+| V14 | Radial nozzle of LEGI Grenoble at σ = 0.9: eroded radii of the plate (19 to 32 mm) and of the upper wall | measurement | Franc et al. 2011, quoted by Arabnejad et al. 2021 | CV6 (run; 7 to 8 mm too close to the inlet) |
 | V8 | Twist-11 hydrofoil in 3D, shedding frequency | measurement | Foeth 2008 | after MP5f |
 
 Every stage puts at least one of its cases in the gallery with 1 to 3
@@ -207,6 +208,11 @@ Verified against the publisher or institutional record unless marked
 - Winklhofer, E., Kull, E., Kelz, E. & Morozov, A. (2001) Comprehensive
   hydraulic and flow field documentation in model throttle experiments under
   cavitation conditions. ILASS-Europe 2001, Zurich *(to check)*.
+- Franc, J.-P., Riondet, M., Karimi, A. & Chahine, G. L. (2011) Impact load
+  measurements in an erosive cavitating flow. J. Fluids Eng. 133, 121301.
+- Arabnejad, M. H., Svennberg, U. & Bensow, R. E. (2021) Numerical assessment
+  of cavitation erosion risk using incompressible simulation of cavitating
+  flows. Wear 464–465, 203529.
 - Foeth, E.-J. (2008) The structure of three-dimensional sheet cavitation.
   PhD thesis, TU Delft.
 - Som, S. & Aggarwal, S. K. (2010) Effects of primary breakup modeling on

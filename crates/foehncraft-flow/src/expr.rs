@@ -543,6 +543,12 @@ impl Program {
         k::eval(&self.code, &self.consts, &self.tables, vars)
     }
 
+    /// The value for the variables `vars` and its derivative along their
+    /// `rates`.
+    pub fn eval_rate(&self, vars: &[f64], rates: &[f64]) -> (f64, f64) {
+        k::eval_rate(&self.code, &self.consts, &self.tables, vars, rates)
+    }
+
     /// The value when it depends on no variable.
     pub fn constant_value(&self) -> Option<f64> {
         (self.uses == Vars::NONE).then(|| self.eval_at([0.0; 3], 0.0))
@@ -1325,5 +1331,37 @@ mod tests {
             compile("T + 1", &super::Env::default(), Vars::ALL, "s").unwrap_err()
         );
         assert!(m.contains("solution field"), "{m}");
+    }
+
+    #[test]
+    fn rates_match_differences() {
+        let mut env = Env::default();
+        env.tables
+            .insert("tab".into(), (vec![0.0, 1.0, 3.0], vec![0.0, 10.0, 11.0]));
+        let env = env.with_fields(vec!["a".into(), "b".into()]);
+        for e in [
+            "a * b - a / b + 3 * a^2 - b^1.5 + 2^a",
+            "sin(a) * cos(b) + tan(a) - atan(b) + exp(-a) * log(b) + log10(a)",
+            "sqrt(a * b) + abs(a - b) + sinh(a) - cosh(b) + tanh(a * b)",
+            "atan2(a, b) + min(a, b) + 2 * max(a, b) + hypot(a, b) + a^b",
+            "if(a > b, a^3, b^3) + clamp(a, 0, 1) + clamp(b, 0, 1) + asin(a) + acos(a)",
+            "erf(a) + erfc(b) + tab(a) + tab(b) + (b % a) + floor(b) + (-a)",
+        ] {
+            let p = compile(e, &env, Vars::FIELDS, "test").unwrap();
+            let v = [0.0, 0.0, 0.0, 0.0, 0.7, 1.9];
+            let r = [0.0, 0.0, 0.0, 0.0, 1.3, -0.4];
+            let (y, d) = p.eval_rate(&v, &r);
+            assert_eq!(y.to_bits(), p.eval_vars(&v).to_bits(), "{e}");
+            let h = 1e-6;
+            let at = |s: f64| {
+                let x: Vec<f64> = v.iter().zip(&r).map(|(v, r)| v + s * h * r).collect();
+                p.eval_vars(&x)
+            };
+            let fd = (at(1.0) - at(-1.0)) / (2.0 * h);
+            assert!(
+                (d - fd).abs() < 1e-8 * (1.0 + d.abs()),
+                "{e}: {d} against {fd}"
+            );
+        }
     }
 }

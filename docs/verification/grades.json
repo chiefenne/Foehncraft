@@ -310,9 +310,21 @@
     "gaps written"
    ],
    "gaps": [
-    "only the momentum face kernel has a reverse sweep; the gradient, limiter, boundary-value, Rhie-Chow and row kernels follow in A1, and with them the dot-product test on the whole R",
-    "periodic faces are not supported by the reverse sweep",
-    "no adjoint solve, objective or parameter yet (A1); laminar steady constant-density flow on one rank only"
+    "periodic faces are not supported by the reverse sweep of the momentum face"
+   ],
+   "range": {}
+  },
+  {
+   "id": "adjoint.steady-laminar",
+   "title": "Adjoint stage A1: derivatives of monitors of a steady laminar flow by numbers of its case",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "steady laminar flow of constant density on one rank and the CPU; turbulence, energy, scalars, periodic boundaries, porous regions, rotating zones and moving meshes are refused (ADJ001)",
+    "no derivative by the shape of the mesh (stage A2)",
+    "the monitors min, max and heat flow have no derivative (ADJ002), the limiter only in the form of Venkatakrishnan"
    ],
    "range": {}
   },
@@ -2070,6 +2082,22 @@
    "range": {}
   },
   {
+   "id": "run.settings-search",
+   "title": "Settings search: the fastest solver settings with the same answer, Pareto front, check on a finer mesh",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "wall times are those of one machine: the three searches of gallery 535 ran three at a time on four cores, one thread each",
+    "no search with several threads, MPI ranks or a GPU: the best settings may differ there",
+    "the answer is judged on boundary and integral quantities and monitors, not on fields",
+    "one seed per search: the spread of the result over seeds is not measured",
+    "the check on a finer mesh is one mesh; a gain is not followed over a mesh series"
+   ],
+   "range": {}
+  },
+  {
    "id": "run.gci",
    "title": "Grid convergence index of every mesh sweep",
    "grade": "verified",
@@ -2484,15 +2512,17 @@
    "title": "Dense sprays: the liquid volume in the gas equations and the exchange over a sphere (Spray A, SA4 part 2, D316)",
    "grade": "partial",
    "why": [
-    "a model without reference data",
     "gaps written"
    ],
    "gaps": [
     "with the exchange in the own cell and a variable gas density Spray A diverges at 0.04 ms (0.5 and 0.25 mm meshes, also with eight passes); the cause beyond the high load of the cell is not studied",
-    "Spray A on two meshes to 0.1 ms only; the liquid length differs by 5 %, no measurement compared (SA6)",
+    "the mesh study of Spray A (two meshes) ends at 0.1 ms; the comparison with the measurements (VA.8) is one mesh and one run",
+    "the mixture fraction of Spray A on the axis is 15 to 24 % below the Rayleigh measurement from 25 mm on (outside its 95 % interval), and the liquid length changes too much with the gas temperature (18 % too long at 700 K, 25 % too short at 1200 K)",
+    "with drops far below 0.1 um (kh-rt with c_rt = 0.3 or b1 = 20 in Spray A) gas and drops diverge within one time step; the run then needs up to 100 000 sub-steps per parcel and seems to hang instead of reporting a divergence",
     "the parcels feel no pressure-gradient force and the diffusive fluxes of the gas take no share of the liquid",
     "the averaged gas is formed on the CPU threads: with either key a GPU run tracks its parcels on the host",
-    "`spray_a_dense_injectors` has no run in the verification manual or in CI"
+    "`spray_a_dense_injectors` has no run in the verification manual or in CI",
+    "`spray_a_injectors` has no run in the verification manual or in CI"
    ],
    "range": {}
   },
@@ -2569,7 +2599,7 @@
    "gaps": [
     "the PLV definition of the modelling standard only: the ECN5 path-averaged liquid volume fraction (0.15 % on 0.5 x 0.5 mm paths) and the time- and Favre-averaged fields on the ECN output grid are not built",
     "instantaneous values per step: an average over the quasi-steady period is the user's (the CSV has every step)",
-    "no Spray A comparison yet (VA.8, stage SA6)",
+    "Spray A is compared in sprays.dense (VA.8, gallery 545)",
     "`spray_chamber_ecn_injectors` has no run in the verification manual or in CI"
    ],
    "range": {}
@@ -3814,6 +3844,20 @@
    "range": {}
   },
   {
+   "id": "multiphase.cavitation-erosion",
+   "title": "Cavitation erosion indicators: the collapse energy of the vapour, sent to the walls by the solid angle of every face at the rate of the collapse or at its end, with mean power, aggressiveness, largest power and largest pressure per wall face (step 36, CV6)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the strongest attack on the LEGI rig lies about 7 mm inside the deepest measured damage: in the 2 degree wedge the sheet collapses as a whole (about 520 Hz) and no clouds travel outwards; a 3D sector was not run",
+    "one mesh of 7 952 cells (y+ about 8), one time step, 8 ms of averaging; the vapour fraction shows a small checkerboard inside the sheet",
+    "the energy leaves a cell evenly in all directions with no losses and no shadows; the jet of a bubble at the wall and the material are not modelled, so no depth or rate of the damage"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.nozzle-handover",
    "title": "The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)",
    "grade": "partial",
@@ -4248,9 +4292,24 @@
    "gaps": [
     "no measured drying curve of a sugar crystal or a sugar droplet compared yet; the crystallisation constants are orders of magnitude and need calibration",
     "water diffusion inside the amorphous layer is not resolved; no nucleation in solution droplets (they dry amorphous)",
-    "dilute flow only: no particle contacts, no packing, no deposit growth on the walls (variants B and C); CPU only",
+    "no deposit growth on the walls (variant C), no cohesion of moist crystals; CPU only",
     "`spray_sugar_flash_dryer_injectors` has no run in the verification manual or in CI",
     "`spray_sugar_spray_dryer_injectors` has no run in the verification manual or in CI"
+   ],
+   "range": {}
+  },
+  {
+   "id": "spray.dense_bed",
+   "title": "Dense particle flow (MP-PIC): beds of particles with the drag of a crowd, particle stress and collision damping (sugar drying variant B)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured bed compared yet: bubble size, bed expansion and segregation are not validated; a single sphere with Beetstra's drag at Re 400 has 43 % more drag than Schiller and Naumann",
+    "no static friction (a heap has no angle of repose), no heat conduction through contacts, no heat transfer to immersed plates, no cohesion of moist crystals, no rotating drum",
+    "a crowded cell passes close packing by some per cent for a few steps (single cells up to 0.78 in a violently bubbling bed); CPU only"
    ],
    "range": {}
   }

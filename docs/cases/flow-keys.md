@@ -571,6 +571,21 @@ every output file (`properties_hash`, `materials_database`).
 | `regions.<name>.initial.temperature` | start temperature of the region (K, a number or an expression), or `"inlet"` for a fluid region: the inflow-weighted inlet temperature of its fluid part; the only key of a solid region (REG007) |
 | `regions.<name>.initial.k` with `.omega` or `.epsilon` | turbulence start values of a fluid region |
 
+<a id="adjoint"></a>
+**Derivatives of monitors: `[adjoint]`** (L17 stage A1). Read by
+`foehn adjoint` and the tools `adjoint.solve`, `gradient.check` and
+`adjoint.estimate`; a run of the flow alone does not use it
+([gallery 537](../gallery/adjoint.md#adjoint-bend),
+[recipe 537](../recipes/adjoint.md#adjoint-derivatives)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `adjoint.objectives` | `[]` | names of `[[monitor]]` tables, `<name>.x` for a component of a force; one linear solve each |
+| `adjoint.parameters` | `[]` | keys of the case file that hold a number or a list of numbers: `fluid.viscosity`, `boundary.inlet.velocity[0]`, `constants.speed` |
+| `adjoint.tolerance` | 1e-8 | reduction of the residual of the adjoint equations |
+| `adjoint.max_iterations` | 1000 | largest number of iterations of the linear solver per objective (ADJ005 when it stops there) |
+| `adjoint.restart` | 100 | directions the linear solver keeps before it restarts; each costs two copies of the unknowns |
+
 <a id="species"></a>
 **Species** (steam furnace stage SF1, [recipe 278](../recipes/species.md#species-transport)).
 `[species]` names the species of an ideal-gas mixture; their mass

@@ -2189,6 +2189,17 @@ fn run_one<F: FnMut(&str)>(
             if let Some(sy) = sy.as_mut() {
                 sy.update(&mut fl, time0.start_time)?;
             }
+            if let Some(sp) = spray.as_ref() {
+                crate::spray::start_room(
+                    &mut fl,
+                    sp,
+                    &foehncraft_particles::Env {
+                        mesh: mesh0,
+                        geo: geo0,
+                        loc: &loc,
+                    },
+                )?;
+            }
             tr.start(&mut fl)?;
             lg.note(&format!(
                 "start from the steady solution of {} (iteration {}) at t = {:.6e} s",
@@ -2198,6 +2209,18 @@ fn run_one<F: FnMut(&str)>(
             ));
         }
     } else {
+        // a bed in the start state leaves the gas its pores
+        if let Some(sp) = spray.as_ref() {
+            crate::spray::start_room(
+                &mut fl,
+                sp,
+                &foehncraft_particles::Env {
+                    mesh: mesh0,
+                    geo: geo0,
+                    loc: &loc,
+                },
+            )?;
+        }
         let (u, p) = match analytic0.filter(|a| a.is_transient() || case.initial.from_analytic) {
             Some(a) => {
                 let mut u = Soa3::zeros(nc);
@@ -2885,6 +2908,29 @@ fn run_one<F: FnMut(&str)>(
             &suffix_name("cavitation", desc, last),
             &crate::case::csv_preamble(
                 "cavitation",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                head,
+            ),
+            head,
+            cont,
+        )?)
+    };
+    let mut erosion_csv = if case
+        .two_fluid
+        .cavitation
+        .as_ref()
+        .is_none_or(|c| c.erosion.is_none())
+    {
+        None
+    } else {
+        let head = crate::twofluid::EROSION_CSV_HEAD;
+        Some(History::new(
+            out,
+            &suffix_name("erosion", desc, last),
+            &crate::case::csv_preamble(
+                "erosion",
                 name,
                 crate::csvhead::Solve::Transient,
                 None,
@@ -3711,6 +3757,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(f) = cavitation_csv.as_mut() {
                     f.flush()?;
                 }
+                if let Some(f) = erosion_csv.as_mut() {
+                    f.flush()?;
+                }
                 if let Some(z) = nozzles.as_mut() {
                     z.flush()?;
                 }
@@ -3970,6 +4019,10 @@ fn run_one<F: FnMut(&str)>(
             if let (Some(row), Some(c)) =
                 (t.cavitation_row(n, tr.clock.time), cavitation_csv.as_mut())
             {
+                c.row(&row);
+                c.flush()?;
+            }
+            if let (Some(row), Some(c)) = (t.erosion_row(n, tr.clock.time), erosion_csv.as_mut()) {
                 c.row(&row);
                 c.flush()?;
             }
@@ -4484,6 +4537,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = cavitation_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(f) = erosion_csv.as_mut() {
+                f.flush()?;
+            }
             if let Some(z) = nozzles.as_mut() {
                 z.flush()?;
             }
@@ -4688,6 +4744,10 @@ fn run_one<F: FnMut(&str)>(
                 }
             }
             if fields_now {
+                // (the walls so far: a run that stops later leaves them)
+                if let Some(t) = fl.two_fluid.as_deref() {
+                    t.write_erosion(out, name, (n, Some(rp.time)))?;
+                }
                 let path = out.join(format!("fields_{n:06}.vtkhdf"));
                 match &full_fields {
                     Some(st) => write_full_fields(&fl, st, &path, Some((n, Some(rp.time))))?,
@@ -4845,11 +4905,17 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = cavitation_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = erosion_csv.as_mut() {
+        f.flush()?;
+    }
     if let Some(z) = nozzles.as_mut() {
         z.flush()?;
     }
     if let Some(t) = fl.two_fluid.as_deref() {
         lg.line(&t.timing.line(&t.names()));
+        if last {
+            t.write_erosion(out, name, (tr.clock.step, Some(tr.clock.time)))?;
+        }
     }
     if let Some(t) = fl.vof.as_deref().map(|v| &v.totals)
         && t.clipped_volume.abs() > 1e-6 * t.volume_start.abs()
@@ -5307,8 +5373,8 @@ fn run_one<F: FnMut(&str)>(
             }
         });
     // reactions, a fog and a species mixture of variable density (whose
-    // mass in the domain changes as the gases move, stage AS8c): the mass
-    // account of the ledger
+    // mass in the domain changes as the gases move, stage AS8c), a spray that
+    // takes room from the gas: the mass account of the ledger
     let mass_imbalance = match (
         &last_balance,
         // a structure moves walls and the mass in the domain with them
@@ -5316,7 +5382,7 @@ fn run_one<F: FnMut(&str)>(
         deform.as_ref().is_some_and(|d| d.structure().is_some())
             || case.chemistry.is_some()
             || case.fog.is_some()
-            || (case.species.is_some() && density.is_some()),
+            || (density.is_some() && (case.species.is_some() || case.spray.displaces_gas())),
     ) {
         _ if vof_volume.is_some() => vof_volume.unwrap_or(0.0),
         // two phases (MP3): the volume account of both

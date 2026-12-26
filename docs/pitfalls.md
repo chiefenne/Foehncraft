@@ -50,6 +50,7 @@ instead.
 - [HDF5 files and started programs](#hdf5-lock)
 - [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
 - [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
+- [Derivatives and their checks](#gradients)
 - [Volume sources and species next to a turbulent inlet](#volume-sources)
 - [Premixed flames by their speed on coarse meshes](#flame-speed)
 - [Turned periodic pairs near an axis](#turned-periodic-axis)
@@ -61,6 +62,7 @@ instead.
 - [A GPU entry with one thread for a block of particles](#gpu-serial-threads)
 - [A new stable Rust can fail every branch at once](#new-stable-lints)
 - [Heat sinks against measurements (metal and air on one mesh)](#measured-heat-sinks)
+- [Settings searches: what makes a gain look larger than it is](#settings-searches)
 - [Judging the closures of two fluids](#two-fluid-closures)
 - [Supercritical jets and dense sprays](#real-gas-and-dense-sprays)
 
@@ -836,6 +838,21 @@ Found with the IAPWS-IF97 states of SF7a (#277):
 ## Spray diagnostics and small test sprays
 
 Found with the ECN diagnostics of SA3 (#319):
+- **Dense beds: the exchange must use the weights that made the solids
+  share.** With the solids share spread linearly to the nodes and the drag
+  exchanged with the own cell only, the share and the force disagree by up
+  to 60 % between neighbouring cells and the bed boils at a gas velocity
+  where it should rest; with the same weights for both the noise is 4 %.
+  Check a resting bed first: inside it the pressure gradient is Ergun's.
+- **A book that records what was applied finds no error.** The impulse of
+  the particle stress was booked as the reaction of the walls, so the
+  account always closed while a bubbling bed got a net force of 13 % of
+  its weight. Compute the reaction from the stress on the walls and compare
+  it with what the parcels got. The outside check that found it: the
+  pressure drop of a bubbling bed is its weight per area, at any velocity.
+- **A tighter bed is a time step too long.** `solids_max` far above
+  `close_packing` for many steps comes from particles that crossed too much
+  of a cell per step, not from the constants of the particle stress.
 - **A PLV threshold below one parcel measures the farthest parcel.** The
   projected liquid volume of a bin is the parcels' volume over the bin
   area; when one parcel alone exceeds the threshold, the "liquid length"
@@ -2344,6 +2361,19 @@ From the fixes of the cellular hydrogen flame (stage H1, 2026-12-09).
   jet there from the first iteration. Judge a steady jet by its axis
   velocity too, not only by its temperatures.
 
+<a id="gradients"></a>
+## Derivatives and their checks
+
+Lessons of the adjoint (gallery 537).
+
+- **A finite difference across an upwind switch is wrong, not noisy.** A
+  face whose flux changes its sign between the two runs changes its upwind
+  cell, and the objective has a kink there: a step of 1 % of an inlet speed
+  put 2 × 10⁻⁴ of error into a derivative that three exact ways agreed on.
+  Compare gradients with a step near 10⁻⁵ of the parameter on states solved
+  to round-off, and show that the difference converges as the step falls
+  (`gradient.check` does both).
+
 <a id="volume-sources"></a>
 
 ## Volume sources and species next to a turbulent inlet (step 35, BFB-4a)
@@ -2836,6 +2866,27 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
 
 ## Cavitation runs: the sheet onset and the cavity pressure
 
+- **Let the liquid give way when a cavity closes for good.** When the last
+  vapour of a cycle collapses, a liquid of constant density stops within one
+  time step, and the pressure of that step has no bound. The erosion rig
+  (`two_fluid_cavitation_erosion.toml`) ended there at 3.14 ms: −9·10¹² Pa in
+  the next step. For water set `liquid_density = "if97"` in
+  `[two_fluid.energy]`: the compressibility enters the pressure equation, the
+  collapse gives a water hammer of about 100 bar that dies out, and the run
+  goes on.
+- **Half pressure steps carry a run over a rebound.** The same rig broke at
+  3.3 ms, when the first sheet had collapsed and the water sprang back.
+  `[solver.pressure] relaxation = 0.5` with 8 outer iterations passed.
+- **A failed volume check at the end can be a matter of the last step.** With
+  loose tolerances the volume account of a step lags by 2·10⁻⁴ to 5·10⁻⁴ of
+  the flow while there is vapour, and `foehn` ends with a failed check; a run
+  that happens to stop without vapour passes. Converged steps (40 outer
+  iterations, pressure tolerance 1e-4) closed it to 6·10⁻⁹, so nothing is
+  lost. Let `[[schedule]]` converge the last few steps.
+- **Loose tolerances pay.** With vapour in the domain most of the time goes
+  into the pressure equation. `[solver.pressure] tolerance = 1e-3` and 5
+  outer iterations took 1.07 s per step where 1e-8 and 10 took 2.8 s, and the
+  vapour volume differed by 0.2 %.
 - **The first steps of a sheet are the hardest of a cavitation run.**
   Vapour fills cells within a few steps next to a steep pressure rise; the
   outer iterations of such a step stall at their cap and the next step
@@ -3061,6 +3112,48 @@ Lessons of the printed heat sinks of gallery 511.
   reference of the source a sink with straight fins; its drawings show an
   array of rectangular pins. The dimensions decide, not the summary.
 
+<a id="settings-searches"></a>
+## Settings searches: what makes a gain look larger than it is
+
+Lessons of the three searches of gallery 535 (`foehn study settings`, D566).
+Each one first gave a wrong or flattering number; the tool now guards
+against all of them, and they apply to any comparison of settings by hand.
+
+- **A quantity that is zero but for round-off has no relative deviation.**
+  The mass flow through a wall (10⁻³⁵ kg/s), the pressure force on a
+  symmetry plane, the pressures of plane Couette flow (10⁻¹³ Pa) and a force
+  component across the flow gave "deviations" of order 1 to 100 between two
+  runs that agree to twelve digits. A quantity is measured against the
+  scale of its group (for pressures and temperatures the spread, not the
+  level), walls carry no mass flow and symmetry planes no load in the
+  answer, and pressures that differ by less than 10⁻⁸ of the largest stress
+  on a boundary are one pressure.
+- **Wall times on a machine that does other work move by 10 to 20 %.** The
+  first run of the case as it is took 11.4 s, its two repeats 9.6 s. Run the
+  case as it is and the candidates that matter again, in turn, take the
+  median, and let no gain count that is within the spread of the case as it
+  is. Measure that spread on each mesh: one slow first run on the search
+  mesh must not decide what holds on the finer one. A cost counted in
+  iterations has no such noise.
+- **A finer mesh at the same time step is another problem.** The start of
+  the cavity with two pressure corrections per step and a time step of 0.1 s
+  holds on 128 × 128 cells (Courant number 12) and not on 256 × 256: the
+  kinetic energy came out three times too high and the run failed its own
+  check against Ghia (RUN007), while the reference with three corrections
+  and tight linear solves was right. Halve the time step with the cell
+  size. A search that finds the case as it is off its own reference on the
+  finer mesh confirms nothing there, whatever the candidate does.
+- **A gain bought by stopping earlier is not a gain of the settings.** With
+  `solver.tolerance` among the settings the fastest candidate is nearly
+  always one that stops earlier, at a deviation that is still inside the
+  bar. Report the gain at the stopping test of the case beside it; on the
+  coupled backward-facing step that second number is zero.
+- **A conservative case file is an easy baseline.** The conjugate cases of
+  the catalogue ask for an energy solve to 10⁻¹⁰ in up to 300 iterations
+  (see [Heat sinks against measurements](#measured-heat-sinks)); most of
+  the gain on the heated wall is that solve cut short. Say what the
+  baseline was before quoting the gain.
+
 <a id="two-fluid-closures"></a>
 ## Judging the closures of two fluids (large-eddy simulation)
 
@@ -3099,3 +3192,30 @@ Lessons of the real-gas mixture of gallery 540.
   once.** Its residuals stand near 10⁻³ until the old gas has left the
   domain (1400 of 1635 iterations). A picture taken before that shows cells
   far below the mixing line.
+
+Lessons of the Spray A validation of gallery 545.
+
+- **One outer iteration is not enough for a spray into gas at rest.** The
+  default of a transient run is `outer_iterations = 1`; the passes of the
+  parcels raise it to 3. The gas then moved at up to 10 m/s everywhere in
+  the vessel, also ahead of the jet, and the jet itself looked fine. With 8
+  the gas far away is at rest. Look at the velocity where nothing should
+  move.
+- **The jet is born at the size of the cells.** On cells of 0.5 mm an 84 µm
+  jet starts almost 2 mm wide, its momentum moves too much gas, and the
+  vapour comes far too late, whatever the breakup model. Refine the first
+  10 mm before you touch a constant.
+- **A vessel at rest is not laminar.** With a start value of k near 10⁻⁴
+  m²/s² the first centimetre of the jet stays laminar and the liquid runs 15
+  to 19 mm instead of 10. The measured fluctuation of the vessel (0.7 m/s)
+  cures that; the length scale matters too: with 1 mm or more in place of
+  0.2 mm the jet spreads too fast behind the transition.
+- **Drops that are too small stop the spray and then the run.** KH-ACT
+  breaks this spray to drops below 1 µm within 2 mm; they stop at once. With
+  KH-RT and `c_rt = 0.3`, or `b1 = 20`, part of the drops falls far below
+  0.1 µm; within one time step gas and drops then drive each other to
+  impossible speeds (thousands of m/s), every parcel needs up to 100 000
+  sub-steps, and the run seems to hang instead of reporting a divergence.
+  Look at the percentiles of the drop diameter, not only at the Sauter mean.
+- **Change the drops last.** `c_rt` 0.5 or 0.7 moves the liquid length from
+  8.7 to 10.4 mm and the vapour penetration by 0.1 mm at most.

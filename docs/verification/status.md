@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**287 features: 51 verified, 235 partial, 1 unverified.**
+**290 features: 51 verified, 238 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -54,6 +54,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Pressure–velocity coupling | [PISO with outer correctors, transient](#coupling-piso) | verified |
 | Pressure–velocity coupling | [SIMPLEC-type correctors on thin wedge cells at an axis](#coupling-wedge-corrector) | verified |
 | Adjoint | [Adjoint stage A0: steady residual R(q) of both algorithms, reverse sweep of the momentum face](#adjoint-a0) | partial |
+| Adjoint | [Adjoint stage A1: derivatives of monitors of a steady laminar flow by numbers of its case](#adjoint-steady-laminar) | partial |
 | Time stepping | [BDF1 (backward Euler)](#time-bdf1) | verified |
 | Time stepping | [BDF2](#time-bdf2) | verified |
 | Time stepping | [Crank–Nicolson](#time-crank-nicolson) | verified |
@@ -211,6 +212,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Runs and results | [Mass and kinetic-energy ledgers, divergence report](#run-ledgers) | partial |
 | Runs and results | [Log columns and JSON records for scripts and agents](#run-log-records) | verified |
 | Runs and results | [Iteration budget, diagnosis of steady runs, study budgets](#run-budgets) | verified |
+| Runs and results | [Settings search: the fastest solver settings with the same answer, Pareto front, check on a finer mesh](#run-settings-search) | partial |
 | Runs and results | [Grid convergence index of every mesh sweep](#run-gci) | verified |
 | Backends and interfaces | [Flow loop on NVIDIA GPUs](#backend-cuda) | partial |
 | Backends and interfaces | [Flow loop on AMD GPUs (HIP)](#backend-hip) | partial |
@@ -291,6 +293,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)](#multiphase-two-fluid-energy) | partial |
 | Multiphase | [Cavitation in the two-fluid model: vapour bubbles that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions; water and the liquids of the library (nitrogen, parahydrogen) with a thermal bound of the rate, dense clouds carried by small drops (step 36, CV1, CV2, CV2b)](#multiphase-two-fluid-cavitation) | partial |
 | Multiphase | [Cavitation nuclei as parcels: gas bubbles of given sizes carried by a transient liquid flow, their radius from the equation of Keller and Miksis; the share of each size that cavitates; and the hybrid that hands large bubbles to the vapour phase of the two-fluid model and takes small ones back (step 36, CV7)](#multiphase-cavitation-nuclei) | partial |
+| Multiphase | [Cavitation erosion indicators: the collapse energy of the vapour, sent to the walls by the solid angle of every face at the rate of the collapse or at its end, with mean power, aggressiveness, largest power and largest pressure per wall face (step 36, CV6)](#multiphase-cavitation-erosion) | partial |
 | Multiphase | [The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)](#multiphase-nozzle-handover) | partial |
 | Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
 | Multiphase | [Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)](#fog-qmom) | partial |
@@ -785,9 +788,29 @@ Gaps:
 
 Gaps:
 
-- only the momentum face kernel has a reverse sweep; the gradient, limiter, boundary-value, Rhie-Chow and row kernels follow in A1, and with them the dot-product test on the whole R
-- periodic faces are not supported by the reverse sweep
-- no adjoint solve, objective or parameter yet (A1); laminar steady constant-density flow on one rank only
+- periodic faces are not supported by the reverse sweep of the momentum face
+
+<a id="adjoint-steady-laminar"></a>
+
+### Adjoint stage A1: derivatives of monitors of a steady laminar flow by numbers of its case
+
+**partial** (gaps written) · id `adjoint.steady-laminar` · switch `[adjoint], foehn adjoint, adjoint.solve, gradient.check` · decisions D220, D221, D222, D223
+
+- exact: [`the_reverse_sweep_is_the_transpose_of_the_tangent`](../../crates/foehncraft-adjoint/tests/products.rs): dot-product test of the whole residual for all inputs, four schemes, every boundary kind: below 1e-14 ([results](adjoint-a1.md))
+- exact: [`the_tangent_is_the_complex_step`](../../crates/foehncraft-adjoint/tests/products.rs): the residual on dual numbers against the complex step: below 1e-14
+- consistency: [`the_reverse_sweep_is_bitwise_reproducible`](../../crates/foehncraft-adjoint/tests/products.rs): the same bits on 1 and 4 threads, with stored and recomputed blocks
+- consistency: [`the_preconditioners_are_transposes`](../../crates/foehncraft-adjoint/tests/products.rs): the preconditioner of the adjoint is the transpose of the forward one
+- exact: [`duct_with_every_kind_of_objective`](../../crates/foehncraft-flow/tests/adjoint_gradients.rs): 25 derivatives (power, force component, coefficient, moment, mean speed by speed, viscosity, density, outlet pressure, wall velocity) against the tangent, a full solve in complex numbers and finite differences: 1e-9 ([results](adjoint-a1.md))
+- exact: [`limited_cavity_on_polygons`](../../crates/foehncraft-flow/tests/adjoint_gradients.rs): the cavity on perturbed polygons with the limiter on, pressure fixed at a point: 4e-10
+- exact: [`penalised_body_and_total_pressure`](../../crates/foehncraft-flow/tests/adjoint_gradients.rs): a penalised body, a total-pressure inlet and a body force: 2e-11
+- consistency: [`runs_of_the_solver_agree`](../../crates/foehncraft-flow/tests/adjoint_gradients.rs): central difference of two converged SIMPLEC runs of the solver itself: 1e-7
+- exact: [`adjoint_bend`](../../examples/cases/flow/adjoint_bend.toml): the 90 degree bend at Re 400: 6 derivatives within 5e-8; the relative derivatives by speed and viscosity add up to 2, those by viscosity and density to 1 (dimensional analysis), to 3e-9 (passes in CI (set linux), not yet in the manual) ([results](../gallery/adjoint.md#adjoint-bend))
+
+Gaps:
+
+- steady laminar flow of constant density on one rank and the CPU; turbulence, energy, scalars, periodic boundaries, porous regions, rotating zones and moving meshes are refused (ADJ001)
+- no derivative by the shape of the mesh (stage A2)
+- the monitors min, max and heat flow have no derivative (ADJ002), the limiter only in the form of Venkatakrishnan
 
 ## Time stepping
 
@@ -3700,6 +3723,28 @@ Contracts: `schema`, `equivalence`, `bitwise`.
 - consistency: [`study_budget_stops_and_refuses`](../../crates/foehncraft-cli/tests/budgets.rs): the study ledger: a run stops at the budget, the next one does not start
 - exact: [`trends_of_model_histories`](../../crates/foehncraft-flow/src/budget.rs): trend classes and the projected iteration of model residual histories
 
+<a id="run-settings-search"></a>
+
+### Settings search: the fastest solver settings with the same answer, Pareto front, check on a finer mesh
+
+**partial** (gaps written) · id `run.settings-search` · switch `foehn study settings, tool study.settings` · decisions D566
+
+- exact: [`fronts_of_a_small_set`](../../crates/foehncraft-opt/src/pareto.rs): non-dominated sorting and the crowding distance on sets with a known front
+- consistency: [`the_search_finds_cheaper_settings_with_the_same_answer`](../../crates/foehncraft-cli/tests/settings_search.rs): a cavity with a slow relaxation: nothing on the front is dominated, the recommended settings have the same answer with over 20 % fewer iterations, their run by hand is the run of the candidate, the same seed gives the same search ([results](../gallery/runs.md#settings-search))
+- consistency: [`the_validator_refuses_before_a_run_and_the_finer_mesh_is_checked`](../../crates/foehncraft-cli/tests/settings_search.rs): a value outside its range is refused as a case before any run, the recommended settings hold on the finer mesh
+- consistency: [`a_gain_from_stopping_earlier_is_named`](../../crates/foehncraft-cli/tests/settings_search.rs): a gain bought with a looser stopping tolerance is named, with the gain at the stopping test of the case beside it
+- consistency: [`a_case_that_does_not_hold_on_the_finer_mesh_confirms_nothing`](../../crates/foehncraft-cli/tests/settings_search.rs): a case that does not converge on the finer mesh confirms nothing (verdict not-confirmed)
+- consistency: [`a_search_needs_a_budget_and_real_keys`](../../crates/foehncraft-cli/tests/settings_search.rs): TOOL008 without a budget of evaluations, for a key that is not a case key (before any run) and for objectives without a cost
+- consistency: [`deviation_uses_the_scale_of_the_group`](../../crates/foehncraft-tools/src/settings.rs): the deviation of a quantity against the scale of its group; walls carry no mass flow and symmetry planes no force in the answer
+
+Gaps:
+
+- wall times are those of one machine: the three searches of gallery 535 ran three at a time on four cores, one thread each
+- no search with several threads, MPI ranks or a GPU: the best settings may differ there
+- the answer is judged on boundary and integral quantities and monitors, not on fields
+- one seed per search: the spread of the result over seeds is not measured
+- the check on a finer mesh is one mesh; a gain is not followed over a mesh series
+
 <a id="run-gci"></a>
 
 ### Grid convergence index of every mesh sweep
@@ -4455,7 +4500,7 @@ Gaps:
 
 ### Dense sprays: the liquid volume in the gas equations and the exchange over a sphere (Spray A, SA4 part 2, D316)
 
-**partial** (a model without reference data; gaps written) · id `sprays.dense` · switch `[spray.coupling] spreading_radius, liquid_volume = "displaces-gas"` · decisions D316
+**partial** (gaps written) · id `sprays.dense` · switch `[spray.coupling] spreading_radius, liquid_volume = "displaces-gas"` · decisions D316
 
 - exact: [`the_weights_add_up_and_a_small_sphere_is_the_cell`](../../crates/foehncraft-particles/tests/spreading.rs): the weights of every sphere add up to 1 (1e-12); a sphere far smaller than the cells is the exchange in the parcel's own cell
 - exact: [`the_mean_of_a_linear_gas_is_the_gas`](../../crates/foehncraft-particles/tests/spreading.rs): the mean over a sphere inside a uniform mesh of a linear gas field is the field
@@ -4468,14 +4513,19 @@ Gaps:
 - exact: [`both_surface_laws_cool_the_gas_alike`](../../crates/foehncraft-flow/tests/spray_evaporation.rs): a box where all of the liquid evaporates ends at one gas temperature with the Peng-Robinson surface and with Raoult's law (0.2 K); before #527 the Peng-Robinson one ended 19 K too hot
 - contract (diagnostics): [`spray_a_dense`](../../examples/cases/flow/spray_a_dense.toml): ECN Spray A as a dense spray to 0.1 ms on a 0.5 and a 0.25 mm mesh: the liquid length 5 % and the vapour penetration 4 % apart with the exchange over a sphere of 0.5 mm; in the own cell both runs diverge (passes in CI (set long), not yet in the manual) ([results](../gallery/sprays.md#spray-dense))
 - contract (schema): [`spray_a_dense_injectors`](../../examples/cases/flow/spray_a_dense_injectors.toml): the included injector file of spray_a_dense ([results](../cases/flow.md#lagrangian-sprays)) **missing**
+- reference-data: [`spray_a`](../../examples/cases/flow/spray_a.toml): VA.8, VA.9: ECN Spray A (900 K, 22.8 kg/m3, 1.4 ms): liquid length 10.4 mm against 10.0 mm (Mie) and 11.1 mm (projected liquid volume), c_rt fitted to it; vapour penetration 31.8 mm at 0.5 ms and 54.1 mm at 1.4 ms against 33.6/32.3 and 55.1/53.8 mm (two sets of schlieren images); mixture fraction on the axis 0.135 at 20 mm and 0.061 at 40 mm against 0.144 and 0.080 (Rayleigh); liquid length at 700 and 1200 K 19.3 and 5.6 mm against 16.3 and 7.4 mm (passes in CI (set long), not yet in the manual) ([results](../gallery/sprays.md#spray-a-validation))
+- contract (schema): [`spray_a_injectors`](../../examples/cases/flow/spray_a_injectors.toml): the included injector file of spray_a (ECN nozzle 210677, recommended rate of injection) ([results](../cases/flow.md#lagrangian-sprays)) **missing**
 
 Gaps:
 
 - with the exchange in the own cell and a variable gas density Spray A diverges at 0.04 ms (0.5 and 0.25 mm meshes, also with eight passes); the cause beyond the high load of the cell is not studied
-- Spray A on two meshes to 0.1 ms only; the liquid length differs by 5 %, no measurement compared (SA6)
+- the mesh study of Spray A (two meshes) ends at 0.1 ms; the comparison with the measurements (VA.8) is one mesh and one run
+- the mixture fraction of Spray A on the axis is 15 to 24 % below the Rayleigh measurement from 25 mm on (outside its 95 % interval), and the liquid length changes too much with the gas temperature (18 % too long at 700 K, 25 % too short at 1200 K)
+- with drops far below 0.1 um (kh-rt with c_rt = 0.3 or b1 = 20 in Spray A) gas and drops diverge within one time step; the run then needs up to 100 000 sub-steps per parcel and seems to hang instead of reporting a divergence
 - the parcels feel no pressure-gradient force and the diffusive fluxes of the gas take no share of the liquid
 - the averaged gas is formed on the CPU threads: with either key a GPU run tracks its parcels on the host
 - `spray_a_dense_injectors` has no run in the verification manual or in CI
+- `spray_a_injectors` has no run in the verification manual or in CI
 
 <a id="sprays-collision"></a>
 
@@ -4571,7 +4621,7 @@ Gaps:
 
 - the PLV definition of the modelling standard only: the ECN5 path-averaged liquid volume fraction (0.15 % on 0.5 x 0.5 mm paths) and the time- and Favre-averaged fields on the ECN output grid are not built
 - instantaneous values per step: an average over the quasi-steady period is the user's (the CSV has every step)
-- no Spray A comparison yet (VA.8, stage SA6)
+- Spray A is compared in sprays.dense (VA.8, gallery 545)
 - `spray_chamber_ecn_injectors` has no run in the verification manual or in CI
 
 <a id="sprays-condensation"></a>
@@ -5635,6 +5685,27 @@ Gaps:
 - small parcels take no room in the liquid: their volume enters the continuity only when they become vapour, spread over smoothing_steps
 - no steady runs, rotating or moving meshes, periodic boundaries, volume of fluid or energy; bubbles do not merge, split or exchange gas with the liquid
 - runs on one process on the CPU
+
+<a id="multiphase-cavitation-erosion"></a>
+
+### Cavitation erosion indicators: the collapse energy of the vapour, sent to the walls by the solid angle of every face at the rate of the collapse or at its end, with mean power, aggressiveness, largest power and largest pressure per wall face (step 36, CV6)
+
+**partial** (gaps written) · id `multiphase.cavitation-erosion` · switch `[two_fluid.cavitation.erosion]` · decisions D477
+
+- exact: [`disk_against_integration`](../../crates/foehncraft-flow/src/twofluid_erosion.rs): the share of a disk on its axis equals 2 pi (1 - h/sqrt(h^2 + R^2)), off the axis the sum over rings of the flux of a point source
+- exact: [`closed_walls_take_everything`](../../crates/foehncraft-flow/src/twofluid_erosion.rs): closed walls in 2D, in a wedge and in 3D take the whole energy of a source inside them
+- exact: [`ring_about_a_bar`](../../crates/foehncraft-flow/src/twofluid_erosion.rs): the ring about an endless bar shows a source the plane angle 2 asin(1/r)
+- exact: [`cell_books_close`](../../crates/foehncraft-flow/src/twofluid_erosion.rs): collapse energy = sent off + taken back + held in a cell whose vapour grows and collapses
+- exact: [`collapse_energy_reaches_the_walls`](../../crates/foehncraft-flow/tests/twofluid.rs): a box of collapsing bubbles: the energy is (p_d - p_v) times the volume condensed, the wall files sum to the energy on the walls to 1e-10, and the vapour is the same bit for bit with and without the indicators
+- exact: [`restart_continues_the_erosion_indicators`](../../crates/foehncraft-flow/tests/twofluid.rs): a run in two parts gives the energies of one run to 1e-9
+- contract (diagnostics): [`erosion_refusals`](../../crates/foehncraft-flow/tests/twofluid.rs): CAV001 for a driving pressure or walls that cannot be
+- reference-data: [`two_fluid_cavitation_erosion`](../../examples/cases/flow/two_fluid_cavitation_erosion.toml): radial nozzle of LEGI Grenoble (Franc et al. 2011, quoted by Arabnejad et al. 2021), 4 to 12 ms: largest collapse energy on the plate at 14.4 mm and middle 80 % at 12.8 to 26.8 mm, eroded in the experiment from 19 to 32 mm, deepest at about 22 mm; upper wall 12.8 to 25.4 mm against 17 to 27 mm and up to 11 mm (passes in CI (set linux), not yet in the manual) ([results](../gallery/multiphase.md#cavitation-erosion))
+
+Gaps:
+
+- the strongest attack on the LEGI rig lies about 7 mm inside the deepest measured damage: in the 2 degree wedge the sheet collapses as a whole (about 520 Hz) and no clouds travel outwards; a 3D sector was not run
+- one mesh of 7 952 cells (y+ about 8), one time step, 8 ms of averaging; the vapour fraction shows a small checkerboard inside the sheet
+- the energy leaves a cell evenly in all directions with no losses and no shadows; the jet of a bubble at the wall and the material are not modelled, so no depth or rate of the damage
 
 <a id="multiphase-nozzle-handover"></a>
 

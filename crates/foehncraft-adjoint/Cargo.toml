@@ -1,0 +1,23 @@
+[package]
+name = "foehncraft-adjoint"
+description = "Foehncraft discrete adjoint (L17): the steady residual of the flow solver as one function of state and inputs in any number type, its transposed derivative by local dual Jacobians, and the preconditioned linear solves of the adjoint, tangent and Newton systems"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+foehncraft-core.workspace = true
+foehncraft-kernels.workspace = true
+foehncraft-fv.workspace = true
+rayon.workspace = true
+anyhow = "1"
+
+[dev-dependencies]
+foehncraft-mesh.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

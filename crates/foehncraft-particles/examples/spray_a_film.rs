@@ -56,6 +56,7 @@ struct Still {
 impl Gas for Still {
     fn at(&self, _: usize, _: [f64; 3]) -> GasState {
         GasState {
+            void: 1.0,
             u: [0.0; 3],
             rho: 21.97 * self.p0 / 6e6,
             mu: 3.899e-5,

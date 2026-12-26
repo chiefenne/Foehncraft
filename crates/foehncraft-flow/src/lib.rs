@@ -30,6 +30,7 @@
 //! - [`plot`]: small SVG charts of the reports.
 
 pub mod acceleration;
+pub mod adjoint;
 #[cfg(test)]
 mod adjoint_tests;
 pub mod analytic;
