@@ -11,6 +11,8 @@ pub mod contact;
 pub mod coupling;
 pub mod dynamics;
 pub mod eigen;
+pub mod fibre;
+pub mod finite;
 pub mod growing;
 pub mod interface;
 pub mod iqn;
@@ -37,6 +39,10 @@ pub mod codes {
     pub const FIT: &str = "STR004";
     /// The march of a solidifying part did not converge.
     pub const MARCH: &str = "STR005";
+    /// A large-deflection solve did not converge.
+    pub const NONLINEAR: &str = "STR006";
+    /// A buckling analysis found no factor.
+    pub const BUCKLING: &str = "STR007";
     /// A body moved by forces (RV1) that is not valid: its case keys,
     /// spring elements, spring law or restart file.
     pub const BODY: &str = "BOD001";

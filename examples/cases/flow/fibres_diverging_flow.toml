@@ -1,0 +1,66 @@
+# Short fibres behind a narrow gate: where the flow spreads, the fibres turn
+# across it (step 41, stage P6).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fibres_diverging_flow.toml
+#
+# The plan view of a flat cavity 60 mm long and 40 mm wide. A viscous fluid
+# enters through a gate 8 mm wide in the middle of the left edge and leaves
+# over the whole right edge. Behind the gate the stream spreads to the full
+# width: it slows down along its way and widens across it, a stretch across
+# the flow direction. Fibres that enter in all directions turn into that
+# stretch: in the middle of the cavity they lie across the flow (`fibre_yy`
+# above `fibre_xx`). Along the edges of the stream the shear lays them along
+# the flow, as it does everywhere once the stream fills the width.
+#
+# This is the core of a moulded plate: fibres across the flow where the melt
+# spreads from the gate, between two skins where the shear across the
+# thickness lays them along it (mould_filling_fibres.toml shows that
+# shear). `[fibres]`: the law of Folgar and Tucker, C_I = 0.01, hybrid
+# closure. The plane of this case has no thickness and so no skins.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.060, 0.040, 0.001]
+cells = [120, 80, 1]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0
+
+[fibres]
+interaction = 0.01             # C_I of Folgar and Tucker
+closure = "hybrid"
+
+[boundary.xmin]                # the gate, 8 mm in the middle of a wall
+type = "velocity-inlet"
+velocity = ["if(abs(y - 0.020) < 0.004, 0.25*(1 - ((y - 0.020)/0.004)^2), 0)", 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+corrector = "simplec"
+log_every = 200
+
+[time]
+scheme = "bdf1"
+time_step = 2.5e-3
+end_time = 5.0                 # the stream has crossed the cavity twice over
+
+[output]
+fields_every = 2000
+
+[verification]
+require_convergence = false

@@ -417,6 +417,7 @@ const LINE: &[Rule] = &[
     ("nu_t", "m²/s", "Turbulent viscosity", "field"),
     ("viscosity", "Pa s", "Viscosity of the fluid's law", "field"),
     ("shear_rate", "1/s", "Shear rate", "field"),
+    ("fill_time", "s", "Fill time", "field"),
     ("wall_distance", "m", "Wall distance", "field"),
     ("zeta", "-", "zeta", "field"),
     ("f", "1/s", "Elliptic relaxation f", "field"),
@@ -489,6 +490,13 @@ const PROBES: &[Rule] = &[
     ("*_w", "m/s", "Velocity at {}, z", "probe"),
     ("*_p", "Pa", "Pressure at {}", "probe"),
     ("*_T", "K", "Temperature at {}", "probe"),
+    (
+        "*_crystallinity",
+        "-",
+        "Mass share of crystal at {}",
+        "probe",
+    ),
+    ("*_cure", "-", "Degree of cure at {}", "probe"),
 ];
 
 const FORCES: &[Rule] = &[
@@ -529,6 +537,18 @@ const HEAT: &[Rule] = &[
         "heat",
     ),
     ("source", "W", "Heat sources", "heat"),
+    (
+        "released",
+        "W",
+        "Heat set free by crystals and curing",
+        "heat",
+    ),
+    (
+        "volume_heat",
+        "W",
+        "Heat of the volume that vents or shrinks away (negative)",
+        "heat",
+    ),
     (
         "storage",
         "W",
@@ -1208,6 +1228,74 @@ const NOZZLE: &[Rule] = &[
     ),
 ];
 
+const MOULD: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "*_surface_T",
+        "K",
+        "Mean temperature of the first mould layer behind {}",
+        "wall",
+    ),
+    (
+        "*_coolant_heat",
+        "W",
+        "Heat flow from the mould behind {} to the coolant",
+        "wall",
+    ),
+    (
+        "*_heat",
+        "W",
+        "Heat flow from the cavity into the mould behind {}",
+        "wall",
+    ),
+    (
+        "mould_heat",
+        "J",
+        "Heat from the cavity into the mould since the start",
+        "account",
+    ),
+    (
+        "coolant_heat",
+        "J",
+        "Heat from the mould to the coolant since the start",
+        "account",
+    ),
+    (
+        "mould_stored",
+        "J",
+        "Heat the mould holds above the coolant temperature",
+        "account",
+    ),
+    (
+        "gate_heat",
+        "J",
+        "Heat that came through the open boundaries since the start, by the flow (above the coolant temperature, with the heat of crystallisation it carries) and by conduction",
+        "account",
+    ),
+    (
+        "part_heat",
+        "J",
+        "Heat the part holds above the coolant temperature, with the heat its crystals can still set free",
+        "part",
+    ),
+    (
+        "shrinkage_heat",
+        "J",
+        "Heat of the volume the melt gave up as it shrank since the start, which the energy equation does not keep",
+        "account",
+    ),
+    ("part_volume", "m³", "Volume of the part", "part"),
+    ("part_mean_T", "K", "Mean temperature of the part", "part"),
+    ("part_max_T", "K", "Hottest place of the part", "part"),
+    (
+        "part_cold_share",
+        "-",
+        "Volume share of the part below the ejection temperature",
+        "part",
+    ),
+];
+
 const VOF: &[Rule] = &[
     INDEX_STEP,
     TIME,
@@ -1387,6 +1475,12 @@ const VOF: &[Rule] = &[
         "*_height",
         "m",
         "Height of phase 1 at the gauge {}",
+        "phase",
+    ),
+    (
+        "pvt_mass",
+        "kg",
+        "Mass of the phase with a pvt table",
         "phase",
     ),
 ];
@@ -1908,6 +2002,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "chemistry" => vec![CHEMISTRY],
         "nuclei" => vec![NUCLEI],
         "vof" | "two_fluid" | "cavitation" | "les_interface" => vec![VOF],
+        "mould" => vec![MOULD],
         "nozzle" => vec![NOZZLE],
         "erosion" => vec![EROSION],
         "erosion_wall" => vec![EROSION_WALL],
@@ -1949,6 +2044,7 @@ pub const KINDS: &[&str] = &[
     "datums",
     "chemistry",
     "vof",
+    "mould",
     "les_interface",
     "two_fluid",
     "cavitation",

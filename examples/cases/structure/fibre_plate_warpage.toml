@@ -1,0 +1,79 @@
+# A flat plate with short fibres that buckles from its own shrinkage (step
+# 41, stage R4).
+#
+#   foehn flow examples/cases/flow/fibres_diverging_flow.toml --out output/fibres_diverging_flow
+#   foehn call structure.run --input examples/cases/tools/structure_fibre_plate_warpage.json
+#
+# The plate of fibres_diverging_flow.toml, 60 mm by 40 mm and 1 mm thick,
+# with the fibre orientation that flow left in it: across the flow in the
+# middle behind the gate, along it at the sides. Glass fibres are stiff
+# and hardly shrink, so every spot of the plate shrinks little along its
+# fibres and much across them. Cooled by 100 K the pattern does not fit
+# together in the plane: some of the plate is squeezed, and a thin plate
+# gives way by leaving its plane.
+#
+# Three analyses of the free plate:
+# - `static`: the small-deflection answer; the plate stays flat.
+# - `buckling`: the multiples of the cooling at which it buckles. A factor
+#   below 1 says that the 100 K are more than the flat plate takes.
+# - `large_deflection` with a small `imperfection` (the first buckling
+#   shape, 10 µm): the shape the plate ends in.
+#
+# The matrix and the fibres are round numbers and no grade (a polyamide
+# with 20 % of glass by volume comes close).
+
+[structure]
+name = "fibre_plate_warpage"
+
+[analysis]
+static = true
+buckling = 3
+large_deflection = true
+load_steps = 10
+imperfection = 1.0e-5
+
+[materials.filled]
+young = 3.0e9
+poisson = 0.38
+density = 1300.0
+expansion = 8.0e-5
+
+[materials.filled.fibres]
+young = 72.0e9
+poisson = 0.22
+expansion = 5.0e-6
+volume_fraction = 0.2
+aspect_ratio = 25.0
+
+[[solids]]
+name = "plate"
+material = "filled"
+[solids.block]
+origin = [0.0, 0.0, 0.0]
+size = [0.060, 0.040, 0.001]
+divisions = [30, 20, 1]
+
+[[fibre_fields]]
+parts = ["plate"]
+file = "../../../output/fibres_diverging_flow/fields.vtkhdf"
+
+[[temperatures]]
+part = "plate"
+change = -100.0
+
+# three nodes that stop the free plate from drifting and turning, and hold
+# nothing else
+[[supports]]
+at = [0.0, 0.0, 0.0]
+fix = ["ux", "uy", "uz"]
+[[supports]]
+at = [0.060, 0.0, 0.0]
+fix = ["uy", "uz"]
+[[supports]]
+at = [0.0, 0.040, 0.0]
+fix = ["uz"]
+
+[points]
+corner = [0.060, 0.040, 0.0]
+middle = [0.030, 0.020, 0.0]
+gate = [0.0, 0.020, 0.0]
