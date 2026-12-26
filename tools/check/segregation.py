@@ -25,8 +25,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-import itertools
-
 from tools.check import two_fluid_numerics_base as frame
 from tools.check.melting import closes, rows
 
@@ -54,9 +52,16 @@ def cells(folder, field):
 
     with h5py.File(Path(folder) / "fields.vtkhdf") as f:
         g = f["VTKHDF"]["internal"]
+        values, ghost = g["CellData"][field][:], g["CellData"]["vtkGhostType"][:]
         points, nodes, first = (g[k][:] for k in ("Points", "Connectivity", "Offsets"))
-        centre = np.array([points[nodes[a:b]].mean(axis=0) for a, b in itertools.pairwise(first)])
-        return centre, g["CellData"][field][-len(centre):]
+        centre, p, n, o = [], 0, 0, 0
+        # (a large mesh is written in parts, each with its own numbers)
+        for cells, at, ids in zip(*(g[f"NumberOf{k}"][:] for k in ("Cells", "Points", "ConnectivityIds")), strict=True):
+            part, ends = points[p:p + at][nodes[n:n + ids]], first[o:o + cells + 1]
+            centre.append(np.add.reduceat(part, ends[:-1], axis=0) / np.diff(ends)[:, None])
+            p, n, o = p + at, n + ids, o + cells + 1
+        own = ghost == 0
+        return np.concatenate(centre)[own], values[own]
 
 
 def grid(folder, field):

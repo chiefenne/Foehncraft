@@ -421,11 +421,13 @@ high, from one end. The first crystals hold a third of the tin of their
 melt. The rest stays in the melt between them, which is therefore lighter
 than the melt ahead: it rises through the mush and gathers under the lid on
 the far side. `segregation_lead_tin.toml` computes that. After freezing the
-ingot has between 41 and 62 % of tin where the alloy had 48 %.
+ingot has between 41 and 62 % of tin where the alloy had 48 %. (Two single
+cells under the lid have 26 and 35 %: hot melt streams into colder mush
+there, freezes and closes it.)
 
-Measured are 24 places. The computed tin is 4.7 percentage points of the
+Measured are 24 places. The computed tin is 3.6 percentage points of the
 nominal content off (root mean square, limit 7, set before the run), with a
-correlation of 0.94, and the bottom is poor and the top rich as measured.
+correlation of 0.96, and the bottom is poor and the top rich as measured.
 On a mesh of 100 × 60 cells with half the time step the difference is OFFF,
 the correlation CORRF. The run is plane: the friction of the front and back
 wall of the flat box is left out.
@@ -437,7 +439,7 @@ the metal in a cell, and only the melt carries it.
 | Part | Choice |
 |---|---|
 | The melt of a cell | from its solute, its temperature and the freezing path (`"lever"`, or `"scheil"`, where the solid keeps what it took). A cell that gets richer melts at a lower temperature |
-| Transport | after the energy step, with the mass fluxes of the flow, bounded, second order in space; no solute is lost (10⁻¹⁴ over a run) |
+| Transport | after the energy step, with the mass fluxes of the flow, bounded (Zalesak 1979), second order in space; no solute is lost (10⁻¹⁴ over a run) |
 | Buoyancy | `expansion`: how much lighter the melt is for its solute, beside the thermal expansion |
 | Records | the fields `solute` and `solute_melt`, and `segregation.csv` with the mean, the smallest, the largest and the standard deviation |
 
