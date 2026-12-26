@@ -158,6 +158,7 @@ class Snap:
             self.v = d["velocity"][()].astype(float)
             self.vol, self.rho, self.p = (d[n][()].astype(float) for n in ("volume", "density", "pressure"))
             self.id, self.kind, self.body = (d[n][()].astype(int) for n in ("particle_id", "kind", "body"))
+            self.ratio = float(f.attrs["smoothing_length"]) / float(f.attrs["spacing"])
         self.speed = np.linalg.norm(self.v, axis=1)
         self.liquid = self.kind == 0
         self.step, self.t = step, t
@@ -165,19 +166,32 @@ class Snap:
     def size(self, i):
         return abs(self.vol[i]) ** (1 / 3)
 
+    def find(self, np, number):
+        found = np.nonzero((self.id == number) & self.liquid)[0]
+        return int(found[0]) if len(found) else None
 
-def around(np, gear, s, i, count=10):
+    def summed(self, np, i, r):
+        """The density that the neighbours give: the sum of mass times kernel."""
+        near = np.nonzero(r < 6 * self.ratio * self.size(i))[0]
+        h = 0.5 * self.ratio * (self.size(i) + np.abs(self.vol[near]) ** (1 / 3))
+        q = r[near] / h
+        w = np.where(q < 2, 21 / (16 * np.pi * h**3) * np.clip(1 - q / 2, 0, None) ** 4 * (2 * q + 1), 0.0)
+        return float((self.vol[near] * self.rho[near] * w).sum())
+
+
+def around(np, gear, s, i, first_new, count=8):
     """The nearest particles of particle i."""
     r = np.linalg.norm(s.x - s.x[i], axis=1)
     r[i] = np.inf
     near = np.argpartition(r, count)[:count]
     for j in near[np.argsort(r[near])]:
         what = "liquid" if s.liquid[j] else ("gear wall" if s.body[j] == 1 else "housing")
-        print(f"      {what:<9} at {r[j] * 1e3:5.2f} mm ({r[j] / s.size(i):4.2f} sizes), size {s.size(j) * 1e3:4.2f} mm, {s.speed[j]:7.1f} m/s, {s.p[j] / 1e3:9.1f} kPa{'; ' + gear.where(s.x[j], s.t) if s.liquid[j] else ''}")
+        born = f", number {s.id[j]}{' (split)' if s.id[j] >= first_new else ''}" if s.liquid[j] else ""
+        print(f"      {what:<9} {r[j] * 1e3:5.2f} mm ({r[j] / s.size(i):4.2f} sizes), size {s.size(j) * 1e3:4.2f} mm, {s.speed[j]:6.1f} m/s, {s.p[j] / 1e3:8.1f} kPa, rho {s.rho[j]:6.1f}{born}")
 
 
-def look(gear, out, fast, first_new):
-    """The first fast particle of the frames and its way."""
+def look(gear, out, floor, first_new):
+    """The particle that is fastest when the run fails, and its way."""
     import numpy as np
 
     series = json.loads((out / "series.json").read_text(encoding="utf-8"))["entries"]
@@ -185,48 +199,47 @@ def look(gear, out, fast, first_new):
     if not paths:
         print("no particle files in the replay")
         return
-    culprit, onset, track = None, None, []
-    for path, step, t in paths:
-        s = Snap(path, step, t)
-        v = np.where(s.liquid, s.speed, 0.0)
-        many = int((v > fast).sum())
-        if many and onset is None:
-            onset, culprit = len(track), int(s.id[int(v.argmax())])
-        track.append((path, step, t, float(v.max()), many, int(s.liquid.sum())))
-    if culprit is None:
-        s = Snap(*paths[-1])
-        v = np.where(s.liquid, s.speed, 0.0)
-        culprit, onset = int(s.id[int(v.argmax())]), len(paths) - 1
-        print(f"no frame has a particle faster than {fast:.1f} m/s: the fastest of the last frame is shown")
-    print("\n=== The frames (time, fastest liquid particle, how many are fast, liquid particles)")
-    for path, step, t, v, many, n in track[max(0, onset - 6) : onset + 6]:
-        print(f"  t {t:.6f} s  step {step}  {v:8.1f} m/s  {many:6d} fast  {n} particles")
-    print(f"\n=== The first fast particle, number {culprit}" + (" (made by a split in this replay)" if culprit >= first_new else ""))
-    for k in range(max(0, onset - 8), min(len(track), onset + 3)):
-        s = Snap(*paths[k])
-        found = np.nonzero((s.id == culprit) & s.liquid)[0]
-        if not len(found):
-            print(f"  t {s.t:.6f}  not there (not yet split off, or merged away)")
+    last = Snap(*paths[-1])
+    culprit = int(last.id[int(np.where(last.liquid, last.speed, 0.0).argmax())])
+    first = Snap(*paths[0])
+    p = first.p[first.liquid]
+    print(f"\n{len(paths)} frames, t {paths[0][2]:.6f} to {paths[-1][2]:.6f} s. Of {len(p)} liquid particles {100 * (p <= -0.999 * floor).mean():.1f} % are at the floor of -{floor / 1e3:.0f} kPa, {100 * (p < -0.5 * floor).mean():.1f} % below half of it.")
+    some = np.random.default_rng(1).choice(np.nonzero(first.liquid)[0], 100, replace=False)
+    usual = np.median([first.summed(np, int(j), np.linalg.norm(first.x - first.x[j], axis=1)) / first.rho[j] for j in some])
+    print(f"The summed density is the mass of the neighbours times the kernel; over 100 other particles it is {usual:.2f} of the particle's own density (median).")
+    print(f"=== The particle that is fastest at the end, number {culprit}" + (" (made by a split in this replay)" if culprit >= first_new else ""))
+    print("    step      t (s)     m/s      m/s2    kPa     rho  summed  size mm  nearest (sizes, kPa)  within 1 size  gear wall mm")
+    before, show = None, [0, len(paths) - 1]
+    for k, entry in enumerate(paths):
+        s = Snap(*entry)
+        i = s.find(np, culprit)
+        if i is None:
+            print(f"  {s.step:>8}  {s.t:.6f}  not there (not yet split off, or merged away)")
+            before = None
             continue
-        i = int(found[0])
         r = np.linalg.norm(s.x - s.x[i], axis=1)
+        rho_sum = s.summed(np, i, r)
         r[i] = np.inf
         liquid = np.where(s.liquid, r, np.inf)
-        gear_wall = np.where(~s.liquid & (s.body == 1), r, np.inf)
+        j = int(liquid.argmin())
+        wall = np.where(~s.liquid & (s.body == 1), r, np.inf)
+        acc = f"{np.linalg.norm(s.v[i] - before[0]) / (s.t - before[1]):9.2g}" if before else " " * 9
         print(
-            f"  t {s.t:.6f}  {s.speed[i]:7.1f} m/s, size {s.size(i) * 1e3:4.2f} mm, rho {s.rho[i]:7.1f}, p {s.p[i] / 1e3:9.1f} kPa; {gear.where(s.x[i], s.t)}; "
-            f"liquid: {int((liquid < 2 * s.size(i)).sum())} within 2 sizes, nearest {liquid.min() * 1e3:4.2f} mm; gear wall {gear_wall.min() * 1e3:4.2f} mm"
+            f"  {s.step:>8}  {s.t:.6f}  {s.speed[i]:6.1f} {acc}  {s.p[i] / 1e3:7.1f}  {s.rho[i]:6.1f}  {rho_sum:6.1f}  {s.size(i) * 1e3:5.2f}    "
+            f"{liquid[j] / s.size(i):4.2f}, {s.p[j] / 1e3:8.1f}      {int((liquid < s.size(i)).sum()):6d}        {wall.min() * 1e3:5.2f}"
         )
-    for k in dict.fromkeys((max(0, onset - 1), onset)):
+        before = (s.v[i], s.t)
+        if s.speed[i] > 2 * gear.tip and len(show) == 2:
+            show.append(k)
+    for k in sorted(set(show)):
         s = Snap(*paths[k])
-        found = np.nonzero((s.id == culprit) & s.liquid)[0]
-        if len(found):
-            print(f"\n=== Around it at t {s.t:.6f} s")
-            around(np, gear, s, int(found[0]))
-    keep = {paths[onset][0], paths[max(0, onset - 1)][0]}
-    for path, *_ in paths:
-        if path not in keep:
-            path.unlink()
+        i = s.find(np, culprit)
+        if i is None:
+            continue
+        print(f"\n=== Around it at step {s.step}: it moves {s.v[i][0]:.1f}, {s.v[i][1]:.1f}, {s.v[i][2]:.1f} m/s; {gear.where(s.x[i], s.t)}")
+        around(np, gear, s, i, first_new)
+    for path, *_ in paths[1:-1]:
+        path.unlink()
 
 
 def main():
@@ -234,11 +247,13 @@ def main():
     p.add_argument("--run", default="cuda-1mm-1000rpm", help="the run below target/sph-gear/")
     p.add_argument("--binary", type=Path, default=ROOT / "target" / "release" / "foehn")
     p.add_argument("--fast", type=float, default=2.0, help="a particle is fast above this many times the speed of the tips")
+    p.add_argument("--again", action="store_true", help="make the rows of the replay anew")
     p.add_argument("--only-list", action="store_true", help="only the runs on the disk")
     a = p.parse_args()
     if not RUNS.is_dir():
         raise SystemExit(f"no runs in {RUNS}: call this in the folder of the repository")
-    inventory()
+    if a.only_list or a.again or not (OUT / a.run / "rows" / "restart.sph").exists():
+        inventory()
     if a.only_list:
         return 0
     run, case = RUNS / a.run, RUNS / f"{a.run}.toml"
@@ -255,27 +270,29 @@ def main():
     head = head_of(kept)
     print(f"\n=== Replay of {a.run} from t {head['time']:.4f} s; speed of the tips {gear.tip:.2f} m/s, of sound {head['sound_speed']:.0f} m/s", flush=True)
 
-    one = replay(a.binary, a.run, "rows", with_output(text, end, 1e-9, 0.0, 0.0001), kept)
+    one = OUT / a.run / "rows"
+    if (one / "restart.sph").exists() and (one / "sph.csv").exists() and not a.again:
+        print("the rows and the last save of the earlier replay are used (--again makes them anew)")
+    else:
+        one = replay(a.binary, a.run, "rows", with_output(text, end, 1e-9, 0.0, 0.0001), kept)
     rows = rows_of(one / "sph.csv")
     if not rows:
         raise SystemExit("the replay made no rows: see its log above")
-    over = next((k for k, r in enumerate(rows) if float(r["max_speed"]) > fast), None)
-    show = sorted(set(range(0, len(rows), max(1, len(rows) // 8))) | set(range(max(0, (over or len(rows)) - 6), min(len(rows), (over or len(rows)) + 6))) | set(range(max(0, len(rows) - 3), len(rows))))
-    print("step      time (s)    dt (s)     particles  fastest (m/s)  kinetic energy (J)")
+    # the last rise: from the last row that was not fast to the end
+    rise = next((k + 1 for k in range(len(rows) - 1, -1, -1) if float(rows[k]["max_speed"]) <= fast), 0)
+    show = sorted(set(range(max(0, rise - 4), min(len(rows), rise + 4))) | set(range(max(0, len(rows) - 6), len(rows))))
+    print("step      time (s)    dt (s)     particles  fastest (m/s)")
     for k in show:
         r = rows[k]
-        print(f"{r['step']:>8}  {float(r['time']):.6f}  {float(r['dt']):.3e}  {r['particles']:>9}  {float(r['max_speed']):12.1f}  {float(r['kinetic_energy']):12.4g}" + ("   <- first fast" if k == over else ""))
+        print(f"{r['step']:>8}  {float(r['time']):.6f}  {float(r['dt']):.3e}  {r['particles']:>9}  {float(r['max_speed']):12.1f}")
     saved = one / "restart.sph"
     if not saved.exists():
         saved = kept
     t0 = head_of(saved)["time"]
-    last = float(rows[over if over is not None else -1]["time"])
-    if last <= t0:  # fast already at the save: go on from the start
-        saved, t0 = kept, head["time"]
-    step = max((last - t0) / 30, 0.9 * float(rows[-1]["dt"]))
-    two = replay(a.binary, a.run, "frames", with_output(text, min(end, last + 4 * step), 1e-9, step, 0.0), saved)
-    first_new = head_of(saved).get("sizes", {}).get("next", 1 << 62)
-    look(gear, two, fast, first_new)
+    every = max((float(rows[-1]["time"]) - t0) / 40, 1e-12)
+    two = replay(a.binary, a.run, "frames", with_output(text, end, 1e-9, every, 0.0), saved)
+    floor = float(re.search(r"(?m)^tension = (\S+)", text).group(1))
+    look(gear, two, floor, head_of(saved).get("sizes", {}).get("next", 1 << 62))
     print(f"\nFiles: {OUT / a.run} (delete target/sph-gear-blowup when this is read)")
     return 0
 
