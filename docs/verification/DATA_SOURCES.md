@@ -229,6 +229,10 @@ the tables they are fitted to are not stored. Generators:
   E. W., McLinden, M. O., Friend, D. G.), https://webbook.nist.gov/chemistry/fluid/,
   1 K steps from the triple point region to T_c (URLs printed by
   `liquid_properties.py --urls`). The tests quote single table points.
+  The viscosity of these three comes from the same tables with 1 K steps
+  (read 2026-12-25; `tools/data/liquid_properties.py --viscosity`); the
+  first tables had steps in the pressure and too few rows at low
+  temperature.
 - Methanol (NIST id C67561) and ammonia (C7664417) (fog track C11, D551):
   the same saturation tables, 1 K steps from the triple point to T_c; the
   surface tension takes the exponent 1.2. Below the triple point all fits
