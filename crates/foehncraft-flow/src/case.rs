@@ -843,7 +843,10 @@ pub struct OutputSection {
     /// the invariant features of D166), cell-diagnostics (the mass
     /// imbalance and the worst face quality of each cell, to find where a
     /// run has trouble), flashback (the wall velocity gradient and its
-    /// margin to boundary layer flashback, with `[output.flashback]`).
+    /// margin to boundary layer flashback, with `[output.flashback]`),
+    /// filling (the meeting angle of the fronts and the last places to
+    /// fill, with a filling of `[vof]`), packing (the density of a melt
+    /// with a `pvt` table and the shrinkage that is still to come).
     pub derived: Vec<crate::derived::Derived>,
     /// Reference values of the pressure coefficient and the Nusselt number.
     pub reference: crate::derived::ReferenceValues,
@@ -1028,6 +1031,17 @@ pub struct FlowCase {
     /// `[vof]` with two `[[vof.phase]]` tables.
     #[serde(default, skip_serializing_if = "crate::vof::VofSection::is_empty")]
     pub vof: crate::vof::VofSection,
+    /// The mould behind the cavity walls of a moulding, with its coolant
+    /// (step 41, P5): `[mould]`.
+    #[serde(default, skip_serializing_if = "crate::mould::MouldSection::is_empty")]
+    pub mould: crate::mould::MouldSection,
+    /// The orientation of short fibres carried by the flow (step 41, P6):
+    /// `[fibres]`.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::fibres::FibresSection::is_empty"
+    )]
+    pub fibres: crate::fibres::FibresSection,
     /// The liquid of a volume-of-fluid case as particles, everywhere or in
     /// a box (step 40, S5): `[sph]`.
     #[serde(default, skip_serializing_if = "crate::sph::SphSection::is_empty")]
@@ -1311,6 +1325,8 @@ impl FlowCase {
             buoyancy: _,
             immersed: _,
             vof: _,
+            mould: _,
+            fibres: _,
             sph: _,
             two_fluid: _,
             spray: _,
@@ -1542,6 +1558,14 @@ impl FlowCase {
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         c.solver.melting = !crate::melting::regions(&c).is_empty();
         c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
+        c.solver.thick = crate::rheology::phase(&c).is_some();
+        crate::crystallisation::declare(&mut c);
+        crate::fibres::declare(&mut c);
+        crate::cure::declare(&mut c);
+        if let Some(f) = c.mould.start_from.as_mut() {
+            *f = dir.join(&*f);
+        }
+        crate::mould::declare(&mut c)?;
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy
@@ -1763,6 +1787,11 @@ impl FlowCase {
         crate::moisture::validate(self)?;
         crate::melting::validate(self)?;
         crate::rheology::validate(self)?;
+        crate::pvt::phase(self)?;
+        crate::crystallisation::phase(self)?;
+        crate::mould::plate(self)?;
+        crate::fibres::law(self)?;
+        crate::cure::phase(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
@@ -3278,7 +3307,12 @@ pub fn physics(case: &FlowCase) -> Result<Physics> {
     Ok(Physics::constant(
         p.density(),
         // a viscosity law (step 41, P1): its value at the shear rate 1/s
-        crate::rheology::reference_viscosity(case)?.unwrap_or(p.reference_viscosity()),
+        // (of the fluid; the law of a phase of [vof] enters with its mixture)
+        match crate::rheology::phase(case) {
+            Some(_) => None,
+            None => crate::rheology::reference_viscosity(case)?,
+        }
+        .unwrap_or(p.reference_viscosity()),
         // a momentum correction (D104) takes the body force the per-cell way
         case.uniform_body_force()
             .filter(|_| !case.corrections.momentum())
@@ -6539,6 +6573,13 @@ pub(crate) fn write_fields(
     if let Some(a) = &fl.phys.vof_phase_change {
         fields.push(CellField {
             name: "phase_change_rate",
+            values: a,
+        });
+    }
+    // the fill time of a filling (step 41, P2)
+    if let Some(a) = &fl.phys.fill_time {
+        fields.push(CellField {
+            name: "fill_time",
             values: a,
         });
     }

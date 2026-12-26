@@ -848,6 +848,7 @@ fn stl_patches_carry_their_own_conditions() {
 
 /// The same body as MurmelCraft's surface file (D589): its patches become
 /// the same boundaries with the same conditions, and the flow is the same.
+#[cfg(feature = "hdf5")]
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
 fn a_surface_file_gives_the_flow_of_its_stl() {
