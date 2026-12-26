@@ -1037,6 +1037,9 @@ pub struct FlowCase {
     /// Lagrangian parcels of the sprays (L12): `[spray]`.
     #[serde(skip_serializing_if = "foehncraft_particles::SpraySection::is_empty")]
     pub spray: foehncraft_particles::SpraySection,
+    /// Nuclei of cavitation as bubble parcels (step 36, CV7): `[nuclei]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nuclei: Option<foehncraft_particles::nuclei::NucleiSection>,
     /// Datums of the reports (SP1b, D262): `[[datum]]` tables, named planes,
     /// boundaries, interfaces, surfaces and volumes whose gas and liquid
     /// flows go to `datums.csv`.
@@ -1301,6 +1304,7 @@ impl FlowCase {
             sph: _,
             two_fluid: _,
             spray: _,
+            nuclei: _,
             datums: _,
             monitors: _,
             monitors_cadence: _,
@@ -1813,6 +1817,7 @@ impl FlowCase {
         crate::motion::validate(self)?;
         crate::rotor::validate(self)?;
         crate::spray::validate(self)?;
+        crate::nuclei::validate(self)?;
         crate::vof::validate(self)?;
         crate::sph::validate(self)?;
         crate::twofluid::validate(self)?;
@@ -2253,6 +2258,9 @@ pub struct Solve {
     /// The sprays at the end of the run (SP1b, D265, D267).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spray: Option<crate::spray::SpraySummary>,
+    /// The nuclei of cavitation at the end of the run (step 36, CV7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nuclei: Option<crate::nuclei::NucleiSummary>,
     /// The steady spray (D260, SP2s): the final stream pass of a steady
     /// run.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2324,6 +2332,64 @@ pub struct Solve {
     /// column of `monitors.csv`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub monitors: Vec<crate::monitors::MonitorValue>,
+    /// The explicit path of the compressible form (relief valve plan,
+    /// stage RV6): its ledger, highest pressure and detonation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit: Option<crate::explicit::Summary>,
+}
+
+impl Solve {
+    /// A solve on the mesh `mesh` of `cells` cells with nothing in it yet.
+    pub(crate) fn empty(mesh: String, mesh_hash: String, cells: usize) -> Self {
+        Self {
+            mesh,
+            mesh_hash,
+            device: String::new(),
+            cells,
+            iterations: 0,
+            converged: false,
+            residuals: Residuals::default(),
+            timings: Timings::default(),
+            amg_setups: 0,
+            sweep_setups: 0,
+            turbulence_setups: 0,
+            ns_per_cell_iteration: 0.0,
+            errors: None,
+            reference: None,
+            boundaries: Vec::new(),
+            mass_imbalance: 0.0,
+            coefficients: None,
+            rotors: None,
+            nozzles: Vec::new(),
+            transient: None,
+            datums: None,
+            spray: None,
+            spray_steady: None,
+            nuclei: None,
+            circuits: None,
+            bed: None,
+            phase_change: Vec::new(),
+            heat_pipe: Vec::new(),
+            radiation: None,
+            sources: Vec::new(),
+            benchmark: None,
+            balance: None,
+            remediation: None,
+            operators: None,
+            scalars: Vec::new(),
+            periodic: Vec::new(),
+            wall_probes: Vec::new(),
+            wall_crossings: Vec::new(),
+            turbulence: None,
+            statistics: None,
+            density: None,
+            immersed: Vec::new(),
+            chemistry: None,
+            topology: None,
+            monitors: Vec::new(),
+            explicit: None,
+        }
+    }
 }
 
 /// The value of a wall probe at the end of a solve.
@@ -2961,6 +3027,8 @@ fn turned_pair_unsupported(case: &FlowCase) -> Option<&'static str> {
         "`[two_fluid]`"
     } else if !case.spray.is_empty() {
         "a spray"
+    } else if case.nuclei.is_some() {
+        "`[nuclei]`"
     } else if case.species.is_some() || case.chemistry.is_some() {
         "species or chemistry"
     } else if case.radiation.is_some() {
@@ -3160,6 +3228,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         geometry: None,
         cht: crate::cht::restart_part(fl, None, None)?,
         spray: None,
+        nuclei: None,
         density: None,
         all_speed: fl.compressible_restart(),
         two_fluid: None,
@@ -3347,6 +3416,9 @@ pub fn run_steered(
     steer: &mut Steer,
     log: impl FnMut(&str),
 ) -> Result<FlowReport> {
+    if crate::explicit::wanted(case) {
+        return crate::explicit::run(case, name, out, steer, log);
+    }
     if case.time.is_some() {
         return crate::unsteady::run(case, name, out, steer, log);
     }
@@ -5156,6 +5228,7 @@ pub fn run_steered(
             }
         }
         rep.solves.push(Solve {
+            explicit: None,
             monitors: monitors
                 .as_ref()
                 .map_or_else(Vec::new, |m| m.values(&mon_last)),
@@ -5182,6 +5255,7 @@ pub fn run_steered(
             transient: None,
             datums: None,
             spray: None,
+            nuclei: None,
             spray_steady: spray_final.map(|x| x.0),
             circuits: circuit_final.map(|x| x.0),
             bed: bed_final.map(|x| x.0),
@@ -6306,6 +6380,10 @@ pub(crate) fn write_fields(
     // and the density of each fluid (D194), with that of the solid regions
     let rho_out: Option<Vec<f64>> = fl.phys.rho_var.as_ref().map(|r| {
         let mut v = r.0.clone();
+        // (the gas itself, without the room of a spray's liquid, D316)
+        if let Some(e) = &fl.phys.gas_fraction {
+            v.iter_mut().zip(e.iter()).for_each(|(r, e)| *r /= e);
+        }
         if fl.phys.zones && v.len() == mesh.n_cells {
             for (name, reg) in &case.regions {
                 if reg.kind != crate::materials::RegionKind::Solid {
@@ -6328,6 +6406,18 @@ pub(crate) fn write_fields(
         fields.push(CellField {
             name: "density",
             values: r,
+        });
+    }
+    // the liquid volume fraction of a spray that displaces the gas (D316)
+    let liquid: Option<Vec<f64>> = fl
+        .phys
+        .gas_fraction
+        .as_ref()
+        .map(|e| e.iter().map(|e| 1.0 - e).collect());
+    if let Some(a) = &liquid {
+        fields.push(CellField {
+            name: "liquid_volume_fraction",
+            values: a,
         });
     }
     // the volume fraction of phase 1 of a volume-of-fluid case (L3)

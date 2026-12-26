@@ -488,7 +488,7 @@ impl SteadySpray {
             species.push((c, h.v[j], h.w[j], sv, phys.rho_at(cu) * vol[cu]));
             if !t.is_empty() {
                 let tk = t[cu];
-                let hv = self.sp.vapour_enthalpy(tk);
+                let hv = self.sp.gas_vapour_enthalpy(tk);
                 let cpv = self.sp.vapour_cp(tk);
                 let mut a = h.b[j] - h.vh[j] * y[cu] - sv * (hv - cpv * tk);
                 let mut g = h.g[j];

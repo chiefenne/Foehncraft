@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 
 mod fast;
 mod steady;
+use crate::spreading::{SpreadGas, Spreading};
 pub use fast::{Begun, FastMesh, Round, Tracks};
 pub use steady::{MomentumFlows, StreamBooks, StreamPass, Streams};
 
@@ -694,6 +695,10 @@ pub struct Pass {
     /// The sorted per-cell sums of the exchange records (two-way coupling;
     /// empty one way).
     pub sources: CellSources,
+    /// The impulse of the parcels on the mirror planes the spreading
+    /// reflects at (kg m/s; D316): what they give up and no gas cell
+    /// receives. Zero without spreading.
+    pub plane_impulse: [f64; 3],
     /// End of the step (s).
     pub t1: f64,
     /// Length of the step (s).
@@ -779,6 +784,9 @@ pub struct Spray {
     ecn_mirrors: Vec<Vec<(String, MirrorPlane)>>,
     /// The tables of `[spray.wet_solid]` in the kernel's form.
     wet_tables: crate::config::WetTables,
+    /// The weights of the spreading of the exchange (D316), kept while the
+    /// mesh does not change.
+    spreading: std::sync::Mutex<Option<std::sync::Arc<Spreading>>>,
     /// The mesh arrays of the tracking kernel (`spray/fast.rs`), kept
     /// while the mesh does not change.
     fast: std::sync::Mutex<Option<std::sync::Arc<fast::FastMesh>>>,
@@ -1057,6 +1065,7 @@ impl Spray {
                 .as_ref()
                 .map(|w| w.tables())
                 .unwrap_or_default(),
+            spreading: std::sync::Mutex::new(None),
             fast: std::sync::Mutex::new(None),
             fast_records: std::sync::atomic::AtomicUsize::new(fast::FIRST_RECORDS),
             fast_eddies: std::sync::atomic::AtomicUsize::new(fast::FIRST_EDDIES),
@@ -1237,25 +1246,31 @@ impl Spray {
         self.cfg.evaporation.on() && self.vapour.is_some()
     }
 
-    /// Latent heat of the liquid at `t` (J/kg): L(T_ref) + h_v(T) −
-    /// h_v(T_ref) − c_l (T − T_ref) (Kirchhoff's law with the vapour
-    /// enthalpy of the species data and the constant c_l of the liquid);
-    /// with the Peng-Robinson surface times L_PR(T, p₀)/L_PR,sat(T) (D312),
-    /// 0 at and above the critical mixing state (D314). The gas receives
-    /// the vapour at c_l T + L, so the books close either way.
+    /// Latent heat of the liquid at `t` (J/kg):
+    /// `low_pressure_latent_heat`; with
+    /// the Peng-Robinson surface times L_PR(T, p₀)/L_PR,sat(T) (D312),
+    /// 0 at and above the critical mixing state (D314). A parcel gives its
+    /// vapour to the gas at c_l T + L.
     pub fn latent_heat(&self, t: f64) -> f64 {
+        let low = self.low_pressure_latent_heat(t);
+        match &self.surface {
+            Some(tab) => low * tab.at(t).latent_ratio,
+            None => low,
+        }
+    }
+
+    /// L(T_ref) + h_v(T) − h_v(T_ref) − c_l (T − T_ref) (J/kg): Kirchhoff's
+    /// law with the ideal-gas enthalpy of the vapour (species data) and the
+    /// constant c_l of the liquid.
+    fn low_pressure_latent_heat(&self, t: f64) -> f64 {
         let l = &self.cfg.liquid;
-        let low = match &self.vapour {
+        match &self.vapour {
             Some(v) => {
                 l.latent_heat + v.h(t)
                     - v.h(l.latent_heat_temperature)
                     - l.specific_heat * (t - l.latent_heat_temperature)
             }
             None => l.latent_heat,
-        };
-        match &self.surface {
-            Some(tab) => low * tab.at(t).latent_ratio,
-            None => low,
         }
     }
 
@@ -1376,10 +1391,20 @@ impl Spray {
         Ok(())
     }
 
-    /// Enthalpy of the vapour at `t` in the reference of the parcels (J/kg):
-    /// c_l T + L(T), so the liquid at 0 K has none.
+    /// Enthalpy a parcel at `t` gives its vapour, in the reference of the
+    /// parcels (J/kg): c_l T + L(T), so the liquid at 0 K has none.
     pub fn vapour_enthalpy(&self, t: f64) -> f64 {
         self.cfg.liquid.specific_heat * t + self.latent_heat(t)
+    }
+
+    /// Enthalpy of the vapour in the gas at `t` in the reference of the
+    /// parcels (J/kg): the ideal gas of the gas solver, c_l T + the low-pressure
+    /// L(T), which is h_v(T) of the species data and a constant. With the
+    /// Peng-Robinson surface a parcel gives its vapour less than this at the
+    /// same temperature; the gas makes up the difference from its sensible
+    /// heat (D312).
+    pub fn gas_vapour_enthalpy(&self, t: f64) -> f64 {
+        self.cfg.liquid.specific_heat * t + self.low_pressure_latent_heat(t)
     }
 
     /// Specific heat of the vapour at `t` (J/(kg K)); 0 without one.
@@ -1667,6 +1692,9 @@ impl Spray {
     /// (D249).
     pub fn pass(&self, env: &Env, gas: &dyn Gas, t0: f64, dt: f64) -> Result<Pass> {
         let t1 = t0 + dt;
+        let spreading = self.spreading(env)?;
+        let spread = spreading.as_deref().map(|s| SpreadGas::new(gas, s));
+        let gas = spread.as_ref().map_or(gas, |g| g as &dyn Gas);
         let release = self.release(env, t1)?;
         let n_old = self.parcels.len();
         let fresh = &release.fresh;
@@ -1693,34 +1721,112 @@ impl Spray {
                 self.track(env, gas, p, time, t1, TrackOpts::default())
             })
             .collect();
-        Ok(self.pass_of(release, tracked, t1, dt))
+        self.pass_of(env, release, tracked, t1, dt)
+    }
+
+    /// The weights of the spreading of the exchange (D316) on the mesh of
+    /// `env`; `None` without `[spray.coupling] spreading_radius`.
+    pub fn spreading(&self, env: &Env) -> Result<Option<std::sync::Arc<Spreading>>> {
+        let Some(radius) = self.cfg.coupling.spreading_radius else {
+            return Ok(None);
+        };
+        let mut kept = self.spreading.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(s) = kept.as_ref().filter(|s| s.is_for(env)) {
+            return Ok(Some(s.clone()));
+        }
+        let planes = flat_mirrors(env, &self.rules);
+        let s = std::sync::Arc::new(Spreading::new(env, planes, radius)?);
+        *kept = Some(s.clone());
+        Ok(Some(s))
+    }
+
+    /// The sums of the records `all` as the gas takes them, spread over
+    /// the spheres of D316 when the case asks for it, and the impulse on
+    /// the mirror planes.
+    fn gas_sources(&self, env: &Env, all: &[Record]) -> Result<(CellSources, [f64; 3])> {
+        let own = CellSources::from_records(all);
+        Ok(match self.spreading(env)? {
+            Some(s) => s.spread(&own),
+            None => (own, [0.0; 3]),
+        })
     }
 
     /// The pass of the tracked parcels `tracked` of a step that ends at
     /// `t1`.
-    fn pass_of(&self, release: Release, tracked: Vec<Outcome>, t1: f64, dt: f64) -> Pass {
+    fn pass_of(
+        &self,
+        env: &Env,
+        release: Release,
+        tracked: Vec<Outcome>,
+        t1: f64,
+        dt: f64,
+    ) -> Result<Pass> {
         // a parcel's children follow it (SP6): the order depends on the
         // parcels alone, not on the threads
         let mut outcomes = Vec::with_capacity(tracked.len());
         for o in tracked {
             o.flatten(&mut outcomes);
         }
-        let sources = if self.cfg.coupling.two_way() {
+        let (sources, plane_impulse) = if self.cfg.coupling.two_way() {
             let all: Vec<Record> = outcomes
                 .iter()
                 .flat_map(|o| o.records.iter().copied())
                 .collect();
-            CellSources::from_records(&all)
+            self.gas_sources(env, &all)?
         } else {
-            CellSources::default()
+            (CellSources::default(), [0.0; 3])
         };
-        Pass {
+        Ok(Pass {
             release,
             outcomes,
             sources,
+            plane_impulse,
             t1,
             dt,
+        })
+    }
+
+    /// The liquid volume per cell (m³, ascending cells) of the parcels in
+    /// the flow at the end of `pass`, before the closing step, spread as
+    /// the sources are (D316): what the liquid takes from the gas.
+    pub fn liquid_volume(&self, env: &Env, pass: &Pass) -> Result<Vec<(u32, f64)>> {
+        let active = pass
+            .outcomes
+            .iter()
+            .filter(|o| o.fate == Fate::Active)
+            .map(|o| &o.p);
+        self.volume_of(env, active.map(|p| (p.cell as u32, p.id, p.count, p.d)))
+    }
+
+    /// As [`Spray::liquid_volume`] of the parcels as they are.
+    pub fn liquid_volume_now(&self, env: &Env) -> Result<Vec<(u32, f64)>> {
+        let p = &self.parcels;
+        self.volume_of(
+            env,
+            (0..p.len()).map(|i| (p.cell[i], p.id[i], p.count[i], p.d[i])),
+        )
+    }
+
+    fn volume_of(
+        &self,
+        env: &Env,
+        of: impl Iterator<Item = (u32, u64, f64, f64)>,
+    ) -> Result<Vec<(u32, f64)>> {
+        let mut v: Vec<(u32, u64, f64)> = of
+            .map(|(c, id, n, d)| (c, id, n * std::f64::consts::PI / 6.0 * d * d * d))
+            .collect();
+        v.sort_by_key(|x| (x.0, x.1));
+        let mut own: Vec<(u32, f64)> = Vec::new();
+        for (c, _, x) in v {
+            match own.last_mut() {
+                Some(l) if l.0 == c => l.1 += x,
+                _ => own.push((c, x)),
+            }
         }
+        Ok(match self.spreading(env)? {
+            Some(s) => s.spread_scalar(&own),
+            None => own,
+        })
     }
 
     /// Commits pass `pass` (D250, D252): the closing step, when `du` gives
@@ -1748,9 +1854,42 @@ impl Spray {
             release,
             mut outcomes,
             sources,
+            plane_impulse,
             t1,
             dt: pass_dt,
         } = pass;
+        // with the spreading a parcel receives the change of the gas it
+        // sees, Σ_j g_cj Δφ_j (D316)
+        let spreading = match self.spreading(env) {
+            Ok(s) => s.filter(|_| du.is_some()),
+            // (the pass has made it for this mesh)
+            Err(_) => None,
+        };
+        let seen: BTreeMap<u32, crate::coupling::Delta> = match (&spreading, du) {
+            (Some(s), Some(du)) => {
+                let cells: std::collections::BTreeSet<u32> = outcomes
+                    .iter()
+                    .flat_map(|o| o.records.iter().map(|r| r.cell))
+                    .collect();
+                cells
+                    .into_iter()
+                    .map(|c| {
+                        let mut d = crate::coupling::Delta::default();
+                        let row = s.row(c);
+                        for (&j, g) in row.cells.iter().zip(&row.g) {
+                            let x = du(j);
+                            for (a, b) in d.u.iter_mut().zip(x.u) {
+                                *a += g * b;
+                            }
+                            d.t += g * x.t;
+                            d.y += g * x.y;
+                        }
+                        (c, d)
+                    })
+                    .collect()
+            }
+            _ => BTreeMap::new(),
+        };
         // the release of the step (counters, mass book)
         for (ii, &r) in release.released.iter().enumerate() {
             self.injectors[ii].released = r;
@@ -1783,7 +1922,10 @@ impl Spray {
                 let mut dh = 0.0;
                 let mut dm = 0.0;
                 for r in &o.records {
-                    let d = du(r.cell);
+                    let d = match seen.get(&r.cell) {
+                        Some(d) => *d,
+                        None => du(r.cell),
+                    };
                     for (p, u) in dp.iter_mut().zip(d.u) {
                         *p += r.slope * u;
                     }
@@ -1861,6 +2003,10 @@ impl Spray {
             let m = c.mass;
             let spec = self.datums[di].hist;
             self.datum_tally[di].book(&spec, c, m);
+        }
+        // what the mirror planes took of the impulse of the parcels (D316)
+        for (w, p) in books.walls.iter_mut().zip(plane_impulse) {
+            *w -= p;
         }
         // the books in the order of the parcel identities
         let mut order: Vec<usize> = (0..outcomes.len()).collect();
@@ -2050,7 +2196,15 @@ impl Spray {
     /// temperature of the record, with the momentum it carried, before the
     /// gas sees the sources. Returns the
     /// cells limited and the mass held back (kg).
-    pub fn limit_vapour(&self, pass: &mut Pass, factor: &dyn Fn(u32) -> f64) -> (u32, f64) {
+    ///
+    /// With the spreading (D316) `factor` belongs to the cells of the gas;
+    /// a record takes its mean over the sphere of its cell.
+    pub fn limit_vapour(
+        &self,
+        env: &Env,
+        pass: &mut Pass,
+        factor: &dyn Fn(u32) -> f64,
+    ) -> Result<(u32, f64)> {
         let (mut cells, mut back) = (0u32, 0.0);
         for &c in &pass.sources.cells {
             if factor(c) < 1.0 {
@@ -2058,8 +2212,22 @@ impl Spray {
             }
         }
         if cells == 0 {
-            return (0, 0.0);
+            return Ok((0, 0.0));
         }
+        let spreading = self.spreading(env)?;
+        let mut of: BTreeMap<u32, f64> = BTreeMap::new();
+        if let Some(s) = &spreading {
+            for r in pass.records() {
+                of.entry(r.cell)
+                    .or_insert_with(|| s.mean(r.cell, factor).min(1.0));
+            }
+        }
+        let of_record = |c: u32| of.get(&c).copied().unwrap_or_else(|| factor(c));
+        let factor: &dyn Fn(u32) -> f64 = if spreading.is_some() {
+            &of_record
+        } else {
+            factor
+        };
         let mut per: Vec<(u64, f64)> = Vec::new();
         for o in &mut pass.outcomes {
             let x = self.hold_back(o, factor, true);
@@ -2072,8 +2240,8 @@ impl Spray {
             back += x;
         }
         let all: Vec<Record> = pass.records().copied().collect();
-        pass.sources = CellSources::from_records(&all);
-        (cells, back)
+        (pass.sources, pass.plane_impulse) = self.gas_sources(env, &all)?;
+        Ok((cells, back))
     }
 
     /// One parcel or stream of the limiter of D253: each evaporating record
@@ -3981,12 +4149,40 @@ pub const MAX_IMAGES: usize = 64;
 
 /// One image x' = m x + c of the spray.
 #[derive(Clone, Copy, Debug)]
-struct Image {
+pub(crate) struct Image {
     m: [[f64; 3]; 3],
     c: [f64; 3],
 }
 
 impl Image {
+    /// The spray itself.
+    pub(crate) fn identity() -> Self {
+        Image {
+            m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            c: [0.0; 3],
+        }
+    }
+
+    /// The rotation or reflection m.
+    pub(crate) fn rotation(&self) -> &[[f64; 3]; 3] {
+        &self.m
+    }
+
+    /// The vector v taken back, mᵀ v.
+    pub(crate) fn turn_back(&self, v: [f64; 3]) -> [f64; 3] {
+        let m = &self.m;
+        [
+            m[0][0] * v[0] + m[1][0] * v[1] + m[2][0] * v[2],
+            m[0][1] * v[0] + m[1][1] * v[1] + m[2][1] * v[2],
+            m[0][2] * v[0] + m[1][2] * v[1] + m[2][2] * v[2],
+        ]
+    }
+
+    /// The point whose image is `x`, mᵀ (x − c).
+    pub(crate) fn back(&self, x: [f64; 3]) -> [f64; 3] {
+        self.turn_back([x[0] - self.c[0], x[1] - self.c[1], x[2] - self.c[2]])
+    }
+
     fn apply(&self, x: [f64; 3]) -> [f64; 3] {
         let m = &self.m;
         [
@@ -4002,10 +4198,12 @@ impl Image {
 /// they do not close within [`MAX_IMAGES`] (two planes at an angle that is
 /// not 180°/n, or parallel planes apart).
 fn mirror_images(planes: &[MirrorPlane]) -> Option<Vec<Image>> {
-    let one = Image {
-        m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-        c: [0.0; 3],
-    };
+    mirror_images_within(planes, MAX_IMAGES)
+}
+
+/// As [`mirror_images`] with at most `most` images.
+pub(crate) fn mirror_images_within(planes: &[MirrorPlane], most: usize) -> Option<Vec<Image>> {
+    let one = Image::identity();
     let reflections: Vec<Image> = planes
         .iter()
         .map(|p| {
@@ -4049,7 +4247,7 @@ fn mirror_images(planes: &[MirrorPlane]) -> Option<Vec<Image>> {
                 }
             }
             if !set.iter().any(|s| same(s, &h)) {
-                if set.len() == MAX_IMAGES {
+                if set.len() == most {
                     return None;
                 }
                 set.push(h);
@@ -4085,36 +4283,71 @@ pub fn axis_mirrors(
         if rule.mode != BoundaryMode::Mirror {
             continue;
         }
-        let faces: Vec<usize> = b
-            .range()
-            .filter(|&f| norm(env.geo.face_area[f]) > 0.0)
-            .collect();
-        let Some(&f0) = faces.first() else {
+        let Some((p, ext, true)) = plane_of(env, b.range()) else {
             continue;
         };
-        let n = unit(env.geo.face_area[f0]);
-        let c0 = env.geo.face_centroid[f0];
-        let d = dot(n, c0);
-        let ext = faces
-            .iter()
-            .map(|&f| {
-                let c = env.geo.face_centroid[f];
-                norm([c[0] - c0[0], c[1] - c0[1], c[2] - c0[2]])
-            })
-            .fold(0.0, f64::max);
-        let flat = faces.iter().all(|&f| {
-            1.0 - dot(unit(env.geo.face_area[f]), n) <= 1e-8
-                && (dot(n, env.geo.face_centroid[f]) - d).abs() <= 1e-7 * ext
-        });
         let tol = (0.5 * inj.hole_diameter.unwrap_or(inj.diameter)).max(1e-4 * ext);
-        if flat && dot(n, axis).abs() <= 1e-6 && (dot(n, inj.position) - d).abs() <= tol {
-            out.push((
-                b.name.clone(),
-                MirrorPlane {
-                    normal: n,
-                    offset: d,
-                },
-            ));
+        if dot(p.normal, axis).abs() <= 1e-6
+            && (dot(p.normal, inj.position) - p.offset).abs() <= tol
+        {
+            out.push((b.name.clone(), p));
+        }
+    }
+    out
+}
+
+/// The plane through the first face of the faces `range`, the extent of the
+/// faces (m), and whether all of them lie in that plane; `None` without
+/// faces.
+fn plane_of(env: &Env, range: std::ops::Range<usize>) -> Option<(MirrorPlane, f64, bool)> {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let faces: Vec<usize> = range
+        .filter(|&f| norm(env.geo.face_area[f]) > 0.0)
+        .collect();
+    let &f0 = faces.first()?;
+    let n = unit(env.geo.face_area[f0]);
+    let c0 = env.geo.face_centroid[f0];
+    let d = dot(n, c0);
+    let ext = faces
+        .iter()
+        .map(|&f| {
+            let c = env.geo.face_centroid[f];
+            norm([c[0] - c0[0], c[1] - c0[1], c[2] - c0[2]])
+        })
+        .fold(0.0, f64::max);
+    let flat = faces.iter().all(|&f| {
+        1.0 - dot(unit(env.geo.face_area[f]), n) <= 1e-8
+            && (dot(n, env.geo.face_centroid[f]) - d).abs() <= 1e-7 * ext
+    });
+    Some((
+        MirrorPlane {
+            normal: n,
+            offset: d,
+        },
+        ext,
+        flat,
+    ))
+}
+
+/// The flat boundaries where the parcels mirror (by `rules`): the planes
+/// the spreading of the exchange reflects at (SA4 part 2, D316). Planes
+/// that coincide count once; a curved slip wall cuts the sphere like a
+/// wall.
+pub(crate) fn flat_mirrors(env: &Env, rules: &[BoundaryRule]) -> Vec<MirrorPlane> {
+    let mut out: Vec<MirrorPlane> = Vec::new();
+    for (b, rule) in env.mesh.boundaries.iter().zip(rules) {
+        if rule.mode != BoundaryMode::Mirror {
+            continue;
+        }
+        let Some((p, ext, true)) = plane_of(env, b.range()) else {
+            continue;
+        };
+        let same = |q: &MirrorPlane| {
+            (0..3).all(|i| (q.normal[i] - p.normal[i]).abs() <= 1e-8)
+                && (q.offset - p.offset).abs() <= 1e-7 * ext
+        };
+        if !out.iter().any(same) {
+            out.push(p);
         }
     }
     out

@@ -881,6 +881,22 @@ Found with the Spray A runs of SA4 (#326):
   `max_temperature_change`), not by the gas: 27 to 36 minutes for 0.6 ms
   on 2 threads.
 
+Found with the dense Spray A (#527):
+- **An enthalpy of formation of the vapour belongs to the gas model, not to
+  the surface.** The gas booked its vapour with the latent heat of the
+  Peng-Robinson surface at the gas temperature, zero above the critical
+  mixing temperature, and stayed 19 K too hot in a closed balance. All
+  ledger pairs were zero, because both sides used the same wrong number.
+  Test the end state of a box where all liquid evaporates: it cannot depend
+  on the surface law.
+- **A finer mesh can break a two-way spray.** With the exchange in the
+  parcel's own cell the gas of a cell gets less as the cell shrinks and the
+  load does not. Look at `coupling_max` in `spray.csv`; above about 1 use
+  `[spray.coupling] spreading_radius` with a physical length.
+- **Two runs must not share an output directory.** A run that still ended
+  in the background mixed its last rows into the `spray.csv` of the next
+  one. Take a new directory per run.
+
 <a id="cut-cells"></a>
 ## Cut cells: check what the solver takes, cell by cell
 
@@ -2327,6 +2343,29 @@ Relief valve stages RV4 and RV5 (PR #421).
   per step drove the temperature of a cell at the vent edge negative
   (CMP003) when continued from the vented run's restart.
 
+<a id="detonation"></a>
+## Detonations on coarse meshes
+
+Relief valve stage RV6 (PR #530).
+
+- **An igniter can be too small or too weak without a word.** A pocket of
+  5 cm at 30 bar and 2500 K in a tube, or 15 cm at 50 bar in a container,
+  sends out a shock that ignites nothing, or a wave that fades and starts
+  again at a wall. Look at the front speed over the first metre before
+  the picture.
+- **Complete burning to water makes the wave 5.5 % too fast.** Behind the
+  wave the water is partly dissociated; the cell has to burn to the
+  extent of the full equilibrium and go on burning as it cools.
+- **One halving of the mesh does not show the order at a shock.** The
+  mean distance from the exact shock tube falls by 1.4 and 2.8 in turn,
+  because the shock stands somewhere inside its cell at the end. Compare
+  over two halvings.
+- **A time step that collapses is a mesh about to fold.** With a plate that
+  lifts, the step of the explicit path fell from 1.3 µs to 0.05 µs and the
+  temperature ran to 9800 K before anything refused: a cell beside the
+  plate's corner had almost no volume. The stop is at 10 cm; the
+  morphing alone folds this mesh past 12 cm.
+
 <a id="turned-periodic-axis"></a>
 ## Turned periodic pairs near an axis
 
@@ -2739,6 +2778,14 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   exit is then larger than what the hole takes in (by 2.6 g/s of 12.8 in
   Spray C, by 0.5 of 8.5 in the throttle). Average after the sheet has
   reached the exit, or check the vapour volume in `cavitation.csv`.
+- **Do not hand the volume of growing parcels to the continuity step by
+  step.** The first two versions of `[nuclei.hybrid]` did. With the growth of
+  all parcels as a source one step behind, the pressure and the bubbles
+  answered each other and the run diverged at step 3. With the volume of a
+  bubble given in the one step in which it became vapour, every change over
+  gave a pulse of 10 kPa that drew more bubbles past their threshold; the run
+  broke at 1.5 ms. Spread over ten steps (`smoothing_steps`) the same run goes
+  through.
 
 
 <a id="host-round-trips"></a>

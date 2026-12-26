@@ -30,6 +30,8 @@
 //!   supersaturated vapour (classical and self-consistent), the growth of
 //!   small droplets with the Kelvin and Fuchs-Sutugin corrections, and the
 //!   quadrature of moments (Wheeler) of the size distribution;
+//! - [`nucleus`]: the radius of a gas and vapour bubble in a liquid (stage
+//!   CV7): Keller and Miksis with the L-stable RODAS4, and its motion;
 //! - [`coagulation`]: fog (stage C8): the rates at which droplets merge
 //!   (Brownian, turbulent, gravitational), their fall speed and their
 //!   deposition velocity on walls;
@@ -125,6 +127,7 @@ pub mod liquids;
 pub mod local;
 pub mod motion;
 pub mod nucleation;
+pub mod nucleus;
 pub mod parcel_track;
 pub mod particle;
 pub mod radiation;

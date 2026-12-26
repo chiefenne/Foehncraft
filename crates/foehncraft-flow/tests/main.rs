@@ -30,6 +30,7 @@ mod deflagration;
 mod derived;
 mod energy;
 mod engine_bundle;
+mod explicit;
 mod fluids;
 mod health;
 mod heat_pipe;

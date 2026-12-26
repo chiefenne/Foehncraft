@@ -194,6 +194,11 @@ pub struct ChemistrySection {
     /// than the flame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deflagration: Option<super::deflagration::DeflagrationSection>,
+    /// The detonation of the premixed gas (relief valve plan, stage RV6),
+    /// with `[compressible] method = "explicit"`: gas that a shock heats
+    /// ignites after the induction time of a detailed mechanism.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detonation: Option<super::detonation::DetonationSection>,
 }
 
 /// The reactor passes of a time step with balanced splitting when the
@@ -667,8 +672,33 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
 }
 
 /// The checks of `interaction = "table"` (stage H2c).
-/// The stretch of the cells and the turbulent flame speed closure
-/// (stage H5) against the case and the table.
+/// The compiled flame-speed closure of a case with `interaction =
+/// "flame-speed"` (`None` for the others).
+pub(crate) fn deflagration_of(
+    case: &crate::case::FlowCase,
+) -> Result<Option<super::deflagration::Deflagration>> {
+    let (Some(ch), Some(sp)) = (&case.chemistry, &case.species) else {
+        return Ok(None);
+    };
+    let (Some(d), Interaction::FlameSpeed) = (&ch.deflagration, ch.interaction) else {
+        return Ok(None);
+    };
+    let names = crate::species::Resolved::of(sp)?.names;
+    let at = |s: &str| names.iter().position(|n| n == s).context("species");
+    let cond = case.fluid.conditions();
+    Ok(Some(super::deflagration::Deflagration {
+        sec: d.clone(),
+        t0: d.fresh_temperature.unwrap_or(cond.temperature),
+        p0: d.fresh_pressure.unwrap_or(match &case.initial.pressure {
+            crate::expr::Scalar::Number(v) if *v > 0.0 => *v,
+            _ => cond.pressure,
+        }),
+        fuel: at("H2")?,
+        oxygen: at("O2")?,
+        water: at("H2O")?,
+    }))
+}
+
 /// The checks of `interaction = "flame-speed"` (stage RV4).
 fn deflagration_checks(
     case: &crate::case::FlowCase,
@@ -683,6 +713,16 @@ fn deflagration_checks(
         ));
     };
     d.check()?;
+    if let Some(d) = &ch.detonation {
+        d.check()?;
+        if !crate::explicit::wanted(case) {
+            return Err(unsupported(
+                "chemistry.detonation",
+                "a detonation outside the explicit path: add [energy] density = \"compressible\" \
+                 and [compressible] method = \"explicit\"",
+            ));
+        }
+    }
     if case.time.is_none() {
         return Err(unsupported(
             "chemistry.interaction",
@@ -703,6 +743,8 @@ fn deflagration_checks(
     Ok(())
 }
 
+/// The stretch of the cells and the turbulent flame speed closure
+/// (stage H5) against the case and the table.
 fn premixed_checks(
     case: &crate::case::FlowCase,
     ch: &ChemistrySection,
@@ -1176,24 +1218,7 @@ impl Chemistry {
             },
             forced: 0,
             table,
-            deflagration: match (&ch.deflagration, ch.interaction) {
-                (Some(d), Interaction::FlameSpeed) => {
-                    let at = |s: &str| names.iter().position(|n| n == s).context("species");
-                    let cond = case.fluid.conditions();
-                    Some(super::deflagration::Deflagration {
-                        sec: d.clone(),
-                        t0: d.fresh_temperature.unwrap_or(cond.temperature),
-                        p0: d.fresh_pressure.unwrap_or(match &case.initial.pressure {
-                            crate::expr::Scalar::Number(v) if *v > 0.0 => *v,
-                            _ => cond.pressure,
-                        }),
-                        fuel: at("H2")?,
-                        oxygen: at("O2")?,
-                        water: at("H2O")?,
-                    })
-                }
-                _ => None,
-            },
+            deflagration: deflagration_of(case)?,
             flame_rf: Vec::new(),
             flame_first: true,
         }))
