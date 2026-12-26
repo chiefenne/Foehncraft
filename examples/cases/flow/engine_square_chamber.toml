@@ -1,0 +1,116 @@
+# The tumbling vortex of a square compression machine against measurements
+# (engine track, L55; stage EN4 of step 32, validation case V4).
+#
+#   foehn motion example target/square_chamber/bundle --bore 0.1 --stroke 0.075 \
+#       --rod 0.3 --compression-ratio 4 --layers 6,10,16 --gate '{}'
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/engine_square_chamber.toml
+#
+# (the first command writes the moving mesh: 11 epochs of 4884 to 9724
+# hexahedra, 21 MB, too much for the repository)
+#
+# The machine of Borée, Maurel & Bazile (Phys. Fluids 14 (2002) 2543; case
+# UFR 4-13 of the ERCOFTAC knowledge base): a chamber of 100 mm x 100 mm whose
+# piston moves between 25 mm and 100 mm from the head at 206 rev/min. Air
+# comes in through a flat channel (10 mm x 96 mm, 300 mm long) 4 mm above the
+# lower wall. The jet turns at the piston and rolls up into one vortex that
+# fills the chamber. At the bottom a gate closes the channel, and the piston
+# compresses the vortex until it breaks down.
+#
+# What is different here: the gate is there or not there at 180 degrees (the
+# real one slides across between about 155 and 205); the run starts with gas
+# at rest at the top and makes one revolution; the leak of the machine (about
+# a tenth of the mass during the compression) is not modelled; the piston
+# moves on a crank with a rod of 300 mm ("quasi-sinusoidal" in the paper).
+#
+# What to look at: the centre of the vortex in the middle plane at the ten
+# piston positions of `engine.fields_angles`
+# (python3 -m tools.plot.engine_square_chamber, gallery @@PR3@@), and
+# `tumble_ratio` and `kinetic_energy` in `engine.csv`.
+
+case_format = "0.7"
+
+[mesh_motion]
+bundle = "../../../target/square_chamber/bundle"
+
+[engine]
+speed = 206.0         # rev/min
+start_angle = 0.0     # the piston at the top, the gate open
+end_angle = 360.0
+step_angle = 0.25
+# the piston 30, 40, 60, 80 and 100 mm from the head, then 80, 60, 40, 30, 25
+fields_angles = [28.25, 50.5, 82.5, 114.5, 180.0, 245.5, 277.5, 309.5, 331.75, 360.0]
+
+[engine.cylinder]
+origin = [0.0, 0.05, 0.05]
+axis = [1.0, 0.0, 0.0]
+tumble_axis = [0.0, 0.0, 1.0]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+pressure_values = "gauge"
+
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"   # while the gate is closed
+
+[les]
+model = "sigma"       # no eddy viscosity in pure rotation or strain
+
+[boundary.manifold]
+type = "static-pressure-outlet"   # the air also comes in through it
+pressure = 0.0
+[boundary.manifold.energy]
+temperature = 300.0
+[boundary.channel_wall]
+type = "wall"
+[boundary.channel_wall.energy]
+temperature = 300.0
+[boundary.head]
+type = "wall"
+[boundary.head.energy]
+temperature = 300.0
+[boundary.liner]
+type = "wall"
+[boundary.liner.energy]
+temperature = 300.0
+[boundary.piston]
+type = "wall"
+[boundary.piston.energy]
+temperature = 300.0
+[boundary.gate_channel]
+type = "wall"
+[boundary.gate_channel.energy]
+temperature = 300.0
+[boundary.gate_cylinder]
+type = "wall"
+[boundary.gate_cylinder.energy]
+temperature = 300.0
+
+[time]
+scheme = "bdf2"
+
+[solver]
+outer_iterations = 12
+outer_tolerance = 1e-5
+
+[solver.momentum]
+scheme = "central"
+blending = "wiggle"
+blending_upwind = 0.2
+
+[verification]
+require_convergence = false   # twelve outer iterations per step
+
+[output]
+wall_csv = false
