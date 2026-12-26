@@ -1495,6 +1495,35 @@
    }
   },
   {
+   "id": "compressible.liquid",
+   "title": "Liquid with a speed of sound in the all-speed form: pressure waves, water hammer (stage AS10b)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "thermal expansion 1/T, far too large: for pressure waves, not for heating or buoyancy",
+    "one phase: no cavitation where the pressure falls below that of the vapour (CMP014 names a negative pressure)",
+    "a front one cell wide rings; no measured water hammer, no pipe friction or elastic pipe compared"
+   ],
+   "range": {}
+  },
+  {
+   "id": "bc.plenum",
+   "title": "Plenum: a vessel that is not meshed behind a pressure outlet, with an optional nozzle out of it (stage AS10b)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "one ideal gas, well mixed: no species, real gas or liquid; time steps only",
+    "the nozzle out of the vessel is checked in unit tests only"
+   ],
+   "range": {}
+  },
+  {
    "id": "bc.far-field",
    "title": "Far field of the all-speed form: a stream far away whose faces find out by themselves whether gas enters or leaves, below or above the speed of sound (stage AS10a)",
    "grade": "partial",

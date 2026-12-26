@@ -102,6 +102,7 @@ pub mod nozzle;
 pub mod nuclei;
 pub mod operators;
 pub mod phase;
+pub mod plenum;
 pub mod plot;
 pub mod porous;
 pub mod porous_energy;

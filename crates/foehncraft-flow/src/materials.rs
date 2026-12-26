@@ -162,6 +162,25 @@ pub enum Form {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
     },
+    /// A liquid with a speed of sound for the all-speed form (step 33, stage
+    /// AS10b; `[energy] density = "compressible"`): the stiffened gas
+    /// ρ = (p + π)/((c_p − c_v) T), h = c_p T, whose two constants follow
+    /// from the density and the speed of sound at the operating pressure
+    /// and the temperature of the case ([`stiffened`]). Needs a constant
+    /// `specific_heat`. Its thermal expansion is 1/T, far too large for a
+    /// liquid: for pressure waves, not for heating or buoyancy. Only for
+    /// `density`.
+    CompressibleLiquid {
+        /// Density (kg/m³) at the operating pressure and the case
+        /// temperature.
+        density: f64,
+        /// Speed of sound (m/s) there. In an elastic pipe the speed of its
+        /// pressure waves (Korteweg).
+        sound_speed: f64,
+        /// Where the values come from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+    },
     /// NASA 7-coefficient polynomials of the specific heat (the CHEMKIN
     /// form; McBride, Zehe & Gordon 2002): c_p/R = a₁ + a₂T + a₃T² + a₄T³ +
     /// a₅T⁴ per temperature range, a₆ and a₇ (enthalpy and entropy
@@ -337,6 +356,7 @@ impl Form {
             Form::Table { .. } => "table",
             Form::Expression { .. } => "expression",
             Form::IdealGas { .. } => "ideal-gas",
+            Form::CompressibleLiquid { .. } => "compressible-liquid",
             Form::Nasa7 { .. } => "nasa-7",
             Form::Nasa9 { .. } => "nasa-9",
             Form::If97 { .. } => "if97",
@@ -354,6 +374,7 @@ impl Form {
             | Form::Table { source, .. }
             | Form::Expression { source, .. }
             | Form::IdealGas { source, .. }
+            | Form::CompressibleLiquid { source, .. }
             | Form::Nasa7 { source, .. }
             | Form::Nasa9 { source, .. }
             | Form::If97 { source, .. }
@@ -1137,6 +1158,27 @@ pub struct MaterialProperties {
     pub viscosity: Resolved,
 }
 
+/// The ratio of the specific heats γ and the pressure π (Pa) of the
+/// stiffened gas ρ = (p + π)/((c_p − c_v) T), h = c_p T with the density
+/// `rho` and the speed of sound `c` at the pressure and the temperature of
+/// `cond` (stage AS10b; Le Métayer, Massoni & Saurel 2004). With
+/// c² = γ (p + π)/ρ = c_p (γ − 1) T:
+///
+/// ```text
+/// γ = 1 + c²/(c_p T)     π = ρ c²/γ − p
+/// ```
+///
+/// `None` where a value is not positive or π would be negative.
+pub fn stiffened(rho: f64, c: f64, cp: f64, cond: Conditions) -> Option<(f64, f64)> {
+    let ok = |x: f64| x.is_finite() && x > 0.0;
+    if !(ok(rho) && ok(c) && ok(cp) && ok(cond.temperature)) {
+        return None;
+    }
+    let gamma = 1.0 + c * c / (cp * cond.temperature);
+    let pi = rho * c * c / gamma - cond.pressure;
+    ok(pi).then_some((gamma, pi))
+}
+
 /// Monotone cubic interpolation of Steffen (1990), *A simple method for
 /// monotonic interpolation in one dimension*, A&A 239, 443–450.
 pub fn steffen(xs: &[f64], ys: &[f64], x: f64) -> f64 {
@@ -1377,6 +1419,59 @@ fn evaluate(
                         cond.pressure * mm / (R_GAS * t),
                         format!(
                             "ideal-gas, p = {} Pa, M = {mm} kg/mol, T = {t} K{src}",
+                            cond.pressure
+                        ),
+                    )
+                }
+                Form::CompressibleLiquid {
+                    density,
+                    sound_speed,
+                    ..
+                } => {
+                    if what != "density" {
+                        return Err(mat_err(
+                            diag::MAT_FORM,
+                            &key,
+                            format!("{key}: the {} form gives the density only", f.name()),
+                        ));
+                    }
+                    let cp = match &m.specific_heat {
+                        Some(cp) => {
+                            evaluate(cp, "specific_heat", owner, m, env, cond, false, warnings)?
+                                .value
+                                .constant()
+                        }
+                        None => None,
+                    };
+                    let constant = matches!(
+                        m.specific_heat,
+                        Some(Property::Number(_) | Property::Form(Form::Constant { .. }))
+                    );
+                    let Some(cp) = cp.filter(|_| constant) else {
+                        return Err(mat_err(
+                            diag::MAT_FORM,
+                            &key,
+                            format!(
+                                "{key}: the {} density needs a constant `specific_heat`",
+                                f.name()
+                            ),
+                        ));
+                    };
+                    let Some((gamma, pi)) = stiffened(*density, *sound_speed, cp, cond) else {
+                        return Err(mat_err(
+                            diag::MAT_VALUE,
+                            &key,
+                            format!(
+                                "{key}: `density` and `sound_speed` must be positive, and high \
+                                 enough for a liquid (ρ c² above γ times the operating pressure)"
+                            ),
+                        ));
+                    };
+                    num(
+                        *density,
+                        format!(
+                            "compressible-liquid, c = {sound_speed} m/s, p = {} Pa, T = {t} K: \
+                             stiffened gas with γ = {gamma:.4}, π = {pi:.6e} Pa{src}",
                             cond.pressure
                         ),
                     )
@@ -1887,6 +1982,13 @@ enum CurveKind {
     IdealGas {
         pm_over_r: f64,
     },
+    /// ρ(T) = (p + π)/((c_p − c_v) T) of a stiffened gas at the pressure p
+    /// the curve was built for (step 33, stage AS10b), with (p + π)/(c_p −
+    /// c_v) and π (Pa).
+    Stiffened {
+        pm_over_r: f64,
+        pi: f64,
+    },
     /// ρ(T) of a cubic equation of state at the pressure `p` (Pa) the
     /// curve was built for (step 33, stage AS4b).
     Cubic {
@@ -1937,11 +2039,24 @@ impl Curve {
     }
 
     /// p M / R (kg K/m³) of an ideal-gas density curve, at the pressure it
-    /// was built for (`None` for any other form).
+    /// was built for (`None` for any other form); of a stiffened gas
+    /// (p + π)/(c_p − c_v): it is an ideal gas at the pressure p + π
+    /// ([`Self::stiffness`]).
     pub fn ideal_gas(&self) -> Option<f64> {
         match self.kind {
-            CurveKind::IdealGas { pm_over_r } => Some(pm_over_r),
+            CurveKind::IdealGas { pm_over_r } | CurveKind::Stiffened { pm_over_r, .. } => {
+                Some(pm_over_r)
+            }
             _ => None,
+        }
+    }
+
+    /// The pressure π (Pa) of a stiffened gas (`compressible-liquid`, stage
+    /// AS10b), 0 for any other form.
+    pub fn stiffness(&self) -> f64 {
+        match self.kind {
+            CurveKind::Stiffened { pi, .. } => pi,
+            _ => 0.0,
         }
     }
 
@@ -1987,7 +2102,9 @@ impl Curve {
                 }
             }
             CurveKind::Nasa { t: lim, c, nine, r } => r * nasa_cp_over_r(lim, c, *nine, t),
-            CurveKind::IdealGas { pm_over_r } => pm_over_r / t,
+            CurveKind::IdealGas { pm_over_r } | CurveKind::Stiffened { pm_over_r, .. } => {
+                pm_over_r / t
+            }
             CurveKind::Cubic { gas, p } => gas.density(*p, t).unwrap_or(f64::NAN),
             CurveKind::Sampled { t0, dt, v } => {
                 let x = ((t - t0) / dt).clamp(0.0, (v.len() - 1) as f64);
@@ -2078,6 +2195,24 @@ pub fn curve(
             Form::IdealGas { molar_mass, .. } => CurveKind::IdealGas {
                 pm_over_r: cond.pressure * molar_mass.or(m.molar_mass).unwrap_or(f64::NAN) / R_GAS,
             },
+            Form::CompressibleLiquid {
+                density,
+                sound_speed,
+                ..
+            } => {
+                // checked by `evaluate` above
+                let cp = match &m.specific_heat {
+                    Some(Property::Number(v)) => *v,
+                    Some(Property::Form(Form::Constant { value, .. })) => *value,
+                    _ => f64::NAN,
+                };
+                let (_, pi) =
+                    stiffened(*density, *sound_speed, cp, cond).unwrap_or((f64::NAN, f64::NAN));
+                CurveKind::Stiffened {
+                    pm_over_r: density * cond.temperature,
+                    pi,
+                }
+            }
             Form::Nasa7 {
                 temperature,
                 coefficients,

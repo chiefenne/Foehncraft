@@ -3573,7 +3573,8 @@ fn assert_same_end(name: &str, da: &Path, db: &Path) {
 /// - an adaptive time step from the acoustic Courant number;
 /// - the open tube while the pulses leave: the non-reflecting ends;
 /// - the Sod tube: the hybrid flux with under-relaxed outer iterations;
-/// - the piston that drives a shock: all of it on a deforming mesh.
+/// - the piston that drives a shock: all of it on a deforming mesh;
+/// - the tube with a vessel at its end: the state of the vessel.
 #[cfg(feature = "hdf5")]
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
@@ -3612,6 +3613,7 @@ fn restart_continues_bit_identically() {
         ("open_tube", &open, 720),
         ("sod", &sod, 80),
         ("piston", &piston, 60),
+        ("plenum", &resonator(), 90),
     ] {
         let (da, db, rep) = interrupted(text, &format!("restart_{name}"), at);
         assert_same_end(name, &da, &db);
@@ -5139,4 +5141,130 @@ fn far_field_settings_are_checked() {
         "",
     ));
     assert!(msg.contains("all-speed form"), "{msg}");
+}
+
+/// `plenum_resonator.toml` on a quarter of its cells, one period.
+fn resonator() -> String {
+    let t = with(
+        &text("plenum_resonator.toml"),
+        "cells = [200, 1, 1]",
+        "cells = [50, 1, 1]",
+    );
+    let t = with(&t, "time_step = 1.0e-5", "time_step = 4.0e-5");
+    with(&t, "end_time = 0.01784 ", "end_time = 0.00892 ")
+}
+
+/// Stage AS10b, the vessel behind an outlet: a tube with a vessel of its
+/// own volume at the end swings with tan(k L) = −k V/A; after half a period
+/// the pressure of the vessel has turned its sign, after a whole one it is
+/// back, with the temperature of its isentrope.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_vessel_at_the_end_of_a_tube_sets_its_tone() {
+    let swing = 100.0 * 2.028_757_84_f64.cos();
+    for (end, sign) in [("0.00892 ", 1.0), ("0.00446 ", -1.0)] {
+        let t = with(
+            &resonator(),
+            "end_time = 0.00892 ",
+            &format!("end_time = {end}"),
+        );
+        let rep = run_case(&parse(&t), "plenum_resonator");
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+        assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+        let c = rep.solves[0].density.as_ref().unwrap();
+        let v = &c.compressible.as_ref().unwrap().plenums[0];
+        assert_eq!(v.boundary, "xmax");
+        let p = v.pressure - P_OP;
+        assert!(
+            (p - sign * swing).abs() < 0.02 * swing.abs(),
+            "{p} Pa for {}",
+            sign * swing
+        );
+        let t = 300.0 * (v.pressure / P_OP).powf((GAMMA - 1.0) / GAMMA);
+        assert!(
+            (v.temperature - t).abs() < 2e-3,
+            "{} for {t}",
+            v.temperature
+        );
+    }
+}
+
+/// What a vessel behind an outlet refuses (stage AS10b).
+#[test]
+fn plenum_settings_are_checked() {
+    let t = resonator();
+    let vessel = "plenum = { volume = 1.0e-4, temperature = 299.963 }";
+    for (new, words) in [
+        (
+            "plenum = { volume = -1.0, temperature = 300.0 }",
+            "must be > 0",
+        ),
+        (
+            "plenum = { volume = 1.0, temperature = 300.0, discharge_area = 1.0e-5 }",
+            "both discharge_area and",
+        ),
+        (
+            "plenum = { volume = 1.0, temperature = 300.0 }\nnon_reflecting = true",
+            "remove `non_reflecting`",
+        ),
+    ] {
+        let (_, msg) = refused(&with(&t, vessel, new));
+        assert!(msg.contains(words), "{msg}");
+    }
+    let (_, msg) = refused(&with(&t, "density = \"compressible\"\n", ""));
+    assert!(msg.contains("plenum"), "{msg}");
+}
+
+/// Stage AS10b, V11: water of 1 m/s that a valve stops within 1 ms. While
+/// the front runs to the reservoir, the pressure behind it is higher by
+/// ρ c Δu (Joukowsky), and the water behind it stands still.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_closing_valve_raises_the_pressure_by_joukowskys_law() {
+    let t = text("water_hammer.toml");
+    let t = with(&t, "cells = [400, 1, 1]", "cells = [200, 1, 1]");
+    let t = with(&t, "time_step = 8.0e-6", "time_step = 1.6e-5");
+    let t = with(&t, "end_time = 0.054", "end_time = 0.005");
+    let (rep, dir) = run_keep(&parse(&t), "water_hammer");
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let c = rep.solves[0].density.as_ref().unwrap();
+    let c = c.compressible.as_ref().unwrap();
+    assert!((c.operating_pressure - 2.0e6).abs() < 1e-3);
+    // the plateau at the valve, from a millisecond after it has shut
+    let probes = std::fs::read_to_string(dir.join("probes.csv")).unwrap();
+    let mut rows = probes.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<&str> = rows.next().unwrap().split(',').collect();
+    let column = |name: &str| head.iter().position(|h| h.trim() == name).unwrap();
+    let (time, valve) = (column("time"), column("valve_p"));
+    let plateau: Vec<f64> = rows
+        .map(|l| l.split(',').map(|v| v.trim().parse().unwrap()).collect())
+        .filter(|v: &Vec<f64>| v[time] > 2.0e-3)
+        .map(|v| v[valve])
+        .collect();
+    assert!(plateau.len() > 100);
+    let mean = plateau.iter().sum::<f64>() / plateau.len() as f64;
+    let ratio = (mean - 2.0e6) / (998.2 * 1482.0);
+    assert!((0.99..1.01).contains(&ratio), "{ratio} of the rise");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What the liquid with a speed of sound refuses (stage AS10b).
+#[test]
+fn compressible_liquid_settings_are_checked() {
+    let t = text("water_hammer.toml");
+    let low_mach = with(&t, "[compressible]\nflux = \"hybrid\"\n", "");
+    let (_, msg) = refused(&with(&low_mach, "density = \"compressible\"\n", ""));
+    assert!(msg.contains("compressible-liquid"), "{msg}");
+    let (_, msg) = refused(&with(&t, "sound_speed = 1482.0", "sound_speed = 30.0"));
+    assert!(msg.contains("sound_speed"), "{msg}");
+    let (_, msg) = refused(&with(
+        &t,
+        "[boundary.xmin]\ntype = \"static-pressure-outlet\"\npressure = 2.0e6\n",
+        "[boundary.xmin]\ntype = \"static-pressure-outlet\"\npressure = 2.0e6\n\
+         plenum = { volume = 1.0, temperature = 293.15 }\n",
+    ));
+    assert!(
+        msg.contains("one ideal gas") || msg.contains("ideal gas"),
+        "{msg}"
+    );
 }

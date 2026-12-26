@@ -827,8 +827,8 @@ pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
             ),
         ));
     }
-    // CMP004, CMP006, CMP007, CMP012: the all-speed form (step 33, stages
-    // AS3 and AS3c) with limited faces, supersonic outflow, reflecting
+    // CMP004, CMP006, CMP007, CMP012, CMP014: the all-speed form (step 33,
+    // stages AS3, AS3c and AS10b) with limited faces, supersonic outflow, reflecting
     // boundaries and a supersonic inflow without its pressure
     if let Some(c) = rep
         .solves
@@ -873,6 +873,18 @@ pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
                         ),
                         None => String::new(),
                     }
+                ),
+            ));
+        }
+        if c.pressure_min < 0.0 {
+            // (only a liquid can: a gas ends with CMP003)
+            out.push(Limitation::new(
+                diag::CMP_TENSION,
+                Some("compressible.liquid"),
+                format!(
+                    "the pressure of the liquid falls to {} Pa at the end of the run, below zero: \
+                     a real liquid would boil there, this one phase carries the tension",
+                    fmt(c.pressure_min)
                 ),
             ));
         }

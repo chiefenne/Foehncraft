@@ -2098,7 +2098,11 @@ impl FlowCase {
                 .flat_map(|e| [e.rotor_interface.clone(), e.stator_interface.clone()])
                 .flatten()
                 .collect(),
-            volume_source: !self.vof.is_empty() || self.mesh_motion.is_some(),
+            // (in time steps of the all-speed form the start fields may
+            // drive waves)
+            volume_source: !self.vof.is_empty()
+                || self.mesh_motion.is_some()
+                || (crate::compressible::wanted(self) && self.time.is_some()),
             compressible: crate::compressible::wanted(self),
         }
     }

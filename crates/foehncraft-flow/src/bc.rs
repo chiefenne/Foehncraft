@@ -848,6 +848,12 @@ pub enum BoundaryCondition {
         /// default the largest extent of the domain.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         relaxation_length: Option<f64>,
+        /// A vessel behind the outlet that the flow fills and empties
+        /// (step 33, stage AS10b, [`crate::plenum`]): `pressure` is its
+        /// start pressure, and the pressure of the outlet follows its mass
+        /// and energy. All-speed form with a time step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plenum: Option<crate::plenum::PlenumSection>,
         /// Turbulence values of the backflow (stage 6).
         #[serde(default)]
         turbulence_intensity: Option<f64>,
@@ -1015,6 +1021,14 @@ impl BoundaryCondition {
                 ..
             }
         )
+    }
+
+    /// The vessel behind a static-pressure outlet (stage AS10b).
+    pub fn plenum(&self) -> Option<crate::plenum::PlenumSection> {
+        match self {
+            Self::StaticPressureOutlet { plenum, .. } => *plenum,
+            _ => None,
+        }
     }
 
     /// True when the condition gives `relaxation_length`.
@@ -1868,7 +1882,8 @@ pub struct CheckContext {
     pub interface: Vec<String>,
     /// The flow has a drive that is no boundary condition: gravity on the
     /// two fluids of a volume-of-fluid case and their phase change (MP2),
-    /// or a moving mesh pushes the fluid out of an outlet.
+    /// a moving mesh pushes the fluid out of an outlet, or the start fields
+    /// of a transient all-speed run send waves.
     pub volume_source: bool,
     /// The all-speed compressible form (step 33): the pressure level of a
     /// domain without a pressure boundary follows from its mass. In a

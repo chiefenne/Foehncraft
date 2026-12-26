@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS5, AS7 to AS9 and AS10a) on this machine.
+stages AS1 to AS5, AS7 to AS9, AS10a and AS10b) on this machine.
 
     python3 tools/check/all_speed.py
     python3 tools/check/all_speed.py --gpu    (on a machine with an NVIDIA GPU, stage AS5)
@@ -24,7 +24,8 @@ still air with the pseudo-time step per cell; stage AS9b: the tests of the
 start from a run on a coarser mesh, of the ramp of the acoustic Courant
 number and of the implicit cross diffusion of k-ω SST; stage AS9: the Mach disk
 of a round under-expanded jet against its measured place; stage AS10a: the
-far field, with an airfoil at Mach 2 and a pressure pulse; a
+far field, with an airfoil at Mach 2 and a pressure pulse;
+stage AS10b: a water hammer and two vessels behind an outlet; a
 reacting afterburner, lit and unlit) and their pictures, and
 prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
@@ -33,7 +34,7 @@ pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-nineteen picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+twenty-one picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -75,6 +76,7 @@ from tools.plot import diamond_airfoil as airfoil
 from tools.plot import hydrogen_air_contact as low_mach_contact
 from tools.plot import nozzle_exact as nozzle
 from tools.plot import piston_exact as piston
+from tools.plot import plenum as vessel_behind
 from tools.plot import pressure_pulse as pulse
 from tools.plot import real_gas_exact as real_gas
 from tools.plot import round_jet as mach_disk
@@ -82,6 +84,7 @@ from tools.plot import sajben_diffuser as diffuser
 from tools.plot import shock_tube_exact as riemann
 from tools.plot import two_gas_tube_exact as two_gas
 from tools.plot import vessel_exact as vessel
+from tools.plot import water_hammer as hammer
 from tools.plot import wedge_exact as corner_flow
 
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
@@ -1312,6 +1315,40 @@ def afterburner_unlit(result, solves):
     )
 
 
+def water_hammer(result, solves):
+    """A valve stops water of 1 m/s (stage AS10b, check V11): against the exact pressure at the valve."""
+    v = hammer.judge(str(WORK / "water_hammer"))
+    checks = [
+        ("rise within 0.5 % of Joukowsky's", abs(v["rise"] - 1.0) < 0.005),
+        ("fall within 1 %", abs(v["fall"] - 1.0) < 0.01),
+        ("period within 0.5 % of 4 L/c", abs(v["period"] - 1.0) < 0.005),
+        ("within 3 % of the rise over two periods, root mean square", v["rms"] < 0.03),
+    ]
+    ok, missed = all_of(checks)
+    return ok, (
+        f"rise x{v['rise']:.4f} of rho c du, fall x{v['fall']:.4f}, period x{v['period']:.4f} of 4 L/c, "
+        f"root mean square {100 * v['rms']:.1f} % of the rise{missed}"
+    )
+
+
+def tube_with_vessel(result, solves):
+    """The standing wave of a tube with a vessel of its own volume behind the outlet (stage AS10b)."""
+    v = vessel_behind.resonator(str(WORK / "plenum_resonator"))
+    tone = [x for k, x in v.items() if "frequency" in k]
+    height = [x for k, x in v.items() if "amplitude" in k]
+    ok, missed = all_of([
+        ("frequency within 0.2 %", max(abs(x - 1.0) for x in tone) < 0.002),
+        ("amplitude within 1 %", max(abs(x - 1.0) for x in height) < 0.01),
+    ])
+    return ok, f"frequency x{tone[0]:.4f}, amplitude x{height[0]:.4f} and x{height[1]:.4f} of the exact wave{missed}"
+
+
+def filled_vessel(result, solves):
+    """A choked nozzle fills a vessel (stage AS10b): dp/dt against gamma R T0 m*/V."""
+    rate = vessel_behind.filling(str(WORK / "nozzle_fills_vessel"))["pressure rise"]
+    return abs(rate - 1.0) < 0.01, f"pressure rise x{rate:.4f} of gamma R T0 m*/V (within 1 %)"
+
+
 def restart(case_file, at, folder, settings=()):
     """A step that runs a case to its end and again from its restart file
     of step `at` (stage AS4c): both ends have the same bytes."""
@@ -1776,6 +1813,10 @@ def main():
         step("airfoil in a far field", *case("diamond_airfoil_mach2", far_airfoil))
         step("pulse leaves through a far field", *case("pressure_pulse_far_field", far_pulse))
         step("pulse between fixed outlets", *case("pressure_pulse_fixed_outlets", fixed_pulse))
+        # stage AS10b: a liquid with a speed of sound, vessels behind an outlet
+        step("water hammer", *case("water_hammer", water_hammer))
+        step("tube with a vessel at its end", *case("plenum_resonator", tube_with_vessel))
+        step("nozzle fills a vessel", *case("nozzle_fills_vessel", filled_vessel, allowed=("BAL001",)))
         # the reacting afterburner: all parts together
         step("reacting afterburner, lit", *case("afterburner", afterburner_lit, allowed=("BAL001", "BAL004")))
         step("afterburner unlit, nozzle closed", *case("afterburner_unlit", afterburner_unlit, allowed=("BAL001", "BAL004")))
@@ -1877,6 +1918,16 @@ def main():
             plot + ["tools.plot.pressure_pulse", out("pictures"), out("pressure_pulse_far_field"),
                     out("pressure_pulse_fixed_outlets")],
             pictures(["pressure_pulse_far_field.png"]),
+        )
+        step(
+            "picture of the water hammer",
+            plot + ["tools.plot.water_hammer", out("pictures"), out("water_hammer")],
+            pictures(["water_hammer.png"]),
+        )
+        step(
+            "picture of the filled vessel",
+            plot + ["tools.plot.plenum", out("pictures"), out("nozzle_fills_vessel")],
+            pictures(["nozzle_fills_vessel.png"]),
         )
         step(
             "pictures of the afterburner",

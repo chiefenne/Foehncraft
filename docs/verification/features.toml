@@ -1871,6 +1871,42 @@ gaps = [
 ]
 
 [[feature]]
+id = "compressible.liquid"
+area = "Flow models"
+title = "Liquid with a speed of sound in the all-speed form: pressure waves, water hammer (stage AS10b)"
+switch = "[materials.<name>] density = { form = \"compressible-liquid\", density = ..., sound_speed = ... } with [energy] density = \"compressible\""
+decisions = ["D414"]
+model = true
+evidence = [
+  { kind = "exact", case = "water_hammer", what = "water of 1 m/s stopped by a valve within 1 ms: pressure rise 1.0003 of rho c du (Joukowsky), period 0.9993 of 4 L/c, 1.1 % of the rise root mean square over two periods", doc = "docs/gallery/energy.md#water-hammer" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::a_closing_valve_raises_the_pressure_by_joukowskys_law", what = "the plateau at the valve on half of the cells within 1 %" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_liquid_settings_are_checked", what = "refused outside the all-speed form, with a density and a speed of sound that give no liquid, with a plenum" },
+]
+gaps = [
+  "thermal expansion 1/T, far too large: for pressure waves, not for heating or buoyancy",
+  "one phase: no cavitation where the pressure falls below that of the vapour (CMP014 names a negative pressure)",
+  "a front one cell wide rings; no measured water hammer, no pipe friction or elastic pipe compared",
+]
+
+[[feature]]
+id = "bc.plenum"
+area = "Flow models"
+title = "Plenum: a vessel that is not meshed behind a pressure outlet, with an optional nozzle out of it (stage AS10b)"
+switch = "[boundary.<name>] type = \"static-pressure-outlet\" with plenum = { volume = ..., temperature = ... }"
+decisions = ["D419"]
+model = true
+evidence = [
+  { kind = "exact", case = "plenum_resonator", what = "the standing wave of a tube with a vessel of its own volume at the end, tan(kL) = -kV/A: frequency to 1e-4, amplitude 0.9995 after two periods", doc = "docs/gallery/energy.md#water-hammer" },
+  { kind = "exact", case = "nozzle_fills_vessel", what = "a choked nozzle fills a vessel: the pressure rises with 0.997 of gamma R T0 m*/V, the shock walks along its quasi-steady place", doc = "docs/gallery/energy.md#water-hammer" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::a_vessel_at_the_end_of_a_tube_sets_its_tone", what = "pressure and temperature of the vessel after half a period and a whole one" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::plenum_settings_are_checked", what = "values out of range, a nozzle without its pressure, non_reflecting at the same outlet, outside the all-speed form" },
+]
+gaps = [
+  "one ideal gas, well mixed: no species, real gas or liquid; time steps only",
+  "the nozzle out of the vessel is checked in unit tests only",
+]
+
+[[feature]]
 id = "bc.far-field"
 area = "Flow models"
 title = "Far field of the all-speed form: a stream far away whose faces find out by themselves whether gas enters or leaves, below or above the speed of sound (stage AS10a)"
