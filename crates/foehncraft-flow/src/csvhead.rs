@@ -53,6 +53,7 @@ pub const UNITS: &[&str] = &[
     "N",
     "N m",
     "Pa",
+    "Pa s",
     "W",
     "W/m²",
     "J/m²",
@@ -416,6 +417,8 @@ const LINE: &[Rule] = &[
     ("epsilon", "m²/s³", "Dissipation rate", "field"),
     ("omega", "1/s", "Specific dissipation rate", "field"),
     ("nu_t", "m²/s", "Turbulent viscosity", "field"),
+    ("viscosity", "Pa s", "Viscosity of the fluid's law", "field"),
+    ("shear_rate", "1/s", "Shear rate", "field"),
     ("wall_distance", "m", "Wall distance", "field"),
     ("zeta", "-", "zeta", "field"),
     ("f", "1/s", "Elliptic relaxation f", "field"),
@@ -611,6 +614,23 @@ const MOISTURE: &[Rule] = &[
         "K",
         "Mean gas temperature of {}",
         "moisture",
+    ),
+];
+
+const CASTING: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    (
+        "*_pools",
+        "",
+        "Pools of melt in {} that do not touch (liquid fraction above feeding_limit)",
+        "casting",
+    ),
+    (
+        "*_largest_pool",
+        "m³",
+        "Melt in the largest pool of {}",
+        "casting",
     ),
 ];
 
@@ -1915,6 +1935,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "forces" => vec![FORCES],
         "heat" => vec![HEAT],
         "moisture" => vec![MOISTURE],
+        "casting" => vec![CASTING],
         "melting" => vec![MELTING],
         "spray" => vec![SPRAY],
         "spray-histogram" => vec![SPRAY_HISTOGRAM],

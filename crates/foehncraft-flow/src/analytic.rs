@@ -121,6 +121,32 @@ pub enum Analytic {
         #[serde(default)]
         pressure_outlet: f64,
     },
+    /// Slit flow of a power-law fluid η = K γ̇ⁿ⁻¹ between two walls at rest
+    /// (step 41, P1): u = U_m (2n + 1)/(n + 1) (1 − |2η − 1|^((n+1)/n)),
+    /// η = (y − y₀)/H, p = p_out + G (x_out − x) with
+    /// G = K ((2n + 1)/n U_m)ⁿ / (H/2)ⁿ⁺¹ (Bird, Armstrong & Hassager,
+    /// Dynamics of Polymeric Liquids, vol. 1, 1987, §4.2).
+    PowerLawSlit {
+        /// y of the lower wall.
+        #[serde(default)]
+        lower: f64,
+        /// y of the upper wall.
+        #[serde(default = "one")]
+        upper: f64,
+        /// Mean velocity U_m (m/s).
+        #[serde(default = "one")]
+        mean_velocity: f64,
+        /// Consistency K (Pa sⁿ) of the fluid's law.
+        consistency: f64,
+        /// Index n of the fluid's law.
+        index: f64,
+        /// x of the outlet.
+        #[serde(default = "one")]
+        x_outlet: f64,
+        /// Pressure at the outlet (Pa).
+        #[serde(default)]
+        pressure_outlet: f64,
+    },
     /// Natural convection between two vertical walls of infinite height
     /// (stage 7b1): the hot wall at x = `lower`, the cold one at x =
     /// `upper`, gravity along −y, a linear temperature between them and the
@@ -655,6 +681,17 @@ impl Analytic {
                 let eta = (x[1] - lower) / (upper - lower);
                 [6.0 * mean_velocity * eta * (1.0 - eta), 0.0, 0.0]
             }
+            Self::PowerLawSlit {
+                lower,
+                upper,
+                mean_velocity,
+                index: n,
+                ..
+            } => {
+                let s = (2.0 * (x[1] - lower) / (upper - lower) - 1.0).abs();
+                let top = (2.0 * n + 1.0) / (n + 1.0) * mean_velocity;
+                [top * (1.0 - s.powf((n + 1.0) / n)), 0.0, 0.0]
+            }
             Self::PipePoiseuille {
                 radius,
                 mean_velocity,
@@ -799,6 +836,20 @@ impl Analytic {
             } => {
                 let h = upper - lower;
                 pressure_outlet + 12.0 * viscosity * mean_velocity / (h * h) * (x_outlet - x[0])
+            }
+            Self::PowerLawSlit {
+                lower,
+                upper,
+                mean_velocity,
+                consistency,
+                index: n,
+                x_outlet,
+                pressure_outlet,
+            } => {
+                let half = 0.5 * (upper - lower);
+                let g = consistency * ((2.0 * n + 1.0) / n * mean_velocity.abs()).powf(n)
+                    / half.powf(n + 1.0);
+                pressure_outlet + g * mean_velocity.signum() * (x_outlet - x[0])
             }
             Self::PipePoiseuille {
                 radius,
@@ -1039,6 +1090,7 @@ impl Analytic {
             Self::Uniform { .. }
             | Self::Couette { .. }
             | Self::CouetteViscosity { .. }
+            | Self::PowerLawSlit { .. }
             | Self::ShockTube { .. }
             | Self::VariableDensity { .. } => {}
         }
@@ -1068,6 +1120,7 @@ impl Analytic {
             | Self::CouetteViscosity { lower, upper, .. }
             | Self::CouetteTranspiration { lower, upper, .. }
             | Self::Poiseuille { lower, upper, .. }
+            | Self::PowerLawSlit { lower, upper, .. }
             | Self::GasFilm { lower, upper, .. }
             | Self::BuoyantSlot { lower, upper, .. } => upper - lower,
             Self::PipePoiseuille { radius, .. } => 2.0 * radius,
@@ -1097,6 +1150,11 @@ impl Analytic {
             | Self::CouetteTranspiration { wall_velocity, .. } => wall_velocity.abs(),
             Self::Poiseuille { mean_velocity, .. } => 1.5 * mean_velocity.abs(),
             Self::PipePoiseuille { mean_velocity, .. } => 2.0 * mean_velocity.abs(),
+            Self::PowerLawSlit {
+                mean_velocity,
+                index: n,
+                ..
+            } => (2.0 * n + 1.0) / (n + 1.0) * mean_velocity.abs(),
             Self::BuoyantSlot {
                 lower,
                 upper,
