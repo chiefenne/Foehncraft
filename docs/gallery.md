@@ -361,6 +361,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="melting-surface"></a>514 | [Ice that needs more room than its water](gallery/melting.md#melting-surface) | [Melting and solidification](gallery/melting.md) |
 | <a id="residual-stress"></a>515 | [A cast stress lattice: residual stress of a part that freezes](gallery/structure.md#residual-stress) | [Structures](gallery/structure.md) |
 | <a id="ice-water"></a>516 | [Ice in tanks, pipes and stores: water that is densest at 4 °C](gallery/melting.md#ice-water) | [Melting and solidification](gallery/melting.md) |
+| <a id="melt-viscosity"></a>519 | [A melt through a slit die, and power-law fluids on their exact profiles](gallery/plastics.md#melt-viscosity) | [Plastics: melts and moulding](gallery/plastics.md) |
 | <a id="sph-disc"></a>521 | [A disc turns in a housing: the friction of walls that turn](gallery/particles.md#sph-disc) | [Particles without a mesh](gallery/particles.md) |
 | <a id="les-vof-closures"></a>522 | [Which closure for two fluids, on meshes two to six times too coarse](gallery/les.md#les-vof-closures) | [Large-eddy simulation](gallery/les.md) |
 | <a id="fog-vapours"></a>523 | [Fog of another vapour, and fog in a gas that still reacts](gallery/fog.md#fog-vapours) | [Fog in the gas](gallery/fog.md) |

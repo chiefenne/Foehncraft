@@ -369,6 +369,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="melting-surface"></a>514 | [Freezing that lifts the surface](recipes/melting.md#melting-surface) | [Melting and solidification](recipes/melting.md) |
 | <a id="structure-solidification"></a>515 | [Compute the residual stress of a part that freezes](recipes/structure.md#structure-solidification) | [Structures](recipes/structure.md) |
 | <a id="ice-water"></a>516 | [Ice and water near 4 °C: tanks, pipes, stores](recipes/melting.md#ice-water) | [Melting and solidification](recipes/melting.md) |
+| <a id="melt-viscosity"></a>519 | [Give a melt its viscosity law](recipes/plastics.md#melt-viscosity) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="sph-disc"></a>521 | [Get the friction of a turning wall](recipes/particles.md#sph-disc) | [Particles without a mesh](recipes/particles.md) |
 | <a id="les-vof-closures"></a>522 | [Choose the closures of two fluids for your mesh, and prove the choice](recipes/les.md#les-vof-closures) | [Large-eddy simulation](recipes/les.md) |
 | <a id="fog-vapours"></a>523 | [Let another vapour condense, or make fog in a reacting gas](recipes/fog.md#fog-vapours) | [Fog in the gas](recipes/fog.md) |
