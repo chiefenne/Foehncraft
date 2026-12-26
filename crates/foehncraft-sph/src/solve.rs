@@ -205,6 +205,56 @@ pub struct Timings {
     pub update: f64,
 }
 
+/// Seconds of the passes of the steps and of the parts of the new lists:
+/// where [`Timings::pairs`], [`Timings::update`] and [`Timings::lists`] go.
+/// On a device a pass has to end before its time can be read, and that wait
+/// costs time itself: there the passes are timed in one step of 16 and the
+/// times are scaled up, so they are estimates.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Passes {
+    /// Half steps, the kick and the walls that move.
+    pub moves: f64,
+    /// Rates of strain: viscous stresses, law of the wall, eddies.
+    pub strain: f64,
+    /// Surface tension.
+    pub films: f64,
+    /// Accelerations, and with them the loads on the walls.
+    pub forces: f64,
+    /// Densities, shifting and the largest values of the step.
+    pub density: f64,
+    /// Of the new lists: sorting the particles and building the lists.
+    pub build: f64,
+    /// Of the new lists: splitting and merging particles (`[[refine]]`).
+    pub sizes: f64,
+}
+
+/// Of how many steps a device times the passes of one ([`Passes`]).
+pub(crate) const TIMED: usize = 16;
+
+impl Passes {
+    /// The times since `before`.
+    fn since(self, before: Self) -> Self {
+        Self {
+            moves: self.moves - before.moves,
+            strain: self.strain - before.strain,
+            films: self.films - before.films,
+            forces: self.forces - before.forces,
+            density: self.density - before.density,
+            build: self.build - before.build,
+            sizes: self.sizes - before.sizes,
+        }
+    }
+}
+
+/// Adds the time since `$clock` was read to `$slot` and reads it again.
+macro_rules! lap {
+    ($clock:ident, $slot:expr) => {{
+        let now = Instant::now();
+        $slot += (now - $clock).as_secs_f64();
+        $clock = now;
+    }};
+}
+
 /// The numbers of a finished run.
 #[derive(Debug, Clone, Serialize)]
 pub struct Summary {
@@ -234,6 +284,8 @@ pub struct Summary {
     pub device: String,
     /// Wall-clock seconds.
     pub seconds: Timings,
+    /// Seconds of the passes of the steps and of the parts of the lists.
+    pub passes: Passes,
     /// Liquid particles times steps per second of the steps.
     pub particle_steps_per_second: f64,
 }
@@ -636,6 +688,7 @@ pub struct Solver<R> {
     pub(crate) lost: usize,
     pub(crate) built: usize,
     pub(crate) seconds: Timings,
+    pub(crate) passes: Passes,
     /// The wanted spacing and the numbers of particles of several sizes.
     pub(crate) field: Option<Field>,
     pub(crate) counts: Counts,
@@ -828,6 +881,8 @@ struct Near<'a, R> {
     /// Largest smoothing length of every bin.
     most: &'a [f64],
     skin: R,
+    /// Largest smoothing length of all particles, liquid and walls.
+    widest: R,
 }
 
 impl<R: PairReal> Near<'_, R> {
@@ -836,34 +891,51 @@ impl<R: PairReal> Near<'_, R> {
     /// cell, and the skin reach it.
     fn add(&self, cell: usize, code: u32, at: [R; 3], hi: R, list: &mut Vec<u32>, n: &mut usize) {
         let (g, r) = (self.grid, R::from_f64);
-        let k = g.div;
+        let (k, first) = (g.div, cell * g.per());
+        if self.start[first] == self.start[first + g.per()] {
+            return;
+        }
         let size = r(g.size / k as f64);
         let far = hi + self.skin;
-        for l in 0..g.per() {
-            let b = cell * g.per() + l;
-            let run = self.start[b] as usize..self.start[b + 1] as usize;
-            if run.is_empty() {
+        // how far the particle lies outside of the bins in every direction:
+        // a bin farther off in one of them than the largest particle reaches
+        // holds no neighbour, and most bins of a cell are such
+        let flat = g.cut != 3;
+        let off = foehncraft_kernels::sph_step::bin_offsets(at, size, k, flat);
+        let all = far + self.widest;
+        for cz in 0..if flat { 1 } else { k } {
+            if off[2][cz] >= all {
                 continue;
             }
-            let c = [l % k, (l / k) % k, l / (k * k)];
-            let mut e = [R::ZERO; 3];
-            for d in 0..g.cut {
-                let low = r(c[d] as f64 - 0.5 * k as f64) * size;
-                e[d] = foehncraft_kernels::sph_step::outside(at[d], low, size);
-            }
-            let to = far + r(self.most[b]);
-            if e[0] * e[0] + e[1] * e[1] + e[2] * e[2] >= to * to {
-                continue;
-            }
-            if list.len() < *n + run.len() {
-                list.resize(2 * (*n + run.len()), 0);
-            }
-            for j in run {
-                let q = self.x[j];
-                let d = [at[0] - q[0], at[1] - q[1], at[2] - q[2]];
-                let to = far + self.h[j];
-                list[*n] = sph::pack(j as u32, code);
-                *n += usize::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < to * to);
+            for cy in 0..k {
+                if off[1][cy] >= all {
+                    continue;
+                }
+                for cx in 0..k {
+                    let e = [off[0][cx], off[1][cy], off[2][cz]];
+                    if e[0] >= all {
+                        continue;
+                    }
+                    let b = first + cx + k * (cy + k * cz);
+                    let run = self.start[b] as usize..self.start[b + 1] as usize;
+                    if run.is_empty() {
+                        continue;
+                    }
+                    let to = far + r(self.most[b]);
+                    if e[0] * e[0] + e[1] * e[1] + e[2] * e[2] >= to * to {
+                        continue;
+                    }
+                    if list.len() < *n + run.len() {
+                        list.resize(2 * (*n + run.len()), 0);
+                    }
+                    for j in run {
+                        let q = self.x[j];
+                        let d = [at[0] - q[0], at[1] - q[1], at[2] - q[2]];
+                        let to = far + self.h[j];
+                        list[*n] = sph::pack(j as u32, code);
+                        *n += usize::from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < to * to);
+                    }
+                }
             }
         }
     }
@@ -1159,6 +1231,7 @@ impl<R: PairReal> Solver<R> {
             lost: 0,
             built: 0,
             seconds: Timings::default(),
+            passes: Passes::default(),
             field: start.field,
             counts: Counts {
                 next: n as u32,
@@ -1361,14 +1434,20 @@ impl<R: PairReal> Solver<R> {
         let t0 = Instant::now();
         self.sort();
         self.counts.lists += 1;
+        let mut sizes = 0.0;
         if self.field.is_some() && self.counts.lists >= LOOK {
+            let t = Instant::now();
             self.counts.lists = 0;
             if self.adapt()? {
                 self.sort();
             }
+            sizes = t.elapsed().as_secs_f64();
         }
         self.lists();
-        self.seconds.lists += t0.elapsed().as_secs_f64();
+        let all = t0.elapsed().as_secs_f64();
+        self.seconds.lists += all;
+        self.passes.sizes += sizes;
+        self.passes.build += all - sizes;
         Ok(())
     }
 
@@ -1453,6 +1532,7 @@ impl<R: PairReal> Solver<R> {
         };
         let (most, wall_most) = (most(start, &l.h), most(&w.start, &w.h));
         let skin = R::from_f64(SKIN * self.limits.h);
+        let widest = (most.par_iter().chain(&wall_most).copied()).reduce(|| 0.0, f64::max);
         let near_liquid = Near {
             grid,
             start,
@@ -1460,6 +1540,7 @@ impl<R: PairReal> Solver<R> {
             h: &self.pack.h,
             most: &most,
             skin,
+            widest: R::from_f64(widest),
         };
         let near_wall = Near {
             start: &w.start,
@@ -1867,6 +1948,7 @@ impl<R: PairReal> Solver<R> {
             self.rebuild()?;
         }
         let t0 = Instant::now();
+        let mut clock = t0;
         let before = self.seconds.pairs;
         let half = 0.5 * dt;
         let l = &mut self.liquid;
@@ -1888,19 +1970,26 @@ impl<R: PairReal> Solver<R> {
         }
         self.offsets();
         self.velocities();
+        lap!(clock, self.passes.moves);
 
         let t1 = Instant::now();
         if self.stress {
             self.strain_pass();
+            lap!(clock, self.passes.strain);
         }
         if self.films {
             self.film_pass();
+            lap!(clock, self.passes.films);
         }
-        let mut accel = self.accelerations();
-        if self.step.is_multiple_of(SAMPLE) {
-            let l = self.wall_loads();
+        let mut accel = if self.step.is_multiple_of(SAMPLE) {
+            // (the loads come from the pair sums of the accelerations)
+            let (accel, l) = self.accelerations_and_loads();
             self.loads.add(&l);
-        }
+            accel
+        } else {
+            self.accelerations()
+        };
+        lap!(clock, self.passes.forces);
         if let Some(a) = around {
             self.press(a, &mut accel);
         }
@@ -1923,6 +2012,7 @@ impl<R: PairReal> Solver<R> {
             self.lead(a, dt);
         }
         self.velocities();
+        lap!(clock, self.passes.moves);
         self.density_pass();
         let l = &mut self.liquid;
         // the free surface carries no tension, and a drop on its own no
@@ -1957,6 +2047,8 @@ impl<R: PairReal> Solver<R> {
         self.limits.max_speed = largest(l.v.len(), |i| dot(l.v[i], l.v[i])).sqrt();
         self.limits.max_accel = largest(accel.len(), |i| dot(accel[i], accel[i])).sqrt();
         self.step += 1;
+        lap!(clock, self.passes.density);
+        let _ = clock;
         self.seconds.update += t0.elapsed().as_secs_f64() - (self.seconds.pairs - before);
         self.limits.check(self.step, self.time)?;
         Ok(dt)
@@ -1974,37 +2066,87 @@ impl<R: PairReal> Solver<R> {
         }
     }
 
+    /// The acceleration of particle `i` with gravity; `wall` gets the share
+    /// of every wall particle in it.
+    fn acceleration(
+        &self,
+        (view, tension): (&View<'_, R>, &(impl Fn(usize) -> R + Sync)),
+        i: usize,
+        mut wall: impl FnMut(usize, [R; 3]),
+    ) -> [f64; 3] {
+        let (l, g) = (&self.liquid, self.gravity);
+        let rho = R::from_f64(l.rho[i]);
+        let (p, at) = (&self.params, l.surface[i]);
+        let drift = l.drift[i].map(R::from_f64);
+        let a = sph::acceleration::<R, true>(self.riemann, i, p, view, rho, at, drift, &mut wall);
+        let film = &self.pack.film;
+        let b = if film.is_empty() {
+            [R::ZERO; 3]
+        } else {
+            let curve = &self.pack.curve;
+            sph::film_pull::<R>(i, p, view, film, curve, rho, tension, &mut wall)
+        };
+        [0, 1, 2].map(|d| a[d].to_f64() + b[d].to_f64() + g[d])
+    }
+
     /// The accelerations with gravity.
     fn accelerations(&self) -> Vec<[f64; 3]> {
         let (view, tension) = (self.view(), self.tension());
-        let (l, g) = (&self.liquid, self.gravity);
-        let drift = |i: usize| l.drift[i].map(R::from_f64);
-        (0..l.x.len())
+        (0..self.liquid.x.len())
             .into_par_iter()
             .with_min_len(GRAIN)
-            .map(|i| {
-                let rho = R::from_f64(l.rho[i]);
-                let (p, at) = (&self.params, l.surface[i]);
-                let a = sph::acceleration::<R, true>(
-                    self.riemann,
-                    i,
-                    p,
-                    &view,
-                    rho,
-                    at,
-                    drift(i),
-                    |_, _| {},
-                );
-                let film = &self.pack.film;
-                let b = if film.is_empty() {
-                    [R::ZERO; 3]
-                } else {
-                    let curve = &self.pack.curve;
-                    sph::film_pull::<R>(i, p, &view, film, curve, rho, &tension, |_, _| {})
-                };
-                [0, 1, 2].map(|d| a[d].to_f64() + b[d].to_f64() + g[d])
-            })
+            .map(|i| self.acceleration((&view, &tension), i, |_, _| {}))
             .collect()
+    }
+
+    /// The share of wall particle `j` in the acceleration `a` of particle
+    /// `i`, as a load on its wall.
+    fn load(&self, out: &mut [Load], pivots: &[[f64; 3]], i: usize, j: usize, a: [R; 3]) {
+        let l = &self.liquid;
+        let b = self.walls.wall[j] as usize;
+        let f = a.map(|v| -l.mass(i, self.mass) * v.to_f64());
+        let t = cross([0, 1, 2].map(|d| l.x[i][d] - pivots[b][d]), f);
+        for d in 0..3 {
+            out[b].force[d] += f[d];
+            out[b].torque[d] += t[d];
+        }
+    }
+
+    /// The sum of the loads of the blocks of particles, in their order.
+    fn sum_of(&self, parts: &[Vec<Load>]) -> Vec<Load> {
+        let mut sum = vec![Load::default(); self.motions.len()];
+        for p in parts {
+            for (a, b) in sum.iter_mut().zip(p) {
+                a.add(b);
+            }
+        }
+        sum
+    }
+
+    /// The accelerations with gravity and the loads on the walls from the
+    /// same pair sums: the loads of [`Self::wall_loads`] without a second
+    /// pass over the particles at the walls.
+    fn accelerations_and_loads(&self) -> (Vec<[f64; 3]>, Vec<Load>) {
+        let nw = self.motions.len();
+        if nw == 0 {
+            return (self.accelerations(), Vec::new());
+        }
+        let n = self.liquid.x.len();
+        let pivots: Vec<[f64; 3]> = self.motions.iter().map(|m| m.pivot_at(self.time)).collect();
+        let with = (&self.view(), &self.tension());
+        let parts: Vec<(Vec<[f64; 3]>, Vec<Load>)> = (0..n.div_ceil(GRAIN))
+            .into_par_iter()
+            .map(|k| {
+                let mut out = vec![Load::default(); nw];
+                let add = |i: usize| {
+                    self.acceleration(with, i, |j, a| self.load(&mut out, &pivots, i, j, a))
+                };
+                let accel = (k * GRAIN..((k + 1) * GRAIN).min(n)).map(add).collect();
+                (accel, out)
+            })
+            .collect();
+        let (accel, loads): (Vec<_>, Vec<_>) = parts.into_iter().unzip();
+        (accel.concat(), self.sum_of(&loads))
     }
 
     /// Loads on the walls, from the state of the last pair sums.
@@ -2013,55 +2155,23 @@ impl<R: PairReal> Solver<R> {
         if nw == 0 {
             return Vec::new();
         }
-        let (view, tension) = (self.view(), self.tension());
-        let l = &self.liquid;
-        let drift = |i: usize| l.drift[i].map(R::from_f64);
+        let n = self.liquid.x.len();
         let pivots: Vec<[f64; 3]> = self.motions.iter().map(|m| m.pivot_at(self.time)).collect();
-        let parts: Vec<Vec<Load>> = (0..l.x.len().div_ceil(GRAIN))
+        let with = (&self.view(), &self.tension());
+        let parts: Vec<Vec<Load>> = (0..n.div_ceil(GRAIN))
             .into_par_iter()
             .map(|k| {
                 let mut out = vec![Load::default(); nw];
-                for i in k * GRAIN..((k + 1) * GRAIN).min(l.x.len()) {
+                for i in k * GRAIN..((k + 1) * GRAIN).min(n) {
                     if self.ptr[2 * i + 1] == self.ptr[2 * i + 2] {
                         continue;
                     }
-                    let rho = R::from_f64(l.rho[i]);
-                    let mut add = |j: usize, a: [R; 3]| {
-                        let b = self.walls.wall[j] as usize;
-                        let f = a.map(|v| -l.mass(i, self.mass) * v.to_f64());
-                        let t = cross([0, 1, 2].map(|d| l.x[i][d] - pivots[b][d]), f);
-                        for d in 0..3 {
-                            out[b].force[d] += f[d];
-                            out[b].torque[d] += t[d];
-                        }
-                    };
-                    let (p, at) = (&self.params, l.surface[i]);
-                    sph::acceleration::<R, true>(
-                        self.riemann,
-                        i,
-                        p,
-                        &view,
-                        rho,
-                        at,
-                        drift(i),
-                        &mut add,
-                    );
-                    let film = &self.pack.film;
-                    if !film.is_empty() {
-                        let curve = &self.pack.curve;
-                        sph::film_pull::<R>(i, p, &view, film, curve, rho, &tension, &mut add);
-                    }
+                    self.acceleration(with, i, |j, a| self.load(&mut out, &pivots, i, j, a));
                 }
                 out
             })
             .collect();
-        let mut sum = vec![Load::default(); nw];
-        for p in &parts {
-            for (a, b) in sum.iter_mut().zip(p) {
-                a.add(b);
-            }
-        }
-        sum
+        self.sum_of(&parts)
     }
 
     /// The numbers of the present time.
@@ -2180,6 +2290,8 @@ pub struct Numbers {
     pub neighbours: f64,
     /// Wall-clock seconds.
     pub seconds: Timings,
+    /// Seconds of the passes.
+    pub passes: Passes,
     /// Where the pair sums ran.
     pub device: String,
 }
@@ -2213,6 +2325,7 @@ impl<R: PairReal> Stepper for Solver<R> {
             sound_speed: self.c0,
             neighbours: self.list.len() as f64 / self.liquid.x.len().max(1) as f64,
             seconds: self.seconds,
+            passes: self.passes,
             device: "CPU threads".into(),
         })
     }
@@ -2304,7 +2417,8 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         _ => crate::device::create(c, start, from)?,
     };
     let first = t0.elapsed().as_secs_f64();
-    let before = s.numbers()?.seconds;
+    let at_start = s.numbers()?;
+    let (before, passes) = (at_start.seconds, at_start.passes);
     let end = c.time.end;
     let every = if c.output.monitor_every > 0.0 {
         c.output.monitor_every
@@ -2394,6 +2508,10 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
             pairs: k.seconds.pairs - before.pairs,
             update: k.seconds.update - before.update,
         },
+        passes: k.passes.since(passes),
         particle_steps_per_second: (step - first_step) as f64 / work.max(1e-300),
     })
 }
+
+#[cfg(test)]
+pub(crate) mod tests;

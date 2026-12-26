@@ -15,7 +15,8 @@ use crate::fill::Start;
 use crate::grid::Grid;
 use crate::restart::{Checkpoint, Head};
 use crate::solve::{
-    Frame, LOOK, Load, MeanLoads, Monitor, Motion, SAMPLE, SKIN, Solver, Stepper, Timings,
+    Frame, LOOK, Load, MeanLoads, Monitor, Motion, Passes, SAMPLE, SKIN, Solver, Stepper, TIMED,
+    Timings,
 };
 use crate::{Error, codes};
 use foehncraft_kernels::entry::{Entry, Raw};
@@ -48,6 +49,11 @@ pub trait Exec {
     fn download(&mut self, b: Buf, v: &mut [u8]) -> Result<(), String>;
     /// Runs the body of `K` for the indices `0..n`.
     fn launch<K: Entry>(&mut self, n: usize, a: &K::Args) -> Result<(), String>;
+    /// Waits until all that was launched has run (for the times of the
+    /// passes); nothing to do where `launch` returns after the run.
+    fn sync(&mut self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// A device array of `T`.
@@ -366,6 +372,8 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     wh: Array<R>,
     most: Array<R>,
     wall_most: Array<R>,
+    /// Largest smoothing length of the liquid and of the walls.
+    widest: [f64; 2],
     field: Option<Field>,
     counts: Counts,
     /// h over the spacing.
@@ -403,6 +411,7 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     lost: usize,
     built: usize,
     seconds: Timings,
+    passes: Passes,
 }
 
 impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
@@ -495,6 +504,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             wh: Array::new(e_, if several { nw } else { 0 })?,
             most: Array::new(e_, if several { cells } else { 0 })?,
             wall_most: Array::new(e_, if several { cells } else { 0 })?,
+            widest: [&l.h, &w.h].map(|h| h.iter().copied().fold(0.0, f64::max)),
             field: h.field.clone(),
             counts: h.counts,
             smoothing: h.limits.h / h.limits.spacing,
@@ -526,12 +536,18 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             lost: h.lost,
             built: h.built - 1,
             seconds: Timings::default(),
+            passes: Passes::default(),
             motions: h.motions,
             e,
         };
         s.place_walls()?;
         s.build_lists()?;
         s.time = h.time;
+        if s.step > 0 && s.level.is_some() {
+            // (a run that goes on: its mean density as the steps sum it,
+            // block by block, not as the host does)
+            s.reduce()?;
+        }
         Ok(s)
     }
 
@@ -750,12 +766,20 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         }
         self.listed_at = self.time;
         self.counts.lists += 1;
+        let mut sizes = 0.0;
         if self.field.is_some() && self.counts.lists >= LOOK {
+            // (what was launched ends before the particles go to the host)
+            self.e.sync().map_err(device)?;
+            let t = Instant::now();
             self.counts.lists = 0;
             self.adapt()?;
+            sizes = t.elapsed().as_secs_f64();
         }
         self.build_lists()?;
-        self.seconds.lists += t0.elapsed().as_secs_f64();
+        let all = t0.elapsed().as_secs_f64();
+        self.seconds.lists += all;
+        self.passes.sizes += sizes;
+        self.passes.build += all - sizes;
         Ok(())
     }
 
@@ -810,6 +834,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             self.liquid[0].h.set(&mut self.e, &l.h)?;
         }
         let h: Vec<R> = l.h.iter().map(|h| R::from_f64(*h)).collect();
+        self.widest[0] = l.h.iter().copied().fold(0.0, f64::max);
         self.ph.set(&mut self.e, &h)
     }
 
@@ -887,6 +912,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
                 most: self.sized(self.most, self.cells),
                 wall_most: self.sized(self.wall_most, self.cells),
                 skin: R::from_f64(SKIN * self.limits.h),
+                widest: R::from_f64(self.widest[0].max(self.widest[1])),
             };
             self.launch::<R::List>(n, &a)?;
             let blocks = (2 * n).div_ceil(BLOCK);
@@ -921,6 +947,15 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
 
     /// The largest speed, acceleration, shifting and way since the list.
     fn extremes(&mut self) -> Result<[f64; 4], Error> {
+        let m = self.reduce()?;
+        Ok(m.map(foehncraft_core::math::sqrt))
+    }
+
+    /// The squares of [`Self::extremes`]; the way of the mean density from
+    /// its level is set from the same sums. A run that goes on from a
+    /// restart file takes them once before its first step: the sum of the
+    /// host, which a run has before its first step, has other last bits.
+    fn reduce(&mut self) -> Result<[f64; 4], Error> {
         let blocks = self.n.div_ceil(BLOCK);
         let a = self.reduce_args(self.extremes, 5 * blocks);
         self.launch::<k::Extremes>(blocks, &a)?;
@@ -938,7 +973,24 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         if let Some(level) = self.level {
             self.lift = level - rho / self.n as f64;
         }
-        Ok(m.map(foehncraft_core::math::sqrt))
+        Ok(m)
+    }
+
+    /// In a timed step: waits for what was launched and adds the time since
+    /// `clock` was read, for all steps up to the next timed one, to a pass.
+    fn lap(
+        &mut self,
+        timed: bool,
+        clock: &mut Instant,
+        pass: impl Fn(&mut Passes) -> &mut f64,
+    ) -> Result<(), Error> {
+        if timed {
+            self.e.sync().map_err(device)?;
+            let now = Instant::now();
+            *pass(&mut self.passes) += TIMED as f64 * (now - *clock).as_secs_f64();
+            *clock = now;
+        }
+        Ok(())
     }
 
     fn step(&mut self) -> Result<f64, Error> {
@@ -949,7 +1001,10 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         if gone + way > 0.5 * SKIN * lim.h {
             self.rebuild()?;
         }
+        // (the step before ended with the read of its largest values)
+        let timed = self.step.is_multiple_of(TIMED);
         let t0 = Instant::now();
+        let mut clock = t0;
         let n = self.n;
         let half = 0.5 * dt;
         let s = self.liquid[0].state(n);
@@ -968,6 +1023,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         if self.motions.iter().any(Motion::moves) {
             self.place_walls()?;
         }
+        self.lap(timed, &mut clock, |p| &mut p.moves)?;
         let pairs = self.pairs();
         if self.stress {
             let a = k::StrainArgs {
@@ -978,6 +1034,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
                 out: pairs.strain,
             };
             self.launch::<R::Strain>(n, &a)?;
+            self.lap(timed, &mut clock, |p| &mut p.strain)?;
         }
         if self.films {
             // (the films of all particles first, then the curvatures from
@@ -999,15 +1056,19 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
                 out: pairs.curve,
             };
             self.launch::<R::Curve>(n, &a)?;
+            self.lap(timed, &mut clock, |p| &mut p.films)?;
         }
         let accel = self.accel.raw(n);
-        let g = self.gravity;
-        self.launch::<R::Force>(n, &k::ForceArgs { pairs, s, g, accel })?;
-        if self.step.is_multiple_of(SAMPLE) && !self.motions.is_empty() {
-            let l = self.wall_loads()?;
+        // (in a step that samples the loads they come from the pair sums of
+        // the accelerations)
+        let sampled = self.step.is_multiple_of(SAMPLE) && !self.motions.is_empty();
+        let l = self.forces(sampled)?;
+        if sampled {
             self.mean.add(&l);
         }
+        self.lap(timed, &mut clock, |p| &mut p.forces)?;
         self.launch::<R::Kick>(n, &k::KickArgs { s, accel, dt, pack })?;
+        self.lap(timed, &mut clock, |p| &mut p.moves)?;
         self.time += half;
         let (gain, cap) = lim.shifting();
         let a = k::ContinuityArgs {
@@ -1029,13 +1090,29 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         self.limits.max_accel = accel;
         self.limits.max_drift = drift;
         self.gone = gone;
+        self.lap(timed, &mut clock, |p| &mut p.density)?;
         self.step += 1;
         self.seconds.pairs += t0.elapsed().as_secs_f64();
         self.limits.check(self.step, self.time)?;
         Ok(dt)
     }
 
-    fn wall_loads(&mut self) -> Result<Vec<Load>, Error> {
+    /// The accelerations of the present state; with `loads` the loads on the
+    /// walls from the same pair sums (none without).
+    fn forces(&mut self, loads: bool) -> Result<Vec<Load>, Error> {
+        let n = self.n;
+        let (g, accel) = (self.gravity, self.accel.raw(n));
+        if loads {
+            return self.wall_loads(Some((g, accel)));
+        }
+        let (pairs, s) = (self.pairs(), self.liquid[0].state(n));
+        self.launch::<R::Force>(n, &k::ForceArgs { pairs, s, g, accel })?;
+        Ok(Vec::new())
+    }
+
+    /// The loads on the walls from the present state; with gravity and an
+    /// array for them the accelerations are written by the same pass.
+    fn wall_loads(&mut self, accel: Option<([f64; 3], Raw<[f64; 3]>)>) -> Result<Vec<Load>, Error> {
         let (n, walls) = (self.n, self.motions.len());
         let mut sum = vec![Load::default(); walls];
         if walls == 0 {
@@ -1053,6 +1130,8 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             poses: self.poses.raw(walls),
             mass: self.mass,
             out: shares,
+            g: accel.map_or([0.0; 3], |a| a.0),
+            accel: accel.map_or(Raw::EMPTY, |a| a.1),
         };
         self.launch::<R::Loads>(n, &a)?;
         let blocks = n.div_ceil(LOAD_BLOCK);
@@ -1082,7 +1161,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
 
     fn monitor(&mut self, dt: f64) -> Result<Monitor, Error> {
         let loads = if self.mean.is_new() {
-            self.wall_loads()?
+            self.wall_loads(None)?
         } else {
             self.mean.take()
         };
@@ -1232,6 +1311,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             sound_speed: self.c0,
             neighbours: all / n.max(1) as f64,
             seconds: self.seconds,
+            passes: self.passes,
             device: self.e.device(),
         })
     }
@@ -1293,3 +1373,6 @@ pub(crate) fn create(
         )),
     }
 }
+
+#[cfg(test)]
+mod tests;

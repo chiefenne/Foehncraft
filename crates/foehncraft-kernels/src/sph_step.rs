@@ -136,19 +136,6 @@ impl Cube {
         self.index(c) * self.per + l[0] + n * (l[1] + n * l[2])
     }
 
-    /// Lower corner of bin `l` of a cell, from the centre of the cell, over
-    /// the size of a bin.
-    #[inline(always)]
-    fn corner(&self, l: u32) -> [f64; 3] {
-        let n = self.div;
-        let m = 0.5 * n as f64;
-        [
-            (l % n) as f64 - m,
-            ((l / n) % n) as f64 - m,
-            (l / (n * n)) as f64 - m,
-        ]
-    }
-
     /// The bin of a point, one of the cell at the edge for a point outside.
     #[inline(always)]
     pub fn nearest(&self, x: V3) -> u32 {
@@ -787,6 +774,9 @@ pub struct ListArgs<R> {
     pub wall_most: Raw<R>,
     /// What a list reaches farther than the kernel.
     pub skin: R,
+    /// The largest smoothing length of all particles, liquid and walls (not
+    /// read with one size).
+    pub widest: R,
 }
 
 /// Arguments of [`Reaches`].
@@ -821,6 +811,29 @@ entry2!(
 #[inline(always)]
 pub fn outside<R: Real>(x: R, low: R, size: R) -> R {
     (low - x).max_of(x - (low + size)).max_of(R::ZERO)
+}
+
+/// Most bins of a cell in a direction.
+pub const MOST_BINS: usize = 4;
+
+/// How far the offset `d` from the centre of a cell lies outside of each of
+/// its `k` bins of size `bin` in every direction (0 in the third direction
+/// of a `flat` case).
+#[inline(always)]
+pub fn bin_offsets<R: Real>(d: [R; 3], bin: R, k: usize, flat: bool) -> [[R; MOST_BINS]; 3] {
+    let mut off = [[R::ZERO; MOST_BINS]; 3];
+    let m = 0.5 * k as f64;
+    let mut c = 0;
+    while c < k {
+        let low = R::from_f64(c as f64 - m) * bin;
+        off[0][c] = outside(d[0], low, bin);
+        off[1][c] = outside(d[1], low, bin);
+        if !flat {
+            off[2][c] = outside(d[2], low, bin);
+        }
+        c += 1;
+    }
+    off
 }
 
 entry2!(
@@ -862,38 +875,54 @@ entry2!(
                         } else {
                             (sizes, a.most.get())
                         };
+                        let first = (cell * a.grid.per) as usize;
+                        if start[first] == start[first + a.grid.per as usize] {
+                            continue;
+                        }
                         let far = sizes[i] + a.skin;
                         let bin = <R as Real>::from_f64(a.grid.size / a.grid.div as f64);
-                        for l in 0..a.grid.per {
-                            let b = (cell * a.grid.per + l) as usize;
-                            if start[b] == start[b + 1] {
+                        // how far the particle lies outside of the bins in
+                        // every direction: a bin farther off in one of them
+                        // than the largest particle reaches holds no
+                        // neighbour, and most bins of a cell are such
+                        let (k, flat) = (a.grid.div as usize, a.grid.dim != 3);
+                        let off = bin_offsets(d, bin, k, flat);
+                        let all = far + a.widest;
+                        for cz in 0..if flat { 1 } else { k } {
+                            if off[2][cz] >= all {
                                 continue;
                             }
-                            let low = a.grid.corner(l).map(|v| <R as Real>::from_f64(v) * bin);
-                            let e = [
-                                outside(d[0], low[0], bin),
-                                outside(d[1], low[1], bin),
-                                if a.grid.dim == 3 {
-                                    outside(d[2], low[2], bin)
-                                } else {
-                                    0.0
-                                },
-                            ];
-                            let r = far + most[b];
-                            if e[0] * e[0] + e[1] * e[1] + e[2] * e[2] >= r * r {
-                                continue;
-                            }
-                            for j in start[b]..start[b + 1] {
-                                let q = x[j as usize];
-                                let r = [d[0] - q[0], d[1] - q[1], d[2] - q[2]];
-                                let to = far + h[j as usize];
-                                let inside = r[0] * r[0] + r[1] * r[1] + r[2] * r[2] < to * to;
-                                if inside && (walls || j as usize != i) {
-                                    if n < a.room {
-                                        *a.list.out().add(i + (n * a.stride) as usize) =
-                                            sph::pack(j, code);
+                            for cy in 0..k {
+                                if off[1][cy] >= all {
+                                    continue;
+                                }
+                                for cx in 0..k {
+                                    let e = [off[0][cx], off[1][cy], off[2][cz]];
+                                    if e[0] >= all {
+                                        continue;
                                     }
-                                    n += 1;
+                                    let b = first + cx + k * (cy + k * cz);
+                                    if start[b] == start[b + 1] {
+                                        continue;
+                                    }
+                                    let r = far + most[b];
+                                    if e[0] * e[0] + e[1] * e[1] + e[2] * e[2] >= r * r {
+                                        continue;
+                                    }
+                                    for j in start[b]..start[b + 1] {
+                                        let q = x[j as usize];
+                                        let r = [d[0] - q[0], d[1] - q[1], d[2] - q[2]];
+                                        let to = far + h[j as usize];
+                                        let inside =
+                                            r[0] * r[0] + r[1] * r[1] + r[2] * r[2] < to * to;
+                                        if inside && (walls || j as usize != i) {
+                                            if n < a.room {
+                                                *a.list.out().add(i + (n * a.stride) as usize) =
+                                                    sph::pack(j, code);
+                                            }
+                                            n += 1;
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1430,13 +1459,21 @@ pub struct LoadArgs<R> {
     /// Output: force and torque of every particle on every wall (six numbers
     /// for each wall, particle after particle).
     pub out: Raw<f64>,
+    /// Gravity.
+    pub g: V3,
+    /// Output: the accelerations, as [`Force`] writes them; empty when only
+    /// the loads are wanted.
+    pub accel: Raw<V3>,
 }
 
 // One thread for each particle, not for each block: it runs the whole pair
 // sum of its particle, and threads of a GPU are slow one by one. With 64
 // particles in each thread a sample of the loads cost milliseconds.
 entry2!(
-    /// The force and torque of every particle on every wall.
+    /// The force and torque of every particle on every wall. With an array
+    /// for them it writes the accelerations too and stands for [`Force`] in
+    /// the steps that sample the loads: the pair sums are the same, so they
+    /// are taken once.
     Loads,
     LoadArgs,
     "loads_f32",
@@ -1449,10 +1486,11 @@ entry2!(
             // (the particle writes its own part)
             *out.add(k) = 0.0;
         }
-        if ptr[2 * i] == ptr[2 * i + 1] {
+        let all = a.accel.len != 0;
+        if !all && ptr[2 * i] == ptr[2 * i + 1] {
             return;
         }
-        force::<R>(i, &a.pairs, &a.s, |j, share| {
+        let f = force::<R>(i, &a.pairs, &a.s, |j, share| {
             let m = wall[j] as usize;
             let f = share.map(|v| -mass(&a.s, i, a.mass) * v.to_f64());
             let t = cross([0, 1, 2].map(|d| x[i][d] - poses[m].at[d]), f);
@@ -1462,6 +1500,9 @@ entry2!(
                 *out.add(6 * m + 3 + d) += t[d];
             }
         });
+        if all {
+            *a.accel.out().add(i) = [0, 1, 2].map(|d| f[d].to_f64() + a.g[d]);
+        }
     }
 );
 
