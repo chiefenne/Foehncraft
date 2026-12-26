@@ -49,7 +49,7 @@ Solver (this repository):
 | EN0 | Bundle reader; node motion by weights; geometry on the device; `motion.replay`; refresh of the solver's operators in place, measured against the rebuild | reader, motion, replay and example built (section 4); the refresh in place is open |
 | EN1 | Event: transfer of all fields and old time levels, limiter, flux repair, ledger rows of the event, restart across events, ranks | built for layer events of one fluid (section 4b); open points in section 6 |
 | EN2 | Closure and opening as epochs: regions split and joined, p₀ per closed region | built for prescribed valves on one rank (section 4c); open points in section 6 |
-| EN3 | Engine frame: crank angle as time axis in outputs, `engine.estimate`, `engine.report`, cycle statistics | not started |
+| EN3 | Engine frame: crank angle as time axis in outputs, `engine.estimate`, `engine.report`, cycle statistics | built (section 4d); open points in section 6 |
 | EN4 | Validation on low-speed cases with exact results and published measurements | not started |
 | EN5 | GPU parity (bitwise against the CPU) and timing per step and per event; ranks | not started |
 | EN6 | All-speed compressible pressure-based solver (D407, L10) | own plan |
@@ -295,6 +295,66 @@ Evidence and gaps: `engine.valve-closure` in
 [features.toml](../verification/features.toml); gallery and recipe
 593.
 
+## 4d. What stage EN3 built: the engine frame
+
+An engine run is planned, read and compared in degrees of crank angle, not
+in seconds. EN3 puts the angle into the case file, into the outputs and into
+two commands.
+
+- **Case keys in degrees.** `[engine] cycles` or `end_angle`, `step_angle`,
+  `fields_angles` (in every cycle) and `fields_angle_interval` stand for
+  `time.end_time`, `time.time_step` and `output.fields_times`. They are
+  turned into these when the case is read, so the solver has one time axis;
+  a case that says both and means different things is refused (ENG001).
+  `cycle` (720) is the length of the cycle in degrees.
+- **Crank angle in the outputs.** Every table of the run whose rows start
+  with the step and the time has the column `crank_angle` after them; the
+  field files have it as an attribute and `run.jsonl` in its rows of the
+  steps.
+- **The cylinder.** `[engine.cylinder]` (`origin`, `axis`, `bore`,
+  `tumble_axis`, `region`) says which gas is in the cylinder and gives
+  `engine.csv`: volume, pressure, mass, temperature, kinetic energy, swirl,
+  tumble and cross tumble. While the valves are closed the cylinder is the
+  region of the bundle, exactly; while a valve is open it is the cells
+  beyond the head plane. The two sets differ by the cells of the valve gap,
+  so the volume and the mass step by that much at an event.
+- **Swirl and tumble ratio** are the angular velocity of the solid body with
+  the same angular momentum over that of the crank (Heywood 1988, section
+  8.3); swirl about the cylinder axis, tumble about the centre of mass of
+  the gas.
+- **`foehn engine estimate`** (`engine.estimate`) says before a run what it
+  costs: the steps on every epoch mesh, the memory, and the wall time from
+  the measured speed of an earlier run. It also asks whether the low-Mach
+  form fits: the gas that fills the swept volume passes the curtain of the
+  valve, and the mean Mach number there gives a warning above 0.3 and an
+  error at 1 (ENG002).
+- **`foehn engine report`** (`engine.report`) turns `engine.csv` into the
+  numbers of the cycles: indicated work ∮ p dV and mean effective pressure,
+  work per stroke, peak pressure, the masses that enter and leave, swirl
+  and tumble at the top dead centre; for every closed period the trapped
+  mass and the polytropic exponents of compression and expansion; the
+  statistics over the complete cycles (mean, standard deviation, coefficient
+  of variation, 95 % confidence interval by Student's t) and the difference
+  of the last two cycles, which says whether the run has run in.
+  `--from-cycle N` leaves the first cycles out.
+- **Phase averages.** The field files of the same crank angle lie on the
+  same mesh in every cycle, because the bundle repeats. Mean and root mean
+  square deviation are therefore exact per cell, and nothing is moved
+  between meshes.
+- **Found on the way.** `monitors.csv` lost the rows still in its buffer at
+  an event when `monitors` were not written at every step; it is now flushed
+  there like the other tables.
+
+Checks (tests `engine_cycle::`, `engine_report::`; case
+`engine_crank_cycles`; check command
+`python3 tools/check/engine_crank_angle.py`):
+
+@@CHECKS@@
+
+Evidence and gaps: `engine.crank-angle` in
+[features.toml](../verification/features.toml); gallery and recipe
+@@PR@@.
+
 ## 5. Walls and what lives on them
 
 Maintainer requirement 2026-12-04: a wall and its mesh are two things.
@@ -344,7 +404,7 @@ deposits (stage EN8; nothing of it is built).
    `/faces` of the transfer file for it (a later format version). Stage
    EN1 hands over cell quantities only and reads no `/faces`.
 
-## 6. Open after EN0, EN1 and EN2
+## 6. Open after EN0 to EN3
 
 - **Pressure at an accelerating wall (defect of stage MS0): fixed
   2026-12-04** on the maintainer's go. The least-squares pressure gradient
@@ -378,6 +438,13 @@ deposits (stage EN8; nothing of it is built).
 - **Closing valve in the mesher**: KoflCraft writes one for its generated
   valve in a pipe (KoflCraft 307, first part of its stage KE3); the valves
   of an engine cylinder follow with its zone templates.
+- **Cylinder and port while a valve is open** are one connected mesh; the
+  cylinder is then the cells beyond the head plane (section 4d). A head
+  that is no plane (a pent roof) needs a surface that the mesher names
+  (with KE3's templates and stage EN7).
+- **Estimate of the flow through a valve** is quasi-steady and knows no
+  pressure waves and no discharge coefficient; it warns, it does not
+  predict (section 4d).
 - **Kinetic energy at an event** is not conserved by a transfer of the
   momentum: it falls where the mesh gets coarser and the resolved part
   rises where it gets finer (numbers in section 4b). It is booked, not

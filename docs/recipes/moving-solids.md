@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | engine-motion-bundle | [Move the mesh with a motion bundle of the mesher, and replay a bundle without flow](#engine-motion-bundle) |
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
 | 593 | [Close and open a valve during a run](#engine-valve-closure) |
+| @@PR@@ | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
@@ -234,7 +235,7 @@ foehn motion example output/piston_poly --kind poly --cells 8,6,6 --perturb 0.15
 | MOV007 | the run reaches an event that it cannot pass: the case has something the hand-over does not carry ([recipe engine-epoch-handover](#engine-epoch-handover)), or the crank angle leaves the certified range of its epoch |
 | MOV008 | a check of the replay failed |
 | MOV009 | the transfer file of an event is missing, damaged, or does not close against the two meshes |
-| ENG001 | `[engine]` without a bundle, a bundle without `[engine]`, or a speed that is not positive |
+| ENG001 | `[engine]` without a bundle, a bundle without `[engine]`, a speed that is not positive, or keys in degrees that contradict those in seconds ([recipe @@PR@@](#engine-crank-angle)) |
 | MOV001 | both or none of `displacement` and `bundle`; a `[mesh]` source next to a bundle; a body patch that is not a wall |
 
 **On a GPU.** The node motion, the geometry and the swept volumes are the
@@ -433,6 +434,100 @@ python3 tools/check/engine_valve_closure.py
 ```
 
 Gallery: [593](../gallery/moving-solids.md#engine-valve-closure).
+
+---
+
+<a id="engine-crank-angle"></a>
+## @@PR@@. Run, estimate and report an engine in degrees of crank angle
+
+**Say the run in degrees.** On a motion bundle with `[engine]` the keys in
+degrees stand for those in seconds (L55, stage EN3):
+
+```toml
+[engine]
+speed = 600.0                         # rev/min
+start_angle = 180.0
+cycles = 2.0                          # or end_angle = 1620.0; stands for time.end_time
+step_angle = 1.0                      # stands for time.time_step
+fields_angles = [90.0, 270.0, 360.0]  # field files at these angles of every cycle
+# fields_angle_interval = 30.0        # or one every so many degrees
+
+[engine.cylinder]                     # which gas is in the cylinder: gives engine.csv
+origin = [0.0, 0.0, 0.0]              # a point on the cylinder axis in the head plane
+axis = [0.0, 0.0, -1.0]               # from the head to the piston
+tumble_axis = [0.0, 1.0, 0.0]         # across the axis; the third axis is the cross tumble
+# bore = 0.086                        # leaves out cells beyond it while a valve is open
+# region = "cylinder"                 # the region of the bundle while the valves are closed
+```
+
+`[time]` keeps what has no angle, such as `scheme`. A case may keep
+`time.end_time` and `time.time_step` next to the keys in degrees only when
+both say the same; else it is refused (ENG001). A change on the command line works
+in degrees too: `--set engine.speed=800 --set engine.cycles=5`.
+
+**Ask what it costs.** The estimate goes through every epoch mesh. The wall
+time needs the measured speed of an earlier run in the output folder, so
+run a few degrees first (`--set engine.cycles=0.05`).
+
+```sh
+foehn engine estimate examples/cases/flow/engine_crank_cycles.toml
+foehn engine estimate examples/cases/flow/engine_crank_cycles.toml --set engine.speed=6000    # exit status 2, ENG002
+```
+
+The last line of the estimate is the speed of the flow through the valves:
+the piston sweeps a volume, and the gas for it must pass the curtain of the
+valve. The low-Mach form (`density = "variable"`) knows no choking and no
+effect of the speed on the density. Above a Mach number of 0.3 there the
+estimate warns, at 1 it refuses the case.
+
+**Run and report.**
+
+```sh
+foehn flow examples/cases/flow/engine_crank_cycles.toml
+foehn engine report output/engine_crank_cycles
+foehn engine report output/engine_crank_cycles --from-cycle 2 --out report    # the first cycle runs in
+```
+
+| Where | What |
+|---|---|
+| every table of the run | the column `crank_angle` after `time`; field files have the attribute `crank_angle` |
+| `engine.csv` | volume, pressure, mass, temperature, kinetic energy, swirl and tumble of the cylinder at every step of `output.history_every` |
+| `engine_report.json` | cycles, strokes, closed periods, statistics, phase averages |
+| `engine_cycles.csv` | the mean cycle with the standard deviation at every angle |
+| `fields_mean_<angle>.vtkhdf` | the mean of the fields of that angle over the cycles, `<field>_rms` and `cyclic_energy` |
+| `engine_pressure.svg`, `engine_pv.svg`, `engine_mass.svg`, `engine_rotation.svg` | charts per cycle and of the mean cycle |
+
+**Read the numbers.**
+
+- *Is the run periodic?* `statistics.periodicity` is the largest difference
+  of the pressure between the last two cycles over its range. Look at
+  tumble and kinetic energy too: they settle later than the pressure.
+- *Does the closed cylinder leak or lose heat?* `closed_periods[].mass_change`
+  is round-off. The polytropic exponents of compression and expansion are
+  the ratio of the specific heats with adiabatic walls, and lower in the
+  compression with cooled ones.
+- *How sure is a mean?* `confidence` is half the 95 % interval of the mean
+  over the cycles. With two cycles it is wide; ten or more are needed for
+  a deviation that means something.
+- *What is the swirl or tumble ratio?* The angular velocity of the solid
+  body with the same angular momentum over that of the crank. The sign
+  follows the right-hand rule about the axis given.
+
+**What stops it.**
+
+| Code | Meaning |
+|---|---|
+| ENG001 | keys in degrees and seconds that differ, a `cycle` that is not the period of the bundle, a cylinder without cells |
+| ENG002 | `engine estimate`: the flow through a valve is too fast for the low-Mach form (warning above Mach 0.3, error at 1) |
+| ENG003 | `engine report`: no `engine.csv`, a damaged one, or field files of one angle on different meshes |
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/engine_crank_angle.py
+```
+
+Gallery: [@@PR@@](../gallery/moving-solids.md#engine-crank-angle).
 
 ---
 

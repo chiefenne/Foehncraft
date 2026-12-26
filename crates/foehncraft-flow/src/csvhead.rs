@@ -48,6 +48,8 @@ pub const UNITS: &[&str] = &[
     "kg/m³",
     "kg/kg",
     "kg m/s",
+    "kg m²",
+    "kg m²/s",
     "N",
     "N m",
     "Pa",
@@ -1670,6 +1672,69 @@ const BODY: &[Rule] = &[
     ("sealed", "-", "Seal closed (1) or open (0)", "body"),
 ];
 
+/// The gas in the cylinder of an engine (engine stage EN3).
+const ENGINE: &[Rule] = &[
+    INDEX_STEP,
+    TIME,
+    ("volume", "m³", "Volume of the cylinder", "engine"),
+    (
+        "pressure",
+        "Pa",
+        "Absolute pressure, mean over the volume",
+        "engine",
+    ),
+    ("mass", "kg", "Mass in the cylinder", "engine"),
+    (
+        "temperature",
+        "K",
+        "Temperature, mean over the mass",
+        "engine",
+    ),
+    (
+        "kinetic_energy",
+        "J",
+        "Kinetic energy of the solved velocity",
+        "engine",
+    ),
+    (
+        "turbulent_energy",
+        "J",
+        "Kinetic energy of the turbulence model",
+        "engine",
+    ),
+    (
+        "swirl_ratio",
+        "-",
+        "Swirl ratio (about the cylinder axis)",
+        "engine",
+    ),
+    (
+        "tumble_ratio",
+        "-",
+        "Tumble ratio (about the tumble axis through the centre of mass)",
+        "engine",
+    ),
+    ("cross_tumble_ratio", "-", "Cross tumble ratio", "engine"),
+    (
+        "*_momentum",
+        "kg m²/s",
+        "Angular momentum of the gas, {}",
+        "engine",
+    ),
+    (
+        "*_inertia",
+        "kg m²",
+        "Moment of inertia of the gas, {}",
+        "engine",
+    ),
+    (
+        "closed",
+        "-",
+        "The cylinder is cut off by closed valves (1) or not (0)",
+        "engine",
+    ),
+];
+
 const EVENTS: &[Rule] = &[
     ("event", "", "Event in the bundle", "index"),
     INDEX_STEP,
@@ -1870,6 +1935,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "cycle_coupling" => vec![CYCLE_COUPLING],
         "cycle_faces" => vec![CYCLE_FACES],
         "events" => vec![EVENTS],
+        "engine" => vec![ENGINE],
         "body" => vec![BODY],
         "structure" => vec![STRUCTURE],
         "circuit" => vec![CIRCUIT],
@@ -1914,6 +1980,7 @@ pub const KINDS: &[&str] = &[
     "cycle_coupling",
     "cycle_faces",
     "events",
+    "engine",
     "body",
     "structure",
     "circuit",

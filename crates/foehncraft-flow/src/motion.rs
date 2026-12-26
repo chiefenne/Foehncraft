@@ -205,8 +205,9 @@ pub struct MeshMotionSection {
 
 /// `[engine]`: the speed of the engine whose cycle a motion bundle holds
 /// (engine stage EN0, L55). The cycle parameter of the bundle is the crank
-/// angle θ = `start_angle` + 6 · `speed` · t in degrees.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+/// angle θ = `start_angle` + 6 · `speed` · t in degrees. The keys in
+/// degrees (stage EN3) stand for those of `[time]` and `[output]`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EngineSection {
     /// Engine speed (revolutions per minute), positive.
@@ -222,6 +223,34 @@ pub struct EngineSection {
         skip_serializing_if = "is_max_pressure_jump"
     )]
     pub max_pressure_jump: f64,
+    /// Length of the cycle (degrees; default 720, a four-stroke engine) that
+    /// `cycles` and `fields_angles` count with; it must be that of the
+    /// bundle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle: Option<f64>,
+    /// End of the run after this many cycles from `start_angle`, whole or
+    /// not (instead of `[time] end_time`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycles: Option<f64>,
+    /// End of the run at this crank angle (degrees, counted on through the
+    /// cycles; instead of `cycles`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_angle: Option<f64>,
+    /// Time step in degrees of crank angle (instead of `[time] time_step`;
+    /// with `adaptive` the first step).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_angle: Option<f64>,
+    /// Field files at the multiples of this crank angle (degrees).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields_angle_interval: Option<f64>,
+    /// Field files at these crank angles of every cycle (degrees):
+    /// `engine.report` averages them over the cycles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields_angles: Vec<f64>,
+    /// The cylinder: with it the run writes `engine.csv` (volume, pressure,
+    /// trapped mass, swirl and tumble over the crank angle).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cylinder: Option<crate::crank::CylinderSection>,
 }
 
 /// The default of `[engine] max_pressure_jump`.
@@ -242,6 +271,20 @@ impl EngineSection {
     /// dθ/dt (degrees per second).
     pub fn rate(&self) -> f64 {
         6.0 * self.speed
+    }
+
+    /// Length of the cycle (degrees) that the keys of the case count with.
+    pub fn cycle_length(&self) -> f64 {
+        self.cycle.unwrap_or(crate::crank::FOUR_STROKE)
+    }
+
+    /// Some key gives the run or its field files in degrees.
+    pub(crate) fn has_angles(&self) -> bool {
+        self.cycles.is_some()
+            || self.end_angle.is_some()
+            || self.step_angle.is_some()
+            || self.fields_angle_interval.is_some()
+            || !self.fields_angles.is_empty()
     }
 }
 
@@ -634,7 +677,7 @@ fn engine_error(msg: String) -> anyhow::Error {
 /// The engine table of a case with a bundle (ENG001 without one, or with
 /// a speed that is no positive number).
 fn engine_of(case: &FlowCase) -> Result<EngineSection> {
-    let Some(e) = case.engine else {
+    let Some(e) = case.engine.clone() else {
         return Err(engine_error(
             "[mesh_motion] bundle needs an [engine] table: `speed` (rev/min) turns the time of \
              the run into the crank angle of the bundle"
@@ -654,6 +697,7 @@ fn engine_of(case: &FlowCase) -> Result<EngineSection> {
             e.speed, e.start_angle
         )));
     }
+    crate::crank::check_keys(&e)?;
     Ok(e)
 }
 
@@ -684,6 +728,7 @@ pub fn bundle_epoch(
     };
     let engine = engine_of(case)?;
     let bundle = Bundle::open(dir)?;
+    crate::crank::check_bundle(&engine, &bundle)?;
     if verify {
         bundle.verify_files()?;
     }

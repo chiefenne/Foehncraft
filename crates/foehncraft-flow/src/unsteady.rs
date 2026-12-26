@@ -173,6 +173,28 @@ struct StepHeat {
     interfaces: Vec<f64>,
 }
 
+/// The absolute pressure (Pa) that the pressure of the state counts from,
+/// per cell: p₀ of the low-Mach form (of the closed region the cell lies
+/// in), else the operating pressure.
+fn pressure_base<'a>(case: &FlowCase, fl: &'a Flow) -> impl Fn(usize) -> f64 + 'a {
+    let whole = match fl.density.as_deref() {
+        Some(d) if d.is_compressible() => d.operating_pressure() - d.stiffness(),
+        Some(d) => d.p0,
+        None => case.fluid.conditions().pressure,
+    };
+    move |c| {
+        (fl.density.as_deref())
+            .and_then(|d| d.part_levels(c))
+            .map_or(whole, |p| p[0])
+    }
+}
+
+/// Whether the density follows the temperature at a thermodynamic pressure
+/// per closed region (the low-Mach form).
+fn low_mach(fl: &Flow) -> bool {
+    (fl.density.as_deref()).is_some_and(|d| !d.is_compressible())
+}
+
 /// Time-dependent boundary faces: boundary index and the face.
 struct AnalyticFaces {
     faces: Vec<(usize, usize)>,
@@ -1526,7 +1548,7 @@ fn next_epoch<F: FnMut(&str)>(
                 old: crate::seals::regions(Some(case), bundle, &old.mesh)?,
                 new: crate::seals::regions(Some(case), bundle, &new.mesh)?,
                 operating_pressure: case.fluid.conditions().pressure,
-                max_jump: case.engine.map_or(0.0, |e| e.max_pressure_jump),
+                max_jump: case.engine.as_ref().map_or(0.0, |e| e.max_pressure_jump),
             })
         } else {
             None
@@ -2414,7 +2436,10 @@ fn run_one<F: FnMut(&str)>(
     if deform.is_some() {
         hhead.push_str(",volume");
     }
-    let mut history = History::new(
+    // the crank angle of an engine run, a column of every table (EN3)
+    let axis = crate::crank::Axis::of(&case);
+    let mut history = History::with_axis(
+        axis,
         hist_dir,
         &suffix_name("history", desc, last),
         &crate::case::csv_preamble(
@@ -2504,7 +2529,8 @@ fn run_one<F: FnMut(&str)>(
                  {r}_matrix_temperature,{r}_gas_temperature"
             );
         }
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "moisture.csv",
             &crate::case::csv_preamble(
@@ -2538,7 +2564,8 @@ fn run_one<F: FnMut(&str)>(
                 ",{r}_liquid_fraction,{r}_liquid_volume,{r}_solid_volume,{r}_latent_heat"
             );
         }
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "melting.csv",
             &crate::case::csv_preamble(
@@ -2569,7 +2596,8 @@ fn run_one<F: FnMut(&str)>(
                  {r}_gas_temperature,{r}_exchange,{r}_nusselt,{r}_reynolds"
             );
         }
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "storage.csv",
             &crate::case::csv_preamble(
@@ -2597,7 +2625,8 @@ fn run_one<F: FnMut(&str)>(
             head.push_str(",inertia_scaling");
         }
         head.push_str(",imbalance,relative");
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "heat.csv",
             &crate::case::csv_preamble("heat", name, crate::csvhead::Solve::Transient, None, &head),
@@ -2654,7 +2683,8 @@ fn run_one<F: FnMut(&str)>(
     }
     let monitors = last && (!walls.is_empty() || !probes.names.is_empty());
     let mut forces = if monitors {
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "forces.csv",
             &crate::case::csv_preamble("forces", name, crate::csvhead::Solve::Transient, None, &fh),
@@ -2672,7 +2702,8 @@ fn run_one<F: FnMut(&str)>(
         None
     };
     let mut mon_csv = match &user_mons {
-        Some(m) => Some(History::new(
+        Some(m) => Some(History::with_axis(
+            axis,
             out,
             "monitors.csv",
             &m.preamble(name, true),
@@ -2695,7 +2726,8 @@ fn run_one<F: FnMut(&str)>(
         }
     }
     let mut probe_csv = if monitors && !probes.names.is_empty() {
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "probes.csv",
             &crate::case::csv_preamble("probes", name, crate::csvhead::Solve::Transient, None, &ph),
@@ -2720,7 +2752,8 @@ fn run_one<F: FnMut(&str)>(
                     .set(b.flow_force(&sol, geo, mesh.n_interior_faces()));
             }
             let head = crate::valve::Driven::csv_head();
-            Some(History::new(
+            Some(History::with_axis(
+                axis,
                 out,
                 &format!("body_{}.csv", b.body.name),
                 &crate::case::csv_preamble(
@@ -2740,7 +2773,8 @@ fn run_one<F: FnMut(&str)>(
     let mut structure_csv = match deform.as_ref().and_then(|d| d.structure()) {
         Some(s) => {
             let head = s.csv_head();
-            Some(History::new(
+            Some(History::with_axis(
+                axis,
                 out,
                 &format!("structure_{}.csv", s.name),
                 &crate::case::csv_preamble(
@@ -2778,7 +2812,8 @@ fn run_one<F: FnMut(&str)>(
     // the dissipation as heat whatever `viscous_heating` says
     let viscous_heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating)
         || crate::compressible::wanted(&case);
-    let mut balance_csv = History::new(
+    let mut balance_csv = History::with_axis(
+        axis,
         out,
         &suffix_name("balance", desc, last),
         &crate::case::csv_preamble(
@@ -2796,7 +2831,8 @@ fn run_one<F: FnMut(&str)>(
         None => String::new(),
     };
     let mut spray_csv = if spray.is_some() {
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("spray", desc, last),
             &crate::case::csv_preamble(
@@ -2816,7 +2852,8 @@ fn run_one<F: FnMut(&str)>(
     let mut les_csv = if case.vof.is_empty() || case.les.is_none() {
         None
     } else {
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("les_interface", desc, last),
             &crate::case::csv_preamble(
@@ -2835,7 +2872,8 @@ fn run_one<F: FnMut(&str)>(
         None
     } else {
         let head = crate::vof::csv_head(&case.vof);
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("vof", desc, last),
             &crate::case::csv_preamble("vof", name, crate::csvhead::Solve::Transient, None, &head),
@@ -2846,7 +2884,8 @@ fn run_one<F: FnMut(&str)>(
     let mut sph_csv = match &sph {
         Some(p) => {
             let head = p.csv_head();
-            Some(History::new(
+            Some(History::with_axis(
+                axis,
                 out,
                 &suffix_name("sph", desc, last),
                 &crate::case::csv_preamble(
@@ -2876,7 +2915,8 @@ fn run_one<F: FnMut(&str)>(
             case.two_fluid.blending.is_some(),
             case.two_fluid.energy.is_some(),
         );
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("two_fluid", desc, last),
             &crate::case::csv_preamble(
@@ -2922,7 +2962,8 @@ fn run_one<F: FnMut(&str)>(
         None => None,
         Some(_) => {
             let head = crate::nuclei::CSV_HEAD;
-            Some(History::new(
+            Some(History::with_axis(
+                axis,
                 out,
                 &suffix_name("nuclei", desc, last),
                 &crate::case::csv_preamble(
@@ -2951,7 +2992,8 @@ fn run_one<F: FnMut(&str)>(
         None
     } else {
         let head = crate::twofluid::CAVITATION_CSV_HEAD;
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("cavitation", desc, last),
             &crate::case::csv_preamble(
@@ -2974,7 +3016,8 @@ fn run_one<F: FnMut(&str)>(
         None
     } else {
         let head = crate::twofluid::EROSION_CSV_HEAD;
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("erosion", desc, last),
             &crate::case::csv_preamble(
@@ -2999,7 +3042,8 @@ fn run_one<F: FnMut(&str)>(
         (Some(_), Some(sp)) => {
             let names = crate::species::Resolved::of(sp)?.names;
             let head = crate::chemistry::flow::Chemistry::csv_head(&names);
-            Some(History::new(
+            Some(History::with_axis(
+                axis,
                 out,
                 &suffix_name("chemistry", desc, last),
                 &crate::case::csv_preamble(
@@ -3016,7 +3060,8 @@ fn run_one<F: FnMut(&str)>(
         _ => None,
     };
     let mut fog_csv = match &fog {
-        Some(_) => Some(History::new(
+        Some(_) => Some(History::with_axis(
+            axis,
             out,
             &suffix_name("fog", desc, last),
             &crate::case::csv_preamble(
@@ -3029,6 +3074,31 @@ fn run_one<F: FnMut(&str)>(
             crate::fog::Fog::csv_head(),
             cont,
         )?),
+        None => None,
+    };
+    // the cylinder of an engine (engine stage EN3): `engine.csv`
+    let cylinder = if last {
+        crate::crank::Cylinder::new(&case, deform.as_ref().and_then(|d| d.bundle()), mesh0, geo0)?
+    } else {
+        None
+    };
+    let mut engine_csv = match &cylinder {
+        Some(c) => {
+            lg.line(&format!(
+                "the cylinder ([engine.cylinder]): {} of {} cells{}, engine.csv",
+                c.n_cells(),
+                mesh0.n_cells,
+                if c.closed { ", closed" } else { "" }
+            ));
+            Some(History::with_axis(
+                axis,
+                out,
+                "engine.csv",
+                &c.preamble(name),
+                crate::crank::HEADER,
+                cont,
+            )?)
+        }
         None => None,
     };
     let mut spray_lost_warned = false;
@@ -3273,6 +3343,14 @@ fn run_one<F: FnMut(&str)>(
         ),
         _ => {}
     }
+    // the state at the start (at an event and in a continued run its row is
+    // there already)
+    if let (None, Some(c), Some(f)) = (cont, &cylinder, engine_csv.as_mut()) {
+        let sol = out_sol!();
+        let geo = current(&work, &deform, mesh0, geo0).1;
+        let s = c.sample(&sol, geo, &pressure_base(&case, &fl), low_mach(&fl));
+        f.row(&c.row(first_step, tr.clock.time, &s));
+    }
     loop {
         // [[schedule]] (D128): the entries due before this step
         if !case.schedule.is_empty() {
@@ -3363,6 +3441,8 @@ fn run_one<F: FnMut(&str)>(
                     &mut storage_csv,
                     &mut forces,
                     &mut probe_csv,
+                    &mut engine_csv,
+                    &mut mon_csv,
                 ]
                 .into_iter()
                 .flatten()
@@ -4044,6 +4124,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(e) = rp.error {
                     row["error"] = e.into();
                 }
+                if let Some(a) = &axis {
+                    row["crank_angle"] = a.angle(rp.time).into();
+                }
                 if let Some(hb) = &heat {
                     row["heat"] = serde_json::to_value(hb)?;
                 }
@@ -4432,6 +4515,18 @@ fn run_one<F: FnMut(&str)>(
                 }
             }
         }
+        if let (Some(c), Some(f)) = (&cylinder, engine_csv.as_mut()) {
+            let sm = &schedules(&case)[1];
+            if if sm.interval.is_some() {
+                sm.fired(t0, rp.time, 1e-6 * h)
+            } else {
+                n.is_multiple_of(case.output.monitor_every)
+            } {
+                let sol = out_sol!();
+                let s = c.sample(&sol, geo, &pressure_base(&case, &fl), low_mach(&fl));
+                f.row(&c.row(n, rp.time, &s));
+            }
+        }
         clock.settings(&case.solver);
         if let Some(m) = clock.finished(n, &fl.timings, &fl.multigrid_slots(), r) {
             if clock.prints_slow() {
@@ -4639,6 +4734,7 @@ fn run_one<F: FnMut(&str)>(
                 fog_csv.as_mut(),
                 sph_csv.as_mut(),
                 mon_csv.as_mut(),
+                engine_csv.as_mut(),
             ]
             .into_iter()
             .flatten()
@@ -4951,7 +5047,10 @@ fn run_one<F: FnMut(&str)>(
     let (mesh, geo) = current(&work, &deform, mesh0, geo0);
     history.flush()?;
     balance_csv.flush()?;
-    if let Some(f) = mon_csv.as_mut() {
+    for f in [mon_csv.as_mut(), engine_csv.as_mut()]
+        .into_iter()
+        .flatten()
+    {
         f.flush()?;
     }
     if let Some(f) = spray_csv.as_mut() {

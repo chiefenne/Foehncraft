@@ -1480,7 +1480,23 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         }
         None => [u.x.clone(), u.y.clone(), u.z.clone()],
     };
-    let p = now.per_volume(&state.p);
+    let mut p = now.per_volume(&state.p);
+    // a valve that closes: from here on the level of the region is its p₀,
+    // and the flow through the closing gap must not leave its pressure
+    // difference on top of it
+    if let (Some(s), true, Some(_)) = (seals, changed, variable) {
+        for (k, _) in (s.new.list.iter().enumerate()).filter(|(_, r)| !r.open) {
+            let of = |c: usize| s.new.of_cell[c] == k as u32;
+            let cells = || (0..nc_n).filter(|&c| of(c));
+            let volume = cells().map(|c| gn.cell_volume[c]).exact_sum();
+            let level = cells().map(|c| gn.cell_volume[c] * p[c]).exact_sum() / volume;
+            for (c, x) in p.iter_mut().enumerate() {
+                if of(c) {
+                    *x -= level;
+                }
+            }
+        }
+    }
     let zeros_c = || vec![0.0; nc_n];
     let nf_n = mn.n_faces();
     let nb_n = nf_n - mn.n_interior_faces();

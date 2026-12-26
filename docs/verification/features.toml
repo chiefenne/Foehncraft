@@ -4778,6 +4778,31 @@ gaps = [
 ]
 
 [[feature]]
+id = "engine.crank-angle"
+area = "Moving meshes and solids"
+title = "Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)"
+switch = "[engine] cycles, end_angle, step_angle, fields_angles, fields_angle_interval, [engine.cylinder]; foehn engine estimate, foehn engine report"
+decisions = ["D404", "D405"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/engine_cycle.rs::a_solid_rotation_has_its_swirl_and_tumble_ratio", what = "a gas that turns as a solid body about a point off the centre, with parts about all three axes, has in swirl, tumble and cross tumble the parts of its angular velocity over that of the crank to 1e-13" },
+  { kind = "exact", case = "engine_crank_cycles", test = "crates/foehncraft-flow/tests/engine_cycle.rs::a_closed_revolution_is_reported_on_the_isentrope", what = "a closed gas volume compressed by ten and expanded again: the polytropic exponents of both halves are the ratio of the specific heats within 1e-3, the work of the compression is that of the isentrope within 2e-3, the mass is constant to 1e-13; a run continued from a restart file writes engine.csv byte for byte", doc = "docs/gallery/moving-solids.md#engine-crank-angle" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/engine_report.rs::work_and_statistics_of_a_made_trace_are_exact", what = "two cycles with a constant pressure per stroke: work, mean effective pressure and strokes are the rectangles of the p-V diagram, mean, deviation and Student's t interval are those of the two values" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/engine_report.rs::closed_periods_give_the_exponent_and_the_trapped_mass", what = "a made closed period on p V^n = const gives back its exponent, trapped mass and peak" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/engine_report.rs::the_jump_of_the_volume_at_a_valve_is_no_work", what = "the cells at the valve that count as the cylinder only while the valve is open change neither the work nor the strokes" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/engine_cycle.rs::fields_of_the_same_angle_are_averaged", what = "two field files of one crank angle: mean, root mean square deviation and cyclic energy are exact per cell; files on different meshes or outside the run folder are ENG003", doc = "docs/gallery/moving-solids.md#engine-crank-angle" },
+  { kind = "contract", property = "equivalence", test = "crates/foehncraft-flow/tests/engine_cycle.rs::keys_in_degrees_are_those_of_the_time", what = "cycles, end_angle, step_angle, fields_angles and fields_angle_interval give the end time, the time step and the output times of the same run in seconds" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/engine_cycle.rs::the_estimate_knows_the_epochs_and_the_flow_through_the_valve", what = "the steps per epoch add up to those of the run, the Mach number in the valve grows with the speed, ENG002 above 0.3 and an error at 1" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/engine_cycle.rs::contradictions_and_bad_ranges_are_refused", what = "ENG001 for keys in degrees that contradict those in seconds, for values out of range and for a cylinder without cells" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/broken_inputs.rs::engine_table_reader_survives_the_corpus", what = "damaged copies of engine.csv end in ENG003, never in a panic" },
+]
+gaps = [
+  "while a valve is open the cylinder is the cells beyond a plane head; a pent roof needs a surface named by the mesher",
+  "the flow through the valves in engine.estimate is quasi-steady without a discharge coefficient or pressure waves: a warning, no prediction",
+  "swirl, tumble and the cycle statistics are checked on made flows; no comparison with a measured engine yet (stages EN4 and EN7)",
+  "phase averages take the field files the run wrote; no running statistics of every step over the cycles",
+]
+
+[[feature]]
 id = "structure.shells"
 area = "Structures"
 title = "MITC4 and MITC3+ Reissner–Mindlin shells, plates clamped along an edge (L53, MS5 part 2)"

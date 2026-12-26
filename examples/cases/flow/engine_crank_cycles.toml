@@ -1,0 +1,108 @@
+# Two cycles of a flat engine, run, written and reported in degrees of
+# crank angle (engine stage EN3, L55: the engine frame).
+#
+#   cargo run --release -p foehncraft-cli -- engine estimate examples/cases/flow/engine_crank_cycles.toml
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/engine_crank_cycles.toml
+#   cargo run --release -p foehncraft-cli -- engine report output/engine_crank_cycles
+#
+# The engine is that of `engine_valve_cycle.toml` (bundle
+# `examples/bundles/piston_valve`: a chamber 86 mm wide and one cell deep, a
+# plate valve closed from 200 to 540 degrees), at 600 rev/min. The run, the
+# step and the field files are given in degrees: `cycles`, `step_angle`,
+# `fields_angles`. `[engine.cylinder]` says which gas is in the cylinder and
+# about which axis it tumbles, and gives `engine.csv`.
+#
+# What to look at: the intake jet from the valve, which lies beside the
+# middle, turns the gas in the cylinder (tumble), the compression keeps part
+# of it. `engine report` gives the indicated work, the trapped mass, the
+# tumble ratio per cycle and over the cycles, and averages the fields of the
+# same crank angle over the cycles (`fields_mean_90.vtkhdf`). `engine
+# estimate` says before the run that the flow through the valve gets too
+# fast for the low-Mach form near its closing at a higher speed (ENG002).
+
+case_format = "0.7"
+
+[mesh_motion]
+bundle = "../../bundles/piston_valve"
+
+[engine]
+speed = 600.0                         # rev/min
+start_angle = 180.0                   # the bottom dead centre before the compression
+cycles = 2.0
+step_angle = 1.0
+fields_angles = [90.0, 270.0, 360.0]  # intake, compression, top dead centre
+
+[engine.cylinder]
+origin = [0.0, 0.0, 0.0]        # in the head plane
+axis = [0.0, 0.0, -1.0]         # from the head to the piston
+tumble_axis = [0.0, 1.0, 0.0]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+pressure_values = "gauge"
+
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"   # of the cylinder while the valve is closed
+
+[boundary.manifold]
+type = "static-pressure-outlet"   # the gas also comes back in through it
+pressure = 0.0
+[boundary.manifold.energy]
+temperature = 300.0
+[boundary.front]
+type = "symmetry"
+[boundary.back]
+type = "symmetry"
+[boundary.port_wall]
+type = "wall"
+[boundary.port_wall.energy]
+heat_flux = 0.0
+[boundary.head]
+type = "wall"
+[boundary.head.energy]
+heat_flux = 0.0
+[boundary.valve]
+type = "wall"
+[boundary.valve.energy]
+heat_flux = 0.0
+[boundary.liner]
+type = "wall"
+[boundary.liner.energy]
+heat_flux = 0.0
+[boundary.piston]
+type = "wall"
+[boundary.piston.energy]
+heat_flux = 0.0
+[boundary.seat_port]
+type = "wall"
+[boundary.seat_port.energy]
+heat_flux = 0.0
+[boundary.seat_cylinder]
+type = "wall"
+[boundary.seat_cylinder.energy]
+heat_flux = 0.0
+
+[time]
+scheme = "bdf2"
+
+[solver]
+outer_iterations = 20
+outer_tolerance = 1e-7
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

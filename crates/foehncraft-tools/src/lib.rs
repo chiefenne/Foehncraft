@@ -31,6 +31,7 @@ pub mod chemistry;
 pub mod circuits;
 pub mod control;
 pub mod enclosure;
+pub mod engine_cycle;
 pub mod expression;
 pub mod flow;
 pub mod fuel;
@@ -109,6 +110,8 @@ pub enum Category {
     Gradient,
     /// Motion bundles of moving meshes (engine stage EN0).
     Motion,
+    /// Engine runs over the crank angle (engine stage EN3).
+    Engine,
     /// The benchmark suite (benchmarks/README.md).
     Bench,
     /// Solid fuels: the gas surrogate of a fuel and its bed stream, one
@@ -143,6 +146,7 @@ impl Category {
             Self::Adjoint => "adjoint",
             Self::Gradient => "gradient",
             Self::Motion => "motion",
+            Self::Engine => "engine",
             Self::Bench => "bench",
             Self::Fuel => "fuel",
         }
@@ -446,6 +450,8 @@ pub fn registry() -> Vec<Entry> {
         entry::<mesh::SurfaceCheck>(),
         entry::<motion::Replay>(),
         entry::<motion::Example>(),
+        entry::<engine_cycle::Estimate>(),
+        entry::<engine_cycle::ReportTool>(),
         entry::<flow::Run>(),
         entry::<flow::Read>(),
         entry::<flow::Page>(),

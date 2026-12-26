@@ -1199,6 +1199,14 @@ const BENCHMARKS: &[(&str, &str, bool, f64)] = &[
     ("Tesla T4", "cuda", true, 1049.0),
 ];
 
+/// Host memory of a run on `mesh` (bytes).
+pub(crate) fn host_memory(mesh: &Mesh) -> f64 {
+    let ni = mesh.n_interior_faces() as f64;
+    HOST_BYTES_BASE
+        + HOST_BYTES_PER_INTERIOR_FACE * ni
+        + HOST_BYTES_PER_BOUNDARY_FACE * (mesh.n_faces() as f64 - ni)
+}
+
 /// Output files of a case on `mesh` and their sizes, for `steps`
 /// iterations or steps.
 pub(crate) fn outputs(case: &FlowCase, mesh: &Mesh, steps: usize) -> Vec<OutputEstimate> {
@@ -1221,6 +1229,9 @@ pub(crate) fn outputs(case: &FlowCase, mesh: &Mesh, steps: usize) -> Vec<OutputE
     if transient {
         add("history.csv", 1, rows as f64 * 120.0);
         add("balance.csv", 1, rows as f64 * 240.0);
+        if case.engine.as_ref().is_some_and(|e| e.cylinder.is_some()) {
+            add("engine.csv", 1, rows as f64 * 230.0);
+        }
     } else {
         add("residuals.csv", 1, rows as f64 * 90.0);
         let brows = steps.checked_div(case.balance.every).unwrap_or(0) + 1;

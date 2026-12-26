@@ -172,6 +172,12 @@ enum Command {
         #[command(subcommand)]
         motion: MotionCmd,
     },
+    /// Engine runs over the crank angle (engine stage EN3): what a run will
+    /// cost, and the numbers of its cycles.
+    Engine {
+        #[command(subcommand)]
+        engine: EngineCmd,
+    },
     /// Post-processing of a finished or stopped flow run.
     Post {
         #[command(subcommand)]
@@ -555,6 +561,44 @@ struct SurrogateArgs {
     /// Write the TOML fragment of the bed inlet to this file.
     #[arg(long)]
     toml: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum EngineCmd {
+    /// Steps, memory and wall time of an engine case over every epoch mesh
+    /// of its motion bundle, and the Mach number of the flow through the
+    /// valves (exit code 2 when the low-Mach form cannot carry it).
+    Estimate(EngineEstimateArgs),
+    /// The numbers of the cycles of a run with `[engine.cylinder]`, their
+    /// statistics, the mean cycle and the phase averages of the fields.
+    Report(EngineReportArgs),
+}
+
+#[derive(clap::Args)]
+struct EngineEstimateArgs {
+    /// Flow case file (TOML) with a motion bundle.
+    case: PathBuf,
+    /// Override a case key: `--set engine.speed=800`.
+    #[arg(long = "set", value_name = "KEY=VALUE")]
+    set: Vec<String>,
+    /// Output directory of an earlier run, for the wall time.
+    #[arg(long)]
+    out: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct EngineReportArgs {
+    /// Output directory of the run.
+    dir: PathBuf,
+    /// Folder of the files of the report (default: the run's).
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// First cycle of the statistics, from 1.
+    #[arg(long, default_value_t = 1)]
+    from_cycle: usize,
+    /// Leave out the phase averages of the fields.
+    #[arg(long)]
+    no_fields: bool,
 }
 
 #[derive(Subcommand)]
@@ -985,6 +1029,7 @@ fn main() {
         Command::Case { .. } => "case",
         Command::Post { .. } => "post",
         Command::Motion { .. } => "motion",
+        Command::Engine { .. } => "engine",
         Command::Fuel { .. } => "fuel",
         Command::Body { .. } => "body",
         Command::Study { .. } => "study",
@@ -1052,6 +1097,27 @@ fn main() {
         Command::Motion {
             motion: MotionCmd::Example(a),
         } => motion_example(a, out),
+        Command::Engine {
+            engine: EngineCmd::Estimate(a),
+        } => typed::<tools::engine_cycle::Estimate>(
+            tools::engine_cycle::EstimateInput {
+                case: a.case,
+                set: a.set,
+                out: a.out,
+            },
+            out,
+        ),
+        Command::Engine {
+            engine: EngineCmd::Report(a),
+        } => typed::<tools::engine_cycle::ReportTool>(
+            tools::engine_cycle::ReportInput {
+                dir: a.dir,
+                out: a.out,
+                from_cycle: a.from_cycle,
+                fields: !a.no_fields,
+            },
+            out,
+        ),
         Command::Study {
             study: StudyCmd::Settings(a),
         } => settings(a, out),
