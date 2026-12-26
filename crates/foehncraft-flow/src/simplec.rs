@@ -1339,6 +1339,10 @@ pub struct Physics {
     /// The variable density per cell and per face (stage 7c), as last
     /// refreshed (`None`: `rho` everywhere).
     pub rho_var: Option<std::sync::Arc<(Vec<f64>, Vec<f64>)>>,
+    /// The share ε of every cell the gas fills beside the liquid of a
+    /// spray (D316), as last refreshed: `rho_var` then holds ε ρ (`None`:
+    /// 1 everywhere).
+    pub gas_fraction: Option<std::sync::Arc<Vec<f64>>>,
     /// The density differs between the zones of several fluids (D194): the
     /// coupled solver takes the pseudo-time term and the scale of the
     /// continuity row per cell (false: `rho`, as before).
@@ -1442,6 +1446,7 @@ impl Physics {
             sink: None,
             immersed_fields: None,
             rho_var: None,
+            gas_fraction: None,
             zones: false,
             grid_flux: None,
             vof_alpha: None,
@@ -1491,6 +1496,17 @@ impl Physics {
     #[inline]
     pub fn rho_at(&self, c: usize) -> f64 {
         self.rho_var.as_ref().map_or(self.rho, |r| r.0[c])
+    }
+
+    /// The density of the gas itself in cell `c`, without the share of the
+    /// cell the liquid of a spray takes (D316).
+    #[inline]
+    pub fn gas_density_at(&self, c: usize) -> f64 {
+        let r = self.rho_at(c);
+        match &self.gas_fraction {
+            Some(e) => r / e[c],
+            None => r,
+        }
     }
 
     /// The density of face `f`.
@@ -2498,10 +2514,10 @@ impl Flow {
         } else {
             None
         };
-        // several fluid parts with periodic pairs (one rank): the closed
-        // parts get reference cells, the driving acts on its own part
-        let phase_walls = bc.phase_walls;
-        let (part, n_parts) = if (bc.drives.is_empty() && !phase_walls) || target.ranks.is_some() {
+        // several fluid parts (one rank): the closed parts get reference
+        // cells, the driving of a periodic pair acts on its own part
+        let closed_parts = bc.closed_parts;
+        let (part, n_parts) = if (bc.drives.is_empty() && !closed_parts) || target.ranks.is_some() {
             (Vec::new(), 1)
         } else {
             cell_parts(&disc)
@@ -2525,7 +2541,7 @@ impl Flow {
                 closed_periodic[part[disc.owner[f] as usize] as usize] = true;
             }
             for k in 0..n_parts {
-                if (closed_periodic[k] || phase_walls)
+                if (closed_periodic[k] || closed_parts)
                     && !pinned[k]
                     && let Some(c) = part.iter().position(|&p| p as usize == k)
                 {
@@ -4036,7 +4052,14 @@ impl Flow {
         self.wedge_swirl_throughflow(w.through)?;
         let d = self.dev.sum_sq(w.defect)?.sqrt();
         let t = self.dev.sum_sq(w.through)?.sqrt();
-        Ok(d / t.max(f64::MIN_POSITIVE))
+        let r = d / t.max(f64::MIN_POSITIVE);
+        // a mass source in a gas at rest (the first step of a spray): no
+        // flow to compare with, but no divergence either
+        Ok(if r.is_infinite() && d.is_finite() {
+            f64::MAX
+        } else {
+            r
+        })
     }
 
     /// The pressure matrix of the last multigrid setup (for a restart that
@@ -4797,16 +4820,15 @@ impl Flow {
             self.dev.set_density(&d.rho, &d.rho_face)?;
         }
         self.phys.rho_var = Some(std::sync::Arc::new((d.rho.clone(), d.rho_face.clone())));
-        let (mut src, dp) = match self.density_time {
-            Some((a, dt)) => (
+        self.phys.gas_fraction = d.gas_fraction().map(|e| std::sync::Arc::new(e.to_vec()));
+        let (mut src, dp, dp_cells) = match self.density_time {
+            Some((a, dt)) if d.pressure_work => (
                 d.mass_source(a, dt),
-                if d.pressure_work {
-                    d.dp0_dt(a, dt)
-                } else {
-                    0.0
-                },
+                d.dp0_dt(a, dt),
+                d.dp0_dt_cells(a, dt).unwrap_or_default(),
             ),
-            None => (None, 0.0),
+            Some((a, dt)) => (d.mass_source(a, dt), 0.0, Vec::new()),
+            None => (None, 0.0, Vec::new()),
         };
         // the storage of mass of the step for the ledger (a fixed mesh;
         // on several ranks that of all ranks, step 33 stage AS4d)
@@ -4907,7 +4929,11 @@ impl Flow {
             } else {
                 vec![0.0; n]
             };
+            let mut dps = vec![0.0; if dp_cells.is_empty() { 0 } else { n }];
             for (i, &g) in c.view.cell.iter().enumerate() {
+                if let Some(x) = dp_cells.get(i) {
+                    dps[g as usize] = *x;
+                }
                 r[g as usize] = rho[i];
                 if !drho_dt.is_empty() {
                     dr[g as usize] = drho_dt[i];
@@ -4918,6 +4944,7 @@ impl Flow {
                     rho: r,
                     drho_dt: dr,
                     pressure_work: dp,
+                    pressure_work_cells: dps,
                 }));
             }
         } else if let Some(s) = self.scalars.as_mut() {
@@ -4929,6 +4956,7 @@ impl Flow {
                 rho,
                 drho_dt,
                 pressure_work: dp,
+                pressure_work_cells: dp_cells,
             }));
         }
         Ok(())
@@ -5605,6 +5633,20 @@ impl Flow {
     /// Sets up the Boussinesq buoyancy with the constants `c` (stage 7b1)
     /// and computes its arrays from the current temperature.
     pub fn attach_buoyancy(&mut self, c: crate::buoyancy::Constants) -> Result<()> {
+        // the force of a solute is taken as that of a temperature
+        let solute = match self.cht.as_deref() {
+            Some(c) => c.fe.scalars.as_ref(),
+            None => self.scalars.as_ref(),
+        }
+        .and_then(|s| s.solute_expansion())
+        .is_some();
+        crate::need!(
+            !solute || c.beta != 0.0,
+            MELTING,
+            "[materials.<name>.melting.solute] with buoyancy needs an expansion coefficient of \
+             the melt that is not 0: give [buoyancy] expansion_coefficient (a small one where \
+             only the solute counts)"
+        );
         let b =
             crate::buoyancy::Balanced::new(c, &self.disc, &self.lsq_p, &self.bc.p_zero_gradient);
         self.buoyancy = Some(Box::new(b));
@@ -5762,6 +5804,21 @@ impl Flow {
                 let from: Vec<f64> = from.unwrap_or_default();
                 for (t, from) in t.iter_mut().zip(from) {
                     *t = t.max(from);
+                }
+                // the solute of the melt (stage M2) as the temperature that
+                // makes the same force
+                let more = match self.cht.as_deref() {
+                    Some(c) => (c.fe.scalars.as_ref())
+                        .and_then(|s| s.solute_expansion())
+                        .map(|d| c.view.cell.iter().map(|&i| d[i as usize]).collect()),
+                    None => self.scalars.as_ref().and_then(|s| s.solute_expansion()),
+                };
+                let more: Vec<[f64; 3]> = more.unwrap_or_default();
+                let beta = self.buoyancy.as_ref().map_or(0.0, |b| b.constants.beta);
+                if beta != 0.0 {
+                    for (t, [a, b, from]) in t.iter_mut().zip(more) {
+                        *t += (a + b * (from - *t)) / beta;
+                    }
                 }
                 t
             }

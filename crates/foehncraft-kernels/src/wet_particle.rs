@@ -495,6 +495,10 @@ pub struct WetGas {
     /// Latent heat of the water (J/kg), frozen over the call; zero or
     /// negative: Kirchhoff's law at each internal step ([`latent_heat`]).
     pub latent: f64,
+    /// The gas share of the volume around the particle: below 1 the
+    /// transfer in a bed of Gunn ([`crate::dense_bed::gunn`]) in place of
+    /// the single sphere of Ranz and Marshall; 1 or more: the sphere.
+    pub void: f64,
 }
 
 impl WetGas {
@@ -611,6 +615,14 @@ fn transfer(g: &WetGas, bm: f64) -> (f64, f64) {
     let root = if g.re > 1e-30 { g.re.sqrt_of() } else { 0.0 };
     let sh0 = 2.0 + 0.6 * root * cbrt(g.sc.max_of(1e-30));
     let nu0 = 2.0 + 0.6 * root * cbrt(g.pr.max_of(1e-30));
+    let (sh0, nu0) = if g.void < 1.0 {
+        (
+            crate::dense_bed::gunn(g.void, g.re, g.sc),
+            crate::dense_bed::gunn(g.void, g.re, g.pr),
+        )
+    } else {
+        (sh0, nu0)
+    };
     let le = g.k_g / (g.rho_g * g.cp_g * g.diff);
     let lm = ln1p(bm);
     if g.model == model::ABRAMZON_SIRIGNANO {
@@ -811,6 +823,7 @@ mod tests {
             cp_v: 1880.0,
             model: model::RANZ_MARSHALL,
             latent: 0.0,
+            void: 1.0,
         }
     }
 

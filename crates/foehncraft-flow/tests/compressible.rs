@@ -3573,7 +3573,8 @@ fn assert_same_end(name: &str, da: &Path, db: &Path) {
 /// - an adaptive time step from the acoustic Courant number;
 /// - the open tube while the pulses leave: the non-reflecting ends;
 /// - the Sod tube: the hybrid flux with under-relaxed outer iterations;
-/// - the piston that drives a shock: all of it on a deforming mesh.
+/// - the piston that drives a shock: all of it on a deforming mesh;
+/// - the tube with a vessel at its end: the state of the vessel.
 #[cfg(feature = "hdf5")]
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
@@ -3612,6 +3613,7 @@ fn restart_continues_bit_identically() {
         ("open_tube", &open, 720),
         ("sod", &sod, 80),
         ("piston", &piston, 60),
+        ("plenum", &resonator(), 90),
     ] {
         let (da, db, rep) = interrupted(text, &format!("restart_{name}"), at);
         assert_same_end(name, &da, &db);
@@ -5003,4 +5005,266 @@ fn start_fields_take_expressions() {
     let _ = std::fs::remove_dir_all(&dir);
     let (code, msg) = refused(&with(&t, "\"20.0 + 100.0 * x\"", "\"20.0 + t\""));
     assert!(msg.contains("initial.velocity"), "{code}: {msg}");
+}
+
+/// The state of a far-field face (stage AS10a): the same gas on both sides
+/// is left alone, an isentropic difference gives the Riemann invariants of
+/// the two sides, a hot gas at the pressure and velocity of the stream
+/// leaves both alone, and above the speed of sound one side gives the
+/// whole state.
+#[test]
+fn far_field_faces_take_the_waves_of_both_sides() {
+    use foehncraft_flow::compressible::far_field;
+    let c = (GAMMA * R_GAS * 300.0).sqrt();
+    let near = |a: f64, b: f64, tol: f64| assert!((a - b).abs() <= tol * b.abs(), "{a} for {b}");
+    for un in [-0.8 * c, 0.0, 0.8 * c] {
+        let b = far_field([P_OP, c, un], [P_OP, c, un], GAMMA);
+        near(b.p, P_OP, 1e-13);
+        assert!((b.un - un).abs() < 1e-10 * c && !b.open);
+        assert_eq!(b.enters, un < 0.0);
+    }
+    // the cell compressed isentropically by a fifth, moving outwards
+    let p: f64 = 1.2 * P_OP;
+    let ci = c * (p / P_OP).powf(0.5 * (GAMMA - 1.0) / GAMMA);
+    let b = far_field([p, ci, 60.0], [P_OP, c, 10.0], GAMMA);
+    let g = 2.0 / (GAMMA - 1.0);
+    let (out, back) = (60.0 + g * ci, 10.0 - g * c);
+    let (un, cb) = (0.5 * (out + back), 0.5 * (out - back) / g);
+    near(b.un, un, 1e-11);
+    near(
+        b.p,
+        P_OP * (cb / c).powf(2.0 * GAMMA / (GAMMA - 1.0)),
+        1e-11,
+    );
+    // a gas of 1500 K at the pressure and the velocity of the stream
+    let hot = (GAMMA * R_GAS * 1500.0).sqrt();
+    let b = far_field([P_OP, hot, 20.0], [P_OP, c, 20.0], GAMMA);
+    near(b.p, P_OP, 1e-12);
+    near(b.un, 20.0, 1e-9);
+    // supersonic: out with the state of the cell, in with that of the stream
+    let b = far_field([p, ci, 2.0 * ci], [P_OP, c, 0.0], GAMMA);
+    assert!(b.open && !b.enters && b.p == p && b.un == 2.0 * ci);
+    let b = far_field([P_OP, c, -1.8 * c], [0.9 * P_OP, c, -2.0 * c], GAMMA);
+    assert!(b.enters && b.p == 0.9 * P_OP && b.un == -2.0 * c);
+}
+
+/// A far field at the ends of the open tube (stage AS10a): the pulse
+/// leaves without a length to choose and with less left behind than with
+/// the relaxed `non_reflecting` outlets, and CMP007 does not list it.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn far_field_lets_the_pulse_leave() {
+    let t = with(
+        &text("sound_pulse_open_tube.toml"),
+        "type = \"static-pressure-outlet\"\npressure = 101325.0\nnon_reflecting = true\n",
+        "type = \"far-field\"\npressure = 101325.0\ntemperature = 300.0\n",
+    );
+    let case = parse(&t);
+    let rep = run_case(&case, "far_field_tube");
+    let s = &rep.solves[0];
+    let e = s.errors.as_ref().unwrap();
+    assert!(e.linf < 0.024, "{} and {}", e.l2, e.linf);
+    let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+    assert!(c.reflecting.is_empty(), "{:?}", c.reflecting);
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+}
+
+/// A uniform stream through a box whose four sides are one far field
+/// (stage AS10a), oblique at 30°, at Mach 0.5 and 2: the steady run finds
+/// the stream from another start, with gas that enters through two sides
+/// and leaves through the others.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn far_field_brings_the_stream_into_the_box() {
+    for mach in [0.5, 2.0] {
+        let speed = mach * (GAMMA * R_GAS * 300.0).sqrt();
+        let (u, v) = (speed * 0.75f64.sqrt(), 0.5 * speed);
+        let side = format!(
+            "type = \"far-field\"\npressure = 101325.0\ntemperature = 300.0\nvelocity = [{u}, {v}, 0.0]\n"
+        );
+        let mut t = String::from(
+            "case_format = \"0.7\"\n[mesh.generate]\ntype = \"hex\"\ndimension = 2\n\
+             upper = [1.0, 1.0, 0.05]\ncells = [20, 20, 1]\n\
+             [materials.gas]\nkind = \"gas\"\nmolar_mass = 0.0289647\nspecific_heat = 1005.0\n\
+             density = { form = \"ideal-gas\", source = \"ideal gas\" }\n\
+             conductivity = 0.0263\nviscosity = 1.8e-5\n\
+             [fluid]\nmaterial = \"gas\"\ntemperature = 300.0\noperating_pressure = 101325.0\n\
+             [flow]\nconvection = true\n[energy]\ninitial = 330.0\ndensity = \"compressible\"\n\
+             [solver]\nalgorithm = \"coupled\"\nmax_iterations = 1500\ntolerance = 1e-9\n\
+             [[output.lines]]\nname = \"middle\"\nfrom = [0.02, 0.4, 0.025]\n\
+             to = [0.98, 0.4, 0.025]\npoints = 20\n[output]\nwall_csv = false\n",
+        );
+        t += &format!(
+            "[initial]\nvelocity = [{}, 0.0, 0.0]\npressure = 104000.0\n",
+            0.8 * speed
+        );
+        for b in ["xmin", "xmax", "ymin", "ymax"] {
+            t += &format!("[boundary.{b}]\n{side}");
+        }
+        for b in ["zmin", "zmax"] {
+            t += &format!("[boundary.{b}]\ntype = \"symmetry\"\n");
+        }
+        let rep = run_case(&parse(&t), &format!("far_field_box_{mach}"));
+        let s = &rep.solves[0];
+        let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+        assert!(s.converged, "Mach {mach}: not converged");
+        assert!(
+            (c.pressure_min - P_OP).abs() < 1.0 && (c.pressure_max - P_OP).abs() < 1.0,
+            "Mach {mach}: pressure {} to {}",
+            c.pressure_min,
+            c.pressure_max
+        );
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    }
+}
+
+/// The keys of a far field (stage AS10a): only in the all-speed form, with
+/// its own temperature, and with the turbulence of the gas that enters.
+#[test]
+fn far_field_settings_are_checked() {
+    let far = |more: &str| {
+        with(
+            &text("sound_pulse_open_tube.toml"),
+            "type = \"static-pressure-outlet\"\npressure = 101325.0\nnon_reflecting = true\n",
+            &format!("type = \"far-field\"\npressure = 101325.0\n{more}"),
+        )
+    };
+    parse(&far("temperature = 300.0\n"));
+    let (_, msg) = refused(&far(""));
+    assert!(msg.contains("temperature"), "{msg}");
+    let (_, msg) = refused(&far("temperature = -3.0\n"));
+    assert!(msg.contains("temperature must be > 0"), "{msg}");
+    let (_, msg) = refused(&with(
+        &far("temperature = 300.0\n"),
+        "density = \"compressible\"\n",
+        "",
+    ));
+    assert!(msg.contains("all-speed form"), "{msg}");
+}
+
+/// `plenum_resonator.toml` on a quarter of its cells, one period.
+fn resonator() -> String {
+    let t = with(
+        &text("plenum_resonator.toml"),
+        "cells = [200, 1, 1]",
+        "cells = [50, 1, 1]",
+    );
+    let t = with(&t, "time_step = 1.0e-5", "time_step = 4.0e-5");
+    with(&t, "end_time = 0.01784 ", "end_time = 0.00892 ")
+}
+
+/// Stage AS10b, the vessel behind an outlet: a tube with a vessel of its
+/// own volume at the end swings with tan(k L) = −k V/A; after half a period
+/// the pressure of the vessel has turned its sign, after a whole one it is
+/// back, with the temperature of its isentrope.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_vessel_at_the_end_of_a_tube_sets_its_tone() {
+    let swing = 100.0 * 2.028_757_84_f64.cos();
+    for (end, sign) in [("0.00892 ", 1.0), ("0.00446 ", -1.0)] {
+        let t = with(
+            &resonator(),
+            "end_time = 0.00892 ",
+            &format!("end_time = {end}"),
+        );
+        let rep = run_case(&parse(&t), "plenum_resonator");
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+        assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+        let c = rep.solves[0].density.as_ref().unwrap();
+        let v = &c.compressible.as_ref().unwrap().plenums[0];
+        assert_eq!(v.boundary, "xmax");
+        let p = v.pressure - P_OP;
+        assert!(
+            (p - sign * swing).abs() < 0.02 * swing.abs(),
+            "{p} Pa for {}",
+            sign * swing
+        );
+        let t = 300.0 * (v.pressure / P_OP).powf((GAMMA - 1.0) / GAMMA);
+        assert!(
+            (v.temperature - t).abs() < 2e-3,
+            "{} for {t}",
+            v.temperature
+        );
+    }
+}
+
+/// What a vessel behind an outlet refuses (stage AS10b).
+#[test]
+fn plenum_settings_are_checked() {
+    let t = resonator();
+    let vessel = "plenum = { volume = 1.0e-4, temperature = 299.963 }";
+    for (new, words) in [
+        (
+            "plenum = { volume = -1.0, temperature = 300.0 }",
+            "must be > 0",
+        ),
+        (
+            "plenum = { volume = 1.0, temperature = 300.0, discharge_area = 1.0e-5 }",
+            "both discharge_area and",
+        ),
+        (
+            "plenum = { volume = 1.0, temperature = 300.0 }\nnon_reflecting = true",
+            "remove `non_reflecting`",
+        ),
+    ] {
+        let (_, msg) = refused(&with(&t, vessel, new));
+        assert!(msg.contains(words), "{msg}");
+    }
+    let (_, msg) = refused(&with(&t, "density = \"compressible\"\n", ""));
+    assert!(msg.contains("plenum"), "{msg}");
+}
+
+/// Stage AS10b, V11: water of 1 m/s that a valve stops within 1 ms. While
+/// the front runs to the reservoir, the pressure behind it is higher by
+/// ρ c Δu (Joukowsky), and the water behind it stands still.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_closing_valve_raises_the_pressure_by_joukowskys_law() {
+    let t = text("water_hammer.toml");
+    let t = with(&t, "cells = [400, 1, 1]", "cells = [200, 1, 1]");
+    let t = with(&t, "time_step = 8.0e-6", "time_step = 1.6e-5");
+    let t = with(&t, "end_time = 0.054", "end_time = 0.005");
+    let (rep, dir) = run_keep(&parse(&t), "water_hammer");
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let c = rep.solves[0].density.as_ref().unwrap();
+    let c = c.compressible.as_ref().unwrap();
+    assert!((c.operating_pressure - 2.0e6).abs() < 1e-3);
+    // the plateau at the valve, from a millisecond after it has shut
+    let probes = std::fs::read_to_string(dir.join("probes.csv")).unwrap();
+    let mut rows = probes.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<&str> = rows.next().unwrap().split(',').collect();
+    let column = |name: &str| head.iter().position(|h| h.trim() == name).unwrap();
+    let (time, valve) = (column("time"), column("valve_p"));
+    let plateau: Vec<f64> = rows
+        .map(|l| l.split(',').map(|v| v.trim().parse().unwrap()).collect())
+        .filter(|v: &Vec<f64>| v[time] > 2.0e-3)
+        .map(|v| v[valve])
+        .collect();
+    assert!(plateau.len() > 100);
+    let mean = plateau.iter().sum::<f64>() / plateau.len() as f64;
+    let ratio = (mean - 2.0e6) / (998.2 * 1482.0);
+    assert!((0.99..1.01).contains(&ratio), "{ratio} of the rise");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What the liquid with a speed of sound refuses (stage AS10b).
+#[test]
+fn compressible_liquid_settings_are_checked() {
+    let t = text("water_hammer.toml");
+    let low_mach = with(&t, "[compressible]\nflux = \"hybrid\"\n", "");
+    let (_, msg) = refused(&with(&low_mach, "density = \"compressible\"\n", ""));
+    assert!(msg.contains("compressible-liquid"), "{msg}");
+    let (_, msg) = refused(&with(&t, "sound_speed = 1482.0", "sound_speed = 30.0"));
+    assert!(msg.contains("sound_speed"), "{msg}");
+    let (_, msg) = refused(&with(
+        &t,
+        "[boundary.xmin]\ntype = \"static-pressure-outlet\"\npressure = 2.0e6\n",
+        "[boundary.xmin]\ntype = \"static-pressure-outlet\"\npressure = 2.0e6\n\
+         plenum = { volume = 1.0, temperature = 293.15 }\n",
+    ));
+    assert!(
+        msg.contains("one ideal gas") || msg.contains("ideal gas"),
+        "{msg}"
+    );
 }

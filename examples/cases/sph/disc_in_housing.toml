@@ -1,0 +1,68 @@
+# A disc turns under water in a closed housing (3D, step 40, stage S7).
+#
+#   foehn call sph.run --input examples/cases/tools/sph_disc_in_housing.json
+#
+# The cavity of Daily & Nece (1960, J. Basic Eng. 82): disc radius a = 0.1 m,
+# gap 0.25 a to the standing lid, a standing shroud at the rim. 955 rpm in
+# water: Re = omega a2/nu = 1e6. The boundary layer on the disc is about
+# 1 mm, the particles are 6 mm: the wall function gives the stress of the
+# turning layer. The measured moment coefficient of the two sides of a disc
+# is 0.102 (s/a)^0.1 Re^-0.2 = 0.0056; one side has half its torque,
+#
+#   torque of the wall "rotor" = C_m/2 * rho omega2 a5 / 2 = 0.141 N m.
+#
+# The water starts with 0.4 of the speed of the disc, near the balance of
+# the torques of disc and housing. From rest it takes about 40 turns.
+#
+# tools/check/sph_disc.py runs this case and three more with other
+# viscosities against the measurements and against exact solutions.
+
+case_format = "sph-0.1"
+
+[sph]
+dimension = 3
+spacing = 0.00625           # 16 particles on the radius, 4 across the gap
+start = "packed"
+walls = "wall-function"
+turbulence = "sigma"
+max_speed = 10.0            # the speed of the rim
+shifting = false            # no free surface; shifting brakes a turning liquid
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+pressure = 1.0e5            # above the suction at the axis
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0125]
+axis = [0.0, 0.0, 1.0]
+radius = 0.1
+length = 0.025
+omega = [0.0, 0.0, 40.0]
+
+[[wall]]
+name = "housing"
+shape = "cylinder"
+solid = "outside"
+center = [0.0, 0.0, -0.0125]
+axis = [0.0, 0.0, 1.0]
+radius = 0.1
+length = 0.075
+
+[[wall]]
+name = "rotor"
+shape = "cylinder"
+solid = "inside"
+center = [0.0, 0.0, -0.025]
+axis = [0.0, 0.0, 1.0]
+radius = 0.125
+length = 0.05
+omega = [0.0, 0.0, 100.0]
+
+[time]
+end = 0.15                  # 2.4 turns
+
+[output]
+particles_every = 0.05
+monitor_every = 0.001
