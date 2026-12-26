@@ -1275,7 +1275,7 @@ id = "flow.mould_filling"
 area = "Flow"
 title = "Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)"
 switch = "[[vof.phase]] rheology, [vof.venting]"
-decisions = ["D551"]
+decisions = ["D552"]
 model = true
 evidence = [
   { kind = "exact", case = "mould_filling_slit", test = "crates/foehncraft-flow/tests/rheology.rs::a_melt_fills_a_slit_at_its_exact_pressure", what = "a power-law melt fills a slit under air: the pressure gradient behind the front against the exact one, -2.9 %, -1.4 % and -0.8 % on 8, 12 and 16 cells across; the front within its cell of the place the mean speed gives; the volume of the melt that of the inflow to 1e-6", doc = "docs/gallery/plastics.md#mould-filling" },
