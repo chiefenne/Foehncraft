@@ -1038,6 +1038,20 @@
    "range": {}
   },
   {
+   "id": "energy.microstructure",
+   "title": "The structure of a casting: dendrite arm spacing, grain size, hot tear index (step 41, stage M3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the grain size has no measured case",
+    "the hot tear index knows no strain; no criterion of the pull on the mush",
+    "no columnar or equiaxed zones, no phases, no strength"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",

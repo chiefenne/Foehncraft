@@ -11,7 +11,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 516 | [Ice and water near 4 °C: tanks, pipes, stores](#ice-water) |
 | 584 | [Freeze a casting: alloy, mould gap, hot spots](#casting) |
 | 592 | [Let the melt carry the solute: segregation](#segregation) |
-| NNN | [Get arm spacing, grain size and the risk of hot tears](#microstructure) |
+| 594 | [Get arm spacing, grain size and the risk of hot tears](#microstructure) |
 
 ---
 
@@ -385,7 +385,7 @@ does not freeze through more than a tenth.
 ---
 
 <a id="microstructure"></a>
-## NNN. Get arm spacing, grain size and the risk of hot tears
+## 594. Get arm spacing, grain size and the risk of hot tears
 
 Add the keys you have numbers for to a casting ([recipe 584](#casting)):
 

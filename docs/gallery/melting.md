@@ -11,7 +11,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 516 | [Ice in a store, in a pipe and on a cold wall beside warm water](#ice-water) | I1 | `[buoyancy] expansion = "curve"` |
 | 584 | [Which part of a casting does the feeder reach?](#casting) | M1 | `path`, `casting_gap`, `[energy.melting.casting]`, `casting.csv` |
 | 592 | [Where does the tin go when lead freezes?](#segregation) | M2 | `[materials.<name>.melting.solute]`, `segregation.csv` |
-| NNN | [How fine is the metal, and where does it tear?](#microstructure) | M3 | `dendrite_arm_spacing`, `grain_size`, `hot_tear_index` |
+| 594 | [How fine is the metal, and where does it tear?](#microstructure) | M3 | `dendrite_arm_spacing`, `grain_size`, `hot_tear_index` |
 
 ---
 
@@ -472,9 +472,9 @@ One command checks all of it: `python3 tools/check/segregation.py`.
 ---
 
 <a id="microstructure"></a>
-## NNN. How fine is the metal, and where does it tear?
+## 594. How fine is the metal, and where does it tear?
 
-<img src="../figures/gallery/casting_microstructure.png" alt="Three coloured strips of a column of 100 mm that froze from its left end: the arm spacing grows from dark blue at the chill to yellow at the far end, the grain size too, the hot tear index changes little along it. Below left the arm spacing over the distance to the chill: the computed line rises and runs close to the dashed measured one. Below right the hot tear index over the copper content: a steep rise to a peak at 0.7 % and a slow fall to 4.5 %, the runs as dots on the curve" width="800" height="491">
+<img src="../figures/gallery/casting_microstructure.png" alt="Three coloured strips of a column of 100 mm that froze from its left end: the arm spacing grows from dark blue at the chill to yellow at the far end, the grain size too, the hot tear index is even along the first 70 mm, falls to almost nothing where the last melt pool cools as a whole, and is highest at the far end. Below left the arm spacing over the distance to the chill: the computed line rises from 15 to 35 µm, a little below the dashed measured one, which falls again behind 65 mm. Below right the hot tear index over the copper content: a steep rise to a peak at 0.7 % and a slow fall to 4.5 %, the runs as dots on the curve" width="800" height="491">
 
 **Three numbers per place.** The strength of a casting follows from how fine
 its structure is, and whether it cracks as it freezes from how long it stays
@@ -495,12 +495,13 @@ column of aluminium with 4.5 % copper from one end, with the constants of
 Quaresma, Santos & Garcia (Metall. Mater. Trans. A 31 (2000) 3167), who
 measured λ₂ = 29.9 µm · V^(−2/3) over the speed V of the liquidus in mm/s. The
 run takes its law from another measurement, 7.5 µm · t_s^0.39 (Bower, Brody &
-Flemings 1966), and the time from its own cooling curves. @ARMS@
-(limit 25 % from 10 to 70 mm, set before the run).
+Flemings 1966), and the time from its own cooling curves. The run's arms are
+18, 24 and 34 µm at 10, 30 and 70 mm, the measured law gives 23, 30 and 37 µm:
+8 to 24 % less (limit 25 % from 10 to 70 mm, set before the run).
 
 **The tear index against its closed form.** `casting_hot_tear_index.toml`:
 one cell that loses heat at a constant rate, for ten copper contents. The
-index follows the closed form within @INDEX@ %. It has its peak at 0.7 % copper
+index follows the closed form within 0.2 %. It has its peak at 0.7 % copper
 and falls to a quarter of that at 4.5 %: with little copper the last melt
 freezes over a long range, with much of it eutectic is left to fill the gaps.
 

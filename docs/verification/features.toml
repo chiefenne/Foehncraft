@@ -1323,11 +1323,11 @@ id = "energy.microstructure"
 area = "Energy"
 title = "The structure of a casting: dendrite arm spacing, grain size, hot tear index (step 41, stage M3)"
 switch = "[energy.melting.casting] dendrite_arm_spacing, grain_size, hot_tear_index"
-decisions = ["DNNN"]
+decisions = ["D594"]
 model = true
 evidence = [
   { kind = "exact", case = "casting_hot_tear_index", test = "crates/foehncraft-flow/tests/casting.rs::a_cell_keeps_the_structure_of_its_cooling", what = "one cell at a constant heat loss: the hot tear index of four copper contents within 2 % of its closed form, the arms within 1 %, the grains to 1e-6", doc = "docs/gallery/melting.md#microstructure" },
-  { kind = "reference-data", case = "casting_directional_al_cu", what = "arms of aluminium with 4.5 % copper by the law of Bower, Brody & Flemings (1966) and the time of the run against the law that Quaresma, Santos & Garcia (2000) measured over the front speed: @ARMSHORT@ between 10 and 70 mm (band 25 %, set beforehand)", doc = "docs/gallery/melting.md#microstructure" },
+  { kind = "reference-data", case = "casting_directional_al_cu", what = "arms of aluminium with 4.5 % copper by the law of Bower, Brody & Flemings (1966) and the time of the run against the law that Quaresma, Santos & Garcia (2000) measured over the front speed: 8 to 24 % smaller between 10 and 70 mm (band 25 %, set beforehand)", doc = "docs/gallery/melting.md#microstructure" },
   { kind = "exact", test = "crates/foehncraft-flow/src/casting.rs::a_cell_gets_its_arms_its_grains_and_its_hot_tear_index", what = "the three numbers of a cell by hand, melting again" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/casting.rs::casting_refuses_what_it_does_not_have", what = "a grain size without its restriction and a spacing without a coefficient end in MEL001" },
 ]

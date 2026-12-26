@@ -34,7 +34,7 @@ def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     out, work = sys.argv[1], Path(sys.argv[2])
-    x, speed, arms, law, grains, index = column(work / "column")
+    x, _, arms, law, grains, index = column(work / "column")
     fig = plt.figure(figsize=(14.0, 8.6), constrained_layout=True)
     top, bottom = fig.subfigures(2, 1, height_ratios=(0.8, 1.0))
     axes = top.subplots(3, 1, sharex=True)

@@ -50,7 +50,7 @@ spacing, no resolved grains.
 |---|---|---|
 | M1 | freezing paths of alloys, the gap to the mould, solidification times, feeding | implemented (#584, [gallery 584](../gallery/melting.md#casting)) |
 | M2 | the solute that the melt carries: segregation | implemented (#592, [gallery 592](../gallery/melting.md#segregation)) |
-| M3 | grain size, dendrite spacing, hot-tear risk | implemented (#NNN, [gallery NNN](../gallery/melting.md#microstructure)) |
+| M3 | grain size, dendrite spacing, hot-tear risk | implemented (#594, [gallery 594](../gallery/melting.md#microstructure)) |
 | R3 | creep and hardening by temperature | go given |
 | M4 | melt pools of welding and additive manufacturing | go given |
 | M5 | continuous casting | go given |
@@ -106,7 +106,7 @@ What M1 does:
   sub-steps, with the mass fluxes of the flow: conservative to round-off,
   first order in time. Enriched melt drives the flow through one expansion
   coefficient. One density: shrinkage does not feed the mush by itself.
-- **DNNN** The structure of a casting comes from laws over the cooling
+- **D594** The structure of a casting comes from laws over the cooling
   curve of each cell, no grain is resolved (maintainer card 10): arms by
   their ripening time, grains by growth restriction and cooling rate, hot
   tears by the ratio of times of Clyne and Davies. The numbers of the alloy
