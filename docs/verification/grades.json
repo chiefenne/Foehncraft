@@ -1045,6 +1045,21 @@
    "range": {}
   },
   {
+   "id": "flow.gas_assist",
+   "title": "Gas assist: a finger of gas through a thick melt, with the whole viscous stress (step 41, stage P8)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "the gas is incompressible: no pressure hold by a closed bubble",
+    "no measured part: only the skin in straight channels, at constant viscosity and temperature",
+    "a time step too long for a creeping melt gives a wavy skin without a message"
+   ],
+   "range": {}
+  },
+  {
    "id": "flow.mould_packing",
    "title": "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)",
    "grade": "partial",
