@@ -1,0 +1,105 @@
+# Rubber that waits and then cures: the induction (scorch) time (step 41,
+# stage P7).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/rubber_scorch_isothermal.toml
+#
+# A closed box of a rubber compound at 440 K, walls at 440 K. A compound
+# does nothing for its induction time
+#
+#   t_i = t₀ exp(E_i/(R T)) = 1e-6 · exp(6e4/(R · 440)) = 13.3 s
+#
+# and then cures, here with the order one: α = 1 − exp(−k (t − t_i)),
+# k = 0.05/s. At a temperature that changes the cure starts when
+# ∫ dt/t_i(T) reaches 1; the scalar `cure_induction` is that integral.
+# Ten kelvin more halve the wait.
+
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.005, 0.001, 0.001]
+cells = [20, 8, 1]
+
+[fluid]
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "resin"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0
+index = 1.0
+source = "round numbers, no grade"
+
+[vof.phase.cure]
+rate = 0.05                    # 1/s, the same at every temperature here
+induction_time = 1.0e-6        # s: t_i = t₀ exp(E_i/(R T)), 13.3 s at 440 K
+induction_energy = 6.0e4       # J/mol
+source = "round numbers, no grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[energy]
+initial = 440.0
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 440.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 440.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 440.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 440.0
+
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 0.1
+steps = 600
+
+[output]
+fields_every = 600
+
+[[output.probes]]
+name = "centre"
+point = [0.002625, 0.0005625, 0.0005]
+
+[verification]
+require_convergence = false

@@ -1868,6 +1868,8 @@ pub struct Flow {
     pub(crate) mould: Option<Box<crate::mould::Mould>>,
     /// The fibres whose orientation the flow turns (step 41, P6).
     pub(crate) fibres: Option<Box<crate::fibres::Fibres>>,
+    /// The cure of a phase (step 41, P7).
+    pub(crate) cure: Option<Box<crate::cure::Cure>>,
     /// The number of uploads of the whole set boundary velocity
     /// ([`Flow::set_boundary_velocity`]).
     pub(crate) ub_uploads: u64,
@@ -2649,6 +2651,7 @@ impl Flow {
             crystallisation: None,
             mould: None,
             fibres: None,
+            cure: None,
             ub_uploads: 0,
             synthetic: None,
             periodic,

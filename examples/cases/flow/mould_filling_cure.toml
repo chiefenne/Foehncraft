@@ -1,0 +1,138 @@
+# A resin that fills a hot mould and cures in it: cured skins first, then
+# a core that overshoots the mould temperature (step 41, stage P7).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/mould_filling_cure.toml
+#
+# The slit of the moulding cases (40 mm by 2 mm) the other way round: the
+# mould is hot (180 °C) and the resin comes in cool (90 °C), as in the
+# moulding of thermosets and rubber. The gate pushes with 20 bar.
+#
+# While it fills the resin is thinnest at the hot walls and has hardly
+# cured. Then the heat of the mould reaches in: the layers at the walls
+# cure first and pass their gel point (`gel = 0.6`: from there on the
+# resin does not flow), the core follows, and the heat of its own
+# reaction (150 kJ/kg, 75 K if nothing took it away) carries it above
+# the temperature of the mould before the walls cool it back.
+#
+# The probes `skin` and `core` sit in the layer at the wall and in the
+# middle, half way down the slit; their column `_cure` is the degree of
+# cure. The scalar `cure` is its field. The numbers of the laws are round
+# and no grade.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.040, 0.002, 0.001]
+cells = [80, 8, 1]
+
+[fluid]                        # the air that the slit holds
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "resin"
+density = 1200.0
+specific_heat = 2000.0
+conductivity = 0.2
+
+[vof.phase.rheology]           # η = K γ̇ⁿ⁻¹ a_T, thinner when hot
+model = "power_law"
+consistency = 200.0            # Pa sⁿ at 90 °C
+index = 0.6
+shift = "arrhenius"
+reference_temperature = 363.15 # K
+activation_energy = 4.0e4      # J/mol
+max = 1.0e6                    # Pa s: the gelled resin
+source = "round numbers in the range of a moulding compound, not a grade"
+
+[vof.phase.cure]               # dα/dt = (k₁ + k₂ αᵐ)(1 − α)ⁿ
+rate = 2.4e6                   # 1/s: k₁ = 0.02/s at 180 °C, 0.0002/s at 90 °C
+activation_energy = 7.0e4      # J/mol
+autocatalytic_rate = 6.0e7     # 1/s: k₂ = 0.5/s at 180 °C
+autocatalytic_energy = 7.0e4   # J/mol
+exponent_m = 0.8
+exponent_n = 1.6
+heat = 1.5e5                   # J/kg for the whole cure
+gel = 0.6                      # η · (α_g/(α_g − α))^(C₁ + C₂ α)
+viscosity_c1 = 2.0
+viscosity_c2 = 2.0
+source = "round numbers, no grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]                 # resin in the first 6 mm
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.006, 1.0, 1.0]
+
+[vof.venting]
+open = true
+everywhere = true
+
+[vof.inflow]
+xmin = 1.0
+
+[energy]
+initial = 363.15
+
+[boundary.xmin]
+type = "static-pressure-inlet"
+pressure = "101325 + 2.0e6*min(t/0.02, 1)"
+[boundary.xmin.energy]
+temperature = 363.15
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 453.15
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 453.15
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 453.15
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 500
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-4
+end_time = 30.0
+adaptive = true
+max_cfl = 0.5
+max_time_step = 5.0e-3
+
+[output]
+fields_every = 500
+derived = ["filling"]
+
+[verification]
+require_convergence = false
+
+[[output.probes]]
+name = "skin"
+point = [0.020, 0.000125, 0.0005]
+[[output.probes]]
+name = "core"
+point = [0.020, 0.001125, 0.0005]

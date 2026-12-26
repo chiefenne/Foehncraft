@@ -449,6 +449,7 @@ const PROBES: &[Rule] = &[
         "Mass share of crystal at {}",
         "probe",
     ),
+    ("*_cure", "-", "Degree of cure at {}", "probe"),
 ];
 
 const FORCES: &[Rule] = &[

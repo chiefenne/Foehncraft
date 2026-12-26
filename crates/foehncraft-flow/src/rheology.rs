@@ -831,12 +831,11 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
     // the factor of a phase that crystallises (step 41, P4)
     let grown = (fl.crystallisation.as_deref()).and_then(|c| c.viscosity_factors());
     let cap = r.law.cap();
+    // the factor of a phase that cures (step 41, P7)
+    let cured = (fl.cure.as_deref()).and_then(|c| c.viscosity_factors());
     let thick = |c: usize| {
-        grown
-            .as_ref()
-            .and_then(|g| g.get(c))
-            .copied()
-            .unwrap_or(1.0)
+        let of = |f: &Option<Vec<f64>>| f.as_ref().and_then(|g| g.get(c)).copied().unwrap_or(1.0);
+        of(&grown) * of(&cured)
     };
     let t_at = |c: usize| t.get(c).copied().unwrap_or(t0);
     let p_at = |c: usize| p0 + p.get(c).copied().unwrap_or(0.0);

@@ -1,0 +1,101 @@
+# A resin that cures in an insulated box: the heat of the reaction and
+# how the cure runs away with it (step 41, stage P7).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cure_insulated.toml
+#
+# A closed box of resin at 380 K, walls that pass no heat. The whole cure
+# sets free 200 kJ per kilogram, so the resin warms by
+#
+#   ΔT = ΔH / c_p = 2e5 / 2000 = 100 K
+#
+# as it cures, and the cure speeds itself up twice on the way: by the
+# rate that grows with the cure and by the temperature (the rates rise
+# 27 times from 380 K to 480 K). It takes 60 s to the first tenth and a
+# few seconds for the rest. The run ends at 480 K with a cure of 1.
+
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.005, 0.001, 0.001]
+cells = [20, 8, 1]
+
+[fluid]
+operating_pressure = 101325.0
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[vof]
+scheme = "thinc"
+
+[[vof.phase]]
+name = "resin"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0
+index = 1.0
+source = "round numbers, no grade"
+
+[vof.phase.cure]               # dα/dt = (k₁ + k₂ αᵐ)(1 − α)ⁿ
+rate = 6.0e3                   # 1/s
+activation_energy = 5.0e4      # J/mol
+autocatalytic_rate = 4.0e5     # 1/s
+autocatalytic_energy = 5.0e4   # J/mol
+exponent_m = 1.0
+exponent_n = 1.5
+heat = 2.0e5                   # J/kg for the whole cure
+source = "round numbers, no grade"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1006.0
+conductivity = 0.026
+
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+
+[energy]
+initial = 380.0
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 0.05
+steps = 4000
+
+[output]
+fields_every = 4000
+
+[[output.probes]]
+name = "centre"
+point = [0.002625, 0.0005625, 0.0005]
+
+[verification]
+require_convergence = false
