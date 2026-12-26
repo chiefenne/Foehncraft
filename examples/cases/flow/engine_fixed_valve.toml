@@ -39,7 +39,7 @@ speed = 200.0         # rev/min
 cycle = 360.0         # one revolution, nothing is compressed
 start_angle = 0.0     # the piston at the top
 end_angle = 1440.0    # four cycles of one revolution
-step_angle = 0.5      # Courant number 5 in the gap, about 1 in the jet below
+step_angle = 0.5      # Courant number up to 5 in the gap, 3 in the jet, 0.8 on average
 fields_angles = [36.0, 90.0, 144.0, 270.0]
 
 [engine.cylinder]
