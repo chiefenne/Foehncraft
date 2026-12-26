@@ -24,6 +24,7 @@ import os
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -73,7 +74,19 @@ def main():
         return call(["ssh", "-o", "BatchMode=yes", a.host, "bash -s"], input="set -e\n" + script)
 
     def copy(source, target, *more):
-        call(["rsync", "-a", "--exclude", "__pycache__", *more, source, target])
+        # -z: the frames are stored uncompressed and shrink to less than half
+        command = ["rsync", "-az", "--exclude", "__pycache__", *more, source, target]
+        with tempfile.TemporaryFile("w+") as errors:
+            running = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=errors)
+            start = time.time()
+            while running.poll() is None:
+                time.sleep(1)
+                if int(time.time() - start) % 60 == 59:
+                    print(f"      {time.strftime('%H:%M')}  copying, {(time.time() - start) / 60:.0f} min", flush=True)
+            if running.returncode:
+                errors.seek(0)
+                lines = errors.read().strip().splitlines()
+                raise RuntimeError(lines[-1] if lines else f"rsync ended with {running.returncode}")
 
     card = {}
     home = f"$HOME/{AWAY}"
