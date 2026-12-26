@@ -3739,6 +3739,8 @@ fn run_one<F: FnMut(&str)>(
         crate::fibres::advance(&mut fl, tr.clock.dt_prev)?;
         // the resin cures for the step (step 41, P7)
         crate::cure::advance(&mut fl, tr.clock.dt_prev)?;
+        // the bubbles of a foam grow (step 41, P8)
+        crate::foam::advance(&mut fl)?;
         // the mould takes the heat of the step (step 41, P5)
         if fl.mould.is_some() {
             crate::mould::advance(&mut fl, tr.clock.dt_prev, tr.clock.time)?;

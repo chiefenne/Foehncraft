@@ -35,8 +35,9 @@ pub use crate::les::{
 };
 pub use crate::parcel_track::{ParcelTrack, ParcelTrackArgs};
 pub use crate::plastics::{
-    CrystalStep, CrystalStepArgs, CureStep, CureStepArgs, FibreStep, FibreStepArgs, MeltMobility,
-    MeltMobilityArgs, MeltViscosity, MeltViscosityArgs, MeltVolume, MeltVolumeArgs,
+    CrystalStep, CrystalStepArgs, CureStep, CureStepArgs, FibreStep, FibreStepArgs, FoamStep,
+    FoamStepArgs, MeltMobility, MeltMobilityArgs, MeltViscosity, MeltViscosityArgs, MeltVolume,
+    MeltVolumeArgs,
 };
 
 /// A device array: address and length. The address is that of host memory
@@ -6039,7 +6040,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 133] = [
+pub const NAMES: [&str; 134] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -6173,6 +6174,7 @@ pub const NAMES: [&str; 133] = [
     CrystalStep::NAME,
     MeltVolume::NAME,
     MeltMobility::NAME,
+    FoamStep::NAME,
 ];
 
 #[cfg(test)]
@@ -6240,6 +6242,7 @@ mod tests {
             size_of::<CrystalStepArgs>(),
             size_of::<MeltVolumeArgs>(),
             size_of::<MeltMobilityArgs>(),
+            size_of::<FoamStepArgs>(),
         ];
         for s in sizes {
             assert!(s + 8 <= 4096, "argument block of {s} bytes");

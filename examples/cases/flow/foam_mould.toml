@@ -1,0 +1,92 @@
+# Foam moulding: a short shot that fills its mould by itself (step 41, stage
+# P8, D605)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/foam_mould.toml
+#
+# In structural foam moulding the mould gets less melt than it holds. The gas
+# in the melt does the rest: bubbles grow, push the melt to the end of the
+# mould and press it against the walls, with no machine behind it. Here the
+# melt takes 80 % of a slit 30 mm long and 3 mm thick (the upper half is
+# computed). Once the mould is full its pressure follows from the balance of
+# the gas,
+#
+#   p = w/(x M/(rho R T) + k) - 2 sigma/R,   x = 1/0.8 - 1.
+#
+# The density of the phase is 1000 times that of the melt, so that the step
+# is short enough for so thick a melt; the Reynolds number stays below 0.1.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.03, 0.0015, 0.0015]
+cells = [120, 12, 1]
+
+[fluid]
+density = 1.0e6
+viscosity = 300.0
+temperature = 473.15
+operating_pressure = 101325.0
+
+[vof]
+scheme = "thinc"
+[[vof.phase]]
+name = "melt"
+density = 1.0e6
+[vof.phase.rheology]
+model = "power_law"
+consistency = 300.0                  # Pa s
+index = 1.0
+[vof.phase.foam]
+gas_content = 0.002                  # kg of gas per kg of melt
+solubility = 4.0e-9                  # kg/(kg Pa)
+diffusivity = 1.0e-9                 # m2/s
+molar_mass = 0.04401                 # carbon dioxide
+bubble_density = 1.0e12              # per m3 of melt
+bubble_radius = 1.0e-6
+surface_tension = 0.028
+melt_density = 1000.0
+source = "round numbers of the size of those of polystyrene with carbon dioxide at 200 C"
+[[vof.phase]]
+name = "air"
+density = 1000.0
+viscosity = 0.3
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.024, 1.0, 1.0]
+
+[vof.venting]                        # the walls let the air out
+open = true
+everywhere = true
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 5.0e-3
+steps = 1600
+
+[solver]
+algorithm = "piso"
+outer_iterations = 4
+log_every = 100
+
+[output]
+fields_every = 100
+wall_csv = false
+
+[verification]
+require_convergence = false

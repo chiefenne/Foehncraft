@@ -185,6 +185,10 @@ pub struct PhaseSection {
     /// rubber, a casting resin; step 41, P7; [`crate::cure`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cure: Option<crate::cure::CureSection>,
+    /// The gas dissolved in this phase that makes it foam (step 41, P8;
+    /// [`crate::foam`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foam: Option<crate::foam::FoamSection>,
     /// Specific heat c_p (J/(kg K)); needed with `[energy]` (MP2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specific_heat: Option<f64>,
@@ -864,6 +868,8 @@ pub struct Vof {
     /// A phase whose volume follows the pressure and the temperature
     /// (`[vof.phase.pvt]`; step 41, P3).
     squeeze: Option<Squeeze>,
+    /// A phase that foams (step 41, P8).
+    pub(crate) foam: Option<crate::foam::Foam>,
     /// Scratch of [`Vof::wall_mobility`] on the device: the cell volumes,
     /// the mobility and the diagonal of its rows.
     mobility: Option<(Buf, Buf, Buf)>,
@@ -1212,6 +1218,7 @@ impl Vof {
             thick: false,
             thick_phase: 0,
             squeeze: None,
+            foam: None,
             mobility: None,
             inside: (None, true),
             rates_newer: false,
@@ -1488,7 +1495,7 @@ impl Vof {
                 *o -= r * dt;
             }
         }
-        if self.melt.is_some() || self.vent.is_some() || self.squeeze.is_some() {
+        if self.melt.is_some() || self.vents() {
             let mut s = vec![0.0; self.volume.len()];
             if let Some(x) = self.melt.as_ref().filter(|x| x.phase == 0) {
                 for (s, r) in s.iter_mut().zip(&x.rate) {
@@ -1498,6 +1505,11 @@ impl Vof {
             if let Some(q) = self.squeeze.as_ref().filter(|q| q.phase == 0) {
                 for (s, r) in s.iter_mut().zip(&q.rate) {
                     *s += r;
+                }
+            }
+            if let Some(f) = self.foam.as_ref().filter(|f| f.phase == 0) {
+                for (s, r) in s.iter_mut().zip(&f.gained) {
+                    *s -= r;
                 }
             }
             // the gas that left through venting walls (step 41, P2): out
@@ -1572,11 +1584,8 @@ impl Vof {
                     flux: Some(self.flux),
                     alpha_f: Some(self.alpha_f),
                     alpha: Some(self.alpha),
-                    kappa: (self.pc.is_some()
-                        || self.melt.is_some()
-                        || self.vent.is_some()
-                        || self.squeeze.is_some())
-                    .then_some(self.sink),
+                    kappa: (self.pc.is_some() || self.melt.is_some() || self.vents())
+                        .then_some(self.sink),
                     gnorm: self.volume_old,
                     beta: i as f64 / n as f64,
                     s: (i + 1) as f64 / n as f64,
@@ -2314,9 +2323,10 @@ impl Vof {
         });
     }
 
-    /// True with venting walls.
+    /// True with venting walls, or with a phase whose volume changes with
+    /// the pressure.
     pub(crate) fn vents(&self) -> bool {
-        self.vent.is_some() || self.squeeze.is_some()
+        self.vent.is_some() || self.squeeze.is_some() || self.foam.is_some()
     }
 
     /// After the advance of a step `dt`: the rate at which the gas of the
@@ -2443,6 +2453,7 @@ impl Vof {
     pub(crate) fn vent_open(&self) -> bool {
         self.vent.as_ref().is_some_and(|x| x.open && x.dt > 0.0)
             || self.squeeze.as_ref().is_some_and(|q| q.dt > 0.0)
+            || self.foam.as_ref().is_some_and(|f| f.dt > 0.0)
     }
 
     /// Open venting walls, before a pressure solve, in its matrix `val` and
@@ -2473,7 +2484,11 @@ impl Vof {
             t: t.filter(|_| self.squeeze_thermal()),
             rows: Some(rows),
             b: self.volume_bufs(),
-        })
+        })?;
+        match &self.foam {
+            Some(f) => f.rows(dev, self.alpha, p, rows),
+            None => Ok(()),
+        }
     }
 
     /// Open venting walls, after a pressure solve: the rates with the
@@ -2487,7 +2502,11 @@ impl Vof {
             t: None,
             rows: None,
             b: self.volume_bufs(),
-        })
+        })?;
+        match &self.foam {
+            Some(f) => f.correct(dev, self.alpha, pc),
+            None => Ok(()),
+        }
     }
 
     /// The host copies of the rates at the end of a time step, which the
@@ -2512,6 +2531,9 @@ impl Vof {
             q.rate = dev.download(rate)?;
             q.inflow = dev.download(inflow)?;
         }
+        if let Some(f) = &mut self.foam {
+            f.sync(dev, &self.alpha_host)?;
+        }
         Ok(true)
     }
 
@@ -2527,7 +2549,13 @@ impl Vof {
                     .map(|((r, i), v)| (r - i) * v),
             )
         });
-        squeezed
+        let grown = self.foam.as_ref().map_or(0.0, |f| {
+            sum_over(
+                &self.comm,
+                f.gained.iter().zip(&self.volume).map(|(g, v)| g * v),
+            )
+        });
+        squeezed - grown
             + (self.vent.as_ref().filter(|x| x.open)).map_or(0.0, |x| {
                 sum_over(
                     &self.comm,
@@ -2707,9 +2735,9 @@ impl Vof {
         Some((density, shrinkage))
     }
 
-    /// True when a phase has a `pvt` table (step 41, P3).
+    /// True when a phase has a `pvt` table (step 41, P3) or foams (P8).
     pub fn squeezes(&self) -> bool {
-        self.squeeze.is_some()
+        self.squeeze.is_some() || self.foam.is_some()
     }
 
     /// The mobility of the corrector inside a thick melt as the answer of
@@ -3121,6 +3149,9 @@ impl Vof {
             cells.push(named("pvt_pressure", &q.p_seen));
             cells.push(named("pvt_temperature", &q.seen));
         }
+        if let Some(f) = self.foam.as_ref().filter(|f| f.dt > 0.0) {
+            cells.push(named("foam_rate", &f.gained));
+        }
         let names = |l: &[(String, Vec<f64>)]| l.iter().map(|(n, _)| n.clone()).collect();
         let state = SavedState {
             phases: self.section.phase.iter().map(|p| p.name.clone()).collect(),
@@ -3220,6 +3251,11 @@ impl Vof {
             q.rate = get(&r.cells, "pvt_rate", nc)?;
             q.p_seen = get(&r.cells, "pvt_pressure", nc)?;
             q.seen = get(&r.cells, "pvt_temperature", nc)?;
+        }
+        if let Some(f) = self.foam.as_mut()
+            && r.cells.iter().any(|(n, _)| n == "foam_rate")
+        {
+            f.gained = get(&r.cells, "foam_rate", nc)?;
         }
         // (a file of a run without the subgrid flux: none in the last step)
         if let Some(sg) = &self.subgrid
@@ -3493,6 +3529,10 @@ fn attach_with(
             });
             // (the compressibility fixes the level of the pressure, also
             // in a cavity that no boundary opens)
+            pinned = false;
+        }
+        if let Some(f) = crate::foam::Foam::of(case, v.volume.len())? {
+            v.foam = Some(f);
             pinned = false;
         }
         if v.adjacent.ptr.is_empty() {

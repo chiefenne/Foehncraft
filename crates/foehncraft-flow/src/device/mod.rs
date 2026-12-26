@@ -1806,6 +1806,34 @@ pub enum PlasticsOp {
         /// The state.
         b: MeltVolumeBufs,
     },
+    /// A melt that foams: `op` is one of `FOAM_*` of
+    /// [`foehncraft_kernels::plastics`].
+    Foam {
+        /// The operation.
+        op: u64,
+        /// The law.
+        law: foehncraft_kernels::plastics::FoamLaw,
+        /// The time step (s).
+        dt: f64,
+        /// The phase that foams.
+        phase: usize,
+        /// What makes the pressure absolute (Pa).
+        operating: f64,
+        /// α per cell.
+        alpha: Buf,
+        /// The pressure per cell, after the solve its correction (none at
+        /// the end of the step, `FOAM_GROW`).
+        p: Option<Buf>,
+        /// The volume of the bubbles over that of the melt.
+        bubbles: Buf,
+        /// The gas in the bubbles per kilogram of melt.
+        gas: Buf,
+        /// The growth and its change with the pressure.
+        rate: [Buf; 2],
+        /// The matrix and the right-hand side of the pressure rows
+        /// (`FOAM_ROWS`).
+        rows: Option<(Buf, Buf)>,
+    },
     /// The mobility `d` of the corrector in a thick melt: `op` is one of
     /// `MOBILITY_*` of [`foehncraft_kernels::plastics`].
     Mobility {
