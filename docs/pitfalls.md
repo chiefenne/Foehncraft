@@ -38,6 +38,7 @@ instead.
 - [Making a particle run faster with the same numbers](#sph-speed)
 - [Two fluids of particles that shear: the pressure level and the start](#sph-reference-density)
 - [A surface tension between particles of two fluids](#sph-gas-surface)
+- [A particle inside a wall](#sph-inside-walls)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
@@ -3102,3 +3103,22 @@ Lessons of the 84 runs of gallery 522.
 - **Half upwind at the interface** gives the best energy at ratio 6 in the
   turbulence and takes half of the small scales away. Look at the spectrum.
 
+<a id="sph-inside-walls"></a>
+## A particle inside a wall
+
+The 1 mm runs of the gear (#501) stopped after 0.43 s with a particle faster
+than sound. One particle of oil had got into a tooth.
+
+- **Inside a solid the density can only rise.** Only the motion along the
+  normal of a wall particle compresses, and liquid that leaves a wall opens a
+  gap. With wall particles on all sides every motion comes nearer to one of
+  them and nothing opens. A particle that lies under every surface around it
+  now stops at 10 % compression and is moved out the shortest way.
+- **Do not take the pressure away to cure it.** The first guard gave such a
+  particle no pressure at all: on the gear more particles got into the teeth,
+  because the pressure is also what keeps them out.
+- **Look at where the fast particle is, not only at what it does.** The first
+  suspects were the splitting and the tension limit, because the first fast
+  particle of a run was one born of a split. That one was harmless. The one
+  that stopped the run had no liquid neighbour: a test of the point against
+  the surface of the gear found it inside.
