@@ -67,8 +67,8 @@
 
 use crate::diag::{self, Diagnostic};
 use anyhow::Result;
-pub use foehncraft_mesh::surface::file::Resolution;
 use foehncraft_mesh::surface::file;
+pub use foehncraft_mesh::surface::file::Resolution;
 use foehncraft_mesh::{Geometry, Mesh};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -141,7 +141,7 @@ pub struct BodySection {
     /// Factor from the coordinates of the file to metres (default 1e-3, a
     /// file in millimetres; 1 for a file in metres, the default before case
     /// format 0.8). STEP states its unit, the factor comes on top (default
-    /// 1).
+    /// 1); so does a surface file that MurmelCraft made from STEP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<f64>,
     /// How finely the faces of a STEP file are cut into triangles: `coarse`,

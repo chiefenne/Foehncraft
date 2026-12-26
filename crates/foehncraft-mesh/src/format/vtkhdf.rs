@@ -775,9 +775,7 @@ pub fn read_surface(path: &Path) -> Result<(super::stl::Tagged, bool), String> {
             d.shape()
         ));
     }
-    let points = d
-        .read_raw::<f64>()
-        .map_err(|x| format!("Points: {x}"))?;
+    let points = d.read_raw::<f64>().map_err(|x| format!("Points: {x}"))?;
     if points.iter().any(|x| !x.is_finite()) {
         return Err("Points: a coordinate is not a finite number".into());
     }
@@ -798,7 +796,8 @@ pub fn read_surface(path: &Path) -> Result<(super::stl::Tagged, bool), String> {
         .map_err(|_| "no group Polygons".to_string())?;
     let n = one(&poly, "NumberOfCells")?;
     let offsets = rows::<i64>(&need(&poly, "Offsets")?, 0, n + 1, "Offsets")?;
-    if let Some(k) = (0..n).find(|&k| offsets[k] != 3 * k as i64 || offsets[k + 1] != offsets[k] + 3)
+    if let Some(k) =
+        (0..n).find(|&k| offsets[k] != 3 * k as i64 || offsets[k + 1] != offsets[k] + 3)
     {
         return Err(format!(
             "polygon {k} is not a triangle: save the surface as triangles"

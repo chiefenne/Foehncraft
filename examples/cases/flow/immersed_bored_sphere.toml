@@ -11,7 +11,8 @@
 #
 # Laminar flow at Re = U D / nu = 40.
 #
-# Result: see gallery entry "step-body".
+# Result: drag 5.04e-7 N, no side force (below 1e-4 of the drag), converged
+# in 242 iterations; gallery 595.
 
 case_format = "0.8"
 

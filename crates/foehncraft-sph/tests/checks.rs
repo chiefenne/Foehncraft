@@ -231,15 +231,16 @@ fn the_unit_of_a_surface_follows_the_case_format() {
              [time]\nend = 0.1\n"
         )
     };
-    let scale = |format: &str, shape: &str| match Case::from_toml(&text(format, shape), Path::new("."))
-        .unwrap()
-        .fill
-        .remove(0)
-        .shape
-    {
-        foehncraft_sph::shape::ShapeSpec::Surface { scale, .. } => scale,
-        other => panic!("{other:?}"),
-    };
+    let scale =
+        |format: &str, shape: &str| match Case::from_toml(&text(format, shape), Path::new("."))
+            .unwrap()
+            .fill
+            .remove(0)
+            .shape
+        {
+            foehncraft_sph::shape::ShapeSpec::Surface { scale, .. } => scale,
+            other => panic!("{other:?}"),
+        };
     assert_eq!(scale("sph-0.1", "stl"), Some(1.0));
     assert_eq!(scale("sph-0.2", "stl"), None);
     assert_eq!(scale("sph-0.2", "surface"), None);

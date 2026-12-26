@@ -96,7 +96,17 @@ impl Loaded {
             Source::Step if self.scale == 1.0 => w += ", unit from the file",
             _ if self.scale == 1e-3 => w += ", in millimetres",
             _ if self.scale == 1.0 => w += ", in metres",
-            s => w += &format!(", {} times {}", if s == Source::Step { "metres" } else { "its numbers" }, self.scale),
+            s => {
+                w += &format!(
+                    ", {} times {}",
+                    if s == Source::Step {
+                        "metres"
+                    } else {
+                        "its numbers"
+                    },
+                    self.scale
+                )
+            }
         }
         for n in &self.notes {
             w += &format!("; {n}");
@@ -143,7 +153,10 @@ pub fn read(path: &Path, scale: Option<f64>, resolution: Resolution) -> Result<L
         (Source::SurfaceFile, tagged)
     } else if is_step(&bytes) {
         unit = 1.0; // read in metres
-        (Source::Step, step(&bytes, resolution, &mut notes).map_err(named)?)
+        (
+            Source::Step,
+            step(&bytes, resolution, &mut notes).map_err(named)?,
+        )
     } else {
         (Source::Stl, stl::parse_tagged(&bytes).map_err(named)?)
     };
@@ -178,7 +191,9 @@ fn step(bytes: &[u8], resolution: Resolution, notes: &mut Vec<String>) -> Result
         Vec::new() // all
     } else {
         if sheets > 0 {
-            notes.push(format!("{sheets} surface bodies that are no solids are left out"));
+            notes.push(format!(
+                "{sheets} surface bodies that are no solids are left out"
+            ));
         }
         (model.bodies.iter().filter(|b| b.solid))
             .flat_map(|b| b.faces.iter().copied())
@@ -207,10 +222,20 @@ fn step(bytes: &[u8], resolution: Resolution, notes: &mut Vec<String>) -> Result
         let part = model.bodies.get(f.body).map_or("", |b| b.name.trim());
         let own = f.name.trim();
         // letters a boundary name can have
-        let name: String = (if own.is_empty() || own == "NONE" { part } else { own })
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || "_-".contains(c) { c } else { '_' })
-            .collect();
+        let name: String = (if own.is_empty() || own == "NONE" {
+            part
+        } else {
+            own
+        })
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "_-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
         let next = solids.len() as u32;
         tag_of_face.push(*of_name.entry(name.clone()).or_insert_with(|| {
             solids.push(name);

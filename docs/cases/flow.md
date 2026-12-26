@@ -620,7 +620,8 @@ temperatures of their own (D271, PM2). The keys are on the [key page](flow-keys.
 
 ## Immersed bodies
 
-`[immersed]` with `[[immersed.body]]` tables: cylinders, spheres, boxes and STL surfaces
+`[immersed]` with `[[immersed.body]]` tables: cylinders, spheres, boxes and surfaces
+from STL, STEP or MurmelCraft's surface file
 put into any mesh by Brinkman penalisation (L13 stage 1, D226; laminar and
 isothermal only) or cut out of it as sharp walls (`method = "cut"`, stage 2,
 D227). The keys are on the [key page](../keys.md) (`immersed.*`);
@@ -635,6 +636,7 @@ writes χ.
 | `flow/immersed_mms.toml` | generated hex 2D, 16² to 64² | manufactured solution of the penalised equations (smooth `field` body): velocity order 2.00 (hex), 2.05 (poly); fails outside 1.8 to 2.3 | [gallery 291](../gallery/immersed.md#topology-bend) |
 | `flow/immersed_cut_cylinder_re20.toml` | generated hex 2D, 440 × 82 cells (h = D/20), the cylinder cut out (35 780 cells) | Schäfer & Turek 2D-1 on cut cells (L13 stage 2): C_D 5.588 in range, C_L 1.4 % and Δp 1 % below the range; fails beyond 5 % of the range midpoint | [gallery 313](../gallery/immersed.md#cut-cylinder), [recipe 313](../recipes/immersed.md#cut-body) |
 | `flow/immersed_cut_stl_sphere_array.toml` | generated hex 3D, 32³ cells, periodic in x, y, z, the STL sphere `immersed_sphere.stl` (5120 triangles) cut out (31 752 cells) | Stokes flow through a simple cubic array of STL spheres on cut cells: drag coefficient 2.3 % below the Hasimoto / Sangani & Acrivos series (0.9 % on 48³, second order) | [gallery 322](../gallery/immersed.md#stl-cut), [recipe 322](../recipes/immersed.md#stl-body) |
+| `flow/immersed_bored_sphere.toml` | generated hex 3D, 70 × 40 × 40 cells of 1 mm, halved within 2 mm of the body (172 592 cells, 146 578 after the cut); the body `immersed_bored_sphere.step` | a sphere of 20 mm with a bore of 6 mm in air at Re 40, straight from its STEP file: drag 5.04·10⁻⁷ N, side force below 10⁻⁴ of it, wall area 0.24 % below the triangles | [gallery 595](../gallery/immersed.md#step-body), [recipe 595](../recipes/immersed.md#step-body) |
 | `flow/immersed_cut_plate_keps.toml` | generated hex 2D, 150 × 130 cells (1 mm near the wall), the half-space below a plane rising at 2° cut out (13 388 cells) | turbulent plate tilted against the mesh, k-ε scalable wall functions on cut cells (L13 stage 2c): C_f +1.2, +3.6, +6.7 % from White at s = 0.7, 0.97, 1.15; y⁺ 4 to 148 (LIM011); judged by C_f, the k residual stalls near 2·10⁻³ | [gallery 357](../gallery/immersed.md#cut-plate), [recipe 357](../recipes/immersed.md#cut-wall-functions) |
 | `flow/immersed_cut_plate_fitted.toml` | generated hex 2D, 150 × 130 cells, the plate the bottom of the mesh | the reference of the cut plate on the same cells, body-fitted: C_f +0.8, −1.4, −2.3 % from White at s = 0.7, 0.97, 1.15 | [gallery 357](../gallery/immersed.md#cut-plate) |
 | `flow/immersed_cut_cylinder_cht.toml` | generated hex 2D, 20 × 20 cells, a cylinder of R = 0.25 m cut both ways and kept as a solid region (88 solid cells) | concentric-cylinder conduction through cut cells (L13 stage 2d): fluid at rest, the solid heated, the exact temperature on the walls; L2 error second order (2.17, 1.97 on 20, 40, 80 cells) for k_s / k_f = 9, 90, 900, heat balance to 10⁻¹¹ W | [gallery 359](../gallery/immersed.md#cut-cht), [recipe 359](../recipes/immersed.md#cut-cht) |

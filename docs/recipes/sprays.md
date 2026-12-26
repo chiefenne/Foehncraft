@@ -999,8 +999,9 @@ Your own tip:
 
 ```toml
 geometry = "stl"
-file = "my_tip.stl"        # relative to this file; ASCII or binary
-scale = 1e-3               # the file is in millimetres
+file = "my_tip.stl"        # relative to this file; STL, STEP or a surface
+                           # file of MurmelCraft
+# scale = 1e-3             # an STL in millimetres (default)
 # the frame of the file, when it is not tip at the origin, axis +z into
 # the chamber, azimuth zero along +x (in the file's own coordinates):
 stl_origin = [0.0, 0.0, 12.5]

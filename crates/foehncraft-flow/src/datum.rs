@@ -750,7 +750,9 @@ pub fn build(case: &FlowCase, mesh: &Mesh, geo: &Geometry) -> Result<Vec<Built>>
                 let file = d.file.as_ref().ok_or_else(|| {
                     err(
                         &key,
-                        format!("[[datum]] {name}: a surface needs `file` (STL, surface file or STEP)"),
+                        format!(
+                            "[[datum]] {name}: a surface needs `file` (STL, surface file or STEP)"
+                        ),
                     )
                 })?;
                 let tris = foehncraft_mesh::surface::file::read(file, d.scale, Default::default())

@@ -247,8 +247,7 @@ impl Tool for SurfaceCheck {
 
     fn call(a: SurfaceInput, ctx: &mut Ctx<'_>) -> Result<SurfaceOutput> {
         ctx.roots.check_read(&a.input, "the surface")?;
-        let file = file::read(&a.input, a.scale, a.resolution)
-            .map_err(|e| bad(&e))?;
+        let file = file::read(&a.input, a.scale, a.resolution).map_err(|e| bad(&e))?;
         ctx.line(&file.words());
         let (kind, scale) = (file.source, file.scale);
         let stl = &file.tagged;
