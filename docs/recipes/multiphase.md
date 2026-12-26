@@ -28,6 +28,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 558 | [Follow the nuclei of cavitation one by one](#cavitation-nuclei) |
 | 554 | [Where a cavitating flow erodes its walls](#cavitation-erosion) |
 | 551 | [Bubbles in a rotating zone](#two-fluid-rotating-zone) |
+| 561 | [Let a propeller cavitate](#cavitating-propeller) |
 
 ---
 
@@ -1144,3 +1145,54 @@ target/release/foehn flow examples/studies/mixer/aerated.toml --out output/aerat
 Watch the air behind the blades. The slab has no gravity, so the pockets of air only grow. With 3 % of air in bubbles of 1 mm single cells filled to more than 99.9 % after 0.5 s and the run broke, with any time step. `[two_fluid.blending]` is needed as soon as a cell holds more air than water.
 
 **7. Check it on your machine.** `python3 tools/check/two_fluid_rotating_zone.py` builds, runs the tests (a sector against the whole ring among them) and the turning box, one line per step.
+
+<a id="cavitating-propeller"></a>
+## 561. Let a propeller cavitate
+
+A propeller is the hardest common case of cavitation: thin sharp edges, a tip vortex, and a rotating frame. This recipe takes the Potsdam propeller VP1304 (step 36, stage CV5) through it; the steps are the same for a pump.
+
+**1. Mesh one blade passage.** `examples/meshes/pptc_propeller.py` builds the 72° passage of the five-bladed propeller from hexahedra: thin layers round every section of the blade, a block across the passage, and periodic sides that fit each other. It reads the CAD file of the blade, which SVA Potsdam gives away on its web page and which is not part of this repository:
+
+```sh
+pip install gmsh numpy
+python3 examples/meshes/pptc_propeller.py BLADE.stp examples/studies/pptc_propeller/pptc_propeller.su2
+```
+
+Tetrahedra do not work here. At the sharp trailing edge their layers fold, and the run broke in the first iterations.
+
+**2. Run it without cavitation first.** Steady, in the frame of the blade (`[[mrf]]`), with SIMPLE and the factors 0.6 for velocity and 0.2 for pressure:
+
+```sh
+target/release/foehn flow examples/studies/pptc_propeller/steady.toml --out pptc/steady
+```
+
+SIMPLEC with its larger steps diverged on this mesh.
+
+**3. Start the vapour from that flow, and lower the pressure slowly.** A two-fluid run that starts from water moving at one speed everywhere answers with a water hammer. `--restart` of a steady run of one liquid fills in the start of the two-fluid run:
+
+```sh
+target/release/foehn flow examples/studies/pptc_propeller/cavitation.toml --restart pptc/steady/restart.h5 --out pptc/cavitation
+```
+
+The table `opening` keeps the pressure behind the propeller at 2 bar at first and lowers it to its final value over 8 ms, a fifth of a turn. The final value follows from the cavitation number: p = p_v + σ_n ρ n² D² / 2.
+
+**4. Three settings that keep it running.**
+
+| Setting | Why |
+|---|---|
+| `[solver.pressure] relaxation = 0.4` | the cells beside the thin edge are skewed up to 83°; the full pressure correction grew from one outer iteration to the next |
+| `time_step = 2.5e-5` | 1600 steps per turn, 0.2° each |
+| `liquid_diameter = 1.0e-6`, `maximum_diameter = 2.0e-5` | small drops and bubbles keep the vapour and the water together where a cell is almost full of vapour |
+
+At 18 ms `[[schedule]]` adds a velocity relaxation of 0.8. Without it the run broke at 18.8 ms in the small cavity between the blade root and the hub; ten times stricter outer iterations did not cure that. The vapour settles after about 22 ms, so average from there. `foehn` ends with a failed check: with these loose tolerances the volume account of the last step misses by 2·10⁻⁵ of the flow.
+
+**5. Read the thrust.** `forces.csv` holds the force and the torque of the one blade of the passage. `compare.py` turns them into K_T and K_Q of the propeller, averages the cavitating run and puts both next to the measurements:
+
+```sh
+python3 examples/studies/pptc_propeller/compare.py pptc/steady pptc/cavitation --from 0.022 --out thrust.png
+python3 -m tools.plot.propeller blades blades.png pptc/cavitation "Potsdam propeller, J = 1.019"
+```
+
+**6. What it leaves out.** Every blade sees the same flow, so no wake of a ship and no shaft that is inclined. The tip vortex needs a much finer mesh to hold its low pressure over a long way behind the blade.
+
+**7. Check it on your machine.** `python3 tools/check/propeller.py` runs the tests of the rotating frame with twisted faces and of the start from a steady run, one line per step. With `--blade BLADE.stp` it also builds the mesh and runs the propeller without cavitation.

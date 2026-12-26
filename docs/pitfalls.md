@@ -2927,6 +2927,30 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   gave a pulse of 10 kPa that drew more bubbles past their threshold; the run
   broke at 1.5 ms. Spread over ten steps (`smoothing_steps`) the same run goes
   through.
+- **Start a cavitating machine from its steady flow.** Water that starts at
+  one speed everywhere hits the blades with a water hammer. `--restart` with
+  the file of a steady run of one liquid starts the two-fluid run from its
+  velocity, pressure and turbulence. Keep the pressure behind the machine high
+  at first and lower it with a table of time.
+- **Relax the pressure on a mesh with slanted cells.** The passage of the
+  Potsdam propeller has cells slanted by up to 83° beside the blade edge. With
+  the full pressure correction the outer iterations of a time step grew
+  instead of shrinking. `[solver.pressure] relaxation = 0.4` made them
+  converge. The same setting (0.5) carried the erosion rig through the
+  rebound after its first collapse.
+- **Relax the velocity when a small cavity at a wall breaks the run.** The
+  propeller broke at 18.8 ms in the cavity between blade root and hub.
+  Stricter outer iterations made each step up to ten times dearer and cured
+  nothing. `[solver.momentum] relaxation = 0.8` passed at no extra cost, and
+  so did half the time step.
+- **A thin cell full of vapour runs away.** In the propeller run the vapour
+  of a few cells at the blade reached speeds that asked for 2 000 sub-steps of
+  the volume fraction. With drops of 10 µm and bubbles of 100 µm nothing held
+  it back. Drops of 1 µm and bubbles of 20 µm do. Set them from the start: the
+  switch in the middle of a run broke it in the first step.
+- **No tetrahedra on a knife-sharp blade edge.** Their layers fold there. The
+  steady run of the propeller broke in its first iterations on them, and runs
+  on hexahedra laid round the section.
 
 
 <a id="host-round-trips"></a>
