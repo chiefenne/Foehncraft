@@ -27,7 +27,7 @@ material = "polymer"
 [solids.block]
 origin = [0.0, 0.0, 0.0]
 size = [0.040, 0.002, 0.001]
-divisions = [40, 8, 1]
+divisions = [40, 16, 1]
 
 # three nodes that stop the free strip from drifting and turning, and
 # hold nothing else
@@ -42,6 +42,7 @@ at = [0.0, 0.002, 0.0]
 fix = ["uz"]
 
 [solidification]
+solver = "direct"             # a free thin strip is hard for the iterative one
 series = "../../../output/mould_slit_warm_side/series.json"
 pressure = "pressure"
 pressure_reference = 101325.0  # the fields hold absolute pressures

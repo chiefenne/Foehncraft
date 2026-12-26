@@ -62,12 +62,12 @@ def layers(folder):
 
     path = max(Path(folder).glob("solidification_*.vtk"))
     pts, _, _, vec, sca = read_vtk(str(path))
-    nx, ny = round(LENGTH / 1e-3) + 1, round(HEIGHT / 0.25e-3) + 1
+    nx, ny = round(LENGTH / 1e-3) + 1, round(HEIGHT / 0.125e-3) + 1
 
     def grid(values):
         g = np.full((nx, ny), np.nan)
         for p, v in zip(pts, values, strict=True):
-            i, j = p[0] / 1e-3, p[1] / 0.25e-3
+            i, j = p[0] / 1e-3, p[1] / 0.125e-3
             if (
                 abs(p[2]) < 1e-9
                 and abs(i - round(i)) < 1e-6

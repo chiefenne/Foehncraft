@@ -876,6 +876,9 @@ pub struct PvtLaw {
     pub c: [f64; 13],
     /// The absolute pressure from which the law counts (Pa).
     pub p_ref: f64,
+    /// The share by which the cavity widens per pascal (1/Pa; the give of
+    /// the mould, 0: rigid).
+    pub give: f64,
 }
 
 /// One domain of the Tait equation at a temperature: v at the reference
@@ -941,6 +944,32 @@ impl PvtLaw {
         let s = self.tait(t, gauge);
         let up = if gauge > 0.0 { gauge } else { 0.0 };
         (s.v0 * TAIT_C / (s.b + up) + self.c[12] * s.crystal) / self.volume(t, p)
+    }
+
+    /// The share by which the cavity is wider at the absolute pressure `p`
+    /// (Pa) than at the reference pressure: the pressure opens the mould,
+    /// a pressure below the reference does not close it.
+    #[inline(always)]
+    pub fn widening(&self, p: f64) -> f64 {
+        let up = p - self.p_ref;
+        if up > 0.0 { self.give * up } else { 0.0 }
+    }
+
+    /// The volume of the cavity at rest that a kilogram of the phase takes
+    /// (m³/kg): v(T, p) over the widening of the cavity. The mesh keeps
+    /// the shape of the cavity at rest.
+    #[inline(always)]
+    pub fn room(&self, t: f64, p: f64) -> f64 {
+        self.volume(t, p) / (1.0 + self.widening(p))
+    }
+
+    /// −(1/r) ∂r/∂p of [`PvtLaw::room`] (1/Pa).
+    #[inline(always)]
+    pub fn room_compressibility(&self, t: f64, p: f64) -> f64 {
+        // (at the reference pressure itself the cavity opens: a melt that
+        // starts there and warms goes up)
+        let open = if p >= self.p_ref { self.give } else { 0.0 };
+        self.compressibility(t, p) + open / (1.0 + self.widening(p))
     }
 }
 
@@ -1038,7 +1067,7 @@ impl Entry for MeltVolume {
                 if squeezes {
                     *a.v_old.out().add(c) = a
                         .law
-                        .volume(ld(a.seen.get(), c), a.operating + ld(a.p.get(), c));
+                        .room(ld(a.seen.get(), c), a.operating + ld(a.p.get(), c));
                 }
                 return;
             }
@@ -1091,9 +1120,9 @@ impl Entry for MeltVolume {
             let (mut rate, mut slope, mut inflow, mut give) = (0.0, 0.0, 0.0, 0.0);
             if s > 1e-9 {
                 let (t, pa) = (ld(a.seen.get(), c), a.operating + p);
-                let ratio = a.law.volume(t, pa) / ld(a.v_old.get(), c);
+                let ratio = a.law.room(t, pa) / ld(a.v_old.get(), c);
                 rate = s * (1.0 - ratio) / a.dt;
-                slope = s * a.law.compressibility(t, pa) * ratio / a.dt;
+                slope = s * a.law.room_compressibility(t, pa) * ratio / a.dt;
                 // a melt carries no tension: around the reference pressure
                 // of its law the shrinking melt comes off the wall, and gas
                 // takes the room (a void): nothing above the band of
@@ -1205,6 +1234,7 @@ mod tests {
                 6.0e-5, 0.09, 1.3e-8,
             ],
             p_ref: 1.0e5,
+            give: 0.0,
         };
         let constant = PvtLaw {
             kind: PVT_CONSTANT,
@@ -1212,6 +1242,7 @@ mod tests {
                 1e-3, 8e-10, 6e-4, 450.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
             ],
             p_ref: 1.0e5,
+            give: 0.0,
         };
         for (law, t, p) in [
             (&tait, 500.0, 4.0e7),

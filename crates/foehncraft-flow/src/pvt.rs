@@ -25,7 +25,14 @@
 //! (1991) 116; Zoller's fits of the Tait equation to the melt and the
 //! solid).
 //!
-//! The law is evaluated per cell on the host in every pressure solve.
+//! The mould is not rigid: `mould_compliance` (1/Pa) is the share by which
+//! the gap of the cavity widens per pascal of melt pressure (the compliance
+//! C_m of a mould, in metres per pascal, over the gap height). The mesh
+//! keeps the shape at rest; a kilogram of melt then takes the room
+//! v(T, p)/(1 + C p) of it, so a mould that gives stores melt under
+//! pressure and hands it back as the pressure falls.
+//!
+//! The law is evaluated per cell in every pressure solve.
 
 use anyhow::Result;
 use foehncraft_kernels::plastics as kernels;
@@ -131,6 +138,11 @@ pub struct PvtSection {
     /// pressure; default 293.15 K.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ambient_temperature: Option<f64>,
+    /// The share by which the gap of the cavity widens per pascal of melt
+    /// pressure (1/Pa): the compliance of the mould (m/Pa) over the height
+    /// of the gap; default 0, a rigid mould.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mould_compliance: Option<f64>,
     /// Where the values come from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -170,6 +182,8 @@ pub struct Pvt {
     p_ref: f64,
     /// The temperature to which the shrinkage counts (K).
     ambient: f64,
+    /// The share by which the cavity widens per pascal (1/Pa).
+    give: f64,
 }
 
 impl Pvt {
@@ -201,6 +215,7 @@ impl Pvt {
             "ambient_temperature",
             s.ambient_temperature.or(Some(293.15)),
         )?;
+        let give = not_negative("mould_compliance", s.mould_compliance)?;
         let tait = [
             ("b1m", s.b1m),
             ("b2m", s.b2m),
@@ -302,6 +317,7 @@ impl Pvt {
             law,
             p_ref,
             ambient,
+            give,
         })
     }
 
@@ -335,7 +351,15 @@ impl Pvt {
             kind,
             c,
             p_ref: self.p_ref,
+            give: self.give,
         }
+    }
+
+    /// The volume of the cavity at rest that a kilogram of the phase takes
+    /// at `t` (K) and the absolute pressure `p` (Pa): v(T, p) over the
+    /// widening of the cavity (m³/kg).
+    pub fn room(&self, t: f64, p: f64) -> f64 {
+        self.kernel().room(t, p)
     }
 
     /// The specific volume (m³/kg) at the temperature `t` (K) and the
@@ -344,6 +368,12 @@ impl Pvt {
     /// tension has no measured volume).
     pub fn volume(&self, t: f64, p: f64) -> f64 {
         self.kernel().volume(t, p)
+    }
+
+    /// The share by which the cavity is wider at the absolute pressure `p`
+    /// (Pa) than at rest.
+    pub fn widening(&self, p: f64) -> f64 {
+        self.kernel().widening(p)
     }
 
     /// The compressibility κ = −(1/v) ∂v/∂p (1/Pa) at `t` (K) and the
@@ -485,6 +515,32 @@ mod tests {
         }
         // the melt gives way more than the solid
         assert!(l.compressibility(500.0, 1.0e6) > 2.0 * l.compressibility(330.0, 1.0e6));
+    }
+
+    #[test]
+    fn a_mould_that_gives_holds_more_melt() {
+        let s = PvtSection {
+            compressibility: Some(1.0e-9),
+            mould_compliance: Some(2.4e-10),
+            ..Default::default()
+        };
+        let l = Pvt::new(&s, "melt", 1000.0).unwrap();
+        let (t, atm, p) = (500.0, 101_325.0, 5.0e7);
+        // the melt itself does not know the mould
+        assert!((l.volume(t, atm + p) - 1.0e-3 * (-0.05_f64).exp()).abs() < 1e-15);
+        // the cavity is 1.2 % wider at 500 bar
+        assert!((l.volume(t, atm + p) / l.room(t, atm + p) - 1.012).abs() < 1e-12);
+        assert_eq!(l.room(t, 0.5 * atm), l.volume(t, 0.5 * atm));
+        let h = 100.0;
+        let slope = (l.room(t, p + h) - l.room(t, p - h)) / (2.0 * h);
+        let kappa = l.kernel().room_compressibility(t, p);
+        assert!((kappa + slope / l.room(t, p)).abs() < 1e-6 * kappa);
+        let bad = PvtSection {
+            mould_compliance: Some(-1.0e-10),
+            ..s
+        };
+        let e = Pvt::new(&bad, "melt", 1000.0).unwrap_err();
+        assert_eq!(crate::diag::of_error(&e).code, "PVT001");
     }
 
     #[test]

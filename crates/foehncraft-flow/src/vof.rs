@@ -2631,14 +2631,17 @@ impl Vof {
         (v, a)
     }
 
-    /// The mass of the phase with a `pvt` table (kg): Σ α V/v(T, p).
+    /// The mass of the phase with a `pvt` table (kg): Σ α V/v(T, p), in a
+    /// cavity that is as wide as the pressure opens it.
     pub fn pvt_mass(&self) -> Option<f64> {
         let q = self.squeeze.as_ref()?;
         Some(sum_over(
             &self.comm,
             (0..self.volume.len()).map(|c| {
                 let (v, a) = self.squeezed(q, c);
-                a * self.volume[c] / v
+                let p = q.p_seen.get(c).copied().unwrap_or(0.0);
+                let wide = 1.0 + q.law.widening(q.operating + p);
+                a * self.volume[c] * wide / v
             }),
         ))
     }
