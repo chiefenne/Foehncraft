@@ -5336,6 +5336,29 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.cavitation-erosion"
+area = "Multiphase"
+title = "Cavitation erosion indicators: the collapse energy of the vapour, sent to the walls by the solid angle of every face at the rate of the collapse or at its end, with mean power, aggressiveness, largest power and largest pressure per wall face (step 36, CV6)"
+switch = "[two_fluid.cavitation.erosion]"
+decisions = ["D477"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_erosion.rs::disk_against_integration", what = "the share of a disk on its axis equals 2 pi (1 - h/sqrt(h^2 + R^2)), off the axis the sum over rings of the flux of a point source" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_erosion.rs::closed_walls_take_everything", what = "closed walls in 2D, in a wedge and in 3D take the whole energy of a source inside them" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_erosion.rs::ring_about_a_bar", what = "the ring about an endless bar shows a source the plane angle 2 asin(1/r)" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_erosion.rs::cell_books_close", what = "collapse energy = sent off + taken back + held in a cell whose vapour grows and collapses" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::collapse_energy_reaches_the_walls", what = "a box of collapsing bubbles: the energy is (p_d - p_v) times the volume condensed, the wall files sum to the energy on the walls to 1e-10, and the vapour is the same bit for bit with and without the indicators" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::restart_continues_the_erosion_indicators", what = "a run in two parts gives the energies of one run to 1e-9" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/twofluid.rs::erosion_refusals", what = "CAV001 for a driving pressure or walls that cannot be" },
+  { kind = "reference-data", case = "two_fluid_cavitation_erosion", what = "radial nozzle of LEGI Grenoble (Franc et al. 2011, quoted by Arabnejad et al. 2021), 4 to 12 ms: largest collapse energy on the plate at 14.4 mm and middle 80 % at 12.8 to 26.8 mm, eroded in the experiment from 19 to 32 mm, deepest at about 22 mm; upper wall 12.8 to 25.4 mm against 17 to 27 mm and up to 11 mm", doc = "docs/gallery/multiphase.md#cavitation-erosion" },
+]
+gaps = [
+  "the strongest attack on the LEGI rig lies about 7 mm inside the deepest measured damage: in the 2 degree wedge the sheet collapses as a whole (about 520 Hz) and no clouds travel outwards; a 3D sector was not run",
+  "one mesh of 7 952 cells (y+ about 8), one time step, 8 ms of averaging; the vapour fraction shows a small checkerboard inside the sheet",
+  "the energy leaves a cell evenly in all directions with no losses and no shadows; the jet of a bubble at the wall and the material are not modelled, so no depth or rate of the damage",
+]
+
+[[feature]]
 id = "multiphase.nozzle-handover"
 area = "Multiphase"
 title = "The exit of a nozzle run and its one-way hand-over to a spray: nozzle.json with C_d, C_v, C_a, the exit velocity, the vapour fraction and the turbulence of each hole, read by the injector of a spray (step 36, CV4)"

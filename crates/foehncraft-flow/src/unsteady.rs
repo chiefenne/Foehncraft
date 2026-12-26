@@ -2894,6 +2894,29 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    let mut erosion_csv = if case
+        .two_fluid
+        .cavitation
+        .as_ref()
+        .is_none_or(|c| c.erosion.is_none())
+    {
+        None
+    } else {
+        let head = crate::twofluid::EROSION_CSV_HEAD;
+        Some(History::new(
+            out,
+            &suffix_name("erosion", desc, last),
+            &crate::case::csv_preamble(
+                "erosion",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                head,
+            ),
+            head,
+            cont,
+        )?)
+    };
     // a flamelet table (stage H2c): the start fields take the table's
     // temperature and species at their Z and C
     if let Some(ch) = chem.as_mut()
@@ -3711,6 +3734,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(f) = cavitation_csv.as_mut() {
                     f.flush()?;
                 }
+                if let Some(f) = erosion_csv.as_mut() {
+                    f.flush()?;
+                }
                 if let Some(z) = nozzles.as_mut() {
                     z.flush()?;
                 }
@@ -3970,6 +3996,10 @@ fn run_one<F: FnMut(&str)>(
             if let (Some(row), Some(c)) =
                 (t.cavitation_row(n, tr.clock.time), cavitation_csv.as_mut())
             {
+                c.row(&row);
+                c.flush()?;
+            }
+            if let (Some(row), Some(c)) = (t.erosion_row(n, tr.clock.time), erosion_csv.as_mut()) {
                 c.row(&row);
                 c.flush()?;
             }
@@ -4484,6 +4514,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = cavitation_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(f) = erosion_csv.as_mut() {
+                f.flush()?;
+            }
             if let Some(z) = nozzles.as_mut() {
                 z.flush()?;
             }
@@ -4688,6 +4721,10 @@ fn run_one<F: FnMut(&str)>(
                 }
             }
             if fields_now {
+                // (the walls so far: a run that stops later leaves them)
+                if let Some(t) = fl.two_fluid.as_deref() {
+                    t.write_erosion(out, name, (n, Some(rp.time)))?;
+                }
                 let path = out.join(format!("fields_{n:06}.vtkhdf"));
                 match &full_fields {
                     Some(st) => write_full_fields(&fl, st, &path, Some((n, Some(rp.time))))?,
@@ -4845,11 +4882,17 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = cavitation_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = erosion_csv.as_mut() {
+        f.flush()?;
+    }
     if let Some(z) = nozzles.as_mut() {
         z.flush()?;
     }
     if let Some(t) = fl.two_fluid.as_deref() {
         lg.line(&t.timing.line(&t.names()));
+        if last {
+            t.write_erosion(out, name, (tr.clock.step, Some(tr.clock.time)))?;
+        }
     }
     if let Some(t) = fl.vof.as_deref().map(|v| &v.totals)
         && t.clipped_volume.abs() > 1e-6 * t.volume_start.abs()

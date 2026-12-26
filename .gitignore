@@ -102,6 +102,9 @@ examples/meshes/*.su2
 !examples/meshes/winklhofer_throttle.su2
 !examples/meshes/injector_spray_c.su2
 !examples/meshes/injector_spray_a.su2
+# the radial erosion rig of stage CV6 of step 36 (7952 cells), written by radial_nozzle.py,
+# read by two_fluid_cavitation_erosion.toml
+!examples/meshes/radial_nozzle.su2
 
 # Python package
 __pycache__/
