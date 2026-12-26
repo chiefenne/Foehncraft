@@ -324,6 +324,8 @@ FLOW = {
         "afterburner", "afterburner_unlit",
         # an exhaust valve on its flow bench and in blow-down (check V9)
         "poppet_valve_bench", "poppet_valve_blowdown",
+        # a sharp-edged round orifice and a slot (check V17)
+        "sharp_edged_orifice", "sharp_edged_slot",
         # the TU Delft hydrogen swirl burner (stage H5, D469)
         "swirl_burner_hydrogen_tud",
         # flamelet tables with heat-loss levels (F1, F2): the cooled slot flames
@@ -408,6 +410,9 @@ ALLOWED_FAILURE = {
     # the exhaust valve (V9), 200 of 2000 iterations and 15 of 470 steps: its jet still opens
     F + "poppet_valve_bench.toml": "net mass flow out of the domain",
     F + "poppet_valve_blowdown.toml": "net mass flow out of the domain",
+    # the sharp-edged openings (V17), 200 of 800 iterations: their jets still open
+    F + "sharp_edged_orifice.toml": "net mass flow out of the domain",
+    F + "sharp_edged_slot.toml": "net mass flow out of the domain",
     # the vented hydrogen container (relief valve stage RV5): 10 outer
     # iterations per step do not converge the continuity of every step
     # (-5.7e-4 of the largest boundary flow in its last step; 20 iterations
@@ -488,6 +493,8 @@ ARGS = {
     F + "afterburner.toml": ["--set", "solver.max_iterations=100", "--set", "verification.require_convergence=false"],
     # the exhaust valve (V9): 200 of 2000 iterations at a fixed lift, 15 of 470 steps of the blow-down
     F + "poppet_valve_bench.toml": ["--set", "solver.max_iterations=200"],
+    F + "sharp_edged_orifice.toml": ["--set", "solver.max_iterations=200"],
+    F + "sharp_edged_slot.toml": ["--set", "solver.max_iterations=200"],
     F + "poppet_valve_blowdown.toml": ["--set", "time.end_time=1.5e-4", "--set", "output.fields_times=[]"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
