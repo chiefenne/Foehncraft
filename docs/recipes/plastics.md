@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 599 | [Blow gas into a melt and read the skin](#gas-assist) |
 | 600 | [Find where the resin leaves dry fibres](#resin-infusion) |
 | 602 | [See how far a core melt runs](#two-melts) |
+| 603 | [Press a charge and read the force](#compression-moulding) |
 
 ---
 
@@ -1066,3 +1067,37 @@ xmin = 1.0                           # core melt from the start
 - **Core in the part** is `volume` in `vof.csv`.
 - **Even layers** (a barrier layer, coextrusion): start from
   `two_melts_layers.toml` and give the pressure gradient.
+
+---
+
+<a id="compression-moulding"></a>
+## 603. Press a charge and read the force
+
+Start from `examples/cases/flow/compression_disc.toml`:
+
+```toml
+[constants]
+V = 0.001                            # speed of the upper half (m/s)
+h0 = 0.002                           # height at the start (m)
+
+[mesh_motion]
+displacement = ["-V*t*x/h0", 0.0, 0.0]
+
+[vof.venting]                        # the walls let the air out
+```
+
+- **The way of the press** is the expression in `displacement`: every node
+  moves in proportion to its height, so the cells flatten evenly. Another
+  profile over the time goes in place of `V*t`.
+- **Vent the walls.** Without `[vof.venting]` a film of air stays on them, the
+  melt slides on it and the force comes out up to 40 % too low, without a
+  message.
+- **The force** is `xmax_fx` in `forces.csv`. A wedge of 4 degrees holds a
+  ninetieth of the disc.
+- **Time step.** Raise the densities as in [recipe 599](#gas-assist) and halve
+  the step once: the force must stay. As the cells flatten, the step that was
+  short enough at the start may not be so at the end.
+- **Mesh.** 12 cells over the gap; the rim needs no more than half the gap
+  along the radius.
+- **Speed and force.** With the power law the force goes with V to the power
+  n: pressing twice as slowly with n = 0.5 saves 30 % of the force.

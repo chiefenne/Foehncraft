@@ -1370,6 +1370,20 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.compression_moulding"
+area = "Flow"
+title = "Compression moulding: a charge of melt in a mould that closes (step 41, stage P8)"
+switch = "[mesh_motion] displacement with [vof] and [vof.venting]"
+decisions = ["D603"]
+model = true
+evidence = [
+  { kind = "exact", case = "compression_disc", what = "@FEAT1@", doc = "docs/gallery/plastics.md#compression-moulding" },
+]
+gaps = [
+  "no measured part; the press follows a given way, not a given force",
+]
+
+[[feature]]
 id = "flow.mould_packing"
 area = "Flow"
 title = "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)"

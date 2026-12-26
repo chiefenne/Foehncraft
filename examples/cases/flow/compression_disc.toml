@@ -1,5 +1,5 @@
 # Compression moulding: a round charge of melt that is pressed flat, against
-# the exact force (step 41, stage P8, D-NEW)
+# the exact force (step 41, stage P8, D603)
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/compression_disc.toml
 #
