@@ -2359,6 +2359,7 @@ impl Solve {
             datums: None,
             spray: None,
             spray_steady: None,
+            nuclei: None,
             circuits: None,
             bed: None,
             phase_change: Vec::new(),
