@@ -45,6 +45,7 @@ pub mod bundle;
 pub mod bundle_example;
 pub mod buoyancy;
 pub mod case;
+pub mod casting;
 pub mod checkpoint;
 pub mod chemistry;
 pub mod cht;
