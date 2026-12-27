@@ -60,12 +60,12 @@ impl Surface {
 
     /// The outward unit normal of the triangle closest to `x`.
     pub fn normal_at(&self, x: [f64; 3]) -> Option<[f64; 3]> {
-        self.bvh.closest(x).map(|c| c.normal)
+        self.bvh().closest(x).map(|c| c.normal)
     }
 
     /// The distance of `x` to the surface (unsigned).
     pub fn distance(&self, x: [f64; 3]) -> f64 {
-        self.bvh.closest(x).map_or(f64::INFINITY, |c| c.distance)
+        self.bvh().closest(x).map_or(f64::INFINITY, |c| c.distance)
     }
 
     /// The root of φ on the perpendicular bisector of the chord `p q` in
@@ -127,7 +127,7 @@ impl ImplicitBody for SurfaceBody<'_> {
     }
 
     fn project(&self, x: [f64; 3]) -> Option<[f64; 3]> {
-        self.surface.bvh.closest(x).map(|c| c.point)
+        self.surface.bvh().closest(x).map(|c| c.point)
     }
 
     fn wall_point(&self, ring: &[[f64; 3]], centre: [f64; 3]) -> Option<[f64; 3]> {
