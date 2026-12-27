@@ -911,6 +911,8 @@ target/release/foehn flow examples/cases/flow/cavitation_nuclei_inception.toml -
 python3 -m tools.plot.nuclei inception inception.png output/inception
 target/release/foehn flow examples/cases/flow/two_fluid_cavitation_nuclei.toml --out output/hybrid
 python3 -m tools.plot.nuclei hybrid hybrid.png output/hybrid
+```
+
 <a id="cavitation-erosion"></a>
 ## 554. Where a cavitating flow erodes its walls
 
@@ -955,6 +957,8 @@ python3 tools/check/cavitation_erosion.py --quick     # tests, mesh and the firs
 target/release/foehn flow examples/cases/flow/two_fluid_cavitation_erosion.toml --out output/erosion     # two to three hours
 python3 examples/studies/radial_nozzle/compare.py output/erosion --chart wall.png
 python3 -m tools.plot.erosion damage damage.png output/erosion
+```
+
 <a id="two-fluid-rotating-zone"></a>
 ## 551. Bubbles in a rotating zone: a stirred vessel with air, and one blade in place of all
 

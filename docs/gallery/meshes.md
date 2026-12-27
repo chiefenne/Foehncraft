@@ -976,6 +976,10 @@ python3 -m tools.mesh.render_mesh output/ranks_cylinder_species_statistics/stati
 python3 -m tools.mesh.render_mesh output/ranks_cylinder_species_statistics/ranks.vtkhdf ranks.png \
     --field rank --categorical --top --no-edges --size 1800x420 --zoom 2.9 \
     --title "the 4 ranks that solved it (recursive coordinate bisection)"
+```
+
+[↑ back to top](#meshes)
+
 ---
 
 <a id="run-ranks-sliding"></a>

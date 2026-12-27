@@ -1704,6 +1704,38 @@ fn dye_diffuses_in_the_water_alone() {
     assert!(air < 1e-12, "dye in the air: {air:e}");
 }
 
+/// A dye passes from the wall below through water and air to the wall above
+/// on cells ten times as high in the air as in the water: the steady profile
+/// is a straight line in each layer, and the face between them takes each
+/// half cell with its own length.
+#[cfg(feature = "hdf5")]
+#[test]
+fn dye_passes_two_layers_of_unequal_cells() {
+    const SYM: &str = "{ type = \"symmetry\" }";
+    // ρΓ is 1 in the water and 0.12 in the air
+    let more = "[mesh.generate.segments]\ny = [{ to = 0.5, cells = 20 }, { to = 1.0, cells = 2 }]\n\
+                [scalars.dye]\ndiffusivity = 1e-3\ninitial = 0.5\n\
+                [vof.scalar_diffusivity]\ndye = [1e-3, 0.1]\n\
+                [time]\nscheme = \"bdf1\"\ntime_step = 1e5\nsteps = 1\n";
+    let wall = |c: f64| format!("{{ type = \"wall\", scalar = {{ dye = {{ value = {c:?} }} }} }}");
+    let (below, above) = (wall(1.0), wall(0.0));
+    let text = water_box([0.04, 1.0], [1, 22], 0.5, [SYM, SYM, &below, &above], more);
+    let (_, r) = to_step(&text, "dye2", 6, None);
+    let c = scalar_field(&r, 0);
+    let flux = 1.0 / (0.5 / 1.0 + 0.5 / 0.12);
+    let mut worst = 0.0_f64;
+    for (j, c) in c.iter().enumerate() {
+        let exact = if j < 20 {
+            1.0 - flux * (j as f64 + 0.5) * 0.025
+        } else {
+            flux * (1.0 - (0.5 + 0.25 * (j as f64 - 19.5))) / 0.12
+        };
+        worst = worst.max((c - exact).abs());
+    }
+    eprintln!("dye through two layers: off by {worst:.2e}");
+    assert!(worst < 1e-6, "dye is off by {worst}");
+}
+
 /// Water with a drop of a second fluid of density `rho2` in a ring between
 /// two cylinders, all turning like a solid body with 10 rad/s, 0.02 s per
 /// step of 0.001 s; `zones`: how the mesh or its frame turns.
