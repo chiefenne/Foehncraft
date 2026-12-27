@@ -3858,6 +3858,8 @@ impl Flow {
                     || (self.rheology.is_some() && self.vof.is_none()))
             {
                 1.0
+            } else if !compact && self.vof.as_ref().is_some_and(|v| v.section.full_stress) {
+                2.0
             } else {
                 0.0
             },

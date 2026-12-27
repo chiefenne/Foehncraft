@@ -340,3 +340,7 @@ been run on a GPU yet.
   elastic mould, no cores that shift. A face whose viscosity is at half of
   its cap or above makes no heat of friction. The stress march takes the
   temperatures of flat cells with distances in units of the cell.
+- **D599** Gas assist (stage P8): gas that runs through a thick melt is the
+  two-phase flow of P2 with the whole viscous stress (`[vof] full_stress`).
+  Without the transposed part the skin is far too thick. Judged on the film
+  between plates (Halpern & Gaver 1994) and in a tube (Taylor 1961).

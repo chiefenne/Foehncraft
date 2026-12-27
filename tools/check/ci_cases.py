@@ -302,6 +302,8 @@ FLOW = {
         "fibres_shear_flow", "fibres_diverging_flow", "mould_filling_fibres",
         # resins that cure (step 41, P7)
         "cure_isothermal", "cure_insulated", "rubber_scorch_isothermal", "mould_filling_cure",
+        # gas assist (step 41, P8): the first 40 steps (ARGS)
+        "gas_assist_slit", "gas_assist_tube",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -518,6 +520,8 @@ ARGS = {
     F + "porous_storage_stack_3d.toml": ["--set", "mesh.generate.cells=[14,14,45]", "--set", "time.end_time=3000"],
     F + "mould_filling_pin.toml": ["--set", "time.steps=70"],
     F + "mould_abs_strip.toml": ["--set", "time.end_time=0.2"],
+    F + "gas_assist_slit.toml": ["--set", "time.steps=40"],
+    F + "gas_assist_tube.toml": ["--set", "time.steps=40"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here

@@ -354,6 +354,13 @@ pub struct VofSection {
     /// (the vents and gaps of a mould; step 41, P2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub venting: Option<VentingSection>,
+    /// The whole viscous stress μ(∇u + ∇uᵀ) of the two phases (step 41,
+    /// P8). Without it the part μ∇uᵀ is left out, which is right only where
+    /// the viscosity is uniform: beside a free surface of a thick melt it
+    /// is as large as the rest. Needs a phase with a `rheology` and several
+    /// `outer_iterations`. Default false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub full_stress: bool,
 }
 
 /// `[vof.venting]`: walls that let the lighter phase out (step 41, P2). A
@@ -510,6 +517,15 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 "[vof] needs exactly two [[vof.phase]] tables, not {}",
                 v.phase.len()
             ),
+        ));
+    }
+    if v.full_stress && !v.phase.iter().any(|p| p.rheology.is_some()) {
+        return Err(bad(
+            "vof.full_stress",
+            "[vof] full_stress is for a thick melt: give that phase a [vof.phase.rheology] \
+             (power_law with index = 1.0 is a constant viscosity). It chooses the solver \
+             settings without which the run diverges"
+                .to_string(),
         ));
     }
     for (i, p) in v.phase.iter().enumerate() {
