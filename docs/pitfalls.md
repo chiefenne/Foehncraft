@@ -111,6 +111,19 @@ instead.
   started with the inflow speed everywhere) upsets the first SIMPLEC
   iterations. This is an open finding; until it is fixed, start such cases
   from rest, as the heat-sink case does.
+- **A start from rest needs the net inflow of a cell on its diagonal.** In
+  the first iteration only the inlet has a flux. The conservative momentum
+  row leaves the net outflow in a_P, so the first cells had the inflow
+  momentum on the right-hand side and nothing but the viscous terms on the
+  diagonal: u* was 10⁵ m/s behind a 5 m/s inlet, and every algorithm
+  (SIMPLE, SIMPLEC, PISO with large steps) blew up within five iterations at
+  a high Reynolds number. The row now carries the part of the net inflow that
+  the diagonal cannot hold on both sides (`momentum_row`), and D^C has a floor
+  measured on the balanced cell. The floor takes the net outflow of all faces,
+  not of the interior ones: with the interior ones a cell at the outlet looks
+  far from balanced, and time steps of Courant number 1000 wobbled. The first
+  small case to try when a large run fails at the start: a plain box of 40 x 40
+  cells at the same Reynolds number.
 
 <a id="periodic-unit-bodies"></a>
 ## Bodies in a periodic unit: the drive, the start and the average

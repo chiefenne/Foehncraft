@@ -9,9 +9,10 @@
 //!
 //! 1. takes the failed fields to the host, puts the last valid state back
 //!    ([`Flow::rewind`], [`crate::transient::Transient::rewind`]) and writes
-//!    it as `fields_last_valid.vtkhdf` and `restart.h5` (a restart from it
+//!    it as `fields_last_valid.vtkhdf` and [`RESTART`] (a restart from it
 //!    continues the run with changed settings; transient, not
-//!    bit-identically);
+//!    bit-identically). The restart files the run wrote before stay as they
+//!    are: a state that is still finite can already be far off;
 //! 2. writes `divergence.vtkhdf`, the failed fields on the failing cells
 //!    and three layers of neighbours, with the field `divergence_layer`
 //!    (0 failing, 1–3 neighbour layers) and the last valid fields beside
@@ -36,6 +37,10 @@ use foehncraft_mesh::{Geometry, Mesh};
 use serde::Serialize;
 use std::fmt::Write as _;
 use std::path::Path;
+
+/// The restart file of the last valid state. `--restart latest` does not take
+/// it, so its name must not begin with `restart_`.
+pub const RESTART: &str = "last_valid_restart.h5";
 
 /// Format name of `divergence.json` (D80).
 pub const FORMAT: &str = "foehncraft.divergence";

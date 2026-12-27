@@ -238,6 +238,11 @@ pub struct MomentumInputs<'a, T> {
 ///   n̂_i², and b_i = μ D n̂_i Σ_{j≠i} n̂_j u_P,j; with `transposed` 2μ D
 ///   in both (the normal stress 2μ ∂u_n/∂n of the full stress).
 ///
+/// On boundary faces the known outside value is part of b_f; c_N is then the
+/// coefficient it was multiplied with (0 on symmetry faces), so that
+/// c_P + c_N = ṁ_f on every face with a flux ([`momentum_row`] takes the net
+/// outflow of a cell from it).
+///
 /// # Safety
 /// `f` is a face of the topology and every array of `inp` is long enough
 /// for the indices it is read at.
@@ -424,7 +429,7 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                     }
                     i += 1;
                 }
-                (mp, T::ZERO, b)
+                (mp, mm, b)
             } else if kind == MOM_SYMMETRY {
                 // n̂_i n̂_j = S_i S_j / |S|²; with the transposed stress the
                 // normal stress is 2μ ∂u_n/∂n: on the plane u_n = 0, so the
@@ -463,7 +468,7 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                     }
                     i += 1;
                 }
-                (mp + dd, T::ZERO, b)
+                (mp + dd, mm - dd, b)
             }
         }
     }
@@ -654,6 +659,18 @@ pub struct MomentumRowInputs<'a, T> {
 /// (θ a_P + τ_P)/α u_P + θ Σ a_N u_N = θ b + ρV(−a₁uⁿ − a₂uⁿ⁻¹)/Δt
 ///   − (1 − θ) R(uⁿ) + (1 − α)/α (θ a_P + τ_P) u_P^prev.
 ///
+/// **More inflow than outflow.** The face terms leave the net outflow
+/// Σ ±ṁ_f in a_P. While the continuity is not satisfied yet, it can be far
+/// below zero: at a start from rest an inlet brings in momentum, no other
+/// face has a flux, and a_P holds the viscous part only, so that u* would be
+/// larger than the inflow speed by about the cell Reynolds number. The part
+/// of the net inflow above a_P + τ_P, e_P = max(−Σ ±ṁ_f − a_P − τ_P, 0),
+/// therefore goes to both sides, e_P u_P = e_P u_P^prev (the bounded form of
+/// the scalars, only as far as it is needed): u* stays within about twice the
+/// inflow speed. The denominator of D^C_P is likewise at least half of its
+/// value without the net outflow. Both vanish, bit for bit, as soon as the
+/// inflow of a cell is nearly balanced.
+///
 /// D_P then contains τ_P; D^s_P = V_P / (θ a_P/α) does not. With θ = 1 and
 /// no time term the arithmetic is exactly that of the steady row.
 ///
@@ -680,6 +697,8 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
         let mut diag_face = T::ZERO;
         let mut sym = [T::ZERO; 3];
         let mut off = T::ZERO;
+        // the net outflow Σ ±ṁ_f (c_P + c_N is the flux of a face)
+        let mut net = T::ZERO;
         let mut j = 1;
         let mut k = lo;
         while k < hi {
@@ -689,6 +708,7 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
             if is_nb {
                 diag_face -= ld(inp.cn, f);
                 diag -= th * ld(inp.cn, f);
+                net -= th * (ld(inp.cp, f) + ld(inp.cn, f));
                 b[0] += th * bf[0];
                 b[1] += th * bf[1];
                 b[2] += th * bf[2];
@@ -707,6 +727,7 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
                 } else {
                     diag_face += ld(inp.cp, f);
                     diag += th * ld(inp.cp, f);
+                    net += th * (ld(inp.cp, f) + ld(inp.cn, f));
                 }
                 b[0] -= th * bf[0];
                 b[1] -= th * bf[1];
@@ -732,6 +753,17 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
             diag += ld(inp.sink, c);
         }
         let u = inp.u.at(c);
+        // the time term τ_P = ρ_P a₀ / Δt V_P
+        let tau = if !inp.transient {
+            T::ZERO
+        } else if inp.inv_dt.is_empty() {
+            ld(inp.rho, c) * inp.time_a[0] / inp.dt * vol
+        } else {
+            ld(inp.rho, c) * inp.time_a[0] * ld(inp.inv_dt, c) * vol
+        };
+        // more inflow than the diagonal can carry (see above)
+        let excess = (-net - (diag + tau)).max_of(T::ZERO);
+        diag += excess;
         // the face terms of the diagonal carry θ; D^s is that of the full
         // operator (Crank–Nicolson: the steady state is then the SIMPLEC
         // one, and the face flux follows the same θ-scheme as the cells);
@@ -756,11 +788,7 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
             } else {
                 T::ZERO
             };
-            if cell_step {
-                diag += r * inp.time_a[0] * idt * vol;
-            } else {
-                diag += r * inp.time_a[0] / inp.dt * vol;
-            }
+            diag += tau;
             let uo = inp.u_old.at(c);
             let r1 = if inp.rho_old.is_empty() {
                 r
@@ -810,14 +838,19 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
             let a = diag + sym[i];
             let ar = a / inp.alpha;
             let rhs = if inp.transient { b[i] + src[i] } else { b[i] };
-            *out.rhs[i].add(c) = rhs + (ar - a) * u[i];
+            *out.rhs[i].add(c) = rhs + (ar - a + excess) * u[i];
             *out.diag[i].add(c) = ar;
             i += 1;
         }
         *out.val.add(inp.layout.pos(c, 0)) = dr;
         *out.d.add(c) = vol / dr;
         *out.ds.add(c) = ds;
-        let dcd = (dr + off).max_of(T::from_f64(1e-12) * dr);
+        // a_P − Σ|a_N| holds the net outflow, which is below zero where more
+        // flows in than out: at least half of the value of a balanced cell
+        let half = T::from_f64(0.5);
+        let dcd = (dr + off)
+            .max_of(half * (dr - excess + off - net))
+            .max_of(T::from_f64(1e-12) * dr);
         *out.dc.add(c) = vol / dcd;
     }
 }

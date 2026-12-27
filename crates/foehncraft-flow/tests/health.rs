@@ -216,6 +216,7 @@ fn steady_divergence_gives_the_report() {
     );
     let mut c = c;
     c.fluid.viscosity = Some(0.001.into());
+    c.run.restart_every = 2;
     let e = run(&c, "cavity", &d, |_| {}).unwrap_err();
     let dg = diag::of_error(&e);
     assert_eq!(dg.code, diag::RUN_DIVERGED, "{e:#}");
@@ -228,11 +229,20 @@ fn steady_divergence_gives_the_report() {
         "divergence.md",
         "divergence.json",
         "divergence.vtkhdf",
-        "restart.h5",
+        "last_valid_restart.h5",
         "flow.log",
     ] {
         assert!(d.join(f).exists(), "{f}");
     }
+    // the restart file of the run is still the one of its own schedule, and
+    // `--restart latest` takes it, not the state just before the failure
+    let (_, own) = restart::progress(&d.join("restart.h5")).unwrap();
+    let (_, last) = restart::progress(&d.join("last_valid_restart.h5")).unwrap();
+    assert!(own % 2 == 0 && own <= last, "{own} {last}");
+    assert_eq!(
+        foehncraft_flow::engine::latest_restart(&d).unwrap(),
+        Some(d.join("restart.h5"))
+    );
     let j: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(d.join("divergence.json")).unwrap()).unwrap();
     assert_eq!(j["format"], "foehncraft.divergence");
@@ -321,8 +331,10 @@ fn transient_divergence_points_to_the_time_step() {
             .unwrap()
             .starts_with("time.time_step=")
     );
-    // the restart file of the last valid state reads back
-    let r = restart::read(&d.join("restart.h5")).unwrap();
+    // the restart file of the last valid state reads back; the run had not
+    // written one of its own yet
+    let r = restart::read(&d.join("last_valid_restart.h5")).unwrap();
+    assert!(!d.join("restart.h5").exists());
     assert!(r.transient.is_some());
     let _ = std::fs::remove_dir_all(&d);
 }

@@ -1833,6 +1833,11 @@ pub struct Flow {
     /// Net fluxes below this (kg/s) count as rest in a fluid that melts (0
     /// in any other case; [`Self::refresh_melt_drag`]).
     pub(crate) melt_rest: f64,
+    /// The last pressure solve ran into its iteration limit on a hierarchy
+    /// of an iteration before: the next one gets a new hierarchy. (At a
+    /// start from rest the coefficients change by orders of magnitude from
+    /// the first iteration to the second.)
+    hierarchy_behind: bool,
     /// The pressure matrix of the last multigrid setup on the host, once
     /// [`Flow::setup_matrix`] has fetched it.
     pub(crate) amg_matrix: Option<Vec<f64>>,
@@ -2650,6 +2655,7 @@ impl Flow {
             timings: Timings::default(),
             amg_setups: 0,
             melt_rest: 0.0,
+            hierarchy_behind: false,
             amg_matrix: None,
             amg_kept: (None, false),
             dev,
@@ -4135,9 +4141,11 @@ impl Flow {
 
     /// Step 6: the pressure correction of the fluxes `m` into `w.pc`
     /// (shifted to zero in the reference cell); `rebuild` sets the
-    /// multigrid up first. Returns the CG iterations.
+    /// multigrid up first, as does a solve before that ran into its limit
+    /// on an old hierarchy. Returns the CG iterations.
     pub(crate) fn pressure_correction(&mut self, m: Buf, rebuild: bool) -> Result<usize> {
         let t = Instant::now();
+        let rebuild = rebuild || self.hierarchy_behind;
         let w = self.w;
         self.dev.pressure_faces(w.dc, w.cf)?;
         // the all-speed form (step 33, stage AS3): no coefficient on the
@@ -4220,6 +4228,7 @@ impl Flow {
             self.timings.pressure_solve += t.elapsed().as_secs_f64() - setup;
             it
         };
+        self.hierarchy_behind = !rebuild && it >= limit;
         let t = Instant::now();
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;

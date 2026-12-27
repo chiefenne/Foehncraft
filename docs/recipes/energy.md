@@ -2888,7 +2888,7 @@ Mind:
 
 - **When a run still fails.** CMP003 names the cell with the lowest
   pressure or temperature, counts the cells and writes
-  `fields_last_valid.vtkhdf`, `restart.h5` and `divergence.md`. Lower
+  `fields_last_valid.vtkhdf`, `last_valid_restart.h5` and `divergence.md`. Lower
   `courant_acoustic` (10, 5) first; a jet with a laminar (nearly
   inviscid) plume never becomes steady, take a turbulence model.
 - **CMP013 in the log.** The limits acted in that outer iteration (the

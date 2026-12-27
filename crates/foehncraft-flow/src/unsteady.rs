@@ -3934,9 +3934,9 @@ fn run_one<F: FnMut(&str)>(
                             .as_ref()
                             .map(crate::motion::Deforming::restart_geometry);
                         if lead {
-                            restart::write(&out.join("restart.h5"), &rs)?;
+                            restart::write(&out.join(crate::divergence::RESTART), &rs)?;
                         }
-                        files.push("restart.h5");
+                        files.push(crate::divergence::RESTART);
                     }
                     Ok((failed, files))
                 })();

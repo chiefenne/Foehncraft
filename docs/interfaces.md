@@ -96,7 +96,8 @@ The limits may change during a run (a re-read of the case file, D40).
 | `case.read_toml_N.toml` | TOML | The settings in force after a re-read (D40). |
 | `divergence.md`, `divergence.json` | `foehncraft.divergence` | After a divergence (D63, below): the report for people and for programs. |
 | `divergence.vtkhdf` | VTKHDF 2.x | The failing cells and three layers of neighbours as a mesh of their own, with the failed fields, the last valid fields, `divergence_layer` (0 failing, 1–3 neighbours) and the global `cell_id`. |
-| `fields_last_valid.vtkhdf` | VTKHDF 2.x | After a divergence: the fields of the last valid iteration or step (`restart.h5` holds the same state). |
+| `fields_last_valid.vtkhdf` | VTKHDF 2.x | After a divergence: the fields of the last valid iteration or step (`last_valid_restart.h5` holds the same state). |
+| `last_valid_restart.h5` | Foehncraft restart | After a divergence: the restart file of the last valid iteration or step. That state is finite, but it can already be far off, so `restart.h5` and `restart_<N>.h5` of the run stay as they are and `--restart latest` takes one of those, never this file; name it to continue from it. |
 
 ### Rows of `run.jsonl`
 
@@ -334,7 +335,8 @@ one rank).
 When a residual of an outer iteration or corrector is not finite, or a
 linear solver breaks down, the run puts the state of the last valid
 iteration or step back (kept as a device copy of u, p and ṁ before every
-iteration or step) and writes `fields_last_valid.vtkhdf`, `restart.h5` of
+iteration or step) and writes `fields_last_valid.vtkhdf`,
+`last_valid_restart.h5` of
 that state (a transient restart continues, not bit-identically: the old
 gradients of the deferred corrections are those of the last valid level),
 `divergence.vtkhdf`, `divergence.md` and `divergence.json`, then ends with
