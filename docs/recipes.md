@@ -24,7 +24,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
 | [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526, 558, 554, 551, 561 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
-| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 521 |
+| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 521, 556 |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
@@ -403,6 +403,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="exhaust-valve"></a>552 | [Compute the flow through a poppet valve, at a fixed lift and while it opens](recipes/energy.md#exhaust-valve) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="cavitation-erosion"></a>554 | [Where a cavitating flow erodes its walls](recipes/multiphase.md#cavitation-erosion) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="packing-holding"></a>555 | [Pack and hold: give the melt its pvT law](recipes/plastics.md#packing-holding) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="sph-two-fluids"></a>556 | [Put air or a second liquid into a particle run](recipes/particles.md#sph-two-fluids) | [Particles without a mesh](recipes/particles.md) |
 | <a id="refine-by-result"></a>557 | [Refine a hexahedral mesh where a finished run asks for it](recipes/meshes.md#refine-by-result) | [Meshes](recipes/meshes.md) |
 | <a id="cavitation-nuclei"></a>558 | [Follow the nuclei of cavitation one by one](recipes/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="crystallisation"></a>560 | [Let the melt crystallise](recipes/plastics.md#crystallisation) | [Plastics: melts and moulding](recipes/plastics.md) |
