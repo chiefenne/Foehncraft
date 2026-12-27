@@ -20,7 +20,9 @@ pub(crate) struct Walls {
     pub stat: WallStatic,
     /// Outward unit normal per wall face.
     pub normal: [Vec<f64>; 3],
-    /// First-cell distance y_P = |(x_f − x_P)·n̂| per wall face, at least
+    /// First-cell distance y_P = |(x_f − x_P)·n̂| per wall face (of the
+    /// joined face for a piece of a bent wall face, as in the wall
+    /// coefficients of the discretisation, `JoinedBoundary::distance`), at least
     /// 10⁻³ of the cell's thickness V_P/A_f normal to the face (not of
     /// V_P^⅓, which on thin wall cells of a unit-depth 2D mesh exceeds y_P
     /// itself and lowers ω_P by an order of magnitude).
@@ -67,6 +69,7 @@ impl Walls {
             mask_b: vec![0.0; nb],
             ..Default::default()
         };
+        let joined = foehncraft_mesh::quality::JoinedBoundary::of(mesh, geo);
         for (bi, p) in mesh.boundaries.iter().enumerate() {
             let Some(bc @ BoundaryCondition::Wall { .. }) = bcs.get(&p.name) else {
                 continue;
@@ -83,7 +86,9 @@ impl Walls {
                 let c = mesh.owner[f] as usize;
                 let xf = geo.face_centroid[f];
                 let xc = geo.cell_centroid[c];
-                let d = (0..3).map(|i| (xf[i] - xc[i]) * n[i]).sum::<f64>().abs();
+                let d = joined
+                    .distance(f - ni)
+                    .unwrap_or_else(|| (0..3).map(|i| (xf[i] - xc[i]) * n[i]).sum::<f64>().abs());
                 let floor = 1e-3 * geo.cell_volume[c] / a;
                 w.stat.faces.push(f as u32);
                 for (i, ni_) in n.iter().enumerate() {

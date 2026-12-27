@@ -237,9 +237,22 @@ not read such a count as poor cells, and do not ask the mesher to merge
 the pieces. Since #518 the quality report judges the pieces of one cell
 that lie side by side on a smooth wall as one face
 (`quality::JoinedBoundary`), and its line "boundary faces that are pieces
-of one wall face" says how many there are. The fluxes need no such care:
-the coefficient of a piece is its area over its distance along the normal,
-and the corrections along the wall cancel over the pieces of a face.
+of one wall face" says how many there are.
+
+The fluxes need the same care. The pieces of a curved wall lie at
+different heights below the cell centre, by as much as a thin first layer
+is high. With a distance of its own for each piece, the wall heat of a
+ring gap (radii 50 and 100 mm, first layer 0.1 mm, edges of 8 mm,
+conduction with an exact answer) came out in the wall tables as 4.74 times
+the exact one on the inner wall and 0.64 times on the outer, although the
+temperature in the gap was right, and a finer mesh of the gap diverged
+after 70 iterations. Since #616 the pieces of a bent wall face share the
+distance of the face they form (`JoinedBoundary::distance`, in the
+diffusion coefficient and in y of the wall treatment): both walls give
+1.02 of the exact heat, single faces scatter by 0.02, and the finer mesh
+converges. Give them the distance only. With the area vector and the centroid of the joined
+face as well, the Gauss gradient of the pressure no longer fits the cell,
+and the finer mesh does not converge.
 
 ### Polyhedra from Netgen tetrahedra
 
