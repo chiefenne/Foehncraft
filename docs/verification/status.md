@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**319 features: 51 verified, 267 partial, 1 unverified.**
+**321 features: 51 verified, 269 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -123,6 +123,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow | [Gas assist: a finger of gas through a thick melt, with the whole viscous stress (step 41, stage P8)](#flow-gas_assist) | partial |
 | Flow | [Resin infusion: a free surface in dry fibres (step 41, stage P8)](#flow-resin_infusion) | partial |
 | Flow | [Two melts, each with its viscosity law: co-injection and layers (step 41, stage P8)](#flow-two_melts) | partial |
+| Flow | [Compression moulding: a charge of melt in a mould that closes (step 41, stage P8)](#flow-compression_moulding) | partial |
+| Flow | [Foam moulding: gas that comes out of a melt and pushes it apart (step 41, stage P8)](#flow-foam_moulding) | partial |
 | Flow | [Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)](#flow-mould_packing) | partial |
 | Flow | [Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)](#flow-crystallisation) | partial |
 | Flow | [Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)](#flow-mould_cycle) | partial |
@@ -1966,6 +1968,34 @@ Gaps:
 
 - no measured part; no air in the same run, so a mould that is not full yet cannot be computed
 - one melt only with cure, crystallisation, packing and venting; one rank; not run on a GPU yet
+
+<a id="flow-compression_moulding"></a>
+
+### Compression moulding: a charge of melt in a mould that closes (step 41, stage P8)
+
+**partial** (a model without reference data; gaps written) · id `flow.compression_moulding` · switch `[mesh_motion] displacement with [vof] and [vof.venting]` · decisions D603
+
+- exact: [`compression_disc`](../../examples/cases/flow/compression_disc.toml): force of the press on a thin round charge against Stefan (1874) and Scott (1931), second half of the stroke: at most 5.2 % off for a constant viscosity, 5.5 % for a power law with n = 0.5 (band 6 %, set before the run with the power law); volume to 6e-12 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#compression-moulding))
+
+Gaps:
+
+- no measured part; the press follows a given way, not a given force
+
+<a id="flow-foam_moulding"></a>
+
+### Foam moulding: gas that comes out of a melt and pushes it apart (step 41, stage P8)
+
+**partial** (gaps written) · id `flow.foam_moulding` · switch `[vof.phase.foam] gas_content, solubility, diffusivity, molar_mass, bubble_density` · decisions D604
+
+- exact: [`foam_rise`](../../examples/cases/flow/foam_rise.toml): height of a foam in an open cup against the cell model solved by itself, with the resistance of a melt stretched in one direction: at most 1.34 % off at a step of 10 ms (0.71 and 0.40 % at 5 and 2.5 ms; band 2 %), end height 2.393 against the balance of the gas 2.393 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#foam-moulding))
+- exact: [`foam_mould`](../../examples/cases/flow/foam_mould.toml): a short shot of 80 % fills its mould by its own gas: pressure at the end 292.8 kPa against the balance of the gas 292.8 (band 3 %), melt kept to 0.01 % (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#foam-moulding))
+- reference-data: [`foam_bubble`](../../examples/cases/flow/foam_bubble.toml): radius of one bubble in polystyrene at 200 C against the film of Han & Yoo (1981), injected at 2.1 MPa: 71, 87, 132, 143, 152, 169 and 197 um against 75, 82, 120, 134, 144, 154 and 184 from 1.7 s on, at most 10 % off (band 15 %, set before the first run); nothing fitted (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#foam-moulding))
+- exact: [`a_bubble_fed_by_diffusion_follows_scriven`](../../crates/foehncraft-flow/src/foam.rs): a bubble fed by diffusion alone against Scriven (1959): within 12 % for growth constants of 0.3 to 10 (the profile of the layer is a parabola)
+
+Gaps:
+
+- the number of bubbles is given and they are all there at the start; the melt is viscous, not elastic, and does not thin by its gas
+- one temperature, one rank; no measured part; not run on a GPU yet
 
 <a id="flow-mould_packing"></a>
 
