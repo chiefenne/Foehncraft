@@ -677,6 +677,25 @@ struct MotionExampleArgs {
     /// they differ from the defaults, as `{"cell": 0.001, "gap_cells": 4}`.
     #[arg(long, value_name = "JSON", num_args = 0..=1, default_missing_value = "{}")]
     valve: Option<String>,
+    /// A square chamber filled through a flat channel with a gate (engine
+    /// stage EN4), with the keys of `chamber.gate` as a JSON object where
+    /// they differ from the defaults, as `{"cell": 0.004}`.
+    #[arg(long, value_name = "JSON", num_args = 0..=1, default_missing_value = "{}")]
+    gate: Option<String>,
+    /// A round cylinder with a fixed open valve (engine stage EN4), with the
+    /// keys of `chamber.fixed_valve` as a JSON object where they differ from
+    /// the defaults, as `{"around": 64}`.
+    #[arg(long, value_name = "JSON", num_args = 0..=1, default_missing_value = "{}")]
+    fixed_valve: Option<String>,
+    /// Width of the chamber (m; default 0.086).
+    #[arg(long)]
+    bore: Option<f64>,
+    /// Stroke of the piston (m; default 0.086).
+    #[arg(long)]
+    stroke: Option<f64>,
+    /// Length of the connecting rod (m; default 0.148).
+    #[arg(long)]
+    rod: Option<f64>,
 }
 
 #[derive(clap::Args)]
@@ -1516,6 +1535,19 @@ fn motion_example(a: MotionExampleArgs, out: Out) -> Result<Done> {
     if let Some(v) = &a.valve {
         chamber["valve"] =
             serde_json::from_str(v).context("foehn motion example --valve takes a JSON object")?;
+    }
+    if let Some(g) = &a.gate {
+        chamber["gate"] =
+            serde_json::from_str(g).context("foehn motion example --gate takes a JSON object")?;
+    }
+    if let Some(v) = &a.fixed_valve {
+        chamber["fixed_valve"] = serde_json::from_str(v)
+            .context("foehn motion example --fixed-valve takes a JSON object")?;
+    }
+    for (name, x) in [("bore", a.bore), ("stroke", a.stroke), ("rod", a.rod)] {
+        if let Some(x) = x {
+            chamber[name] = serde_json::json!(x);
+        }
     }
     let input: tools::motion::ExampleInput =
         serde_json::from_value(serde_json::json!({"out": a.out, "chamber": chamber})).context(
