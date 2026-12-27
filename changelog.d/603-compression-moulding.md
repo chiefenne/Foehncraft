@@ -1,1 +1,0 @@
-- **Compression moulding (plastics, special process).** A charge of melt that is pressed flat: `[mesh_motion]` closes the mould, `[vof]` moves the melt. New case `compression_disc.toml`: the force of the press within 5.5 % of the exact one, for a melt of constant viscosity and for one that thins. Check: `python3 tools/check/compression.py`. Gallery 603, recipe 603.

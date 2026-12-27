@@ -1,1 +1,0 @@
-- **Older jet cases checked again.** The jet start from still air sat on the default cap of the eddy viscosity in 14 % of its cells; with a higher cap its peak Mach number is 2.92 (was 2.89) and its lowest pressure 43.1 kPa (was 44.9). The round jet and the afterburner keep their results with either energy relaxation, and their check now demands a closed energy balance.
