@@ -1068,6 +1068,20 @@
    "range": {}
   },
   {
+   "id": "energy.strand",
+   "title": "Continuous casting: a solid that is drawn away through a fixed mesh (step 41, stage M5)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the depth of the pool at 50 mm/min is 17 % too shallow (band 15 %, not met)",
+    "one velocity for the whole strand: no curved casters, no bulging",
+    "no stress and no shrinkage of the faces"
+   ],
+   "range": {}
+  },
+  {
    "id": "flow.rheology",
    "title": "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)",
    "grade": "partial",

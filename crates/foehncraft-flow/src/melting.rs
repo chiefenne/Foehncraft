@@ -265,6 +265,11 @@ pub struct MeltingSettings {
     /// stage M4).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pool: Option<crate::melt_pool::PoolSection>,
+    /// The velocity of the solid (m/s): the strand of a continuous casting
+    /// that is drawn away while it freezes ([`crate::strand`]; stage M5).
+    /// Default: it stands still.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strand_velocity: Option<[f64; 3]>,
 }
 
 impl Default for MeltingSettings {
@@ -276,6 +281,7 @@ impl Default for MeltingSettings {
             front: FrontMethod::default(),
             casting: None,
             pool: None,
+            strand_velocity: None,
         }
     }
 }
@@ -719,6 +725,8 @@ pub struct Melt {
     pub casting: Option<Box<crate::casting::Casting>>,
     /// The surface of `[energy.melting.pool]`.
     pub pool: Option<Box<crate::melt_pool::Pool>>,
+    /// The solid that is drawn away (`strand_velocity`).
+    pub strand: Option<Box<crate::strand::Strand>>,
     /// The solute of an alloy (stage M2).
     pub solute: Option<Box<crate::segregation::Solute>>,
     /// Energy solves of the last call, and the last change of f.
@@ -788,6 +796,7 @@ impl Melt {
             front: None,
             casting: None,
             pool: None,
+            strand: None,
             solute: None,
             passes: 0,
             change: 0.0,
@@ -948,6 +957,10 @@ impl Melt {
             }
             let store = i.rho[j] * i.volume[j] * m.latent / i.dt;
             let q = -store * (a0 * f + a1 * self.old[0][j] + a2 * self.old[1][j]);
+            // (the solid of a strand that leaves the cell takes its missing
+            // latent heat along: one more part that follows f)
+            let away = (self.strand.as_deref()).map_or(0.0, |s| s.out[j] * i.dt / i.volume[j]);
+            let a0 = a0 + away;
             let (ts, g) = if self.changing[j] {
                 let stiff = STIFF * (a0 * i.cap[j] * i.volume[j] / i.dt + (i.k)(j) * self.shape[j]);
                 let (ts, slope) = self.range(j, m).state(f);
@@ -1315,6 +1328,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         if let Some(p) = &s.pool {
             crate::melt_pool::validate(case, p)?;
         }
+        crate::strand::validate(case, s)?;
         crate::need!(
             s.casting.is_none() || case.vof.is_empty(),
             MELTING_UNSUPPORTED,

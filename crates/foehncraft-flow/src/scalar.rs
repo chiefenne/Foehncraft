@@ -1505,8 +1505,7 @@ pub struct ScalarState {
     /// to the next, so a restart needs it to continue bit-identically.
     /// `None` with the other limiters, which keep no memory.
     pub psi: Option<Vec<f64>>,
-    /// The boundary coefficients of the last solve (output only; not kept
-    /// in restart files).
+    /// The boundary coefficients of the last solve.
     pub wall: Option<ScalarWall>,
 }
 
@@ -3524,6 +3523,11 @@ impl Scalars {
             .is_some_and(|p| p.pulls())
     }
 
+    /// The velocity of the solid that is drawn away (stage M5).
+    pub(crate) fn strand_velocity(&self) -> Option<[f64; 3]> {
+        Some(self.melt()?.strand.as_deref()?.velocity)
+    }
+
     /// The end of a time step for `[energy.melting.casting]` (stage M1).
     pub(crate) fn casting_step(
         &mut self,
@@ -3877,22 +3881,31 @@ impl Scalars {
     /// which at a total-pressure inlet is the static temperature of the
     /// last iteration, not the given total temperature. A field without
     /// coefficients in `states`, or with those of another mesh, keeps its
-    /// own.
+    /// own. Without `all` only the faces with a heat transfer coefficient
+    /// take them: a new wall value of the continued case stays.
     pub(crate) fn load_boundary(
         &mut self,
         dev: &mut dyn FlowDevice,
         states: &[ScalarState],
+        all: bool,
     ) -> Result<()> {
         for f in &self.fields {
+            let convection = |fb: usize| {
+                (f.energy.as_deref())
+                    .is_some_and(|e| matches!(e.conds.get(fb), Some(ECond::Convection(..))))
+            };
             let wall = states
                 .iter()
                 .find(|s| s.name == f.name)
                 .and_then(|s| s.wall.as_ref());
             if let Some(w) = wall {
-                let n = dev.download(f.bc_a)?.len();
-                if w.a.len() == n && w.b.len() == n {
-                    dev.upload(f.bc_a, &w.a)?;
-                    dev.upload(f.bc_b, &w.b)?;
+                let (mut a, mut b) = (dev.download(f.bc_a)?, dev.download(f.bc_b)?);
+                if w.a.len() == a.len() && w.b.len() == b.len() {
+                    for fb in (0..a.len()).filter(|&fb| all || convection(fb)) {
+                        (a[fb], b[fb]) = (w.a[fb], w.b[fb]);
+                    }
+                    dev.upload(f.bc_a, &a)?;
+                    dev.upload(f.bc_b, &b)?;
                 }
             }
         }
@@ -7049,6 +7062,12 @@ impl Scalars {
             melt.pool = (sec.melting.as_ref())
                 .and_then(|s| s.pool.clone())
                 .map(|s| Box::new(crate::melt_pool::Pool::new(s, mesh, geo)));
+            melt.strand = (sec.melting.as_ref())
+                .and_then(|s| s.strand_velocity)
+                .map(|v| {
+                    let geo = crate::melting_front::Geometry::new(disc, &mat_cell);
+                    Box::new(crate::strand::Strand::new(v, geo))
+                });
             if mats
                 .iter()
                 .any(|m| m.melting.as_ref().is_some_and(|x| x.solute.is_some()))
@@ -8567,6 +8586,16 @@ fn refresh_energy(
         // radiation of the accounts
         if let Some(p) = e.melt.as_deref().and_then(|m| m.pool.as_deref()) {
             e.radiation_heat = Some(p.heat(t, &tv));
+        }
+        // the latent heat that the solid of a strand does not carry (M5)
+        if let Some(ml) = e.melt.as_deref()
+            && let Some(s) = ml.strand.as_deref()
+        {
+            let model = |c: usize| {
+                let m = &e.mats[e.mat_cell[c] as usize];
+                Some((m.melting.as_ref().filter(|_| m.fluid)?, m.rho))
+            };
+            e.radiation_heat = Some(s.heat(&ml.f, &model));
         }
         // the latent heat of melting materials (step 41, C1)
         if let (Some(ml), Some((st, _, _))) = (e.melt.as_deref_mut(), step) {

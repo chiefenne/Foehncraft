@@ -1360,6 +1360,24 @@ gaps = [
 ]
 
 [[feature]]
+id = "energy.strand"
+area = "Energy"
+title = "Continuous casting: a solid that is drawn away through a fixed mesh (step 41, stage M5)"
+switch = "[energy.melting] strand_velocity"
+decisions = ["D598"]
+model = true
+evidence = [
+  { kind = "exact", case = "strand_front_exact", test = "crates/foehncraft-flow/tests/strand.rs::the_front_stands_where_the_exact_solution_says", what = "front of a strand that stands still: 0.55, 0.42 and 0.17 mm off on 100, 200 and 400 cells of 200 mm (band 2 mm), temperature 0.14 K off on 200 cells, heat closed to 6e-9", doc = "docs/gallery/melting.md#continuous-casting" },
+  { kind = "reference-data", case = "dc_cast_ingot", what = "depth of the pool of a 510 mm aluminium ingot (Drezet & Plata 1995): 438 mm at 60 mm/min and 598 at 80 (measured 480 and 580, band 15 %); 353 at 50 (425) misses the band; nothing fitted", doc = "docs/gallery/melting.md#continuous-casting" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/strand.rs::a_strand_refuses_what_it_does_not_have", what = "a strand with a sharp front or with the report of a casting ends in MEL002" },
+]
+gaps = [
+  "the depth of the pool at 50 mm/min is 17 % too shallow (band 15 %, not met)",
+  "one velocity for the whole strand: no curved casters, no bulging",
+  "no stress and no shrinkage of the faces",
+]
+
+[[feature]]
 id = "flow.rheology"
 area = "Flow"
 title = "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)"

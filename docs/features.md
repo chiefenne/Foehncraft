@@ -698,6 +698,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   temperature mapping by linear fields mapped exactly and a free body
   that stays stress-free ([gallery 308](gallery/structure.md#heat-sink-hot)).
 - **An elastic structure moved by the flow (L53, stage MS6, D289 to
+- **Continuous casting (step 41, D598, stage M5).** `[energy.melting] strand_velocity`: the solid of a melting metal is drawn away at a given speed through a mesh that stands still, and the melt feeds it. Exact: a front that stands still in the moving metal, 0.2 mm off on 400 cells. Measured: the pool of a 510 mm aluminium sheet ingot, 438 and 598 mm deep at 60 and 80 mm/min (measured 480 and 580), 353 at 50 (425, outside the band of 15 %). Cases `strand_front_exact.toml`, `dc_cast_ingot.toml`; check `python3 tools/check/continuous_casting.py`. [Gallery 598](gallery/melting.md#continuous-casting), [recipe 598](recipes/melting.md#continuous-casting).
   D291).** `[[structures]]` in a flow case names a structural case file and
   the walls that are its surface; `[mesh_motion] structure` lets it move the
   mesh. Each time step is repeated from the same start until flow and

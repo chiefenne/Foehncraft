@@ -53,7 +53,7 @@ spacing, no resolved grains.
 | M3 | grain size, dendrite spacing, hot-tear risk | implemented (#594, [gallery 594](../gallery/melting.md#microstructure)) |
 | R3 | creep and hardening by temperature | go given |
 | M4 | melt pools of welding and additive manufacturing | implemented for a flat surface (#597, [gallery 597](../gallery/melting.md#melt-pool)); keyholes open |
-| M5 | continuous casting | go given |
+| M5 | continuous casting | implemented (#598, [gallery 598](../gallery/melting.md#continuous-casting)) |
 
 What M1 does:
 
@@ -156,6 +156,10 @@ the user's: the material database has no polymer grades yet.
   the losses as linear sources of the surface cells, the pull of the surface
   tension as a force on their melt. No recoil pressure, no keyhole, and no
   control of a machine from the result.
+- **D598** A strand is a solid with one given velocity on a fixed mesh. The
+  drag of the mush pulls the melt to it, and the solid that crosses a face
+  carries no latent heat: a cell gains ρL Σ (1 − f) **v**·**S**, taken with f
+  of the cell the solid comes from.
 - **D549** The residual stress is computed after the flow, on the mesh of the
   structure: a march through the field files of the run. A point carries no
   stress above the solidus and starts with its shape of the moment it falls
