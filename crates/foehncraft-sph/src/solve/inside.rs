@@ -45,3 +45,22 @@ fn a_particle_inside_a_wall_comes_out() {
     assert!(fastest < 10.0, "thrown out at {fastest} m/s");
     assert!(densest < 1.101, "density {densest} of rest");
 }
+
+/// The pair sums never read more tension than `tension` allows, also from
+/// the density half a step on, which can lie far below its limit.
+#[test]
+fn the_forces_see_no_more_tension_than_the_limit() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/sph");
+    let text = std::fs::read_to_string(dir.join("drum_with_bars.toml")).unwrap();
+    let text = text.replacen(
+        "viscosity = 0.03\n",
+        "viscosity = 0.03\ntension = 1000.0\n",
+        1,
+    );
+    let c = Case::from_toml(&text, &dir).unwrap();
+    let mut s = Solver::<f64>::new(&c, fill::start(&c).unwrap(), None).unwrap();
+    s.liquid.rho[0] = 0.9 * c.fluid.density;
+    s.offsets();
+    let p = s.pack.x[0][3];
+    assert!((p + 1000.0).abs() < 1e-6, "{p} Pa");
+}

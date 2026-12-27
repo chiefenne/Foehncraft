@@ -261,7 +261,10 @@ python3 tools/check/sph_gear.py --sizes 2,1    # the two coarse sizes only
 3. Every run prints its particles, its torque (the mean of the last quarter
    of the run), how far that is from the quarter before, and its speed. The
    check passes when the finest size lies within 15 % of the fit at both
-   speeds and the two finest sizes within 10 % of each other.
+   speeds and the two finest sizes within 10 % of each other. **It does not
+   pass today**: with 1 mm the torque is 56 % low at 1000 rpm and 45 % low at
+   3000 rpm ([gallery 499a](../gallery/particles.md#sph-gear)), so do not
+   take the loss of a gearbox from these runs.
 4. The pictures are in `target/sph-gear/`: the oil and the teeth of the
    finest runs, and `torques.png` with the torque of every run over the
    time. Make them again with `python3 -m tools.plot.sph rig OUT.png RUN`
@@ -273,6 +276,7 @@ python3 tools/check/sph_gear.py --sizes 2,1    # the two coarse sizes only
    three the teeth run empty.
 6. Without a GPU, `--backend cpu --sizes 2 --trial 0.01` shows in some
    minutes that the case runs; it does not judge the torque.
+
 <a id="sph-disc"></a>
 ## 521. Get the friction of a turning wall
 
