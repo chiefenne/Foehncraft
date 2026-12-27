@@ -3260,15 +3260,17 @@ head of the starting jet pushes a strong wave into the still air (top
 picture) while the core over-expands to Mach 3, and the plume then settles
 into its shock cells (middle and bottom). Before
 this stage the run stopped with a negative pressure in its second outer
-iteration. Now it converges on 31 284 cells in 1226 outer iterations
+iteration. Now it converges on 31 284 cells in 1224 outer iterations
 (every residual below 10⁻⁷), with k-ω SST, the hybrid shock flux and the
 coupled algorithm. The limits act in 64 outer iterations, all during
 the start (the inlet in the first, then the jet head on its way to the
 outlet), none at the end; the net mass flow out of the box is 4·10⁻¹¹ of
-the largest boundary flow. The plume reaches Mach 2.89 at most and
-44.9 kPa at the least, no cell is hotter than the total temperature of
+the largest boundary flow. The plume reaches Mach 2.92 at most and
+43.1 kPa at the least, no cell is hotter than the total temperature of
 the inlet (1704.9 K at most against 1709.7 K), and the air stays above
-295 K. As first built the case had no turbulence values for the air
+296 K. The eddy viscosity of the wide plume reaches 2·10⁵ times that of the
+air; at the default cap `max_viscosity_ratio = 1e5` it was held in 14 % of
+the cells and the run warned (TURB008), so the case sets a higher one. As first built the case had no turbulence values for the air
 that the jet draws in and the default shock sensor: its plume still
 widened after 3000 outer iterations, with residuals of 10⁻⁴; both
 settings came with the round jet of [gallery 524](#mach-disk). In the older

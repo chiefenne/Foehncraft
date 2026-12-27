@@ -158,6 +158,7 @@ FLOW = {
         "two_fluid_cavitation_erosion",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
+        "engine_valve_cycle", "engine_valve_channel", "engine_crank_cycles", "engine_valve_blowdown",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
         # all-speed compressible flow (step 33, stages AS1 to AS4d and AS4b)
         "sound_pulse_tube", "compressible_tube_filling", "cavity_re100_compressible",
@@ -217,6 +218,8 @@ FLOW = {
         # thermal mixing in a T-junction (step 37, LES8): its mesh is made by Gmsh, not run in CI
         "les_tjunction_thermal_mixing",
         "finned_tube_gap", "finned_tube_gap_unsteady", "finned_tube_gap_laminar", "finned_tube_gap_row",
+        # engine flows against measurements (step 32, stage EN4)
+        "engine_square_chamber", "engine_fixed_valve",
         # the measured printed heat sinks (step 30, V1): their meshes are made by Gmsh, not run in CI
         "cht_printed_heat_sink_pins", "cht_printed_heat_sink_optimised",
         # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 150 time units
@@ -399,6 +402,9 @@ NEEDS_MESH = {
     F + "cht_printed_heat_sink_optimised.toml": "tools/check/printed_heat_sink.py",
     F + "fog_tower_luenen.toml": "tools/check/fog_towers.py",
     F + "fog_tower_gardanne.toml": "tools/check/fog_towers.py",
+    # (moving meshes that foehn writes itself, 20 to 45 MB)
+    F + "engine_square_chamber.toml": "tools/check/engine_measurements.py",
+    F + "engine_fixed_valve.toml": "tools/check/engine_measurements.py",
 }
 
 # Files named *_injectors.toml are included by a case (D246), not run.
@@ -793,7 +799,7 @@ def run(name: str, foehn: str) -> int:
             print(f"{cmd} {f}: not run here, its table is not built in CI ({NEEDS_SLOW_TABLE[f]} runs it)")
             continue
         if f in NEEDS_MESH:
-            print(f"{cmd} {f}: not run here, its mesh is made by Gmsh ({NEEDS_MESH[f]} runs it)")
+            print(f"{cmd} {f}: not run here, its mesh is not in the repository ({NEEDS_MESH[f]} runs it)")
             continue
         print(f"::group::{cmd} {f}", flush=True)
         start = time.monotonic()

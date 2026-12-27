@@ -713,7 +713,8 @@ face comes in; shrinkage alone gives 5.5 mm.
 | 80 mm/min | 22.7 mm | 23.5 mm | 3 % | 15 % |
 
 The first half metre of the ingot comes in by less, because no shell below it
-leans yet. The small teeth on the curves are one element high.
+leans yet. The small teeth on the curves are one element high. With elements a third
+smaller the faces come in by 16.9 mm at 60 mm/min.
 
 All limits were set before the first run: 15 MPa across and 30 MPa around and
 along the billet, 20 mm for the places without stress, 15 % for the ingot.
