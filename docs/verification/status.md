@@ -499,11 +499,14 @@ Gaps:
 - exact: [`the_pieces_of_a_wall_face_are_judged_as_one_face`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): a thin cell whose wall face is four triangles round a middle point reads 0 degrees on its wall, not above 80 as each piece alone
 - exact: [`a_steep_joined_face_counts_once`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): a sheared thin cell has four faces at 76 degrees; the wall face in four pieces counts once
 - exact: [`faces_on_two_sides_of_an_edge_of_the_wall_stay_apart`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): two faces of a cell on one boundary that meet at a right angle keep their own angles, bit for bit
+- exact: [`the_pieces_of_a_bent_wall_face_have_one_distance`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): the four pieces of a bent wall face have the distance of the face they form; pieces in one plane keep their own, bit for bit
+- exact: [`pieces_of_a_bent_wall_face_share_one_distance`](../../crates/foehncraft-fv/src/disc.rs): the diffusion coefficient of a wall that bulges past the cell centre: one distance for all pieces, area and correction of each piece
 
 Gaps:
 
 - no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)
 - the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet
+- the one wall distance of joined pieces (#616) was held to the exact heat of a ring gap by hand (1.02 of it on both walls, before 4.74 and 0.64); that mesh is not in the repository
 - the joined wall faces (#518) are tested on one cell; the KoflCraft meshes with curved walls (two tubes, a heat exchanger) were read by hand, no file of that kind is in the repository
 - interior faces that two cells share in pieces are joined in the discretisation only, the quality report still takes each piece alone
 
