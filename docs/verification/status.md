@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**318 features: 51 verified, 266 partial, 1 unverified.**
+**319 features: 51 verified, 267 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -122,6 +122,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow | [Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)](#flow-mould_filling_welds) | partial |
 | Flow | [Gas assist: a finger of gas through a thick melt, with the whole viscous stress (step 41, stage P8)](#flow-gas_assist) | partial |
 | Flow | [Resin infusion: a free surface in dry fibres (step 41, stage P8)](#flow-resin_infusion) | partial |
+| Flow | [Two melts, each with its viscosity law: co-injection and layers (step 41, stage P8)](#flow-two_melts) | partial |
 | Flow | [Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)](#flow-mould_packing) | partial |
 | Flow | [Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)](#flow-crystallisation) | partial |
 | Flow | [Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)](#flow-mould_cycle) | partial |
@@ -1950,6 +1951,21 @@ Gaps:
 
 - no measured part: only exact fronts
 - one porosity for the whole mesh, the same permeability in all directions, no capillary pull, no heat or cure in the same run
+
+<a id="flow-two_melts"></a>
+
+### Two melts, each with its viscosity law: co-injection and layers (step 41, stage P8)
+
+**partial** (a model without reference data; gaps written) · id `flow.two_melts` · switch `[vof.phase.rheology] in both phases` · decisions D602
+
+- exact: [`two_melts_layers`](../../examples/cases/flow/two_melts_layers.toml): speed of two power-law melts in layers in a slit: at most 1.5, 0.7 and 0.4 % of the largest speed off on 20, 40 and 80 cells (band 2 % on the finest) (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#two-melts))
+- exact: [`two_melts_core`](../../examples/cases/flow/two_melts_core.toml): boundary between a core and a skin melt of the same viscosity after a way of 9 mm: 0.05 % off (band 3 %); a thinner core runs ahead, a thicker one stays back; volume to 4e-11 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#two-melts))
+- contract (diagnostics): [`two_melts_have_two_laws`](../../crates/foehncraft-flow/src/rheology.rs): both laws are read; an under-relaxation beside two laws ends in RHE002
+
+Gaps:
+
+- no measured part; no air in the same run, so a mould that is not full yet cannot be computed
+- one melt only with cure, crystallisation, packing and venting; one rank; not run on a GPU yet
 
 <a id="flow-mould_packing"></a>
 
