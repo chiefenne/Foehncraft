@@ -8,12 +8,22 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 307 | [Run a deforming mesh on ranks and continue it from a restart file](#deforming-mesh-ranks) |
 | engine-motion-bundle | [Move the mesh with a motion bundle of the mesher, and replay a bundle without flow](#engine-motion-bundle) |
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
+| 593 | [Close and open a valve during a run](#engine-valve-closure) |
+| 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
+| 610 | [Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes](#engine-blowdown) |
+| 611 | [Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve](#engine-measurements) |
+| 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
 | 424 | [Move a relief plate on a block grid: one topology, the smoother during the run, sliding walls](#relief-valve-block-mesh) |
 | 430 | [Run a body that moves the mesh on a GPU, and see where the time goes](#relief-valve-gpu) |
 | 453 | [Read the work of a piston and the internal energy in the first law of a closed gas](#piston-first-law) |
+| 529 | [Let the flow bend an elastic structure: a reed, a flag, a flexible wall](#structure-coupling) |
+| 530 | [Run a detonation or a blast wave on the explicit path](#relief-valve-detonation) |
+| 531 | [Let a flame turn into a detonation](#relief-valve-flame-to-detonation) |
+| 533 | [Take a relief valve to three dimensions](#relief-valve-3d) |
+| 588 | [Render a run of the loaded container as a video](#container-hero-video) |
 
 ---
 
@@ -224,12 +234,12 @@ foehn motion example output/piston_poly --kind poly --cells 8,6,6 --perturb 0.15
 
 | Code | Meaning |
 |---|---|
-| MOV005 | `motion.json` is not format 0.2, breaks a rule of the format, or holds something this stage must not ignore (`knots`, seals, regions) |
+| MOV005 | `motion.json` is not format 0.2 to 0.4, breaks a rule of the format, or holds something this stage must not ignore (`knots`) |
 | MOV006 | a file of the bundle is missing, has another digest, or its mesh or weights do not fit the index (a weight outside 0 to 1, not exactly 1 on a body patch, a patch in no list) |
 | MOV007 | the run reaches an event that it cannot pass: the case has something the hand-over does not carry ([recipe engine-epoch-handover](#engine-epoch-handover)), or the crank angle leaves the certified range of its epoch |
 | MOV008 | a check of the replay failed |
 | MOV009 | the transfer file of an event is missing, damaged, or does not close against the two meshes |
-| ENG001 | `[engine]` without a bundle, a bundle without `[engine]`, or a speed that is not positive |
+| ENG001 | `[engine]` without a bundle, a bundle without `[engine]`, a speed that is not positive, or keys in degrees that contradict those in seconds ([recipe 606](#engine-crank-angle)) |
 | MOV001 | both or none of `displacement` and `bundle`; a `[mesh]` source next to a bundle; a body patch that is not a wall |
 
 **On a GPU.** The node motion, the geometry and the swept volumes are the
@@ -278,7 +288,7 @@ height, and the exact transfer files:
 
 ```sh
 foehn motion example output/handover/bundle --cells 12,6,6 --layers 4,7,12 --keep 2 --period 360
-foehn motion replay output/handover/bundle           # 13 checks; transfer_closure holds the transfer files
+foehn motion replay output/handover/bundle           # 14 checks; transfer_closure holds the transfer files
 foehn flow examples/cases/flow/engine_piston_layer_events.toml --out output/handover/events
 ```
 
@@ -332,7 +342,7 @@ of the next epoch is partitioned anew.
 |---|---|
 | MOV009 | the transfer file of an event the run reaches is missing, damaged, or does not close against the two meshes within `certificate.limits.closure` |
 | MOV007 | the case has something the hand-over does not carry and its end lies behind an event: field statistics, a volume-of-fluid interface, a two-fluid model, chemistry in the cells, fog, a time-saving loop of the energy equation. End the run at the event or run without it |
-| MOV005 | an event of another kind than cell layers that this stage must not ignore (seals, regions of closing valves: stage EN2) |
+| MOV015, MOV016 | a valve that closes or opens at the event ([recipe 593](#engine-valve-closure)) |
 
 **Check the whole feature with one command** (builds, runs the tests, the
 case and the picture, one PASS or FAIL line per step):
@@ -342,6 +352,328 @@ python3 tools/check/engine_epoch_handover.py
 ```
 
 Gallery: [engine-epoch-handover](../gallery/moving-solids.md#engine-epoch-handover).
+
+---
+
+<a id="engine-valve-closure"></a>
+## 593. Close and open a valve during a run
+
+**What the bundle does.** A valve rests at the smallest lift of its law
+while it is closed, and the mesh of that epoch is cut along the seat line:
+the two sides of the cut are the patches of a **seal** (L55, D404, stage
+EN2; bundle format 0.4). Nothing passes a closed valve, and the gas behind
+it has a mass and a pressure of its own.
+
+**What the case needs.** One thing more than without a closing valve: a
+wall condition for the patches of every seal, although they are on the mesh
+only while the valve is closed. The rest is as in
+[recipe engine-epoch-handover](#engine-epoch-handover).
+
+```toml
+[mesh_motion]
+bundle = "../../bundles/piston_valve"
+
+[engine]
+speed = 1200.0
+start_angle = 180.0
+max_pressure_jump = 0.1   # the default: how far the pressures may differ when a valve opens
+
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"   # of every region without an inlet or outlet
+
+[boundary.seat_port]       # the side of the port
+type = "wall"
+[boundary.seat_cylinder]   # the side of the cylinder
+type = "wall"
+```
+
+**Try it without the mesher.** `foehn motion example` with `--valve` writes
+a flat chamber with a port, a plate valve and a piston. The keys of the
+JSON object are optional (`foehn commands` lists them):
+
+```sh
+foehn motion example output/valve/engine --valve
+foehn motion example output/valve/fine --valve '{"cell": 0.001, "gap_cells": 4}'
+foehn motion example output/valve/channel --valve '{"channel": true}'    # no piston: the valve stops a through-flow
+foehn motion example output/valve/leaking --valve '{"seals": false}'     # the gap stays open at the smallest lift
+foehn motion replay output/valve/engine --check-host                      # check seal_regions: the regions of every event
+foehn flow examples/cases/flow/engine_valve_cycle.toml
+foehn flow examples/cases/flow/engine_valve_channel.toml
+```
+
+**Read the result.**
+
+| Where | What |
+|---|---|
+| log | when every seal is closed, and a line per event with the seals and the regions before and after |
+| `history.csv`, columns `p0_<region>` | the thermodynamic pressure of every region the bundle names; the operating pressure for a region that is open |
+| `events.csv`, `seals_closed`, `seals_opened` | which event closed or opened what |
+| `result.json`, `transient.mesh_motion.events` | also `regions_before`, `regions_after` (volume, mass, p₀) and `pressure_jump` |
+| `forces.csv` | the forces on the walls that are on every mesh; the two sides of a seal are left out |
+
+**Choose the angles of the events.** With the low-Mach form (`density =
+"variable"`) a region has one pressure, and an opening valve equalises the
+pressures of its two sides within the event. Open the valve where they are
+close: `pressure_jump` says how close they were. An exhaust valve that
+opens at several bar is a compressible flow with a choked gap; the run
+stops with MOV016 instead of guessing it. Compute it with the all-speed
+form ([recipe 610](#engine-blowdown)).
+
+**With a constant density** a valve can close a channel or a port. A closed
+region whose volume changes has no solution and is refused (MOV004).
+
+**What stops a run.**
+
+| Code | Meaning |
+|---|---|
+| MOV015 | a side of a seal without `type = "wall"`; a region that has an inlet but no pressure boundary while the valve is closed; more than one rank; regions of the index that the meshes do not have |
+| MOV016 | the pressures of the regions that an opening valve joins differ by more than `[engine] max_pressure_jump` |
+| MOV004 | a closed region of constant density changes its volume |
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/engine_valve_closure.py
+```
+
+Gallery: [593](../gallery/moving-solids.md#engine-valve-closure).
+
+---
+
+<a id="engine-crank-angle"></a>
+## 606. Run, estimate and report an engine in degrees of crank angle
+
+**Say the run in degrees.** On a motion bundle with `[engine]` the keys in
+degrees stand for those in seconds (L55, stage EN3):
+
+```toml
+[engine]
+speed = 600.0                         # rev/min
+start_angle = 180.0
+cycles = 2.0                          # or end_angle = 1620.0; stands for time.end_time
+step_angle = 1.0                      # stands for time.time_step
+fields_angles = [90.0, 270.0, 360.0]  # field files at these angles of every cycle
+# fields_angle_interval = 30.0        # or one every so many degrees
+
+[engine.cylinder]                     # which gas is in the cylinder: gives engine.csv
+origin = [0.0, 0.0, 0.0]              # a point on the cylinder axis in the head plane
+axis = [0.0, 0.0, -1.0]               # from the head to the piston
+tumble_axis = [0.0, 1.0, 0.0]         # across the axis; the third axis is the cross tumble
+# bore = 0.086                        # leaves out cells beyond it while a valve is open
+# region = "cylinder"                 # the region of the bundle while the valves are closed
+```
+
+`[time]` keeps what has no angle, such as `scheme`. A case may keep
+`time.end_time` and `time.time_step` next to the keys in degrees only when
+both say the same; else it is refused (ENG001). A change on the command line works
+in degrees too: `--set engine.speed=800 --set engine.cycles=5`.
+
+**Ask what it costs.** The estimate goes through every epoch mesh. The wall
+time needs the measured speed of an earlier run in the output folder, so
+run a few degrees first (`--set engine.cycles=0.05`).
+
+```sh
+foehn engine estimate examples/cases/flow/engine_crank_cycles.toml
+foehn engine estimate examples/cases/flow/engine_crank_cycles.toml --set engine.speed=6000    # exit status 2, ENG002
+```
+
+The last line of the estimate is the speed of the flow through the valves:
+the piston sweeps a volume, and the gas for it must pass the curtain of the
+valve. The low-Mach form (`density = "variable"`) knows no choking and no
+effect of the speed on the density. Above a Mach number of 0.3 there the
+estimate warns, at 1 it refuses the case.
+
+**Run and report.**
+
+```sh
+foehn flow examples/cases/flow/engine_crank_cycles.toml
+foehn engine report output/engine_crank_cycles
+foehn engine report output/engine_crank_cycles --from-cycle 2 --out report    # the first cycle runs in
+```
+
+| Where | What |
+|---|---|
+| every table of the run | the column `crank_angle` after `time`; field files have the attribute `crank_angle` |
+| `engine.csv` | volume, pressure, mass, temperature, kinetic energy, swirl and tumble of the cylinder at every step of `output.history_every` |
+| `engine_report.json` | cycles, strokes, closed periods, statistics, phase averages |
+| `engine_cycles.csv` | the mean cycle with the standard deviation at every angle |
+| `fields_mean_<angle>.vtkhdf` | the mean of the fields of that angle over the cycles, `<field>_rms` and `cyclic_energy` |
+| `engine_pressure.svg`, `engine_pv.svg`, `engine_mass.svg`, `engine_rotation.svg` | charts per cycle and of the mean cycle |
+
+**Read the numbers.**
+
+- *Is the run periodic?* `statistics.periodicity` is the largest difference
+  of the pressure between the last two cycles over its range. Look at
+  tumble and kinetic energy too: they settle later than the pressure.
+- *Does the closed cylinder leak or lose heat?* `closed_periods[].mass_change`
+  is round-off. The polytropic exponents of compression and expansion are
+  the ratio of the specific heats with adiabatic walls, and lower in the
+  compression with cooled ones.
+- *How sure is a mean?* `confidence` is half the 95 % interval of the mean
+  over the cycles. With two cycles it is wide; ten or more are needed for
+  a deviation that means something.
+- *What is the swirl or tumble ratio?* The angular velocity of the solid
+  body with the same angular momentum over that of the crank. The sign
+  follows the right-hand rule about the axis given.
+
+**What stops it.**
+
+| Code | Meaning |
+|---|---|
+| ENG001 | keys in degrees and seconds that differ, a `cycle` that is not the period of the bundle, a cylinder without cells |
+| ENG002 | `engine estimate`: the flow through a valve is too fast for the low-Mach form (warning above Mach 0.3, error at 1) |
+| ENG003 | `engine report`: no `engine.csv`, a damaged one, or field files of one angle on different meshes |
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/engine_crank_angle.py
+```
+
+Gallery: [606](../gallery/moving-solids.md#engine-crank-angle).
+
+---
+
+<a id="engine-blowdown"></a>
+## 610. Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes
+
+**When.** The pressure differs by more than a few percent across a valve
+that opens, or the gas moves faster than about Mach 0.3. Then the
+low-Mach form (`density = "variable"`) does not fit, and the all-speed form
+([step 33](../requirements/step33-all-speed-compressible.md)) takes its place. It
+passes layer events and valves that close or open.
+
+**What to change in the case** of [recipe 593](#engine-valve-closure):
+
+```toml
+[energy]
+initial = 300.0
+density = "compressible"      # no thermodynamic_pressure, no max_pressure_jump
+
+[compressible]
+flux = "hybrid"               # the jets from the gap are supersonic
+limiter = "venkatakrishnan"
+
+[boundary.manifold]
+type = "static-pressure-outlet"   # gas may also come back in
+pressure = 101325.0
+non_reflecting = true
+
+[solver]
+outer_iterations = 40         # a step at the opening needs more than the usual 20
+
+[solver.momentum]
+relaxation = 0.7
+```
+
+**Start in the middle of a cycle.** `start_angle` takes the epoch of that
+angle. The initial pressure and temperature may be expressions, so the
+closed cylinder can start at its own state; the example starts 10° before
+the opening with 5 bar and 900 K below the seal and the ambient above it.
+Put the boundary of the two states on the seal, else the run starts with a
+shock tube inside the cylinder.
+
+```sh
+foehn flow examples/cases/flow/engine_valve_blowdown.toml                 # about two minutes
+foehn flow examples/cases/flow/engine_valve_blowdown.toml --set engine.fields_angles=[545,560,580,600] --out output/blowdown
+```
+
+**Read the result.**
+
+| Where | What |
+|---|---|
+| `events.csv`, `total_energy_before`, `total_energy_after` | the total energy of the gas at the event, equal to round-off |
+| `engine.csv` | pressure, mass and temperature of the cylinder over the crank angle |
+| `monitors.csv` | the flow through the manifold; waves run up and down the port, so it is not the flow through the valve at the same moment |
+| field files, `mach`, `entropy` | where the jet is supersonic and where it loses total pressure |
+
+**Check a blow-down.** The gas that stays in the cylinder expands without
+heat, so p/ρ^γ of the cylinder is constant. The slope of the mass over the
+ideal choked flow p √(γ/(R T)) (2/(γ+1))^((γ+1)/(2(γ−1))) A through the open
+gap A is a discharge coefficient below one.
+
+**Choose the time step** by the jet: 0.1° of crank angle at 1200 rev/min
+here. When BAL001 warns about the mass of a step, allow more outer
+iterations or take a smaller step.
+
+**What stops a run.**
+
+| Code | Meaning |
+|---|---|
+| MOV007 | the end of the run lies behind an event and the case has something the hand-over does not carry: with the all-speed form also species, a real gas (cubic equation of state) or the explicit method |
+| MOV015 | seals on more than one rank (layer events run on ranks) |
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/engine_blowdown.py
+```
+
+Gallery: [610](../gallery/moving-solids.md#engine-blowdown).
+
+---
+
+<a id="engine-measurements"></a>
+## 611. Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve
+
+**When.** You want to know how far the flow in a cylinder can be trusted
+before you run your own engine, or you need a chamber with an intake for a
+study and have no mesh of it.
+
+**Write the moving mesh.** Two chambers come with the program:
+
+```sh
+# a square chamber, filled through a flat channel that a gate closes
+foehn motion example target/square_chamber/bundle --bore 0.1 --stroke 0.075 --rod 0.3 \
+    --compression-ratio 4 --layers 6,10,16 --gate '{}'
+# a round cylinder with a fixed open valve in the middle of its head
+foehn motion example target/fixed_valve/bundle --bore 0.075 --stroke 0.06 --rod 1000 \
+    --compression-ratio 3 --period 360 --keep 12 --layers 12,20,32 --fixed-valve '{}'
+```
+
+| Key | Meaning |
+|---|---|
+| `--layers 6,10,16` | cell layers between head and piston with the piston near the top, half way and near the bottom; the mesh changes in between |
+| `--keep 12` | layers next to the head that never move, over half of the smallest distance |
+| `--gate '{"cell": 0.0033, "channel_rows": 4}'` | finer cells; also `closes`, `opens` (degrees) and the dimensions of the channel |
+| `--fixed-valve '{"around": 64, "gap_cells": 6}'` | cells around the axis and across the gap; also the dimensions of valve, seat and port |
+| `--rod 1000` | a rod this long makes the piston move as a cosine |
+
+**Run.**
+
+```sh
+foehn flow examples/cases/flow/engine_square_chamber.toml
+foehn flow examples/cases/flow/engine_fixed_valve.toml
+```
+
+**Compare.**
+
+```sh
+python3 -m tools.plot.engine_square_chamber OUT output/engine_square_chamber
+python3 -m tools.plot.engine_fixed_valve OUT output/engine_fixed_valve
+```
+
+Both print the distance from the measurement and draw the pictures of the
+gallery entry.
+
+**What to take over to your own engine.**
+
+- Leave the first cycle out: it starts from still gas.
+- Write the fields at the angles of the measurement
+  (`engine.fields_angles`), then average over the cycles
+  (`foehn engine report`) and, in a round cylinder, around the axis.
+- A layer event keeps the mass but takes kinetic energy where the mesh gets
+  coarser: compare two meshes before you trust a fluctuation.
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/engine_measurements.py
+```
+
+Gallery: [611](../gallery/moving-solids.md#engine-measurements).
 
 ---
 
@@ -472,7 +804,7 @@ preload = 2.5e4
 
 [mesh_motion]
 body = "relief_plate"
-morphing = "harmonic"        # or "distance", "idw"
+morphing = "harmonic"        # or "distance", "idw", "column"
 rigid = 0.005                # m: nodes this close to the body move with it
 
 [[mesh_motion.seal]]         # interior faces that are walls while the body is seated
@@ -499,8 +831,10 @@ symmetry planes hold still; those of the symmetry planes along the axis
 mesh edges) is the default and scales to large meshes; `distance` and
 `idw` are explicit. The gallery entry compares them on the blowdown mesh
 at the stop: none folds a face there, harmonic folds the first face at a
-lift 60 times the gap, the other two at 80. For a longer travel the mesh
-needs cell layers (stage MS1b). A run stops with GEN001 when a face folds.
+lift 60 times the gap, the other two at 80. For a longer travel of a
+plate that lifts off a flat seat take `morphing = "column"`: every column
+of cells above the plate takes the lift evenly and shrinks by the factor
+1 − lift/space above the plate, no more. A run stops with GEN001 when a face folds.
 
 **Run it** like any time-dependent flow; the body adds `body_<name>.csv`
 (time, lift, velocity, acceleration, the flow force, the spring force,
@@ -640,8 +974,8 @@ python3 -m tools.plot.relief_valve_deflagration valve docs/figures/gallery outpu
 container pressure, the `fields_<step>.vtkhdf` files the animation.
 
 **Limits.** The flame model constants are tuned values; a 2D flame
-accelerates differently from a 3D one; no detonation or transition to
-detonation (stages RV6 and RV7); the container walls are rigid. The case
+accelerates differently from a 3D one; for a detonation take the explicit
+path of [recipe 530](#relief-valve-detonation); the container walls are rigid. The case
 is a demonstration, not a validated vented deflagration.
 
 **Check the whole feature with one command:**
@@ -838,3 +1172,394 @@ keeps the enthalpy table too, with V dp₀/dt inside `heat sources`. In
 volume follow this table.
 
 Gallery: [453](../gallery/moving-solids.md#piston-first-law).
+
+---
+
+<a id="structure-coupling"></a>
+## 529. Let the flow bend an elastic structure: a reed, a flag, a flexible wall
+
+**Write the structure as its own case.** It is a normal
+[structural case](../cases/structure.md): run it alone first with
+`foehn call structure.run` to see its weight, its first frequency and its
+contacts. Name the points whose motion you want to follow:
+
+```toml
+[points]
+tip = [0.03, 0.3e-3, 0.0]
+```
+
+**Name it in the flow case.** The walls in `boundaries` are the wet surface
+of the structure in the mesh at rest:
+
+```toml
+[mesh_motion]
+structure = "reed"
+
+[[structures]]
+name = "reed"
+case = "../structure/fsi_reed_valve.toml"
+boundaries = ["reed"]
+width = 1.0                  # 2D: the width the structural case models (m)
+
+[solver]
+outer_iterations = 2         # 2 or 3: the pressure follows the moving wall
+```
+
+**Run it:**
+
+```sh
+foehn flow examples/cases/flow/fsi_reed_valve.toml --out output/reed
+```
+
+`structure_reed.csv` shows the lift, the forces and the number of passes
+per step. Three to six passes are normal.
+
+**Steady answer.** With `mode = "static"` the structure takes its static
+deflection in every step, and `release` holds it until the flow has
+developed (`fsi_flag.toml`).
+
+**When something goes wrong**
+
+| What you see | What helps |
+|---|---|
+| `MOV013`, the coupling diverges | a smaller time step; a smaller `relaxation` for the first pass; `reuse = 0` when the flow changes fast |
+| `MOV014`, steps stop at `max_iterations` | tighter `[solver.pressure] tolerance`: the passes cannot agree better than the flow is solved |
+| the mesh folds at a tip (`MOV002`, or `MOV014` says so) | a larger `[mesh_motion] stiffness`, a coarser mesh around the tip, or a stop that limits the lift |
+| the motion is a few per cent slow or late | `outer_iterations = 3`, then a smaller time step |
+
+**Mesh.** `tools/mesh/fsi_su2.py` writes the two meshes of the examples;
+start from it for your own reed. Keep three or more cells in the smallest
+gap, and leave a gap also where the valve is closed.
+
+**Check everything at once** (about 15 minutes):
+
+```sh
+python3 tools/check/structure_coupling.py
+```
+<a id="relief-valve-detonation"></a>
+## 530. Run a detonation or a blast wave on the explicit path
+
+**When to take it.** For waves whose time step is that of the sound
+anyway: blast waves, strong shocks, detonations, fast flames. For slow
+flow, walls with friction and heat, turbulence, steady states or a GPU
+stay with the all-speed form (`density = "compressible"` alone).
+
+**Switch the path on.** One key; the mesh, `[[bodies]]`,
+`[mesh_motion]`, probes and field files stay as they are:
+
+```toml
+[energy]
+density = "compressible"
+
+[compressible]
+method = "explicit"
+courant = 0.5                # acoustic Courant number of the step (default)
+```
+
+The step follows from `courant`; `[time]` gives `end_time`, and `scheme`
+is not read. Walls are smooth and adiabatic, a `static-pressure-outlet` is
+open air at its pressure and the start's temperature and composition. What
+the path does not run with (viscosity models, gravity, radiation, sprays,
+ranks, a GPU, ...) it refuses with CMP001 and the name of the key.
+
+**Try it on a shock with an exact solution** (a second of run time):
+
+```sh
+foehn flow examples/cases/flow/shock_tube_mach5.toml --out output/shock_tube_mach5
+```
+
+**Let hydrogen detonate.** Take the flame-speed closure of
+[recipe 421](#relief-valve-deflagration) and add the ignition of
+shocked gas:
+
+```toml
+[species]
+names = ["H2", "O2", "H2O", "N2"]
+
+[chemistry]
+mechanism = "hydrogen-global-1"
+interaction = "flame-speed"
+
+[chemistry.deflagration]
+laminar_speed = 2.1
+
+[chemistry.detonation]       # ignition delays of konnov-h2, ships with foehn
+excitation_time = 1.0e-6     # s, the time a cell burns in (default)
+```
+
+Start the wave with a hot, compressed pocket in the start fields. It must
+be strong and large enough, or its shock runs ahead without igniting
+anything: 2 cm at 50 bar and 3000 K start a tube; 5 cm at 30 bar and
+2500 K do not; the container needs 30 cm at 100 bar to detonate at once.
+
+```toml
+[initial]
+pressure = "if(sqrt(x^2 + (y - 0.8)^2) < 0.3, 1.0e7, 101325.0)"
+
+[energy]
+initial = "if(sqrt(x^2 + (y - 0.8)^2) < 0.3, 3000.0, 300.0)"
+```
+
+**Read the result.** The report gives the first ignition, the highest
+pressure with its place and time, the defects of mass and energy, and the
+exact Chapman–Jouguet state of the start mixture: in a tube the wave must
+run at that speed. The field `ignition_time` holds when each cell
+ignited, `peak_pressure` the highest pressure it saw, `induction_progress`
+how close the fresh gas is to ignition.
+
+```sh
+foehn flow examples/cases/flow/detonation_tube.toml --out output/detonation_tube
+python3 -m tools.plot.detonation tube docs/figures/gallery output/detonation_tube
+foehn flow examples/cases/flow/hydrogen_container_detonation.toml --out output/hydrogen_container_detonation
+python3 -m tools.plot.detonation container docs/figures/gallery output/hydrogen_container_detonation
+```
+
+**A valve on this path.** Give the gap under the seated plate a height
+that suits the mesh (2 cm in the container): a face of
+`[[mesh_motion.seal]]` is open by the share lift/(lift + gap), so the leak
+is that of the real lift, and no thin cells set the time step. Keep an
+eye on the time step in the log while the plate lifts: when it falls to a
+tenth, the morphing is about to fold a cell beside the plate; lower the
+stop or give those cells more height.
+
+**Another ignition table.** `cargo run --release -p foehncraft-flow
+--example detonation_table` writes the table of the detailed mechanism
+again.
+
+**Limits.** Hydrogen in air only; the cellular structure of a detonation
+is not resolved; a demonstration, not a validated blast load.
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/relief_valve_detonation.py
+```
+
+Gallery: [530](../gallery/moving-solids.md#relief-valve-detonation).
+
+<a id="relief-valve-flame-to-detonation"></a>
+## 531. Let a flame turn into a detonation
+
+**The physics in the case file.** Take the case of
+[recipe 530](#relief-valve-detonation) with both `[chemistry.deflagration]`
+and `[chemistry.detonation]`, and start it with a burnt kernel at the
+pressure of the rest instead of a compressed pocket:
+
+```toml
+[energy]
+initial = "if(sqrt((x - 0.3)^2 + (y - 0.8)^2) < 0.08, 2400.0, 300.0)"
+
+[species]
+names = ["H2", "O2", "H2O", "N2"]
+# ... burnt gas in the kernel, 30 vol% hydrogen in air around it
+```
+
+Four cells of radius are enough for the kernel to grow.
+
+**Obstacles.** A flame in an empty box does not get fast enough. Take
+blocks out of the mesh and give them a name:
+
+```toml
+[mesh.generate]
+remove = [
+  { lower = [1.0, -1.0, -1.0], upper = [1.6, 1.5, 1.0], name = "cargo" },
+]
+```
+
+**The burning speed decides.** The flow between the stacks wrinkles the
+flame on scales the mesh does not see. `wrinkling` stands for it; it grows
+with the distance from the ignition point:
+
+```toml
+[chemistry.deflagration]
+laminar_speed = 2.1
+wrinkling = { ignition = [0.3, 0.8, 0.01], radius = 0.1, max_wrinkling = 16.0, exponent = 0.8 }
+```
+
+It is a set value: run the case with two or three of them and report the
+range, not one time of transition. Up to 6 no detonation started in this
+container on cells of 4 cm.
+
+```sh
+foehn flow examples/cases/flow/hydrogen_container_ddt.toml --out output/hydrogen_container_ddt
+python3 -m tools.plot.detonation ddt docs/figures/gallery output/hydrogen_container_ddt
+```
+
+**Is it a detonation?** The log says where the first gas ignites by itself
+and whether its pressure lies above the Chapman–Jouguet pressure. That is
+the state of one cell. A detonation is a front that keeps running: look at
+`ignition_time` over the length (its slope must be close to the
+Chapman–Jouguet speed in the report) and at the split of the burnt
+hydrogen between the flame and self-ignition. The script above fits the
+speed in the last metre.
+
+**Limits.** As in recipe 530. The case shows a mechanism; it does not
+predict a transition.
+
+**Check it with one command:**
+
+```sh
+python3 tools/check/relief_valve_detonation.py --only cargo
+```
+
+Gallery: [531](../gallery/moving-solids.md#relief-valve-flame-to-detonation).
+
+<a id="relief-valve-3d"></a>
+
+## 533. Take a relief valve to three dimensions
+
+**From 2D to 3D in the case file.** The explicit path has no switch for the
+dimension. Give the box of the mesh a width with more than one layer of cells,
+give every block a range in z, and halve what the middle plane halves:
+
+```toml
+[mesh.generate]
+upper = [6.0, 5.0, 1.2]        # half of 2.4 m
+cells = [150, 100, 30]
+remove = [
+  { lower = [2.32, 2.52, -1.0], upper = [3.68, 2.56, 0.68], name = "plate" },
+  { lower = [1.0, -1.0, 0.16], upper = [1.6, 1.52, 2.0], name = "cargo" },   # an aisle to z = 0.16
+]
+
+[boundary.zmin]
+type = "symmetry"
+
+[[bodies]]
+mass = 20.0                    # half of the plate
+```
+
+Mass, springs, damper and preload in the case are those of the half; the
+force and the lift in `body_<name>.csv` belong to them. Check that every block
+ends on a line of the mesh: 4 cm cells need multiples of 4 cm.
+
+**The seal has three sides.** The plate rests on the edge of the vent, so
+the interior faces that close are a box on the left, one on the right and one
+along the width (`[[mesh_motion.seal]]` three times). The plate must stay on
+its seat with no gas leaving the vent before the lift-off; the run says how
+many faces it closed (`seal_faces`).
+
+**A long lift.** For a plate that lifts off a flat seat take
+
+```toml
+[mesh_motion]
+body = "relief_plate"
+morphing = "column"
+```
+
+Only nodes in the columns above and below the plate move, along the axis of
+the body. The lift may use most of the space above the plate; the first wall
+beside the plate limits how far the motion reaches sideways. For a body between
+walls that are not flat, keep `harmonic`.
+
+**Springs from the wire.** Compute one spring with
+[recipe 532](structure.md#coil-spring) and copy its table into
+`[[bodies.springs]]`, times the number of springs (here two of four for the
+half); `mass` too, `mass_share` as it is.
+
+**Try it short first.** 378 000 cells take 0.3 s per step on 4 cores. The first
+60 µs show whether the seal holds and which time step the cells allow:
+
+```sh
+foehn flow examples/cases/flow/hydrogen_container_3d.toml --out output/try --set time.end_time=6e-5
+```
+
+A snapshot has 126 MB: choose `fields_interval` for the disk. If the end comes
+too early, go on from the restart file instead of starting again:
+
+```sh
+foehn flow examples/cases/flow/hydrogen_container_3d.toml --out output/hydrogen_container_3d \
+  --set run.restart='"output/first/restart.h5"' --set time.end_time=0.033
+```
+
+**Pictures.** `tools/plot/container_3d.py` needs `pyvista`; on a machine without
+a screen install OSMesa or EGL as well (`libosmesa6 libegl1` on Ubuntu).
+
+```sh
+python3 -m tools.plot.container_3d output/hydrogen_container_3d output/relief_valve_coil target/pictures
+```
+
+`--at 28.4` draws one picture at that time (ms).
+
+**Check it with one command:**
+
+```sh
+python3 tools/check/relief_valve_3d.py          # tests, springs, the first millisecond, a picture
+python3 tools/check/relief_valve_3d.py --full   # the whole case as well
+```
+
+Gallery: [533](../gallery/moving-solids.md#relief-valve-3d).
+
+<a id="container-hero-video"></a>
+
+## 588. Render a run of the loaded container as a video
+
+`tools/render/container_hero/` turns the run of
+[533](#relief-valve-3d) into a video. It needs Python 3 with numpy, h5py,
+matplotlib and pillow, `ffmpeg`, and [Blender](https://www.blender.org)
+4.5 LTS (the last release with a build for Intel Macs). Nothing of it is
+needed to compute.
+
+Run the case with more snapshots than it asks for, so that the slow motion is
+smooth, and keep only what the video draws (`--watch --delete` converts and
+removes each snapshot while the run goes on):
+
+```sh
+cargo build --release -p foehncraft-cli
+T=$(python3 -m tools.render.container_hero.fields --times)
+target/release/foehn flow examples/cases/flow/hydrogen_container_3d.toml --out output/hero/run --set "output.fields_times=$T" &
+sleep 30 && python3 -m tools.render.container_hero.fields output/hero/run output/hero/frames --watch --delete
+wait
+target/release/foehn call structure.coilcurve --input examples/cases/tools/relief_valve_coil.json
+```
+
+Then look at a few stills, render the video and encode it. Both renders go on
+where they stopped.
+
+```sh
+export BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
+python3 -m tools.render.container_hero.movie stills output/hero/frames output/relief_valve_coil output/hero
+python3 -m tools.render.container_hero.movie video output/hero/frames output/relief_valve_coil output/hero
+python3 -m tools.render.container_hero.movie encode output/hero/frames output/relief_valve_coil output/hero
+```
+
+The video has 447 pictures of 1280 x 720; on 8 cores (i9-9900K) rendering
+takes about two hours and the run 24 minutes. `--samples`, `--size` and
+`--fps` trade time against quality: the denoiser made 4 samples look like 8.
+The cameras, the parts and their times are at the top of `movie.py`, the look
+of the flame is `LOOK` in `volume.py`.
+
+**In 4K on an NVIDIA GPU of another machine.** `gpu_remote.py` runs where the
+frames are (with ffmpeg), reaches the GPU machine by ssh, renders there with
+OptiX and fetches only the finished video. All dependencies go into `~/.venv`
+there, without root rights; Blender 4.5 LTS is downloaded on the first call.
+`--test` stops after five stills and an estimate:
+
+```sh
+python3 tools/render/container_hero/gpu_remote.py HOST --gpu "RTX 4000" --test
+python3 tools/render/container_hero/gpu_remote.py HOST --gpu "RTX 4000"
+```
+
+The video is `target/hero/gpu/hero.mp4` (`--work` names another folder than
+`target/hero` for the frames and the coil shapes). On a Quadro RTX 4000 the
+447 pictures of 3840 x 2160 took three hours with 16 samples a pixel; 128
+samples and the full look (`--samples 128 --look '{}'`) take about five times
+as long and differ by about two grey levels of 255 in two stills compared.
+The README shows this 4K render scaled down (the animated picture is
+`hero.webp` itself):
+
+```sh
+ffmpeg -i target/hero/gpu/hero.mp4 -vf scale=1920:1080:flags=lanczos -c:v libx264 -pix_fmt yuv420p -crf 21 -preset slow -movflags +faststart assets/readme/hero_container.mp4
+cp target/hero/gpu/hero.webp assets/readme/hero_container.webp
+```
+
+The first copy of the 12 GB of frames is compressed. The render goes on when
+the connection drops; the same call picks it up again.
+
+**Check it with one command** (a short run, the tools, one picture):
+
+```sh
+python3 tools/check/container_hero.py --blender "$BLENDER"
+```
+
+Gallery: [588](../gallery/moving-solids.md#container-hero-video).
+

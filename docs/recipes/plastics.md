@@ -15,6 +15,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 568 | [Find out whether a fibre-filled part buckles when it cools](#fibre-warpage) |
 | 572 | [Cure a thermoset, a rubber or a casting resin in its mould](#cure) |
 | 590 | [Compare a moulding with cavity transducers and measured stress](#measured-moulding) |
+| 599 | [Blow gas into a melt and read the skin](#gas-assist) |
 
 ---
 
@@ -931,3 +932,52 @@ Cases: `cure_isothermal.toml`, `cure_insulated.toml`,
 **What to expect.** The core and the skins within 1 to 3 MPa. The outermost
 twentieth of the thickness depends on the first layer of cells: do not read
 a crazing risk off it.
+
+---
+
+<a id="gas-assist"></a>
+## 599. Blow gas into a melt and read the skin
+
+Start from `examples/cases/flow/gas_assist_tube.toml`:
+
+```toml
+[vof]
+scheme = "thinc"
+full_stress = true                   # both parts of the viscous stress
+surface_tension = 50.0               # N/m: sets Ca = mu U/sigma, see below
+[[vof.phase]]
+name = "melt"
+density = 200000.0                   # raised, see below
+[vof.phase.rheology]                 # needed with full_stress
+model = "power_law"
+consistency = 1000.0                 # Pa s
+index = 1.0
+[[vof.phase]]
+name = "gas"
+density = 20000.0
+viscosity = 1.0
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+```
+
+- **Your own Ca.** Only Ca counts, not σ and μ alone. A real melt has
+  σ ≈ 0.03 N/m, so Ca is in the thousands and the skin is at its upper limit:
+  0.42 of the half gap between plates, 0.6 of the area in a round channel.
+  Any Ca above 5 is close to it.
+- **Density.** Raise it until ρUH/μ is about 0.02, the density of the gas by
+  the same factor. Check: halve the density and the time step, and the skin
+  must stay as it is.
+- **Time step** below a third of μ·cell/σ (here 10⁻⁴ s for σ = 50 N/m is on
+  the safe side), for the surface tension is explicit.
+- **Is the step short enough?** Look at the finger in ParaView: its sides are
+  straight behind the nose. Waves or bulges mean a longer step than the
+  solver can follow; raise `outer_iterations`, or shorten the step.
+- **Viscosity of the gas.** A thousandth of the melt is thin enough to
+  exert no force; the true value only costs iterations.
+- **Mesh.** 24 cells over the half gap give the skin within about 5 to 8 %.
+- **Read the skin** one to two gaps behind the tip: the mean of
+  `volume_fraction` over the section.
+- **Short shot first.** Fill the part to 70 or 80 % ([recipe
+  547](#weld-lines-short-shots)), then go on with the gas at the gate.

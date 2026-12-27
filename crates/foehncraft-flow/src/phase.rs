@@ -400,7 +400,8 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             continue;
         };
         let [l, v] = &sec.regions;
-        if sec.contact_resistance.is_some() || sec.thin_wall.is_some() {
+        if sec.contact_resistance.is_some() || sec.thin_wall.is_some() || sec.casting_gap.is_some()
+        {
             return Err(bad(
                 name,
                 format!(

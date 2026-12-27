@@ -117,6 +117,23 @@ pub struct Material {
     /// stress over the plastic strain.
     #[serde(default)]
     pub hardening: f64,
+    /// `[solidification]`: the hardening modulus over T, [[K, Pa], …], in
+    /// place of `hardening` (stage R3).
+    #[serde(default)]
+    pub hardening_curve: Option<Vec<[f64; 2]>>,
+    /// `[solidification]`: the mean expansion coefficient from the solidus
+    /// to T over T, [[K, 1/K], …], in place of `expansion` (stage R3).
+    #[serde(default)]
+    pub expansion_curve: Option<Vec<[f64; 2]>>,
+    /// `[materials.<name>.ludwik]`: one law for hardening and creep in
+    /// `[solidification]`, in place of `yield_stress`, `hardening` and
+    /// `creep` (stage R3).
+    #[serde(default)]
+    pub ludwik: Option<LudwikKeys>,
+    /// `[materials.<name>.creep]`: the creep of a hot metal in
+    /// `[solidification]` (stage R3).
+    #[serde(default)]
+    pub creep: Option<CreepKeys>,
     /// `[solidification]`: liquid above this temperature (K); default solid
     /// from the start.
     #[serde(default)]
@@ -130,6 +147,64 @@ pub struct Material {
     /// is then their matrix (stage R4; solids only).
     #[serde(default)]
     pub fibres: Option<FibreKeys>,
+}
+
+/// `[materials.<name>.ludwik]`: hardening and creep in one law,
+/// σ = K(T) ε̄ⁿ⁽ᵀ⁾ (ε̄̇/(1/s))ᵐ⁽ᵀ⁾, with the plastic strain and its rate.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LudwikKeys {
+    /// K over T, [[K, Pa], …].
+    pub consistency: Vec<[f64; 2]>,
+    /// The exponent n of the strain over T, [[K, –], …].
+    pub hardening: Vec<[f64; 2]>,
+    /// The exponent m of the rate over T, [[K, –], …].
+    pub rate: Vec<[f64; 2]>,
+    /// Slower flow has the stress at this rate (1/s); default 10⁻⁶.
+    #[serde(default = "default_least_rate")]
+    pub least_rate: f64,
+    /// The law takes at least this plastic strain; default 10⁻⁴.
+    #[serde(default = "default_least_strain")]
+    pub least_strain: f64,
+}
+
+fn default_least_rate() -> f64 {
+    1e-6
+}
+
+fn default_least_strain() -> f64 {
+    1e-4
+}
+
+/// `[materials.<name>.creep]`: the rate of the creep strain is
+/// rate · exp(−activation_energy/(R T)) · f(σ/stress)^exponent with the von
+/// Mises stress σ.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreepKeys {
+    /// `norton` (default): f(x) = x; `garofalo`: f(x) = sinh x.
+    #[serde(default)]
+    pub law: CreepLaw,
+    /// The factor A (1/s).
+    pub rate: f64,
+    /// The stress σ₀ (Pa).
+    pub stress: f64,
+    /// The exponent n.
+    pub exponent: f64,
+    /// The activation energy Q (J/mol); default 0.
+    #[serde(default)]
+    pub activation_energy: f64,
+}
+
+/// The form of a creep law.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CreepLaw {
+    /// A power of the stress.
+    #[default]
+    Norton,
+    /// A power of its hyperbolic sine.
+    Garofalo,
 }
 
 /// `[materials.<name>.fibres]`: the short fibres of a filled plastic. The
@@ -245,7 +320,8 @@ pub struct Section {
     pub kappa_z: Option<f64>,
 }
 
-/// `[[beams]]`: a straight line divided into equal elements.
+/// `[[beams]]`: a straight line divided into equal elements, or with
+/// `helix` a coil about that line.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BeamLine {
@@ -268,6 +344,10 @@ pub struct BeamLine {
     /// z as close to global z as possible.
     #[serde(default)]
     pub y_axis: Option<[f64; 3]>,
+    /// The line from `from` to `to` is the axis of a coil: the wire winds
+    /// about it ([`crate::coil`]).
+    #[serde(default)]
+    pub helix: Option<crate::coil::Helix>,
 }
 
 /// Element of a plate.
@@ -569,7 +649,7 @@ impl History {
         self.offset + a * (2.0 * std::f64::consts::PI * f * t + self.phase.to_radians()).sin()
     }
 
-    fn check(&self, name: &str) -> Result<(), Error> {
+    pub(crate) fn check(&self, name: &str) -> Result<(), Error> {
         match (&self.table, self.amplitude, self.frequency) {
             (Some(tab), None, None) => {
                 if tab.is_empty() || tab.windows(2).any(|w| w[1][0] <= w[0][0]) {
@@ -645,7 +725,7 @@ pub struct DampingKeys {
 }
 
 impl DampingKeys {
-    fn rayleigh(&self) -> Result<Rayleigh, Error> {
+    pub(crate) fn rayleigh(&self) -> Result<Rayleigh, Error> {
         match (self.rayleigh, self.ratios) {
             (Some(_), Some(_)) => Err(bad("[damping]: give `rayleigh` or `ratios`, not both")),
             (Some([a, b]), None) => {
@@ -814,8 +894,13 @@ pub struct LineLoadKeys {
 #[serde(deny_unknown_fields)]
 pub struct SolidificationKeys {
     /// The `series.json` of the flow run (relative to the case file): its
-    /// field files give the temperature, linear in time between them.
+    /// field files give the temperature, linear in time between them. With
+    /// `strand`: one field file (`.vtkhdf`).
     pub series: String,
+    /// `[solidification.strand]`: the part is a slice of a cast strand that
+    /// travels through the steady result of a continuous casting (stage R3).
+    #[serde(default)]
+    pub strand: Option<StrandKeys>,
     /// The cell field (`temperature`).
     #[serde(default = "default_temperature_field")]
     pub field: String,
@@ -884,9 +969,31 @@ pub struct SolidificationKeys {
     #[serde(default)]
     pub release: Option<f64>,
     /// The time (s) that the cooling to `cool_to` takes, for a material
-    /// with a `relaxation_time`; default 0: nothing relaxes in it.
+    /// with a `relaxation_time` or `creep`; default 0: nothing relaxes or
+    /// creeps in it.
     #[serde(default)]
     pub cool_time: f64,
+}
+
+/// `[solidification.strand]`: a slice of a strand. It starts at the time 0
+/// at `offset` in the flow mesh, moves with the metal and has at every time
+/// the temperature of the place where it is. What is not yet in the mesh,
+/// or has left it, has the temperature of the cells at that end.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StrandKeys {
+    /// The velocity of the solid metal in the flow mesh (m/s).
+    pub velocity: [f64; 3],
+    /// How long the slice travels (s).
+    pub time: f64,
+    /// Steps of that time.
+    pub steps: usize,
+    /// For the result of a round strand on a wedge mesh (its axis is x, its
+    /// radius y): the axis of the slice in the structural coordinates. The
+    /// slice has the temperature of its place on the axis all over its
+    /// thickness.
+    #[serde(default)]
+    pub axis: Option<Axis>,
 }
 
 /// A surface of a solid that the mould holds.
@@ -991,6 +1098,9 @@ pub struct Case {
     /// `[contact]`.
     #[serde(default)]
     pub contact: ContactSettings,
+    /// `[spring_curve]`: the force of a coil over its deflection.
+    #[serde(default)]
+    pub spring_curve: Option<crate::coil::CurveKeys>,
     /// `[solidification]`.
     #[serde(default)]
     pub solidification: Option<SolidificationKeys>,
@@ -1219,8 +1329,12 @@ pub fn build(case: &Case) -> Result<Built, Error> {
     // merge tolerance: end points closer than this are one node
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
+    let mut paths = Vec::with_capacity(case.beams.len());
     for b in &case.beams {
-        for p in [b.from, b.to] {
+        paths.push(crate::coil::path(b)?);
+    }
+    for path in &paths {
+        for p in [path[0], path[path.len() - 1]] {
             for d in 0..3 {
                 lo[d] = lo[d].min(p[d]);
                 hi[d] = hi[d].max(p[d]);
@@ -1246,15 +1360,9 @@ pub fn build(case: &Case) -> Result<Built, Error> {
     // per beam line: α and the section's heights along local y and z
     let mut line_thermal: BTreeMap<String, LineThermal> = BTreeMap::new();
     let mut plate_thermal: BTreeMap<String, (Option<f64>, f64)> = BTreeMap::new();
-    for b in &case.beams {
+    for (b, path) in case.beams.iter().zip(&paths) {
         if !seen.insert(b.name.clone()) {
             return Err(bad(format!("two `[[beams]]` are named `{}`", b.name)));
-        }
-        if b.elements == 0 {
-            return Err(bad(format!(
-                "beam `{}`: `elements` must be at least 1",
-                b.name
-            )));
         }
         let sec = case.sections.get(&b.section).ok_or_else(|| {
             bad(format!(
@@ -1280,27 +1388,26 @@ pub fn build(case: &Case) -> Result<Built, Error> {
         let width = (sec.shape == Shape::Rectangle)
             .then_some(sec.width)
             .flatten();
-        let a = node_at(&mut model, &mut widths, &mut ends, b.from);
-        let z = node_at(&mut model, &mut widths, &mut ends, b.to);
+        let a = node_at(&mut model, &mut widths, &mut ends, path[0]);
+        let z = node_at(&mut model, &mut widths, &mut ends, path[b.elements]);
         if a == z {
             return Err(bad(format!("beam `{}` has no length", b.name)));
         }
         let first = model.beams.len();
         let mut prev = a;
-        for i in 1..=b.elements {
+        for (i, &x) in path.iter().enumerate().skip(1) {
             let next = if i == b.elements {
                 z
             } else {
-                let t = i as f64 / b.elements as f64;
-                let x = [
-                    b.from[0] + t * (b.to[0] - b.from[0]),
-                    b.from[1] + t * (b.to[1] - b.from[1]),
-                    b.from[2] + t * (b.to[2] - b.from[2]),
-                ];
                 widths.push(None);
                 model.add_node(x)
             };
-            model.add_beam(prev, next, pi, b.y_axis).ok_or_else(|| {
+            // a rectangular wire lies with its width along the radius
+            let y_axis = match &b.helix {
+                Some(_) => Some(crate::coil::radius(b, model.nodes[prev], model.nodes[next])),
+                None => b.y_axis,
+            };
+            model.add_beam(prev, next, pi, y_axis).ok_or_else(|| {
                 bad(format!(
                     "beam `{}`: `y_axis` is parallel to the beam (or zero)",
                     b.name
@@ -2350,9 +2457,9 @@ pub struct Transient {
 
 /// The load vectors (free unknowns) of each history: `None` constant.
 /// A load vector and the history that scales it (`None`: constant).
-type LoadGroup = (Option<String>, Vec<f64>);
+pub(crate) type LoadGroup = (Option<String>, Vec<f64>);
 
-fn load_groups(case: &Case) -> Result<Vec<LoadGroup>, Error> {
+pub(crate) fn load_groups(case: &Case) -> Result<Vec<LoadGroup>, Error> {
     let mut keys: Vec<Option<String>> = vec![None];
     let used = case
         .loads

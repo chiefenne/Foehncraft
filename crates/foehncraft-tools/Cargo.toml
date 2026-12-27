@@ -36,6 +36,7 @@ foehncraft-structure.workspace = true
 foehncraft-sph.workspace = true
 foehncraft-circuits.workspace = true
 foehncraft-radiation.workspace = true
+foehncraft-opt.workspace = true
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true

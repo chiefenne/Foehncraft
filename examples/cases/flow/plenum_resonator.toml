@@ -1,0 +1,88 @@
+# A tube that breathes with the vessel at its end (step 33, stage AS10b).
+#
+#   target/release/foehn flow examples/cases/flow/plenum_resonator.toml
+#   python3 -m tools.plot.plenum --resonator output/plenum_resonator
+#
+# A closed tube of 1 m with air opens at xmax into a vessel of the volume
+# of the tube. The vessel is not meshed: the outlet has a `plenum`, whose
+# pressure rises with the gas that flows in. Linear acoustics gives the
+# standing waves p = P cos(k x) cos(k c t), u = P/(rho c) sin(k x) sin(k c t)
+# with the condition of the vessel, V/(rho c^2) dp/dt = A u at x = L:
+#
+#   tan(k L) = -k V/A,    V = A L:  k L = 2.028758, f = 112.1 Hz
+#
+# (a closed end has k L = pi, an open one pi/2). The case starts with this
+# wave of 100 Pa and runs through two periods.
+
+case_format = "0.7"
+
+[constants]
+wave = 2.02875784             # 1/m, the first root of tan(k) = -k
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.01, 0.01]
+cells = [200, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = "101325 + 100*cos(wave*x)"
+
+[energy]
+initial = "300*(1 + 100/101325*cos(wave*x)*0.2856269)"   # isentropic, (gamma - 1)/gamma
+density = "compressible"
+
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101280.788      # 101325 + 100 cos(wave)
+plenum = { volume = 1.0e-4, temperature = 299.963 }
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 1.0e-5
+end_time = 0.01784         # two periods
+
+[solver]
+outer_iterations = 5
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false
+
+[[output.probes]]
+name = "closed"
+point = [0.0025, 0.005, 0.005]
+[[output.probes]]
+name = "vessel"
+point = [0.9975, 0.005, 0.005]
+
+[output]
+wall_csv = false
