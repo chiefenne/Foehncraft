@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**308 features: 51 verified, 256 partial, 1 unverified.**
+**310 features: 51 verified, 258 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -295,6 +295,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Moving meshes and solids | [Deforming meshes with a prescribed node displacement, and the piston (stage MS0)](#mesh-deforming) | partial |
 | Moving meshes and solids | [Mesh motion from a motion bundle of the mesher, and the replay of a bundle without flow (engine stage EN0)](#engine-motion-bundle) | partial |
 | Moving meshes and solids | [Hand-over of the solution between the epoch meshes of a motion bundle at an event (engine stage EN1)](#engine-epoch-handover) | partial |
+| Moving meshes and solids | [Valves that close and open at the events of a motion bundle: seals, regions and p₀ per closed region (engine stage EN2)](#engine-valve-closure) | partial |
+| Moving meshes and solids | [Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)](#engine-crank-angle) | partial |
 | Multiphase | [Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)](#multiphase-vof) | partial |
 | Multiphase | [Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori and a-posteriori tools (step 38, LM3, LM5, D490, D493, D496)](#multiphase-vof-les) | partial |
 | Multiphase | [Energy and phase change in the volume of fluid: mixture energy, interface cells held at T_sat, volume source in the continuity (L3, MP2, SF14, D351)](#multiphase-vof-phase-change) | partial |
@@ -2727,7 +2729,7 @@ Range: mach 0 … 1.4.
 - exact: [`adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest`](../../crates/foehncraft-flow/tests/compressible.rs): the TMR plate at Mach 0.8 with k-ω SST and the step per cell: the recovery factor and the friction of van Driest II within the bands of stage AS8, 848 outer iterations (906 with the global step; more than 2000 with the whole largest speed as the cut-off of the reference speed)
 - consistency: [`coupled_algorithm_gives_the_simplec_solution`](../../crates/foehncraft-flow/tests/compressible.rs): the lid cavity at Mach 0.003: the coupled algorithm with the step per cell gives the centre-line velocities of SIMPLEC to 10⁻⁷
 - consistency: [`ranks_find_the_bits_of_one_rank`](../../crates/foehncraft-flow/tests/compressible.rs): the gas film (coupled, with the step per cell) on two and four ranks byte for byte as on one rank
-- consistency: [`underexpanded_jet_start`](../../examples/cases/flow/underexpanded_jet_start.toml): a plane nozzle at 13.9 times the ambient pressure and 1709.7 K (exit Mach 2.0) started from still air with k-ω SST on 31 284 cells: no failure, the limits only during the start (64 outer iterations), none at the end, every residual below 10⁻⁷ after 1226 (Mach 2.89, lowest pressure 44.9 kPa); no cell above the total temperature of the inlet. With the global step the case stopped with a negative pressure in its second outer iteration (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#all-speed-jet-start))
+- consistency: [`underexpanded_jet_start`](../../examples/cases/flow/underexpanded_jet_start.toml): a plane nozzle at 13.9 times the ambient pressure and 1709.7 K (exit Mach 2.0) started from still air with k-ω SST on 31 284 cells: no failure, the limits only during the start (64 outer iterations), none at the end, every residual below 10⁻⁷ after 1224 (Mach 2.92, lowest pressure 43.1 kPa); no cell above the total temperature of the inlet. With the global step the case stopped with a negative pressure in its second outer iteration (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#all-speed-jet-start))
 - consistency: [`steady_restart_continues_bit_identically`](../../crates/foehncraft-flow/tests/compressible.rs): steady all-speed runs (wedge, nozzle, cavity, coupled cavity) continue from their restart file bit for bit, with the Courant number, its ramp and the factors of the cut cells in the file
 - exact: [`the_acoustic_courant_number_grows_geometrically_to_its_end`](../../crates/foehncraft-flow/src/local_step.rs): the acoustic Courant number grows from courant_acoustic_start to courant_acoustic over courant_acoustic_ramp outer iterations (the geometric mean half way), never falls, and is courant_acoustic from the first iteration without a ramp (stage AS9b, D454)
 - consistency: recorded run (the AS9a cases with the ramp of the acoustic Courant number (stage AS9b, 2026-12-09, CPU, tools/check/all_speed.py)): with a ramp from 5 over 500 outer iterations as the default the gas film took 35, 98 and 316 outer iterations (36, 98, 315 before), the plates at Mach 0.2 and 0.8 641 and 839 (639, 848), the diffusers 2511 and 2585 (2507, 2586), but the supersonic nozzle of coupled_algorithm_finds_the_same_shock 322 (178) and the check jet settled 500 outer iterations later; so the ramp is off unless courant_acoustic_start is given: the nozzle 178 again, the gas film 36, 98 and 315, the plates 641 and 821 (639, 848), the weak diffuser 2511 (2507), within 3 % ([results](../requirements/step33-all-speed-compressible.md#917-stage-as9b-as-built-the-start-of-a-fine-mesh-2026-12-09))
@@ -2752,7 +2754,7 @@ Range: mach 0 … 3.
 - exact: [`falls_are_cut_to_the_rate`](../../crates/foehncraft-flow/src/local_step.rs): a fall above positivity_rate is cut to exactly that fraction and counted, a smaller fall and a rise pass, rate 0 and the first outer iteration cut nothing
 - exact: [`values_are_clipped_to_the_limits`](../../crates/foehncraft-flow/src/local_step.rs): negative pressures and temperatures and a hot spot are set to pressure_min, temperature_min and temperature_max
 - consistency: [`limit_line_names_counts_and_cell`](../../crates/foehncraft-flow/src/local_step.rs): CMP013 names the counts and the cell with the largest fall
-- consistency: [`underexpanded_jet_start`](../../examples/cases/flow/underexpanded_jet_start.toml): the jet start limits cells in 64 of 1226 outer iterations (the inlet in the first one, the jet head and its arrival at the outlet later) and none at the end; flow.json says so (local_step) (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#all-speed-jet-start))
+- consistency: [`underexpanded_jet_start`](../../examples/cases/flow/underexpanded_jet_start.toml): the jet start limits cells in 64 of 1224 outer iterations (the inlet in the first one, the jet head and its arrival at the outlet later) and none at the end; flow.json says so (local_step) (passes in CI (set long), not yet in the manual) ([results](../gallery/energy.md#all-speed-jet-start))
 - consistency: [`supersonic_inflow_without_its_pressure_is_listed`](../../crates/foehncraft-flow/tests/compressible.rs): a run that still fails (the global step, one pressure iteration) stops with CMP003, names the unconverged pressure solves and leaves the report of D63
 
 Gaps:
@@ -5626,7 +5628,7 @@ Gaps:
 - exact: [`the_rate_of_every_law_is_its_derivative`](../../crates/foehncraft-flow/src/bundle.rs): ds/dθ of the four law kinds against a central difference
 - exact: [`a_cube_moved_by_a_weighted_lid_keeps_the_space_conservation_law`](../../crates/foehncraft-kernels/src/motion.rs): the kernels x = x₀ + Σ w d, geometry and swept volumes: the swept volumes of the faces of every cell sum to the change of its volume to round-off
 - contract (bitwise): [`the_cpu_device_gives_the_bits_of_the_host_geometry`](../../crates/foehncraft-flow/src/motion_device.rs): the motion device (nodes, face areas and centres, cell volumes and centres, swept volumes) gives the bits of the host's geometry and swept-volume routines
-- exact: [`replay_passes_for_every_cell_type`](../../crates/foehncraft-flow/tests/engine_bundle.rs): example bundles of hex, tet, poly and mixed cells with nodes perturbed by 15 %: the checks of the replay pass (twelve of stage EN0, the thirteenth of stage EN1 holds the transfer files of the events), the space conservation law holds below 1e-12 at every angle, the certificate and the expected volumes of the bundle are met again, and every value of the device equals the host's bit for bit (device_against_host = 0) ([results](../gallery/moving-solids.md#engine-motion-bundle))
+- exact: [`replay_passes_for_every_cell_type`](../../crates/foehncraft-flow/tests/engine_bundle.rs): example bundles of hex, tet, poly and mixed cells with nodes perturbed by 15 %: the checks of the replay pass (twelve of stage EN0; the thirteenth of stage EN1 holds the transfer files of the events, the fourteenth of stage EN2 the regions of closed valves), the space conservation law holds below 1e-12 at every angle, the certificate and the expected volumes of the bundle are met again, and every value of the device equals the host's bit for bit (device_against_host = 0) ([results](../gallery/moving-solids.md#engine-motion-bundle))
 - exact: [`committed_example_bundle_replays`](../../crates/foehncraft-flow/tests/engine_bundle.rs): the committed bundle examples/bundles/piston_box has the digests of its index and replays; the chamber goes from its largest volume to a tenth of it to 1e-12
 - exact: [`engine_piston_bundle`](../../examples/cases/flow/engine_piston_bundle.toml), [`bundle_run_is_the_expression_run`](../../crates/foehncraft-flow/tests/engine_bundle.rs): a closed gas volume compressed by a piston on a crank at 1200 rev/min: the run moved by the bundle agrees with the run moved by the same motion as an expression (p₀ to 1e-10, volume and mass to 1e-12; measured over the whole revolution 7e-15 in every step but the last and 4e-11 in the last, where the gas is at rest and round-off decides the number of outer iterations) and is on the isentrope p₀V^γ within 1e-3 after a quarter revolution; over the revolution p₀ at the top dead centre is 1.05e-3 below the isentrope with 200 steps, 2.6e-4 with 400 and 6.6e-5 with 800 (second order), back at the start pressure within 3.2e-5 ([results](../gallery/moving-solids.md#engine-motion-bundle))
 - consistency: [`engine_piston_expression`](../../examples/cases/flow/engine_piston_expression.toml): the twin of engine_piston_bundle with the crank law written as [mesh_motion] displacement: the same ledger lines and the same p₀, volume and mass to round-off (passes in CI (set linux), not yet in the manual) ([results](../gallery/moving-solids.md#engine-motion-bundle))
@@ -5644,7 +5646,7 @@ Gaps:
 - min_clearance and max_boundary_deviation of the certificate are the mesher's numbers: the replay does not compute them again
 - the mesher's own bundles are not in this repository: the agreement with them is a recorded run, the tests use the fixtures of foehn motion example
 - refused with MOV001 as for every deforming mesh: turning zones, regions, sprays, immersed bodies, periodic boundaries, level sweeps
-- valves that close (an epoch without gap cells), ports with inflow and the all-speed solver are later stages (EN2 to EN9)
+- the all-speed solver and measured engines are later stages (EN3 to EN9); valves that close are the row engine.valve-closure
 
 <a id="engine-epoch-handover"></a>
 
@@ -5668,14 +5670,63 @@ Gaps:
 
 Gaps:
 
-- the mass ledger of a constant density books no storage on a domain that changes its volume (older than this stage): a plug flow in front of a piston ends with BAL001 and BAL002 although its fields are exact to round-off
 - the kinetic energy is not conserved at an event (the momentum is): it falls where the mesh gets coarser and its resolved part rises where it gets finer; booked as numerical dissipation, not repaired
 - the level before on the new mesh uses overlaps fitted to the volumes of that level: exact where the cells of a column stretch evenly (layer events), not yet measured on polyhedral transfers of the mesher (its stage KE1)
 - every rank carries out the transfer on the whole mesh: the memory of an event is that of the whole case on every rank
 - not handed over, refused before the run (MOV007): field statistics, volume of fluid, two-fluid, chemistry in the cells, fog, the time-saving loops of the energy equation; sprays, solid regions and periodic boundaries are refused on every deforming mesh
 - wall quantities per face (the /faces group of the transfer file, for wall films) are reserved by the format and not read
-- events of other kinds than cell layers (valves that open and close, regions that split and join) are stage EN2; no GPU run of an event yet
+- no GPU run of an event yet
 - a steady restart with a variable density stays refused (ENE006); the first step after a restart on a deforming mesh starts its books from walls that are tight, so a wall with a mass flux of its own is booked without it in that step
+
+<a id="engine-valve-closure"></a>
+
+### Valves that close and open at the events of a motion bundle: seals, regions and p₀ per closed region (engine stage EN2)
+
+**partial** (gaps written) · id `engine.valve-closure` · switch `[mesh_motion] bundle of format 0.4 with seals; [engine] max_pressure_jump; history.csv p0_<region>` · decisions D404, D405
+
+- exact: [`engine_valve_channel`](../../examples/cases/flow/engine_valve_channel.toml), [`a_valve_stops_and_restarts_a_flow`](../../crates/foehncraft-flow/tests/engine_bundle.rs): check V5b: a valve closes in a channel with a total pressure of 0.3 Pa across it (constant density) and opens again: while it is closed less than 1e-13 of the largest flow passes (measured 5.4e-19 of 7.3e-5 kg/s), what enters leaves to 1e-12 of it, both events keep mass, volume and kinetic energy to round-off, and the flow comes back ([results](../gallery/moving-solids.md#engine-valve-closure))
+- exact: [`engine_valve_cycle`](../../examples/cases/flow/engine_valve_cycle.toml), [`a_closed_cylinder_is_compressed_on_the_isentrope`](../../crates/foehncraft-flow/tests/engine_bundle.rs): a cylinder whose valve is closed from 200 to 540 degrees: its mass is constant to 1e-13 (measured 2e-16), its p₀ follows the isentrope of its own volume within 1e-3 (measured 2.8e-4 with 1 degree per step, 6.5e-5 with half of it on a finer mesh) up to 15.4 bar, the port stays at the operating pressure; the opening equalises 2.7 % with the mass unchanged; a restart from a file written while the valve is closed gives the same p₀ at the opening to 1e-11 ([results](../gallery/moving-solids.md#engine-valve-closure))
+- exact: [`two_closed_regions_that_join_keep_their_energy`](../../crates/foehncraft-flow/src/seals.rs): two closed regions of different p₀ become one: Σ p₀ V is kept and every cell takes the temperature that belongs to its density at the new pressure
+- exact: [`a_region_that_opens_takes_the_operating_pressure`](../../crates/foehncraft-flow/src/seals.rs): a closed region that opens to an ambient takes the operating pressure; the jump is measured against the smaller of the two pressures and refused above the limit (MOV016)
+- exact: [`a_closing_valve_leaves_the_pressure_as_it_was`](../../crates/foehncraft-flow/src/seals.rs): a region that splits leaves p₀ and the temperatures bit for bit as they were
+- consistency: recorded run (the channel with the gap left open at its smallest lift of 0.5 mm (python3 tools/check/engine_valve_closure.py, 2026-12-26, CPU)): 1.48e-7 kg/s pass the open gap, 0.95 of the film flow 2 h³ Δp b/(12 μ L) of lubrication theory: the number a closed valve without a seal would leak ([results](../gallery/moving-solids.md#engine-valve-closure))
+- consistency: recorded run (KoflCraft's bundle valve-closing (KoflCraft 307): a round valve in a pipe, nine meshes over 720 degrees, constant density, 0.3 Pa across it, 2 degrees per step (2026-12-26, CPU)): the replay passes its 14 checks; while the valve is closed at most 5e-18 kg/s pass, against 1.5e-4 kg/s with it open ([results](../gallery/moving-solids.md#engine-valve-closure))
+- exact: [`bundles_with_a_valve_are_replayed`](../../crates/foehncraft-flow/tests/engine_bundle.rs): the committed bundles with a valve pass the 14 checks of the replay on both epochs; the regions of every event are those of the meshes; a region named by a patch that touches both sides of a closed valve fails the check
+- contract (diagnostics): [`valves_that_close_have_their_refusals`](../../crates/foehncraft-flow/tests/engine_bundle.rs): MOV015 before the run for a side of a seal without a wall condition, for more than one rank and for a region with a set inflow and no way out while the valve is closed; MOV004 for a closed cylinder of constant density that changes its volume; MOV016 at an opening above [engine] max_pressure_jump
+- contract (diagnostics): [`a_seal_belongs_to_the_epochs_that_name_it`](../../crates/foehncraft-flow/src/bundle.rs): MOV005 for seals and regions that do not fit the epochs and events of the index, or that stand under a format version before 0.4
+
+Gaps:
+
+- one rank only: the pressure of each closed region is not solved across ranks (MOV015)
+- low-Mach form only: an opening valve equalises the pressures within the event; the all-speed form runs on bundles of one epoch, so a blow-down through an opening valve cannot be computed
+- the gap at the smallest lift stays in the mesh and in the volume of the domain; a bundle that takes the gap cells out has not been run
+- the step after an event with a seal is of first order in time
+- the committed bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's round valve in a pipe has been run by hand only; no measured valve or engine yet
+- forces.csv has no columns for the two sides of a seal; no GPU run
+
+<a id="engine-crank-angle"></a>
+
+### Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)
+
+**partial** (gaps written) · id `engine.crank-angle` · switch `[engine] cycles, end_angle, step_angle, fields_angles, fields_angle_interval, [engine.cylinder]; foehn engine estimate, foehn engine report` · decisions D404, D405
+
+- exact: [`a_solid_rotation_has_its_swirl_and_tumble_ratio`](../../crates/foehncraft-flow/tests/engine_cycle.rs): a gas that turns as a solid body about a point off the centre, with parts about all three axes, has in swirl, tumble and cross tumble the parts of its angular velocity over that of the crank to 1e-13
+- exact: [`engine_crank_cycles`](../../examples/cases/flow/engine_crank_cycles.toml), [`a_closed_revolution_is_reported_on_the_isentrope`](../../crates/foehncraft-flow/tests/engine_cycle.rs): a closed gas volume compressed by ten and expanded again: the polytropic exponents of both halves are the ratio of the specific heats within 1e-3, the work of the compression is that of the isentrope within 2e-3, the mass is constant to 1e-13; a run continued from a restart file writes the same rows of engine.csv to 1e-9 (measured 4e-11) ([results](../gallery/moving-solids.md#engine-crank-angle))
+- exact: [`work_and_statistics_of_a_made_trace_are_exact`](../../crates/foehncraft-flow/src/engine_report.rs): two cycles with a constant pressure per stroke: work, mean effective pressure and strokes are the rectangles of the p-V diagram, mean, deviation and Student's t interval are those of the two values
+- exact: [`closed_periods_give_the_exponent_and_the_trapped_mass`](../../crates/foehncraft-flow/src/engine_report.rs): a made closed period on p V^n = const gives back its exponent, trapped mass and peak
+- exact: [`the_jump_of_the_volume_at_a_valve_is_no_work`](../../crates/foehncraft-flow/src/engine_report.rs): the cells at the valve that count as the cylinder only while the valve is open change neither the work nor the strokes
+- exact: [`fields_of_the_same_angle_are_averaged`](../../crates/foehncraft-flow/tests/engine_cycle.rs): two field files of one crank angle: mean, root mean square deviation and cyclic energy are exact per cell; files on different meshes or outside the run folder are ENG003 ([results](../gallery/moving-solids.md#engine-crank-angle))
+- contract (equivalence): [`keys_in_degrees_are_those_of_the_time`](../../crates/foehncraft-flow/tests/engine_cycle.rs): cycles, end_angle, step_angle, fields_angles and fields_angle_interval give the end time, the time step and the output times of the same run in seconds
+- consistency: [`the_estimate_knows_the_epochs_and_the_flow_through_the_valve`](../../crates/foehncraft-flow/tests/engine_cycle.rs): the steps per epoch add up to those of the run, the Mach number in the valve grows with the speed, ENG002 above 0.3 and an error at 1
+- contract (diagnostics): [`contradictions_and_bad_ranges_are_refused`](../../crates/foehncraft-flow/tests/engine_cycle.rs): ENG001 for keys in degrees that contradict those in seconds, for values out of range and for a cylinder without cells
+- contract (diagnostics): [`engine_table_reader_survives_the_corpus`](../../crates/foehncraft-flow/tests/broken_inputs.rs): damaged copies of engine.csv end in ENG003, never in a panic
+
+Gaps:
+
+- while a valve is open the cylinder is the cells beyond a plane head; a pent roof needs a surface named by the mesher
+- the flow through the valves in engine.estimate is quasi-steady without a discharge coefficient or pressure waves: a warning, no prediction
+- swirl, tumble and the cycle statistics are checked on made flows; no comparison with a measured engine yet (stages EN4 and EN7)
+- phase averages take the field files the run wrote; no running statistics of every step over the cycles
 
 ## Multiphase
 
