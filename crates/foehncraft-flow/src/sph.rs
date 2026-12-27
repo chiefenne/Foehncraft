@@ -297,6 +297,14 @@ impl<'a> Particles<'a> {
                 file.display()
             )));
         }
+        if c.sph.reference_density > 0.0 {
+            // (the particles take the pressure of the flow at their open
+            // sides and at their free surface as it is)
+            return Err(bad(format!(
+                "{} has a `sph.reference_density`: that is for a container full of particles, not for particles inside a finite-volume flow; leave it out",
+                file.display()
+            )));
+        }
         let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * a.abs().max(b.abs());
         let phase = &case.vof.phase[0];
         if !near(c.fluid.density, phase.density) || !near(c.fluid.viscosity, phase.viscosity) {

@@ -265,7 +265,8 @@ pub fn start(c: &Case) -> Result<Start, Error> {
     // walls as deep as the kernel; packing holds a second depth at rest
     let deep = support + 0.5 * dx;
     // (particles of several sizes are always packed)
-    let packed = s.start == StartSpec::Packed || !c.refine.is_empty();
+    let packed = s.start != StartSpec::Lattice || !c.refine.is_empty();
+    let shaken = s.start == StartSpec::Shaken;
     let band = if packed { deep + support } else { deep };
     let mut first = [0i64; 3];
     let mut count = [1usize; 3];
@@ -328,6 +329,9 @@ pub fn start(c: &Case) -> Result<Start, Error> {
         .collect();
     let mut pts: Vec<Point> = rows.into_iter().flatten().collect();
     let mut volumes: Vec<f64> = Vec::new();
+    if shaken {
+        shake(&mut pts, dim);
+    }
     let steps = if field.is_some() {
         volumes = pts.iter().map(|p| p.3).collect();
         sizes.relax(&sh, &mut pts, &mut volumes, deep / dx)?
@@ -773,6 +777,35 @@ impl Sizes<'_> {
         });
         Ok(())
     }
+}
+
+/// How far `start = "shaken"` moves a particle of the liquid off its place,
+/// along every direction, over its spacing.
+const SHAKE: f64 = 0.2;
+
+/// Moves every point of the liquid off its place on the lattice by up to
+/// [`SHAKE`] of its spacing along every direction, the same way in every
+/// run. The relaxation that follows then leaves the points without the rows
+/// of the lattice: in a box full of points the lattice is at rest and would
+/// stay.
+fn shake(pts: &mut [Point], dim: usize) {
+    pts.par_iter_mut().enumerate().for_each(|(i, p)| {
+        if p.1 != Side::Liquid {
+            return;
+        }
+        let dx = p.3.powf(1.0 / dim as f64);
+        // (SplitMix64 of the number of the point)
+        let mut s = (i as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+        for x in p.0.iter_mut().take(dim) {
+            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = s;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            let u = (z >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
+            *x += 2.0 * SHAKE * dx * u;
+        }
+    });
 }
 
 /// Relaxes the points; returns the number of steps.

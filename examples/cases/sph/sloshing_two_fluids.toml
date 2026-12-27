@@ -11,7 +11,8 @@
 # (`density = 200.0`, as in a tank under high pressure: the case of
 # examples/cases/flow/sph_sloshing.toml without finite volumes) it is
 # 1.447 s; there the wave loses 28 % of its height in a period, a limit of
-# the method (docs/requirements/step40-sph.md, findings of S8).
+# the method (docs/requirements/step40-sph.md, findings of S8), which
+# sloshing_heavy_gas.toml lifts with a reference density.
 
 case_format = "sph-0.1"
 
