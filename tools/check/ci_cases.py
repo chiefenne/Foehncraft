@@ -278,6 +278,7 @@ FLOW = {
         "ice_store", "freezing_pipe", "ice_front_convection",
         "casting_eutectic_front", "casting_boss_mould",
         "segregation_feeding", "segregation_lead_tin",
+        "casting_directional_al_cu", "casting_hot_tear_index",
         # viscosity laws of melts (step 41, P1)
         "power_law_slit", "power_law_slit_heating", "melt_slit_die",
         # mould filling (step 41, P2): the pin on a quarter of its steps (ARGS)
