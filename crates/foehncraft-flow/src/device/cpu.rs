@@ -243,6 +243,13 @@ impl CpuExec {
 }
 
 impl Exec for CpuExec {
+    fn release(&mut self) {
+        self.bufs = Vec::new();
+        self.kinds = Vec::new();
+        self.statics = Vec::new();
+        self.be.release();
+    }
+
     fn name(&self) -> String {
         "cpu".into()
     }

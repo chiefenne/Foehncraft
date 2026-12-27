@@ -63,7 +63,14 @@ pub struct JoinedBoundary {
     pub first: Vec<bool>,
     /// Number of boundary faces that are a piece of a joined face.
     pub pieces: usize,
+    /// Per boundary face: see [`JoinedBoundary::distance`]; 0 where the
+    /// face keeps its own distance.
+    distance: Vec<f64>,
 }
+
+/// Pieces whose distance from the cell centre is that of their joined face
+/// within this share lie in one plane: they keep their own to the last bit.
+const FLAT_PIECES: f64 = 1e-6;
 
 impl JoinedBoundary {
     /// Joins the boundary faces of `mesh`.
@@ -89,6 +96,7 @@ impl JoinedBoundary {
                 .collect(),
             first: vec![true; nf - ni],
             pieces: 0,
+            distance: vec![0.0; nf - ni],
         };
         let smooth = SMOOTH_WALL_DEG.to_radians().cos();
         for patch in &mesh.boundaries {
@@ -118,11 +126,24 @@ impl JoinedBoundary {
                         if area <= 0.0 || norm(s) <= 0.0 {
                             continue;
                         }
-                        let joined = angle(s, scale(x, 1.0 / area), p as usize);
+                        let x = scale(x, 1.0 / area);
+                        let joined = angle(s, x, p as usize);
                         if !joined.is_finite() {
                             continue;
                         }
                         out.pieces += set.len();
+                        let xc = geo.cell_centroid[p as usize];
+                        let away = |s: [f64; 3], x: [f64; 3]| dot(s, sub(x, xc)) / norm(s);
+                        let y = away(s, x);
+                        let bent = set.iter().any(|&i| {
+                            let own = away(geo.face_area[run[i]], geo.face_centroid[run[i]]);
+                            (own - y).abs() > FLAT_PIECES * y
+                        });
+                        if y > 0.0 && bent {
+                            for &i in &set {
+                                out.distance[run[i] - ni] = y;
+                            }
+                        }
                         for (k, &i) in set.iter().enumerate() {
                             out.non_orthogonality[run[i] - ni] = joined;
                             out.first[run[i] - ni] = k == 0;
@@ -133,6 +154,24 @@ impl JoinedBoundary {
             }
         }
         out
+    }
+
+    /// The distance y (m) from the cell centre straight onto the joined
+    /// face that boundary face `fb` (index `f - n_interior_faces`) is a
+    /// piece of, y = **d**·**S**/|**S**| with the summed area vector and
+    /// the area-weighted centroid of the pieces; `None` for a face that
+    /// stands alone and for pieces in one plane, which have it by
+    /// themselves.
+    ///
+    /// The diffusive flux through a wall piece is A (φ_w − φ_P)/y. The
+    /// pieces of a bent face lie at different heights below the cell
+    /// centre, by as much as a thin first layer is high, so with a y of
+    /// its own one piece takes many times the heat and the friction of its
+    /// neighbour, and one the centre lies behind has none at all. The flux
+    /// of the cell into the wall is one flux over one distance; the pieces
+    /// share it by area.
+    pub fn distance(&self, fb: usize) -> Option<f64> {
+        self.distance.get(fb).copied().filter(|&y| y > 0.0)
     }
 }
 

@@ -650,6 +650,16 @@ impl CpuBackend {
 }
 
 impl Backend for CpuBackend {
+    fn release(&mut self) {
+        self.d = Discretisation::default();
+        self.vecs = Vec::new();
+        self.scratch = Vec::new();
+        self.val = Vec::new();
+        self.eps2 = None;
+        self.amg = None;
+        self.parked = Vec::new();
+    }
+
     fn name(&self) -> String {
         if self.pool.threads() == 1 {
             "cpu-serial".into()

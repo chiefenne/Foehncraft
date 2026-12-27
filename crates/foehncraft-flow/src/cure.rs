@@ -363,6 +363,16 @@ pub(crate) fn declare(case: &mut FlowCase) {
     else {
         return;
     };
+    let mut scalars = vec![(SCALAR, law.initial)];
+    if law.waits() {
+        scalars.push((INDUCTION, 0.0));
+    }
+    carry(case, &scalars);
+}
+
+/// Puts scalars that move with a phase into `[scalars]`: no diffusion to
+/// speak of, the start value at the start and at the inlets.
+pub(crate) fn carry(case: &mut FlowCase, scalars: &[(&str, f64)]) {
     use crate::bc::BoundaryCondition as B;
     let inlets: Vec<String> = (case.boundary.iter())
         .filter(|(_, b)| {
@@ -376,11 +386,7 @@ pub(crate) fn declare(case: &mut FlowCase) {
         })
         .map(|(n, _)| n.clone())
         .collect();
-    let mut scalars = vec![(SCALAR, law.initial)];
-    if law.waits() {
-        scalars.push((INDUCTION, 0.0));
-    }
-    for (name, value) in scalars {
+    for &(name, value) in scalars {
         let text = format!("diffusivity = {DIFFUSIVITY:e}\ninitial = {value:e}\n");
         if let Ok(s) = toml::from_str::<crate::scalar::ScalarSection>(&text) {
             case.scalars.insert(name.into(), s);

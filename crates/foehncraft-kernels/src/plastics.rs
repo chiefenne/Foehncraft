@@ -1,7 +1,7 @@
 //! The laws of plastics (step 41) and their steps per cell or face on the
 //! device (GPU plan, plastics stages P1, P4, P6 and P7): the viscosity by
 //! shear rate, temperature and pressure, the orientation of short fibres,
-//! the cure of resins and the crystallisation.
+//! the cure of resins, the crystallisation and the bubbles of a foam.
 //!
 //! The laws are checked where a case is read (`foehncraft-flow`:
 //! `rheology.rs`, `fibres.rs`, `cure.rs`, `crystallisation.rs`) and carried
@@ -573,6 +573,12 @@ pub struct MeltViscosityArgs {
     pub phase: u64,
     /// The viscosity of the other phase (Pa s).
     pub other: f64,
+    /// Two melts: 1, and the other phase has `other_law` in place of `other`.
+    pub both: u64,
+    /// The law of the other phase.
+    pub other_law: ViscosityLaw,
+    /// α per cell (two melts).
+    pub share: Raw<f64>,
     /// Output: η per cell or face.
     pub out: Raw<f64>,
     /// Output (cells): γ̇.
@@ -612,7 +618,12 @@ impl Entry for MeltViscosity {
             if a.op == VISCOSITY_CELLS {
                 let r = shear_rate(&grad(f));
                 *a.rate.out().add(f) = r;
-                *a.out.out().add(f) = capped(thick(f) * a.law.viscosity(r, t_at(f), p_at(f)));
+                let mut eta = capped(thick(f) * a.law.viscosity(r, t_at(f), p_at(f)));
+                if a.both == 1 {
+                    let s = share(ld(a.share.get(), f), a.phase);
+                    eta = s * eta + (1.0 - s) * a.other_law.viscosity(r, t_at(f), p_at(f));
+                }
+                *a.out.out().add(f) = eta;
                 return;
             }
             let three = |v: &Raw3, c: usize| [ld(v.x.get(), c), ld(v.y.get(), c), ld(v.z.get(), c)];
@@ -667,7 +678,8 @@ impl Entry for MeltViscosity {
                     }
                 }
             }
-            let eta = capped(factor * a.law.viscosity(shear_rate(&g), tf, pf));
+            let r = shear_rate(&g);
+            let eta = capped(factor * a.law.viscosity(r, tf, pf));
             let old = ld(a.last.get(), f);
             let mut new = eta;
             if a.relax < 1.0 || a.limit > 0.0 {
@@ -678,11 +690,16 @@ impl Entry for MeltViscosity {
             }
             *a.last.out().add(f) = new;
             // two fluids: the law is that of one phase, mixed by α like a
-            // constant
+            // constant (or like the law of the other phase)
+            let other = if a.both == 1 {
+                a.other_law.viscosity(r, tf, pf)
+            } else {
+                a.other
+            };
             *a.out.out().add(f) = if a.alpha.len > 0 {
                 let s = ld(a.alpha.get(), f);
                 let s = if a.phase == 0 { s } else { 1.0 - s };
-                s * new + (1.0 - s) * a.other
+                s * new + (1.0 - s) * other
             } else {
                 new
             };
@@ -1143,6 +1160,319 @@ impl Entry for MeltVolume {
             *a.slope.out().add(c) = slope;
             *a.inflow.out().add(c) = inflow;
             *a.give.out().add(c) = give;
+        }
+    }
+}
+
+/// A melt that foams (step 41, P8): a gas dissolved in the melt goes into
+/// bubbles that push the melt apart. Every kilogram of melt holds the same
+/// number of bubbles, each in its own shell of melt (the cell model of
+/// Amon and Denson).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FoamLaw {
+    /// The density of the melt without bubbles (kg/m³).
+    pub rho: f64,
+    /// The viscosity that a growing bubble feels (Pa s).
+    pub viscosity: f64,
+    /// The gas in the melt, dissolved and in bubbles (kg per kg of melt).
+    pub content: f64,
+    /// The solubility: gas dissolved per kg of melt and Pa.
+    pub solubility: f64,
+    /// The diffusivity of the gas in the melt (m²/s).
+    pub diffusivity: f64,
+    /// ρ R T/M: the pressure of one kilogram of gas per kilogram of melt in
+    /// bubbles as large as the melt (Pa).
+    pub gas: f64,
+    /// The surface tension (N/m).
+    pub sigma: f64,
+    /// Bubbles per m³ of melt.
+    pub number: f64,
+    /// The volume of the bubbles at the start over that of the melt.
+    pub nucleus: f64,
+}
+
+impl FoamLaw {
+    /// The radius of the bubbles (m) with the volume `x` of bubbles per
+    /// volume of melt.
+    #[inline(always)]
+    pub fn radius(&self, x: f64) -> f64 {
+        math::pow(
+            3.0 * x / (4.0 * core::f64::consts::PI * self.number),
+            1.0 / 3.0,
+        )
+    }
+
+    /// The gas in the bubbles at the start (kg per kg of melt): a nucleus
+    /// is in equilibrium with the melt around it.
+    #[inline(always)]
+    pub fn nucleus_gas(&self) -> f64 {
+        self.content / self.solubility * self.nucleus / self.gas
+    }
+
+    /// The rate ε (1/s) at which the foam with the bubbles `x` and the gas
+    /// `g` in them grows over a step `dt` at the absolute pressure `p`, per
+    /// volume of foam, and −∂ε/∂p. The melt between the bubbles resists:
+    /// 4 η Ṙ/R (1 − (R/S)³) = p_gas − p − 2σ/R with the radius S of the
+    /// shell of melt, where the gas pressure is that of the end of the step.
+    #[inline(always)]
+    pub fn growth(&self, x: f64, g: f64, p: f64, dt: f64) -> (f64, f64) {
+        let x = if x > self.nucleus { x } else { self.nucleus };
+        let drag = 4.0 * self.viscosity / (3.0 * x);
+        // (a bubble does not get smaller than its nucleus)
+        let least = (self.nucleus - x) / ((1.0 + x) * dt);
+        // the excess of the gas pressure falls as ε grows, but for the
+        // surface tension of the smallest bubbles: the root lies
+        // between the nucleus and the bubble without a push from outside
+        let over = |e: f64| {
+            let to = (1.0 + x) * (1.0 + e * dt) - 1.0;
+            self.gas * g / to - p - 2.0 * self.sigma / self.radius(to) - drag * e
+        };
+        if over(least) <= 0.0 {
+            return (least, 0.0);
+        }
+        let mut low = least;
+        let mut high = self.gas * g / x / drag;
+        let bare = -p / drag;
+        if bare > 0.0 {
+            high += bare;
+        }
+        if high < least {
+            high = least;
+        }
+        // Newton's steps from the bubble as it is, inside the bracket
+        let mut e = clamp(0.0, low, high);
+        let mut i = 0;
+        while i < 100 && high - low > 1e-13 * (high.max(-high) + low.max(-low)) {
+            let f = over(e);
+            if f > 0.0 {
+                low = e;
+            } else {
+                high = e;
+            }
+            let to = (1.0 + x) * (1.0 + e * dt) - 1.0;
+            let film = 2.0 * self.sigma / self.radius(to);
+            let fall = drag + (self.gas * g / to - film / 3.0) * (1.0 + x) * dt / to;
+            let next = e + f / fall;
+            let inside = fall > 0.0 && next > low && next < high;
+            let next = if inside { next } else { 0.5 * (low + high) };
+            let moved = next - e;
+            e = next;
+            if inside && moved.max(-moved) <= 1e-14 * e.max(-e) {
+                break;
+            }
+            i += 1;
+        }
+        let to = (1.0 + x) * (1.0 + e * dt) - 1.0;
+        let gas = self.gas * g / to;
+        let film = 2.0 * self.sigma / self.radius(to);
+        let slope = drag + (gas - film / 3.0) * (1.0 + x) * dt / to;
+        (
+            e,
+            if slope > drag * 1e-6 {
+                1.0 / slope
+            } else {
+                0.0
+            },
+        )
+    }
+
+    /// The gas in the bubbles after a step `dt` of diffusion with the
+    /// bubbles `x`, from `g`. The melt gives its gas from a layer around
+    /// the bubble with a parabolic profile (Rosner and Epstein; Patel), δ
+    /// thick, as thick as the gas already taken needs it, and by steady
+    /// diffusion: 4πR² D Δc (2/δ + 1/R). Δc is the mean of the melt less
+    /// what the melt holds at the pressure of the bubble (Henry), so the
+    /// growth ends where the two are in equilibrium.
+    #[inline(always)]
+    pub fn diffused(&self, x: f64, g: f64, dt: f64) -> f64 {
+        let x = if x > self.nucleus { x } else { self.nucleus };
+        let r = self.radius(x);
+        let area = 3.0 * x / r;
+        let start = self.nucleus_gas();
+        let hold = self.solubility * self.gas / x;
+        // (the gas at which the melt has no more to give)
+        let end = self.content / (1.0 + hold);
+        let free = |y: f64| self.content - y - hold * y;
+        let k = area * self.diffusivity * dt;
+        if g >= end {
+            // too much gas in the bubble: back into the melt
+            let steady = k / r * (1.0 + hold);
+            return (g + steady * end) / (1.0 + steady);
+        }
+        // y − g = k Δc (2 a Δc/(3 (y − start)) + 1/r) at the end of the step
+        let before = if g > start { g } else { start };
+        if before >= end {
+            return end;
+        }
+        // with y = before + u a quadratic, a u² + b u = c, whose root
+        // between 0 and the gas that is left is the stable one
+        let (d, taken, fall) = (free(before), before - start, 1.0 + hold);
+        let q = [
+            2.0 * area * d / 3.0 + taken / r,
+            1.0 / r - 2.0 * area * fall / 3.0,
+        ];
+        let a = 1.0 + k * fall * q[1];
+        let b = taken - k * (d * q[1] - fall * q[0]);
+        let c = k * d * q[0];
+        let root = b * b + 4.0 * a * c;
+        let root = math::sqrt(if root > 0.0 { root } else { 0.0 });
+        if b + root <= 0.0 {
+            return before;
+        }
+        let y = before + 2.0 * c / (b + root);
+        if y < end { y } else { end }
+    }
+
+    /// The bubbles `x` and their gas `g` after a step `dt` at the absolute
+    /// pressure `p`, and the bubbles at the pressure `p + more`. A new bubble
+    /// multiplies its size many times within a step of the flow, so growth
+    /// and diffusion take turns in steps that change neither by more than
+    /// half a percent or so. The second bubble takes the same steps, so the
+    /// difference of the two is smooth; with `more` = 0 it is left out.
+    #[inline(always)]
+    pub fn path(&self, x: f64, g: f64, p: f64, dt: f64, more: f64) -> (f64, f64, f64) {
+        let mut x = if x > self.nucleus { x } else { self.nucleus };
+        let mut g = g;
+        let mut other = (x, g);
+        let (mut left, mut h) = (dt, dt * 1e-3);
+        let mut i = 0;
+        while left > 0.0 && i < 5000 {
+            // (what is too short to be left takes the last step along)
+            if h > left * 0.999 || i == 4999 {
+                h = left;
+            }
+            let (to, taken) = self.turn(x, g, p, h);
+            if more > 0.0 {
+                other = self.turn(other.0, other.1, p + more, h);
+            }
+            let change = |a: f64, b: f64| if a > b { a / b - 1.0 } else { b / a - 1.0 };
+            let (dx, dg) = (change(to, x), change(taken, g));
+            let most = if dx > dg { dx } else { dg };
+            (x, g) = (to, taken);
+            left -= h;
+            h *= clamp(0.005 / (most + 1e-30), 0.25, 2.0);
+            i += 1;
+        }
+        (x, g, if more > 0.0 { other.0 } else { x })
+    }
+
+    /// One turn of [`FoamLaw::path`]: half the diffusion, the growth and the
+    /// other half.
+    #[inline(always)]
+    fn turn(&self, x: f64, g: f64, p: f64, h: f64) -> (f64, f64) {
+        let half = self.diffused(x, g, 0.5 * h);
+        let (e, _) = self.growth(x, half, p, h);
+        let grown = (1.0 + x) * (1.0 + e * h) - 1.0;
+        let to = if grown > self.nucleus {
+            grown
+        } else {
+            self.nucleus
+        };
+        (to, self.diffused(to, half, 0.5 * h))
+    }
+
+    /// The rate ε (1/s) of [`FoamLaw::path`] per volume of foam, and −∂ε/∂p.
+    #[inline(always)]
+    pub fn swelling(&self, x: f64, g: f64, p: f64, dt: f64) -> (f64, f64) {
+        let first = if x > self.nucleus { x } else { self.nucleus };
+        // (a small part of the pressure of the gas that is there)
+        let more = 1e-4 * (self.gas * g / first + p.max(-p));
+        let (to, _, less) = self.path(first, g, p, dt, more);
+        let whole = (1.0 + first) * dt;
+        let gives = if to > less { (to - less) / more } else { 0.0 };
+        ((to - first) / whole, gives / whole)
+    }
+}
+
+/// [`FoamStep`]: the terms of the pressure rows.
+pub const FOAM_ROWS: u64 = 0;
+/// [`FoamStep`]: the rates after the pressure solve.
+pub const FOAM_CORRECT: u64 = 1;
+/// [`FoamStep`]: the bubbles at the end of the step.
+pub const FOAM_GROW: u64 = 2;
+
+/// Arguments of [`FoamStep`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct FoamStepArgs {
+    /// Mesh (matrix layout, volumes).
+    pub m: Mesh,
+    /// [`FOAM_ROWS`], [`FOAM_CORRECT`] or [`FOAM_GROW`].
+    pub op: u64,
+    /// The law.
+    pub law: FoamLaw,
+    /// The time step (s).
+    pub dt: f64,
+    /// The phase (0 or 1) that foams.
+    pub phase: u64,
+    /// What makes the pressure absolute (Pa).
+    pub operating: f64,
+    /// α per cell.
+    pub alpha: Raw<f64>,
+    /// The pressure per cell (its correction with [`FOAM_CORRECT`]).
+    pub p: Raw<f64>,
+    /// The volume of the bubbles over that of the melt per cell.
+    pub bubbles: Raw<f64>,
+    /// The gas in the bubbles per kilogram of melt.
+    pub gas: Raw<f64>,
+    /// ε per cell and −∂ε/∂p.
+    pub rate: Raw<f64>,
+    /// See `rate`.
+    pub slope: Raw<f64>,
+    /// The matrix of the pressure rows, updated in place.
+    pub val: Raw<f64>,
+    /// Their right-hand side, updated in place.
+    pub rhs: Raw<f64>,
+}
+
+/// A melt that foams in cell `c`: the volume that its bubbles gain in the
+/// pressure rows, and the bubbles themselves at the end of the step
+/// ([`FoamLaw`]).
+pub struct FoamStep;
+impl Entry for FoamStep {
+    type Args = FoamStepArgs;
+    const NAME: &'static str = "foam_step";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &FoamStepArgs) {
+        // SAFETY: guaranteed by the caller: the arrays that the operation
+        // reads cover cell c, `val` the matrix; an array is written at c
+        // (the matrix at the diagonal of c) by index c only.
+        unsafe {
+            if a.op == FOAM_CORRECT {
+                let e = ld(a.rate.get(), c) - ld(a.slope.get(), c) * ld(a.p.get(), c);
+                *a.rate.out().add(c) = e;
+                return;
+            }
+            let s = share(clamp(ld(a.alpha.get(), c), 0.0, 1.0), a.phase);
+            let (x, g) = (ld(a.bubbles.get(), c), ld(a.gas.get(), c));
+            if a.op == FOAM_ROWS {
+                let (mut e, mut slope) = (0.0, 0.0);
+                if s > 1e-9 {
+                    (e, slope) = a.law.swelling(x, g, a.operating + ld(a.p.get(), c), a.dt);
+                    let v = s * ld(a.m.volume.get(), c);
+                    let diagonal = a.m.layout().pos(c, 0);
+                    *a.rhs.out().add(c) = ld(a.rhs.get(), c) + e * v;
+                    *a.val.out().add(diagonal) = ld(a.val.get(), diagonal) + slope * v;
+                }
+                *a.rate.out().add(c) = e;
+                *a.slope.out().add(c) = slope;
+                return;
+            }
+            let least = a.law.nucleus;
+            let (mut x, mut g) = (if x > least { x } else { least }, g);
+            if s > 1e-9 {
+                let to = (1.0 + x) * (1.0 + ld(a.rate.get(), c) * a.dt) - 1.0;
+                g = a
+                    .law
+                    .path(x, g, a.operating + ld(a.p.get(), c), a.dt, 0.0)
+                    .1;
+                x = if to > least { to } else { least };
+            } else {
+                (x, g) = (least, a.law.nucleus_gas());
+            }
+            *a.bubbles.out().add(c) = x;
+            *a.gas.out().add(c) = g;
         }
     }
 }

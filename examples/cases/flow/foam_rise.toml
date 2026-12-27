@@ -1,0 +1,88 @@
+# A melt with dissolved gas foams and rises (step 41, stage P8, D604)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/foam_rise.toml
+#
+# Polystyrene with 0.2 % of carbon dioxide, 2 mm high in an open cup without
+# friction. The gas comes out of the melt into 10^12 bubbles per m^3 and the
+# foam rises to 2.4 times the height. All of it has the same pressure, so
+# the height follows from the growth of one bubble in its shell of melt, and
+# the end from the balance of the gas alone:
+#
+#   bubbles/melt = rho R T (w - k q)/(M q),   q = p + 2 sigma/R.
+#
+# The density of the phase is 10000 times that of the melt, so that a step of
+# a hundredth of a second is short enough for so thick a melt; the Reynolds
+# number stays below 0.1. The foam takes the true one (`melt_density`).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.008, 0.0004, 0.0004]
+cells = [80, 4, 1]
+
+[fluid]
+density = 1.0e7
+viscosity = 1000.0
+temperature = 473.15
+operating_pressure = 101325.0
+
+[vof]
+scheme = "thinc"
+[[vof.phase]]
+name = "melt"
+density = 1.0e7
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0                 # Pa s
+index = 1.0
+[vof.phase.foam]
+gas_content = 0.002                  # kg of gas per kg of melt
+solubility = 4.0e-9                  # kg/(kg Pa)
+diffusivity = 1.0e-9                 # m2/s
+molar_mass = 0.04401                 # carbon dioxide
+bubble_density = 1.0e12              # per m3 of melt
+bubble_radius = 1.0e-6
+surface_tension = 0.028
+melt_density = 1000.0
+source = "round numbers of the size of those of polystyrene with carbon dioxide at 200 C"
+[[vof.phase]]
+name = "air"
+density = 1.0e4
+viscosity = 1.0
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.002, 1.0, 1.0]
+
+[boundary.xmin]
+type = "slip-wall"
+[boundary.xmax]                      # open
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 0.01
+steps = 1000
+
+[solver]
+algorithm = "piso"
+outer_iterations = 4
+log_every = 100
+
+[output]
+fields_every = 100
+wall_csv = false
+
+[verification]
+require_convergence = false

@@ -293,8 +293,10 @@ impl Discretisation {
                 x
             }
         };
-        // the angle of a boundary face is that of the face it is a piece of
-        // (the coefficients below stay those of each piece)
+        // the angle of a boundary face and its distance from the cell centre
+        // are those of the face it is a piece of; its area and its centroid
+        // stay its own, so that the pressure force and the Gauss gradient
+        // see the cell as it is
         let joined = foehncraft_mesh::quality::JoinedBoundary::of(mesh, geo);
         let mut dgeo = vec![0.0; nf];
         let mut k = Soa3::zeros(nf);
@@ -311,7 +313,8 @@ impl Discretisation {
             } else {
                 sub(geo.face_centroid[f], xc[p])
             };
-            let ds = dot(d, s);
+            let whole = f.checked_sub(ni).and_then(|fb| joined.distance(fb));
+            let ds = whole.map_or_else(|| dot(d, s), |y| y * norm(s));
             ensure!(
                 ds > 0.0,
                 "face {f}: cell centre distance not along the face normal"
@@ -760,5 +763,60 @@ pub fn sell_structure(mesh: &Mesh) -> SellStructure {
         slice_len,
         col,
         nnz,
+    }
+}
+
+#[cfg(test)]
+mod wall_piece_tests {
+    use super::*;
+    use crate::problem::Boundary;
+    use foehncraft_mesh::builder::MeshBuilder;
+
+    /// A thin wall cell over a wall that bulges into it, written as four
+    /// triangles round the wall point in the middle: the cell centre lies
+    /// behind the plane of every triangle, as in the first layer round a
+    /// tube when the layer is thinner than the bulge. The face the four
+    /// form lies in front of it, and they share its flux by area: one
+    /// distance for all, while area vector and correction stay those of
+    /// the piece. Breaks when a piece takes its own distance again (the
+    /// mesh is then refused, or with a slightly thicker cell one piece
+    /// takes many times the flux of the next). No other test has a cell
+    /// centre behind a piece of its wall.
+    #[test]
+    fn pieces_of_a_bent_wall_face_share_one_distance() {
+        let mut p = Vec::new();
+        for z in [0.0, 0.05] {
+            for [x, y] in [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]] {
+                p.push([x, y, z]);
+            }
+        }
+        p.push([0.5, 0.5, 0.03]);
+        let mut b = MeshBuilder::new(p, 1);
+        for k in 0..4u32 {
+            b.add_boundary(&[8, (k + 1) % 4, k], 0, "wall");
+        }
+        b.add_boundary(&[4, 5, 6, 7], 0, "rest");
+        for k in 0..4u32 {
+            let next = (k + 1) % 4;
+            b.add_boundary(&[k, next, next + 4, k + 4], 0, "rest");
+        }
+        let mesh = b.finish().unwrap();
+        let geo = Geometry::compute(&mesh);
+        let xc = geo.cell_centroid[0];
+        let mut problem = Problem::default();
+        for name in ["wall", "rest"] {
+            let bc = Boundary::zero_gradient();
+            problem.boundary.insert(name.into(), bc);
+        }
+        let disc = Discretisation::new(&mesh, &geo, &problem).unwrap();
+        // the joined face faces down at the mean height of the triangles
+        let y = xc[2] - 0.01;
+        for f in mesh.boundary("wall").unwrap().range() {
+            let (s, d) = (geo.face_area[f], sub(geo.face_centroid[f], xc));
+            assert!(dot(s, d) < 0.0, "the centre is behind the piece");
+            assert!((norm(s) / disc.dgeo[f] - y).abs() < 1e-12);
+            let k = sub(s, scale(d, disc.dgeo[f]));
+            assert_eq!([disc.k.x[f], disc.k.y[f], disc.k.z[f]], k);
+        }
     }
 }

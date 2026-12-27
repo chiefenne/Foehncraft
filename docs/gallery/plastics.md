@@ -15,6 +15,11 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 568 | [A plate that buckles from the shrinkage of its own fibre pattern](#fibre-warpage) | R4 | structure `[materials.<name>.fibres]`, `[[fibre_fields]]`, `orientation`; `[analysis] buckling`, `large_deflection`, `imperfection` |
 | 572 | [A resin that cures in a hot mould: cured skins, then a core hotter than the mould](#cure) | P7 | `[vof.phase.cure]`: rate of Kamal and Sourour, induction time, `heat`, `gel`; scalars `cure`, `cure_induction` |
 | 590 | [A moulded strip against its measured pressures and its measured stress](#measured-moulding) | P3, R2 | `mould_compliance` in `[vof.phase.pvt]` |
+| 599 | [How thick is the skin that the gas leaves?](#gas-assist) | P8 | `[vof] full_stress` |
+| 600 | [Resin that runs ahead along a gap in the fibres](#resin-infusion) | P8 | `[vof.preform]`: `porosity`, `permeability` |
+| 602 | [A core melt inside a skin melt](#two-melts) | P8 | `[vof.phase.rheology]` in both phases |
+| 603 | [How hard must the press push?](#compression-moulding) | P8 | `[mesh_motion]` with `[vof]` and `[vof.venting]` |
+| 604 | [How does gas fill a mould?](#foam-moulding) | P8 | `[vof.phase.foam]` |
 
 ---
 
@@ -1101,3 +1106,266 @@ target/release/foehn call structure.run --input '{ "case": "examples/cases/struc
 One command checks all of it and draws the picture:
 `python3 tools/check/moulding_measured.py`;
 [recipe 590](../recipes/plastics.md#measured-moulding).
+
+---
+
+<a id="gas-assist"></a>
+## 599. How thick is the skin that the gas leaves?
+
+<img src="../figures/gallery/gas_assist.png" alt="Four cuts along a round channel at 20, 30, 40 and 50 ms: a light blue finger of gas runs through orange melt and leaves an even skin; below, the share of melt left behind over the capillary number in a flat and a round channel, computed points on the published curves" width="800" height="514">
+
+**Hollow on purpose.** A thick handle takes minutes to cool and sinks in at
+its surface. In gas assisted moulding nitrogen is blown into the melt: it
+runs along the hot core, pushes the melt ahead into the rest of the mould and
+leaves a hollow part. What decides over weight and strength is the skin that
+stays on the wall.
+
+**A free surface pulls in two directions.** The viscous stress is
+μ(∇**u** + ∇**u**ᵀ). Free-surface runs usually leave the second part out,
+which changes nothing in water and air. At the surface of a melt that is far
+thicker than the gas it is as large as the first: without it the finger left 69 % of the
+half gap in place of 40 %. `[vof] full_stress = true` takes the whole
+stress.
+
+**Against theory and measurement.** The skin depends on the capillary number
+Ca = μU/σ, with the speed U of the tip. The limits, 10 % of each value, were
+set before these runs.
+
+| Channel | Ca | Melt left on the wall | Published | Off by |
+|---|---|---|---|---|
+| flat | 0.52 | 31.8 % | 29.4 % | 8 % |
+| flat | 1.68 | 37.5 % | 37.0 % | 1 % |
+| flat | 5.51 | 40.7 % | 40.9 % | 0.5 % |
+| round | 0.43 | 49.4 % | 45.6 % | 8 % |
+| round | 1.57 | 56.9 % | 54.8 % | 4 % |
+
+Flat: the computed values of Halpern & Gaver (1994) in their closed form.
+Round: the measurements of Taylor (1961) in the form of Aussillous & Quéré
+(2000). The volume of the melt is kept to 1e-9.
+
+**A trick that is not one.** A melt creeps: its inertia is ten thousand times
+smaller than its friction. The time step of the solver, however, is limited
+by the ratio of the two. The cases raise the density two hundred times; the
+Reynolds number is then about 0.02, still nothing, and the step is two hundred times
+longer. With the true density and the same step the skin came out wavy and
+50 % too thick, without any message from the solver.
+
+**What it does not do.** The gas has a constant density: give its speed at
+the pin, not a pressure in a closed bubble. The melt in these two cases has a
+constant viscosity and one temperature. A melt that thins with the shear rate
+leaves a thinner skin, a cold wall a thicker one; both laws work in the same
+run, but are not compared with a measurement here. How the gas finds its way
+through a part with ribs is not checked either.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/gas_assist_slit.toml --out output/slit
+$F/gas_assist_tube.toml --out output/tube
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/gas_assist.py`.
+
+---
+
+<a id="resin-infusion"></a>
+## 600. Resin that runs ahead along a gap in the fibres
+
+<img src="../figures/gallery/infusion.png" alt="A plate of 300 by 200 mm seen from above, coloured by the time at which the resin arrives, from yellow at the gate on the left to dark violet: the resin runs ahead along the upper edge, flows around a round insert and leaves a dry corner on the right; beside it two curves of the front over the time with the computed points on them" width="800" height="480">
+
+**Fibres first, resin second.** Blades, boat hulls and car panels are laid up
+from dry fibres; then resin is pressed or sucked through them. If the fibres
+do not quite reach the edge of the mould, resin races along the gap, comes to
+the vent early and closes in on fibres that are still dry. The plate shows
+it: a gap of 4 mm lets the resin pass twenty times more easily.
+
+**What the solver does.** `[vof.preform]` gives the whole mesh a porosity and
+a permeability. The fibres hold the fluid with the drag of Darcy's law, with
+the viscosity of the resin where there is resin and that of the air
+elsewhere, and the front runs faster than the volume flow by one over the
+porosity, for the resin only finds the room between the fibres.
+
+**Against exact solutions.** Resin that is pressed in at a constant pressure
+slows down as the wetted length grows. The front in a strip and the one
+around a round gate have exact solutions. The limits were set before the
+first run: 3 mm in the strip, 1.9 mm in the plate.
+
+| | Exact | Computed | Largest error on the way |
+|---|---|---|---|
+| Strip, front after 150 s | 245.6 mm | 246.3 mm | 1.0 mm (1.9 on half the cells, 0.5 on twice as many) |
+| Round gate, radius after 200 s | 182.5 mm | 182.6 mm | 1.3 mm |
+
+In the plate the resin that came in is in the fibres or has left at the vent
+to 6 parts in 10⁸.
+
+**What it does not do.** The front is a sharp line: the slow wetting inside a
+bundle of fibres and the bubbles it traps are not computed. The fibres pull
+no resin in by capillarity. The permeability is the same in all directions
+and does not change when the bag is pressed. No heat and no cure in the same
+run yet.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/infusion_strip.toml --out output/strip
+$F/infusion_radial.toml --out output/radial
+$F/infusion_plate.toml --out output/plate
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/infusion.py`.
+
+---
+
+<a id="two-melts"></a>
+## 602. A core melt inside a skin melt
+
+<img src="../figures/gallery/two_melts.png" alt="Three cuts along a slit full of blue skin melt into which yellow core melt is pushed from the left: a narrow finger for a thin core, a parabola on the dashed exact line for two like melts, a blunt plug for a thick core; beside them the speed over the distance to the middle, the points on the exact curve with a bend where the melts meet" width="800" height="434">
+
+**Good outside, cheap inside.** In co-injection a second melt follows the
+first through the same gate. The first one lies down on the cold walls, the
+second one runs in the middle and stays inside: recycled plastic below a
+clean skin, a barrier layer in a bottle, foam in a hard shell. If the core
+runs too far ahead, it breaks through the skin at the end of the part.
+
+**The viscosities decide.** Each melt has its own viscosity law in
+`[vof.phase.rheology]`, by shear rate, temperature and pressure. A thin core
+runs ahead in a narrow finger, a thick one pushes the skin like a plug.
+
+**Against exact solutions.** Two melts in layers in a slit have an exact
+profile: the shear stress grows evenly from the middle to the wall, and each
+melt answers with its own law. And if both melts are alike, the boundary
+between them moves with the known flow of one melt. The limits were set
+before the first run: 2 % of the largest speed on the finest mesh, and 3 % of
+the way of the core.
+
+| | Computed against exact |
+|---|---|
+| Two power-law melts in layers, speed | 1.5, 0.7 and 0.4 % of the largest speed off on 20, 40 and 80 cells |
+| Boundary between two like melts after a way of 9 mm | 0.004 mm off |
+
+| Core against skin | Tip of the core after 0.09 s |
+|---|---|
+| ten times thinner | 9.8 mm |
+| alike | 9.0 mm |
+| ten times thicker | 7.8 mm |
+
+**What it does not do.** Three fluids in one run: the air in the empty mould
+is not there together with two melts, so the slit is full of skin melt at the
+start. The two melts do not mix and do not stick or slip at their boundary.
+Curing, crystallisation, packing and venting work with one melt only.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/two_melts_layers.toml --out output/layers
+$F/two_melts_core.toml --out output/core
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/two_melts.py`.
+
+---
+
+<a id="compression-moulding"></a>
+## 603. How hard must the press push?
+
+<img src="../figures/gallery/compression.png" alt="Four cuts through a round charge of melt between two grey halves of a mould, at 1.75, 1.5, 1.25 and 1 mm: the charge gets thinner and wider and its rim faster, from violet to yellow; below, the force of the press over the time for two melts, the computed points on the exact curves that rise steeply at the end" width="800" height="457">
+
+**No gate, no runner.** In compression moulding a warm charge lies in the
+open mould and the press closes it. Large flat parts and parts with long
+fibres are made this way. What the press must give grows steeply at the end:
+the force goes with the fifth power of the gap.
+
+**What the solver does.** The mesh closes with the mould (`[mesh_motion]`),
+the free surface carries the charge outwards, and the walls let the air out
+(`[vof.venting]`). Nothing new was built for it: the case shows that these
+three work together.
+
+**Against the exact force.** A thin charge between two plates has an exact
+solution, for a constant viscosity (Stefan 1874) and for a power law (Scott
+1931).
+
+| Melt | Force at 1 mm, exact | Computed | Largest error, second half of the stroke |
+|---|---|---|---|
+| constant viscosity, 1000 Pa s | 48.3 kN | 46.5 kN | 5.2 % |
+| thins, 5000 Pa sⁿ, n = 0.5 | 24.4 kN | 23.9 kN | 5.5 % |
+
+The melt keeps its volume to 11 digits. The limit of 6 % was set after trial
+runs with the first melt and before any run with the second. The computed
+force is always a little low: the exact solution takes the rim of the charge
+as a straight cylinder, the real one bulges.
+
+**What it does not do.** The press follows a given way, not a given force.
+The charge has one temperature here; a cold mould works with `[energy]`, but
+is not compared with anything. The mesh must keep some cells over the gap,
+so a mould that closes to nothing is out of reach.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/compression_disc.toml --out output/compression
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/compression.py`.
+
+---
+
+<a id="foam-moulding"></a>
+## 604. How does gas fill a mould?
+
+<img src="../figures/gallery/foam.png" alt="Four cuts through a slit 30 mm long at 0.5, 1, 1.5 and 8 s, coloured by the size of the bubbles in the melt, larger at the far end at first and even at the end; below, the rising height of a foam, the radius of one bubble against filmed points and the pressure in the full mould" width="800" height="480">
+
+**Less plastic, no sink marks.** In foam moulding the melt carries dissolved
+gas, like the water in a closed bottle of soda. The machine injects too
+little of it, a short shot. When the pressure falls the gas comes out into
+millions of small bubbles, and they push the melt into the last corner. The
+part is lighter and does not sink in where it is thick.
+
+**Two brakes on a bubble.** The thick melt around it has to give way, and the
+gas has to find its way through the melt to it. A small young bubble waits
+for the first, a large one for the second. `[vof.phase.foam]` puts a number of
+equal bubbles into the melt, each in its own shell. What they gain in volume
+goes into the pressure equation, so that the foam moves the melt ahead of it,
+and where the mould is full the pressure rises until the gas stays dissolved.
+
+**Against the law and against a film.** The limits were set before the first
+run.
+
+| | Expected | Computed | Limit |
+|---|---|---|---|
+| Foam rises in an open cup, height over time | cell model by itself | at most 1.3 % off | 2 % |
+| The same at the end | 2.393 times the melt | 2.393 | 1 % |
+| Pressure in the full mould | 292.8 kPa | 292.8 kPa | 3 % |
+| Melt that is still there | 100 % | 100.00 % | 1 % |
+| One bubble in polystyrene, 1.7 to 9.5 s | filmed: 75 to 184 µm | 71 to 197 µm, at most 10 % off | 15 % |
+
+A foam that can only rise has to stretch the melt between its bubbles, and
+the melt resists. The cell model by itself does not know that; the first
+comparison left it out and was 2.1 % off. With this resistance in the
+comparison (4/3 of viscosity times rate) the difference is 1.3, 0.7 and 0.4 %
+with steps of 10, 5 and 2.5 ms.
+
+Han and Yoo filmed single bubbles in polystyrene at 200 °C (Polymer
+Engineering and Science 21 (1981) 518). The case takes the material numbers
+of their paper; none was fitted here.
+
+**What it does not do.** The number of bubbles is given; how many a melt
+really forms depends on additives and on the speed of the pressure drop. The
+melt is viscous, not elastic: after a fast injection Han and Yoo saw the
+bubbles held back for two seconds, which this model does not know. The
+temperature is one for the whole melt, and the dissolved gas does not make it
+thinner. The smooth skin of a foamed part, which freezes before its gas comes
+out, is therefore not there yet.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/foam_rise.toml --out output/rise
+$F/foam_bubble.toml --out output/bubble
+$F/foam_mould.toml --out output/mould
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/foam.py`.
