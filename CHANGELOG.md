@@ -8,6 +8,7 @@ Nothing yet.
 
 | Version | Stage | Highlights |
 |---|---|---|
+| 2.4.1 (2026-12-27) | fixes for 2.4.0 | Heat and scalars pass correctly between two fluids on cells of unequal size; two fluids at rest no longer fail the mass balance check; eleven hidden entries of the gallery and the recipes show again; broken links and old statements repaired, with a docs check in CI; subreleases from a release branch |
 | 2.4.0 (2026-12-27) | 8 (part), melting, metals, plastics, engines, adjoint | Released with KoflCraft 1.1.0 and MurmelCraft 1.1.0. Melting and freezing, castings, weld pools and continuous casting; plastics moulding from filling to warpage, with five special processes; engine cylinders with closing valves over the crank angle; the first adjoint solver and a settings search; two-way coupled structures; detonations on an explicit path; far field, reacting afterburner, water hammer; Spray A validated, dense and real-gas sprays, fluid beds; LES with two fluids, rotating zones, propeller, nuclei and erosion in the two-fluid model; bodies from STEP, healing, STL in millimetres (case format 0.8); faster on many cores. Gallery and recipes 502 to 611 |
 | 2.3.0 (2026-12-24) | 8 (part), particle liquids, volume of fluid, GPU, security | HDF5 security fix (RUSTSEC-2026-0719); liquids as particles (SPH) on CPU and GPU and inside a finite-volume flow; volume of fluid with restart, ranks, moving and rotating meshes, turbulence and contact angles; all-speed, chemistry, moving mesh, radiation, LES and spray parts on the GPU; relief valve on spring laws; compressible fog and wet steam, droplet merging and deposition; cavitation in liquid hydrogen; bills of materials with every release. Gallery and recipes 415 to 504 |
 | 2.2.0 (2026-12-14) | 8 (part), large-eddy simulation, heat pipe limits, fog, cavitation validation | Large-eddy simulation (step 37, LES0 to LES8 and item 7): σ, WALE, Vreman and AMD subgrid models with the dynamic procedure, hybrid RANS–LES (DDES/IDDES on SST), synthetic inflow, wall-modelled LES with a thermal wall model, explicit RK3 and IMEX steps, LES on ranks and GPUs, periodic meshes on ranks; heat pipe limits, gravity, dry-out, boiling limit and GPU (HP4 to HP9); fog nuclei, fog in turbulence and in the radiation (C5 to C9); cavitation sheets, cryogens and dense clouds (CV2, CV2b); honeycomb heat stores (PM3); flamelet heat loss and ammonia (F1, F2); the reduced bed at a preset temperature (BFB-6a). **Channel Re_τ 180 LES within its log-law band; grey-area step reattachment within 4 % (DDES).** Gallery and recipes 396f to 396j, 404u, 406o, 407m to 407z, 479a to 479p |
@@ -128,6 +129,25 @@ CPU: i9-9900K, 2026-11-14, both PASS; O13 closed). The Cargo version of the
 crates stays 0.0.0; the release is the Git tag `v0.0` (D46).
 
 ---
+
+## 2.4.1 (2026-12-27) – two fixes for two fluids, docs repaired
+
+**In one paragraph.** Foehncraft 2.4.1 is 2.4.0 with fixes only. Two of
+them concern two fluids (volume of fluid). Heat and scalars that pass from
+one into the other now use the right half of each cell where the cells at
+the interface have different sizes; runs on cells of equal size and runs
+with one fluid give the same results as 2.4.0. And a run whose fluids have
+come to rest in a closed cavity no longer ends as failed because of the
+rounding in the mass balance check. The rest repairs the docs, where eleven
+entries of the gallery and the recipes were hidden, and adds a check that
+keeps it that way. Case files and result files are unchanged.
+
+- **Two fluids: conduction between cells of unequal size.** Heat and scalars that pass from one phase into the other through a face between cells of different size used each cell's conductivity with the length of the other cell. A steady test with cells ten times as high in the air as in the water was 14 % off and is now exact to 1e-6. Cells of equal size give the same results as before.
+- **Two fluids at rest: no false failure of the mass balance.** In a closed cavity whose melt has come to rest the check divided rounding by rounding and could end a good run as failed (about one run in six of a cooled cavity). A flow that moves less than the rounding of the domain volume in a step now counts as none.
+- **Hidden entries of the gallery and the recipes show again.** A missing closing line of a code block hid gallery entries 304, 305, 535, 551, 554 and 557 and recipes 445, 451, 455, 460 and 461; recipes 446 and 449 had their text mixed. Broken links are repaired, statements about old versions are gone, and 12 flow cases joined the case catalogue.
+- **The docs are checked in CI.** `python3 -m tools.docs.links` finds links and anchors that lead nowhere and code blocks that are not closed.
+- **Subreleases from a release branch.** The Release workflow takes the input `branch` (`release-2-4` for 2.4.x) besides `main`.
+- **Tests without a profile.** Test threads get a 16 MiB stack in unoptimised builds (`.cargo/config.toml`), so `cargo test` does not overflow in the buoyant restart. The CI case sets are dealt out by the times of 2026-12-27 (long sets about 75 minutes each, 100 before).
 
 ## 2.4.0 (2026-12-27) – plastics, castings and melting, engine cylinders, adjoint, surfaces from CAD
 
