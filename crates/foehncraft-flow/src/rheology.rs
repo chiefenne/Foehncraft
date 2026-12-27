@@ -603,11 +603,22 @@ pub fn validate(case: &FlowCase) -> Result<()> {
     }
     // the laws of the phases of [vof] (step 41, P2)
     let laws = case.vof.phase.iter().filter(|p| p.rheology.is_some());
-    crate::need!(
-        laws.clone().count() <= 1,
-        RHEOLOGY_UNSUPPORTED,
-        "[[vof.phase]] rheology in both phases: this version takes a viscosity law for one phase"
-    );
+    if laws.clone().count() == 2 {
+        // two melts (step 41, P8)
+        let one = |p: &crate::vof::PhaseSection| {
+            (p.rheology.as_ref()).is_none_or(|r| r.relaxation.is_none_or(|w| w == 1.0))
+        };
+        crate::need!(
+            case.vof.phase.iter().all(|p| p.cure.is_none()
+                && p.crystallisation.is_none()
+                && p.pvt.is_none()
+                && one(p))
+                && case.vof.venting.is_none(),
+            RHEOLOGY_UNSUPPORTED,
+            "[[vof.phase]] rheology in both phases does not work yet with: `cure`, \
+             `crystallisation`, `pvt`, [vof.venting], a `relaxation` below 1"
+        );
+    }
     for p in laws {
         crate::need!(
             p.viscosity == 0.0,
@@ -719,6 +730,26 @@ pub struct Rheology {
     /// With `[vof]`: the phase that has the law, and the viscosity of the
     /// other one (Pa s).
     phase: Option<(usize, f64)>,
+    /// Two melts: the law of the other phase (step 41, P8).
+    other: Option<Law>,
+}
+
+/// The law of the second phase of `[vof]`, if both have one.
+fn second(case: &FlowCase) -> Result<Option<Law>> {
+    let [first, p] = case.vof.phase.as_slice() else {
+        return Ok(None);
+    };
+    match (&first.rheology, &p.rheology) {
+        (Some(_), Some(s)) => Law::new(s, &p.name).map(Some),
+        _ => Ok(None),
+    }
+}
+
+/// The viscosity at 1/s of the second of two melts ([`reference_viscosity`]
+/// has that of the first).
+pub(crate) fn second_viscosity(case: &FlowCase) -> Result<Option<f64>> {
+    let (t, p) = conditions(case);
+    Ok(second(case)?.map(|l| l.viscosity(1.0, t, p)))
 }
 
 /// Gives `fl` the viscosity law of the case's fluid (nothing without one).
@@ -739,6 +770,7 @@ pub fn attach(fl: &mut Flow, case: &FlowCase) -> Result<()> {
         bufs: None,
         newer: false,
         phase: phase(case).map(|(i, _)| (i, case.vof.phase[1 - i].viscosity)),
+        other: second(case)?,
     }));
     Ok(())
 }
@@ -774,14 +806,15 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
             b
         }
     };
-    let t = (fl.scalars.as_ref().filter(|_| r.law.thermal())).and_then(|s| s.energy_phi());
+    let laws = || std::iter::once(&r.law).chain(&r.other);
+    let t = (fl.scalars.as_ref().filter(|_| laws().any(Law::thermal))).and_then(|s| s.energy_phi());
     fl.dev.plastics(&PlasticsOp::Viscosity {
         law: r.law.kernel(),
         grad_u: fl.f.grad_u,
         u: fl.f.u,
         ub: fl.f.ub,
         t: (t, t0),
-        p: (r.law.piezo().then_some(fl.f.p), p0),
+        p: (laws().any(Law::piezo).then_some(fl.f.p), p0),
         // the factors of a phase that crystallises (step 41, P4) or cures
         // (P7)
         grown: (fl.crystallisation.as_deref()).and_then(|c| c.viscosity_factors()),
@@ -790,6 +823,10 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
         limit: if fl.transient { 0.0 } else { STEADY_STEP },
         mixed: match (r.phase, fl.vof.as_deref()) {
             (Some((i, other)), Some(v)) => Some((v.alpha_face_buffer(), i, other)),
+            _ => None,
+        },
+        both: match (&r.other, fl.vof.as_deref()) {
+            (Some(l), Some(v)) => Some((l.kernel(), v.alpha)),
             _ => None,
         },
         last,
@@ -819,7 +856,8 @@ pub(crate) fn friction_heat(fl: &mut Flow) -> Result<Option<Vec<f64>>> {
     let Some((phase, _)) = r.phase else {
         return Ok(None);
     };
-    let cap = 0.5 * r.law.kernel().max;
+    let cap = 0.5 * (r.other.as_ref()).map_or(r.law.cap(), |o| o.cap().min(r.law.cap()));
+    let two = r.other.is_some();
     let mut down = |b: crate::device::Buf3| -> Result<[Vec<f64>; 3]> {
         Ok([
             fl.dev.download(b.x)?,
@@ -838,6 +876,9 @@ pub(crate) fn friction_heat(fl: &mut Flow) -> Result<Option<Vec<f64>>> {
     let ni = d.n_faces - ub[0].len();
     let melt = |c: usize| {
         let a = v.alpha_host[c].clamp(0.0, 1.0);
+        if two {
+            return 1.0;
+        }
         if phase == 0 { a } else { 1.0 - a }
     };
     let mut heat = vec![0.0; nc];
@@ -1055,6 +1096,30 @@ mod tests {
         assert!(l.viscosity(1.0, 500.0, 1e8) > l.viscosity(1.0, 500.0, 1e5));
         // below T*: the ceiling
         close(l.viscosity(1.0, 360.0, 1e5), CEILING);
+    }
+
+    #[test]
+    fn two_melts_have_two_laws() {
+        let dir = std::env::temp_dir();
+        let read = |t: &str| FlowCase::from_toml(t, &dir).unwrap();
+        let text = include_str!("../../../examples/cases/flow/two_melts_layers.toml");
+        let case = read(text);
+        // the start values at 1/s: K1 and K2
+        validate(&case).unwrap();
+        close(reference_viscosity(&case).unwrap().unwrap(), 5000.0);
+        close(second_viscosity(&case).unwrap().unwrap(), 2000.0);
+        // one law: the other phase keeps its constant
+        let (head, tail) = text.split_once("[vof.phase.rheology]").unwrap();
+        let rest = tail.split_once("[[vof.phase]]").unwrap().1;
+        let one = format!("{head}viscosity = 10.0\n[[vof.phase]]{rest}");
+        let case = read(&one);
+        assert!(second(&case).unwrap().is_none());
+        // two melts with an under-relaxation are refused
+        let bad = text.replacen("index = 0.4", "index = 0.4\nrelaxation = 0.5", 1);
+        let e = FlowCase::from_toml(&bad, &dir)
+            .and_then(|c| validate(&c))
+            .unwrap_err();
+        assert_eq!(crate::diag::of_error(&e).code, "RHE002");
     }
 
     #[test]

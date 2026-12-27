@@ -17,6 +17,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 590 | [A moulded strip against its measured pressures and its measured stress](#measured-moulding) | P3, R2 | `mould_compliance` in `[vof.phase.pvt]` |
 | 599 | [How thick is the skin that the gas leaves?](#gas-assist) | P8 | `[vof] full_stress` |
 | 600 | [Resin that runs ahead along a gap in the fibres](#resin-infusion) | P8 | `[vof.preform]`: `porosity`, `permeability` |
+| 602 | [A core melt inside a skin melt](#two-melts) | P8 | `[vof.phase.rheology]` in both phases |
 
 ---
 
@@ -1212,3 +1213,53 @@ $F/infusion_plate.toml --out output/plate
 
 One command checks all of it and draws the picture:
 `python3 tools/check/infusion.py`.
+
+---
+
+<a id="two-melts"></a>
+## 602. A core melt inside a skin melt
+
+<img src="../figures/gallery/two_melts.png" alt="Three cuts along a slit full of blue skin melt into which yellow core melt is pushed from the left: a narrow finger for a thin core, a parabola on the dashed exact line for two like melts, a blunt plug for a thick core; beside them the speed over the distance to the middle, the points on the exact curve with a bend where the melts meet" width="800" height="434">
+
+**Good outside, cheap inside.** In co-injection a second melt follows the
+first through the same gate. The first one lies down on the cold walls, the
+second one runs in the middle and stays inside: recycled plastic below a
+clean skin, a barrier layer in a bottle, foam in a hard shell. If the core
+runs too far ahead, it breaks through the skin at the end of the part.
+
+**The viscosities decide.** Each melt has its own viscosity law in
+`[vof.phase.rheology]`, by shear rate, temperature and pressure. A thin core
+runs ahead in a narrow finger, a thick one pushes the skin like a plug.
+
+**Against exact solutions.** Two melts in layers in a slit have an exact
+profile: the shear stress grows evenly from the middle to the wall, and each
+melt answers with its own law. And if both melts are alike, the boundary
+between them moves with the known flow of one melt. The limits were set
+before the first run: 2 % of the largest speed on the finest mesh, and 3 % of
+the way of the core.
+
+| | Computed against exact |
+|---|---|
+| Two power-law melts in layers, speed | 1.5, 0.7 and 0.4 % of the largest speed off on 20, 40 and 80 cells |
+| Boundary between two like melts after a way of 9 mm | 0.004 mm off |
+
+| Core against skin | Tip of the core after 0.09 s |
+|---|---|
+| ten times thinner | 9.8 mm |
+| alike | 9.0 mm |
+| ten times thicker | 7.8 mm |
+
+**What it does not do.** Three fluids in one run: the air in the empty mould
+is not there together with two melts, so the slit is full of skin melt at the
+start. The two melts do not mix and do not stick or slip at their boundary.
+Curing, crystallisation, packing and venting work with one melt only.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/two_melts_layers.toml --out output/layers
+$F/two_melts_core.toml --out output/core
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/two_melts.py`.

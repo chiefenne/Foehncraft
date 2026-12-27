@@ -573,6 +573,12 @@ pub struct MeltViscosityArgs {
     pub phase: u64,
     /// The viscosity of the other phase (Pa s).
     pub other: f64,
+    /// Two melts: 1, and the other phase has `other_law` in place of `other`.
+    pub both: u64,
+    /// The law of the other phase.
+    pub other_law: ViscosityLaw,
+    /// α per cell (two melts).
+    pub share: Raw<f64>,
     /// Output: η per cell or face.
     pub out: Raw<f64>,
     /// Output (cells): γ̇.
@@ -612,7 +618,12 @@ impl Entry for MeltViscosity {
             if a.op == VISCOSITY_CELLS {
                 let r = shear_rate(&grad(f));
                 *a.rate.out().add(f) = r;
-                *a.out.out().add(f) = capped(thick(f) * a.law.viscosity(r, t_at(f), p_at(f)));
+                let mut eta = capped(thick(f) * a.law.viscosity(r, t_at(f), p_at(f)));
+                if a.both == 1 {
+                    let s = share(ld(a.share.get(), f), a.phase);
+                    eta = s * eta + (1.0 - s) * a.other_law.viscosity(r, t_at(f), p_at(f));
+                }
+                *a.out.out().add(f) = eta;
                 return;
             }
             let three = |v: &Raw3, c: usize| [ld(v.x.get(), c), ld(v.y.get(), c), ld(v.z.get(), c)];
@@ -667,7 +678,8 @@ impl Entry for MeltViscosity {
                     }
                 }
             }
-            let eta = capped(factor * a.law.viscosity(shear_rate(&g), tf, pf));
+            let r = shear_rate(&g);
+            let eta = capped(factor * a.law.viscosity(r, tf, pf));
             let old = ld(a.last.get(), f);
             let mut new = eta;
             if a.relax < 1.0 || a.limit > 0.0 {
@@ -678,11 +690,16 @@ impl Entry for MeltViscosity {
             }
             *a.last.out().add(f) = new;
             // two fluids: the law is that of one phase, mixed by α like a
-            // constant
+            // constant (or like the law of the other phase)
+            let other = if a.both == 1 {
+                a.other_law.viscosity(r, tf, pf)
+            } else {
+                a.other
+            };
             *a.out.out().add(f) = if a.alpha.len > 0 {
                 let s = ld(a.alpha.get(), f);
                 let s = if a.phase == 0 { s } else { 1.0 - s };
-                s * new + (1.0 - s) * a.other
+                s * new + (1.0 - s) * other
             } else {
                 new
             };

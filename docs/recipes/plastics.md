@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 590 | [Compare a moulding with cavity transducers and measured stress](#measured-moulding) |
 | 599 | [Blow gas into a melt and read the skin](#gas-assist) |
 | 600 | [Find where the resin leaves dry fibres](#resin-infusion) |
+| 602 | [See how far a core melt runs](#two-melts) |
 
 ---
 
@@ -1026,3 +1027,43 @@ viscosity = 1.0e-4
 - **Resin in the part** is `porosity` times `volume` of `vof.csv`, for that
   column counts filled preform.
 - **Try the vent** where the resin arrives last in the picture, and run again.
+
+---
+
+<a id="two-melts"></a>
+## 602. See how far a core melt runs
+
+Start from `examples/cases/flow/two_melts_core.toml`:
+
+```toml
+[vof]
+scheme = "thinc"
+full_stress = true
+[[vof.phase]]
+name = "core"
+density = 200000.0                   # raised, as in recipe 599
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0                 # Pa s^n
+index = 1.0
+[[vof.phase]]
+name = "skin"
+density = 200000.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0
+index = 1.0
+[vof.inflow]
+xmin = 1.0                           # core melt from the start
+```
+
+- **Your melts.** Give each phase the law of its data sheet (`cross_wlf`,
+  `cross`, `power_law`). With `[energy]` both follow the temperature.
+- **Skin first.** The slit is full of skin melt at the start: `[[vof.region]]`
+  puts core melt where it already is.
+- **Density.** What [recipe 599](#gas-assist) says about it holds here too.
+- **Breakthrough.** Look for the time at which `volume_fraction` rises at the
+  end of the part. A core that is thinner than the skin breaks through early.
+- **Core in the part** is `volume` in `vof.csv`.
+- **Even layers** (a barrier layer, coextrusion): start from
+  `two_melts_layers.toml` and give the pressure gradient.

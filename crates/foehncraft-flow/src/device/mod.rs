@@ -1765,6 +1765,8 @@ pub enum PlasticsOp {
         /// Two fluids: α per face, the phase with the law and the
         /// viscosity of the other one.
         mixed: Option<(Buf, usize, f64)>,
+        /// Two melts: the law of the other phase and α per cell.
+        both: Option<(foehncraft_kernels::plastics::ViscosityLaw, Buf)>,
         /// The viscosity of the law per face, updated in place.
         last: Buf,
         /// Output: η per cell.

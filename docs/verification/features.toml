@@ -1483,6 +1483,23 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.two_melts"
+area = "Flow"
+title = "Two melts, each with its viscosity law: co-injection and layers (step 41, stage P8)"
+switch = "[vof.phase.rheology] in both phases"
+decisions = ["D602"]
+model = true
+evidence = [
+  { kind = "exact", case = "two_melts_layers", what = "speed of two power-law melts in layers in a slit: at most 1.5, 0.7 and 0.4 % of the largest speed off on 20, 40 and 80 cells (band 2 % on the finest)", doc = "docs/gallery/plastics.md#two-melts" },
+  { kind = "exact", case = "two_melts_core", what = "boundary between a core and a skin melt of the same viscosity after a way of 9 mm: 0.05 % off (band 3 %); a thinner core runs ahead, a thicker one stays back; volume to 4e-11", doc = "docs/gallery/plastics.md#two-melts" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/rheology.rs::two_melts_have_two_laws", what = "both laws are read; an under-relaxation beside two laws ends in RHE002" },
+]
+gaps = [
+  "no measured part; no air in the same run, so a mould that is not full yet cannot be computed",
+  "one melt only with cure, crystallisation, packing and venting; one rank; not run on a GPU yet",
+]
+
+[[feature]]
 id = "flow.mould_packing"
 area = "Flow"
 title = "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)"
