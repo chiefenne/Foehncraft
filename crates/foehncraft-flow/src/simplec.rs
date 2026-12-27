@@ -5553,6 +5553,13 @@ impl Flow {
         if v.vents() {
             let t = self.scalars.as_ref().and_then(|s| s.energy_phi());
             v.vent_rates(self.dev.as_mut(), self.f.p, t, dt)?;
+            if let (Some(f), Some(s)) = (&mut v.foam, &self.scalars) {
+                let state = [
+                    s.field_buffer(crate::foam::SCALAR)?,
+                    s.field_buffer(crate::foam::GAS)?,
+                ];
+                f.begin(self.dev.as_mut(), state, dt)?;
+            }
         }
         let after = &v.rho_face;
         let ratio = hostloop::map_light(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);

@@ -356,3 +356,9 @@ been run on a GPU yet.
   mould, the free surface and the venting walls do the rest. Judged on the
   force of a thin charge (Stefan 1874, Scott 1931). A press with a given
   force is left for later.
+- **D604** Foam (stage P8): `[vof.phase.foam]` gives one melt dissolved gas
+  and a number of equal bubbles, each in its shell of melt. The bubbles grow
+  against the viscosity of the shell and are fed by diffusion; their growth
+  is a source of volume in the pressure rows. Judged on the growth law solved
+  by itself, on the balance of the gas, on Scriven's exact growth and on the
+  bubbles that Han & Yoo (1981) filmed. Nucleation is left for later.

@@ -3327,6 +3327,52 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 };
                 self.go::<e::MeltVolume>(self.nc, &args)
             }
+            PlasticsOp::Foam {
+                op,
+                law,
+                dt,
+                phase,
+                operating,
+                alpha,
+                p,
+                bubbles,
+                gas,
+                rate,
+                rows,
+            } => {
+                ensure!(
+                    rows.is_some() == (op == pl::FOAM_ROWS),
+                    "flow device: the foam operation {op} has the wrong arrays"
+                );
+                let mut outs = vec![rate[0], rate[1]];
+                let mut ins = vec![alpha];
+                ins.push(p);
+                outs.extend(rows.into_iter().flat_map(|r| [r.0, r.1]));
+                match op {
+                    pl::FOAM_GROW => outs.extend([bubbles, gas]),
+                    _ => ins.extend([bubbles, gas]),
+                }
+                check(&outs, &ins)?;
+                let all: Vec<Option<Buf>> = outs.iter().chain(&ins).copied().map(Some).collect();
+                sized(self, self.nc, &all)?;
+                let args = e::FoamStepArgs {
+                    m: self.m,
+                    op,
+                    law,
+                    dt,
+                    phase: phase as u64,
+                    operating,
+                    alpha: self.r(alpha),
+                    p: self.r(p),
+                    bubbles: self.r(bubbles),
+                    gas: self.r(gas),
+                    rate: self.r(rate[0]),
+                    slope: self.r(rate[1]),
+                    val: o(self, rows.map(|r| r.0)),
+                    rhs: o(self, rows.map(|r| r.1)),
+                };
+                self.go::<e::FoamStep>(self.nc, &args)
+            }
             PlasticsOp::Mobility { op, step, x, d } => {
                 let need = match op {
                     pl::MOBILITY_BOUND => 1,

@@ -289,6 +289,8 @@ codes! {
     FIBRES = "FIB001", Error, "An invalid `[fibres]` (step 41, stage P6): no `interaction` or one below 0, an `aspect_ratio` that is not above 1, or an `initial` orientation whose trace is not 1 or that has a negative principal value.";
     FIBRES_UNSUPPORTED = "FIB002", Error, "A setting that does not work with `[fibres]` (step 41, stage P6): a case without `[time]`, `[species]`, `[regions]`, or several ranks.";
     CURE = "CUR001", Error, "An invalid cure of a phase (`[vof.phase.cure]`, step 41, stage P7): no `rate` and no `autocatalytic_rate` above 0, a rate or an energy below 0, an exponent that is not above 0, an `initial` cure outside 0 to below 1 or not below the `gel` point, an `induction_time` that is not above 0, a `gel` point without `viscosity_c1`, or a key that belongs to a rate the table does not have.";
+    FOAM = "FOM001", Error, "An invalid foam of a phase (`[vof.phase.foam]`, step 41, stage P8): a key that is not above 0, a surface tension below 0, or bubbles at the start that take more than a tenth of the volume of the melt or hold more than half of its gas.";
+    FOAM_UNSUPPORTED = "FOM002", Error, "A setting that does not work with a phase that foams (`[vof.phase.foam]`, step 41, stage P8): a case without `[time]`, a phase without a `rheology` table or a second one, a `pvt`, `cure`, `crystallisation` or `melting` table of the same phase, `[vof.phase_change]`, `[vof.preform]`, `[energy]`, `[mesh_motion]`, or several ranks.";
     CURE_UNSUPPORTED = "CUR002", Error, "A setting that does not work with a phase that cures (`[vof.phase.cure]`, step 41, stage P7): a case without `[energy]` or `[time]`, a `gel` point without the `rheology` table of the phase, a `cure` table in both phases, a `crystallisation` table of the same phase, `[vof.phase_change]`, or several ranks.";
     MELTING_UNCONVERGED = "MEL003", Warning, "The liquid fraction was still moving by more than `[energy.melting] tolerance` when an energy solve reached `iterations`: the properties at the front lag the solution in those steps; use a smaller time step or more iterations.";
     SPECIES = "SPE001", Error, "Invalid `[species]` settings or compositions: an unknown species (the GRI-Mech 3.0 set), a species named twice, a closure species not in `names`, fractions that do not sum to 1 or leave the closure species negative, both or neither of `mole_fractions` and `mass_fractions`, an inlet without `[boundary.<name>.species]`, `properties = \"mixture\"` or `diffusion = \"lewis\"` without `[energy]`, or a variable density without an ideal-gas fluid with its molar mass.";
@@ -735,7 +737,7 @@ mod tests {
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
                     "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
-                    "MEL", "NOZ", "EXC", "NUC", "RHE", "PVT", "CRY", "MLD", "FIB", "CUR",
+                    "MEL", "NOZ", "EXC", "NUC", "RHE", "PVT", "CRY", "MLD", "FIB", "CUR", "FOM",
                 ]
                 .contains(&p)
                     || p == "ADJ",

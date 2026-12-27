@@ -80,6 +80,7 @@ pub mod fibres;
 pub mod first_law;
 pub mod fixed_valve_example;
 pub mod fluids;
+pub mod foam;
 pub mod fog;
 pub mod fog_drift;
 pub mod frame;

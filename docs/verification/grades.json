@@ -1190,6 +1190,19 @@
    "range": {}
   },
   {
+   "id": "flow.foam_moulding",
+   "title": "Foam moulding: gas that comes out of a melt and pushes it apart (step 41, stage P8)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the number of bubbles is given and they are all there at the start; the melt is viscous, not elastic, and does not thin by its gas",
+    "one temperature, one rank; no measured part; not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
    "id": "flow.mould_packing",
    "title": "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)",
    "grade": "partial",

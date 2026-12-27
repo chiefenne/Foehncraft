@@ -19,6 +19,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 600 | [Resin that runs ahead along a gap in the fibres](#resin-infusion) | P8 | `[vof.preform]`: `porosity`, `permeability` |
 | 602 | [A core melt inside a skin melt](#two-melts) | P8 | `[vof.phase.rheology]` in both phases |
 | 603 | [How hard must the press push?](#compression-moulding) | P8 | `[mesh_motion]` with `[vof]` and `[vof.venting]` |
+| 604 | [How does gas fill a mould?](#foam-moulding) | P8 | `[vof.phase.foam]` |
 
 ---
 
@@ -1308,3 +1309,63 @@ target/release/foehn flow examples/cases/flow/compression_disc.toml --out output
 
 One command checks all of it and draws the picture:
 `python3 tools/check/compression.py`.
+
+---
+
+<a id="foam-moulding"></a>
+## 604. How does gas fill a mould?
+
+<img src="../figures/gallery/foam.png" alt="Four cuts through a slit 30 mm long at 0.5, 1, 1.5 and 8 s, coloured by the size of the bubbles in the melt, larger at the far end at first and even at the end; below, the rising height of a foam, the radius of one bubble against filmed points and the pressure in the full mould" width="800" height="480">
+
+**Less plastic, no sink marks.** In foam moulding the melt carries dissolved
+gas, like the water in a closed bottle of soda. The machine injects too
+little of it, a short shot. When the pressure falls the gas comes out into
+millions of small bubbles, and they push the melt into the last corner. The
+part is lighter and does not sink in where it is thick.
+
+**Two brakes on a bubble.** The thick melt around it has to give way, and the
+gas has to find its way through the melt to it. A small young bubble waits
+for the first, a large one for the second. `[vof.phase.foam]` puts a number of
+equal bubbles into the melt, each in its own shell. What they gain in volume
+goes into the pressure equation, so that the foam moves the melt ahead of it,
+and where the mould is full the pressure rises until the gas stays dissolved.
+
+**Against the law and against a film.** The limits were set before the first
+run.
+
+| | Expected | Computed | Limit |
+|---|---|---|---|
+| Foam rises in an open cup, height over time | cell model by itself | at most 1.3 % off | 2 % |
+| The same at the end | 2.393 times the melt | 2.393 | 1 % |
+| Pressure in the full mould | 292.8 kPa | 292.8 kPa | 3 % |
+| Melt that is still there | 100 % | 100.00 % | 1 % |
+| One bubble in polystyrene, 1.7 to 9.5 s | filmed: 75 to 184 µm | 71 to 197 µm, at most 10 % off | 15 % |
+
+A foam that can only rise has to stretch the melt between its bubbles, and
+the melt resists. The cell model by itself does not know that; the first
+comparison left it out and was 2.1 % off. With this resistance in the
+comparison (4/3 of viscosity times rate) the difference is 1.3, 0.7 and 0.4 %
+with steps of 10, 5 and 2.5 ms.
+
+Han and Yoo filmed single bubbles in polystyrene at 200 °C (Polymer
+Engineering and Science 21 (1981) 518). The case takes the material numbers
+of their paper; none was fitted here.
+
+**What it does not do.** The number of bubbles is given; how many a melt
+really forms depends on additives and on the speed of the pressure drop. The
+melt is viscous, not elastic: after a fast injection Han and Yoo saw the
+bubbles held back for two seconds, which this model does not know. The
+temperature is one for the whole melt, and the dissolved gas does not make it
+thinner. The smooth skin of a foamed part, which freezes before its gas comes
+out, is therefore not there yet.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/foam_rise.toml --out output/rise
+$F/foam_bubble.toml --out output/bubble
+$F/foam_mould.toml --out output/mould
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/foam.py`.
