@@ -344,3 +344,8 @@ been run on a GPU yet.
   two-phase flow of P2 with the whole viscous stress (`[vof] full_stress`).
   Without the transposed part the skin is far too thick. Judged on the film
   between plates (Halpern & Gaver 1994) and in a tube (Taylor 1961).
+- **D600** Resin infusion (stage P8): `[vof.preform]` puts one preform of dry
+  fibres into the whole mesh. The drag μ/K stands in the momentum rows, with
+  the volume mean of the two viscosities, which is exact for a front across
+  the flow; the surface moves with the step Δt/φ. No heat, no cure, no
+  capillary pull, no direction in the permeability yet.

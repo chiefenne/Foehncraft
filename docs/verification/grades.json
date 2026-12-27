@@ -1149,6 +1149,20 @@
    "range": {}
   },
   {
+   "id": "flow.resin_infusion",
+   "title": "Resin infusion: a free surface in dry fibres (step 41, stage P8)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured part: only exact fronts",
+    "one porosity for the whole mesh, the same permeability in all directions, no capillary pull, no heat or cure in the same run"
+   ],
+   "range": {}
+  },
+  {
    "id": "flow.mould_packing",
    "title": "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)",
    "grade": "partial",

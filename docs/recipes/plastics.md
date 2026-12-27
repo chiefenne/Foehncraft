@@ -16,6 +16,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 572 | [Cure a thermoset, a rubber or a casting resin in its mould](#cure) |
 | 590 | [Compare a moulding with cavity transducers and measured stress](#measured-moulding) |
 | 599 | [Blow gas into a melt and read the skin](#gas-assist) |
+| 600 | [Find where the resin leaves dry fibres](#resin-infusion) |
 
 ---
 
@@ -981,3 +982,47 @@ outer_iterations = 8
   `volume_fraction` over the section.
 - **Short shot first.** Fill the part to 70 or 80 % ([recipe
   547](#weld-lines-short-shots)), then go on with the gas at the gate.
+
+---
+
+<a id="resin-infusion"></a>
+## 600. Find where the resin leaves dry fibres
+
+Start from `examples/cases/flow/infusion_plate.toml`:
+
+```toml
+[vof]
+scheme = "thinc"
+[vof.preform]
+porosity = 0.5                       # half of the volume is fibres
+permeability = "if(y > 0.196, 2.0e-9, 1.0e-10)"    # m2: a gap along the edge
+[[vof.phase]]
+name = "resin"
+density = 1100.0
+viscosity = 0.1
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.0e-4
+```
+
+- **Permeability** is the number that decides. Take it from the data sheet of
+  the fabric at your fibre content, or measure it with a strip: the exact
+  front of `infusion_strip.toml` turns a filling time into a permeability.
+- **A gap** between fibres and mould of width w has a permeability of up to
+  w²/12. Start with ten to thirty times that of the fabric and see how the
+  filling changes.
+- **Viscosity of the air.** A thousandth of the resin is thin enough; the
+  true value moves the front by less than that and costs iterations.
+- **Gate and vent.** `static-pressure-inlet` for the resin pot,
+  `static-pressure-outlet` for the vent or the vacuum. Use absolute
+  pressures.
+- **Walls** are `slip-wall`: the drag of the fibres is far larger than that of
+  the wall.
+- **Time step.** The resin starts at once and slows down as it advances, so
+  the first steps are the fastest: when `clipped` in `vof.csv` grows there,
+  resin is lost and the step is too long. `substeps` says how often the
+  surface moved in a step.
+- **Resin in the part** is `porosity` times `volume` of `vof.csv`, for that
+  column counts filled preform.
+- **Try the vent** where the resin arrives last in the picture, and run again.
