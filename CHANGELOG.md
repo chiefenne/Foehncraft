@@ -173,6 +173,8 @@ walls and their GPU speed back; their next stages come with 2.5.0.
 - **Fog** of other vapours and in reacting gas; the plumes of two cooling towers.
 - **Surfaces**: STEP and MurmelCraft's surface file as bodies, `mesh.heal`,
   hexahedral meshes refined where a finished run asks for it.
+- **Curved walls of KoflCraft meshes**: the pieces of one wall face share one
+  distance, so wall heat fluxes and y⁺ under a thin first layer are right.
 - **Speed and memory**: multigrid on all cores (a 1M-cell duct in 11.5 s instead of
   15.0 s), a timing diagnosis in every run and sliding meshes free the old solver before they build the next one.
 - **[Quick start](docs/quickstart.md)** from an STL to a picture of the flow.
@@ -182,6 +184,8 @@ walls and their GPU speed back; their next stages come with 2.5.0.
 - **An STL is in millimetres** from case format 0.8 (`sph-0.2`) on. Older case
   files keep metres and say so in the log. Set `scale = 1` for a file in
   metres. The tool `mesh.surface` has the new default at once.
+- Wall heat fluxes, y⁺ and wall functions change on meshes whose curved wall
+  faces come in pieces (KoflCraft): each piece used its own distance before.
 - Fillings with two fluids keep their heat, so their results move a little.
 - Sprays with n-heptane, n-dodecane and water move by 1 to 4 % in droplet size:
   the viscosity of the cold liquids was too low.
@@ -210,10 +214,6 @@ walls and their GPU speed back; their next stages come with 2.5.0.
 - The exhaust valve passes 29 % more than measured at a lift of 1 mm (3 to 7 %
   from 2 mm on).
 - The AMD backend (`backend.hip`) is still unverified on AMD hardware.
-- On KoflCraft meshes with a curved wall and a very thin first layer the wall
-  tables can give a wrong heat flux and y⁺, because every small piece of a wall
-  face uses its own distance to the cell centre. The temperature field was
-  right in the case examined. The fix (#616) comes with the next release.
 
 ### All changes
 
@@ -477,6 +477,7 @@ walls and their GPU speed back; their next stages come with 2.5.0.
 - **Engine in-cylinder flow: the all-speed form runs through the events of a motion bundle, and a cylinder blows down through its opening valve (#610, L55, D404, D407).** With `[energy] density = "compressible"` an event keeps mass, momentum and total energy (`total_energy_before`, `total_energy_after` in `events.csv`), both time levels go over, and an opening valve equalises nothing: a cylinder at 5 bar empties through the opening gap in a supersonic jet, the gas left in it at most 0.32 % off its isentrope. Layer events run on ranks and across restarts. Species, real gases and the explicit method are refused across an event (MOV007). One command checks all of it: `python3 tools/check/engine_blowdown.py`. Gallery 610, recipe 610.
 - **Engine in-cylinder flow against measurements: a tumbling vortex and the jet around a valve (#611, L55, D404, stage EN4).** Two published experiments run on meshes that change their layers with the piston, as large-eddy simulations averaged over the cycles. In the square compression machine of Borée, Maurel & Bazile the vortex centre lies 2 to 23 mm from the measured one in a chamber of 100 mm, 10 mm on average; two positions of the intake stay 15 and 23 mm off on every mesh tried. In the cylinder with a fixed valve of Morse, Whitelaw & Yianneskis the mean velocity is 1.0 mean piston speeds off on average, with a jet of 8.7. `foehn motion example` writes both meshes (`--gate`, `--fixed-valve`). A first cycle from still air is wrong in kind and has to be left out. One command checks it: `python3 tools/check/engine_measurements.py`. Gallery 611, recipe 611.
 - **Sliding mesh: a time step no longer holds two solvers.** The solver of the old rotor angle (or of the old shape of a deforming mesh without fluid-structure coupling) is freed before the next one is built, on the CPU. On an imprinted 3D annulus the memory peak of a step fell from 1.8 to 1.1 times the level while it solves; results are unchanged.
+- **Right wall heat and friction on curved walls written in pieces (#616).** Meshers that keep a curved wall exact, such as KoflCraft, write the wall face of a cell as several small triangles. Each took its own distance to the cell centre, which under a thin first layer differs by many times from piece to piece. The pieces of one wall face now share one distance, in the diffusion coefficient and in the wall treatment of the turbulence models. In a ring gap with an exact answer the wall tables now give 1.02 of the exact heat on both walls, before 4.74 times on the inner and 0.64 times on the outer one, and a finer mesh that diverged now converges. Results on such meshes change; meshes with one flat face per wall cell stay the same to the last bit.
 
 ## 2.3.0 (2026-12-24) – liquids as particles, volume of fluid, GPU build-out, HDF5 security fix
 
