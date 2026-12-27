@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**316 features: 51 verified, 264 partial, 1 unverified.**
+**317 features: 51 verified, 265 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -120,6 +120,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow | [Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)](#flow-rheology) | partial |
 | Flow | [Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)](#flow-mould_filling) | partial |
 | Flow | [Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)](#flow-mould_filling_welds) | partial |
+| Flow | [Gas assist: a finger of gas through a thick melt, with the whole viscous stress (step 41, stage P8)](#flow-gas_assist) | partial |
 | Flow | [Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)](#flow-mould_packing) | partial |
 | Flow | [Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)](#flow-crystallisation) | partial |
 | Flow | [Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)](#flow-mould_cycle) | partial |
@@ -1917,6 +1918,22 @@ Gaps:
 - without a pvt table a full cavity levels its pressure out only over some hundred time steps (the corrector knows the inertia of the melt, not its friction at the walls); with one it settles at once (flow.mould_packing)
 - the weld fields come from the fill time alone: no temperature of the fronts where they met
 - the vent terms of the pressure rows are assembled on the host; not run on a GPU yet; one rank
+
+<a id="flow-gas_assist"></a>
+
+### Gas assist: a finger of gas through a thick melt, with the whole viscous stress (step 41, stage P8)
+
+**partial** (no exact or manufactured solution; gaps written) · id `flow.gas_assist` · switch `[vof] full_stress` · decisions D599
+
+- reference-data: [`gas_assist_slit`](../../examples/cases/flow/gas_assist_slit.toml): melt left on the walls of a flat channel by a finger of gas against Halpern & Gaver (1994): 31.8, 37.5 and 40.7 % at Ca 0.52, 1.68 and 5.51 (published 29.4, 37.0, 40.9; band 10 %, set before the runs), volume kept to 2e-10 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#gas-assist))
+- reference-data: [`gas_assist_tube`](../../examples/cases/flow/gas_assist_tube.toml): melt left in a round channel against the measurements of Taylor (1961) in the form of Aussillous & Quere (2000): 49.4 and 56.9 % at Ca 0.43 and 1.57 (45.6, 54.8; band 10 %, set before the runs) (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#gas-assist))
+- contract (diagnostics): [`the_whole_stress_needs_a_thick_melt`](../../crates/foehncraft-flow/src/rheology.rs): full_stress without a phase that has a viscosity law ends in VOF001
+
+Gaps:
+
+- the gas is incompressible: no pressure hold by a closed bubble
+- no measured part: only the skin in straight channels, at constant viscosity and temperature
+- a time step too long for a creeping melt gives a wavy skin without a message
 
 <a id="flow-mould_packing"></a>
 
