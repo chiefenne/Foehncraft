@@ -1,4 +1,4 @@
-//! Continuous casting: a solid that is drawn away (step 41, stage M5, D-NEW).
+//! Continuous casting: a solid that is drawn away (step 41, stage M5, D598).
 //!
 //! `[energy.melting] strand_velocity` gives the solid of the melting fluid a
 //! velocity **v** (m/s), one for the whole strand. Two things change:
@@ -11,6 +11,10 @@
 //!   Σ_f ρL (1 − f) **v**·**S**. (Where the solid stands still that is
 //!   nothing; [`crate::melting`].) f is that of the cell the solid comes
 //!   from; through a boundary only melt comes in.
+//!
+//! The heat follows f of the last iterate. What leaves a cell depends on its
+//! own f; its slope joins that of the storage ([`crate::melting::Melt::refresh`]),
+//! else a step in which the strand crosses a whole cell runs away.
 //!
 //! The heat stands in the accounts as `source`.
 
@@ -26,12 +30,28 @@ pub struct Strand {
     /// Its velocity (m/s).
     pub velocity: [f64; 3],
     geo: Geometry,
+    /// The volume of strand that leaves each cell per time (m³/s).
+    pub(crate) out: Vec<f64>,
 }
 
 impl Strand {
     /// A strand with the velocity `velocity` in the cells of `geo`.
     pub fn new(velocity: [f64; 3], geo: Geometry) -> Self {
-        Self { velocity, geo }
+        let ni = geo.neighbour.len();
+        let out = (0..geo.ptr.len().saturating_sub(1))
+            .map(|c| {
+                let faces = &geo.faces[geo.ptr[c] as usize..geo.ptr[c + 1] as usize];
+                let leaves = faces.iter().map(|&i| {
+                    let i = i as usize;
+                    let s = geo.area[i];
+                    let q = velocity[0] * s[0] + velocity[1] * s[1] + velocity[2] * s[2];
+                    let inward = i < ni && geo.owner[i] as usize != c;
+                    if inward { -q } else { q }.max(0.0)
+                });
+                leaves.exact_sum()
+            })
+            .collect();
+        Self { velocity, geo, out }
     }
 
     /// The latent heat (W) that the solid does not carry, per cell that has

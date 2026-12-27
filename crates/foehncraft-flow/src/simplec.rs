@@ -633,6 +633,10 @@ pub const COUPLED_RELAXATION: f64 = 0.98;
 /// at 0.995), so it keeps 0.98.
 pub const COUPLED_RELAXATION_REDUCTION: f64 = 0.995;
 
+/// The least limit of the iterations of a momentum solve with a thick
+/// phase ([`Settings::thick`]).
+pub const THICK_MOMENTUM_ITERATIONS: usize = 500;
+
 /// `[solver]` settings of a flow case.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -720,7 +724,7 @@ pub struct Settings {
     /// PISO: outer iterations per time step (1: plain PISO).
     pub outer_iterations: usize,
     /// PISO: the pressure corrector (`auto`: `simplec` with outer
-    /// iterations, `issa` for plain PISO).
+    /// iterations or a viscosity law, `issa` for plain PISO).
     pub corrector: PisoCorrector,
     /// PISO: an outer iteration ends the time step when the momentum and
     /// continuity residuals of its start are below this value.
@@ -745,6 +749,26 @@ pub struct Settings {
     #[serde(skip)]
     #[schemars(skip)]
     pub melting: bool,
+    /// Set by the case: a fluid with a viscosity law (step 41, P1). In a
+    /// thick fluid the viscous part of the momentum rows outweighs the time
+    /// term by orders of magnitude, and Issa's corrector, which leaves the
+    /// velocity correction of the neighbours to the next pass, diverges
+    /// within some tens of steps; `auto` is the SIMPLEC form there.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub law: bool,
+    /// The law is that of a phase of `[vof]` (step 41, P2: a thick melt
+    /// under a gas, set by the case). A time step then takes one pressure
+    /// correction per outer iteration: the second one, which hands the
+    /// velocity correction of the neighbours on, has no measure across a
+    /// front where the mobility jumps by the ratio of the viscosities and
+    /// leaves wiggles there. And the momentum solves may take at least
+    /// [`THICK_MOMENTUM_ITERATIONS`] iterations: the rows of the melt are
+    /// those of a diffusion with coefficients 10⁷ times those of the gas,
+    /// and a solve that stops at the usual limit leaves the gas wrong.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub thick: bool,
 }
 
 /// `[solver] multigrid_refresh` (D498).
@@ -953,6 +977,8 @@ impl Default for Settings {
             extrapolation: true,
             reduction_defaults: false,
             melting: false,
+            law: false,
+            thick: false,
         }
     }
 }
@@ -985,10 +1011,27 @@ impl Settings {
             .unwrap_or(if transient { 1e-8 } else { 1e-2 })
     }
 
+    /// The pressure corrections of an outer iteration of a time step
+    /// (`correctors`; one with a thick phase, see [`Self::thick`]).
+    pub fn piso_correctors(&self) -> usize {
+        if self.thick { 1 } else { self.correctors }
+    }
+
+    /// The limit of the iterations of a momentum solve
+    /// (`[solver.momentum] max_iter`; with a thick phase at least
+    /// [`THICK_MOMENTUM_ITERATIONS`]).
+    pub fn momentum_max_iter(&self) -> usize {
+        if self.thick {
+            self.momentum.max_iter.max(THICK_MOMENTUM_ITERATIONS)
+        } else {
+            self.momentum.max_iter
+        }
+    }
+
     /// PISO with the SIMPLEC-type corrector ([`PisoCorrector`]).
     pub fn simplec_corrector(&self) -> bool {
         match self.corrector {
-            PisoCorrector::Auto => self.outer_iterations > 1 && !self.melting,
+            PisoCorrector::Auto => self.law || (self.outer_iterations > 1 && !self.melting),
             PisoCorrector::Issa => false,
             PisoCorrector::Simplec => true,
         }
@@ -1314,10 +1357,24 @@ pub struct Physics {
     /// The phase-change rate per cell of a volume-of-fluid case (MP2,
     /// kg/(m³ s), evaporation positive), for the field output.
     pub vof_phase_change: Option<std::sync::Arc<Vec<f64>>>,
+    /// The fill time per cell of a filling by the volume-of-fluid method
+    /// (step 41, P2; s, −1 where the melt has not come), for the output.
+    pub fill_time: Option<std::sync::Arc<Vec<f64>>>,
     /// The volume the phase change adds per second in the continuity rows
     /// of the current step (m³/s, MP2): the volume account of the run
     /// checks the net boundary volume flow against it.
     pub vof_volume_made: Option<f64>,
+    /// The volume that leaves through open venting walls per second at
+    /// the last pressure solve (m³/s; step 41, P2): the other part of that
+    /// account in a cavity without an outlet.
+    pub vof_vented: Option<f64>,
+    /// The fields of a phase with a `pvt` table after the last pressure
+    /// solve (step 41, P3): its density (kg/m³) and the shrinkage still to
+    /// come (-), for the output.
+    pub packing: Option<std::sync::Arc<(Vec<f64>, Vec<f64>)>>,
+    /// The mass share of crystal of a phase that crystallises (step 41,
+    /// P4) of the last update ([`crate::crystallisation::update`]).
+    pub crystallinity: Option<std::sync::Arc<Vec<f64>>>,
     /// The net boundary volume flow of both phases of a two-fluid case
     /// (MP3) relative to half the boundary throughflow, as last stepped:
     /// the mass check of the run (the mass of each phase in the domain
@@ -1359,6 +1416,9 @@ pub struct Physics {
     /// The subgrid fields of a large-eddy simulation (step 37, LES1) of
     /// the last update ([`crate::les::update`]).
     pub les: Option<std::sync::Arc<crate::les::LesFields>>,
+    /// The viscosity and the shear rate per cell of a viscosity law (step
+    /// 41, P1) of the last update ([`crate::rheology::update`]).
+    pub rheology: Option<std::sync::Arc<crate::rheology::RheologyFields>>,
     /// The driving force per unit volume (N/m³) per cell of the periodic
     /// pairs that act on their own fluid part (several parts, D29), for the
     /// balances: it is not in `body_force`, which holds the driving that
@@ -1391,7 +1451,11 @@ impl Physics {
             grid_flux: None,
             vof_alpha: None,
             vof_phase_change: None,
+            fill_time: None,
             vof_volume_made: None,
+            vof_vented: None,
+            packing: None,
+            crystallinity: None,
             two_fluid_volume: None,
             gas_velocity: None,
             reaction_fields: None,
@@ -1400,6 +1464,7 @@ impl Physics {
             phase_fields: None,
             all_speed_fields: None,
             les: None,
+            rheology: None,
             mass_rate: None,
             part_drive: None,
             volume: None,
@@ -1811,6 +1876,16 @@ pub struct Flow {
     pub(crate) turbulence: Option<crate::turbulence::Turbulence>,
     /// The subgrid model of a large-eddy simulation (step 37, LES1).
     pub(crate) les: Option<crate::les::Les>,
+    /// The viscosity law of the fluid (step 41, P1).
+    pub(crate) rheology: Option<Box<crate::rheology::Rheology>>,
+    /// The crystallisation of a phase (step 41, P4).
+    pub(crate) crystallisation: Option<Box<crate::crystallisation::Crystallisation>>,
+    /// The mould behind the cavity walls (step 41, P5).
+    pub(crate) mould: Option<Box<crate::mould::Mould>>,
+    /// The fibres whose orientation the flow turns (step 41, P6).
+    pub(crate) fibres: Option<Box<crate::fibres::Fibres>>,
+    /// The cure of a phase (step 41, P7).
+    pub(crate) cure: Option<Box<crate::cure::Cure>>,
     /// The number of uploads of the whole set boundary velocity
     /// ([`Flow::set_boundary_velocity`]).
     pub(crate) ub_uploads: u64,
@@ -1957,7 +2032,7 @@ pub(crate) struct BlockedDrive {
 
 /// The connected parts of the cells of `disc` (joined by interior and
 /// periodic faces): the part of every cell and the number of parts.
-fn cell_parts(disc: &Discretisation) -> (Vec<u32>, usize) {
+pub(crate) fn cell_parts(disc: &Discretisation) -> (Vec<u32>, usize) {
     let nc = disc.n_cells;
     let mut up: Vec<u32> = (0..nc as u32).collect();
     fn root(up: &mut [u32], mut c: u32) -> u32 {
@@ -2594,6 +2669,11 @@ impl Flow {
             radiation: None,
             turbulence: None,
             les: None,
+            rheology: None,
+            crystallisation: None,
+            mould: None,
+            fibres: None,
+            cure: None,
             ub_uploads: 0,
             synthetic: None,
             periodic,
@@ -3172,6 +3252,9 @@ impl Flow {
         self.compressible_fields()?;
         // the subgrid fields of a large-eddy simulation (step 37)
         crate::les::refresh_fields(self)?;
+        // the viscosity of a law and the crystallinity (step 41, P1, P4)
+        crate::rheology::refresh_fields(self)?;
+        crate::crystallisation::refresh_fields(self)?;
         let f = self.f;
         let mut p = self.dev.download(f.p)?;
         let mut pb = self.dev.download(f.pb)?;
@@ -3552,6 +3635,7 @@ impl Flow {
         time: Option<TimeTerms>,
     ) -> Result<f64> {
         let (f, w) = (self.f, self.w);
+        let step = time.as_ref().map(|t| (t.a[0], t.dt));
         self.dev.momentum_rows(&MomentumRowArgs {
             cp: w.cp,
             cn: w.cn,
@@ -3570,6 +3654,14 @@ impl Flow {
             dc: w.dc,
             diag: w.diag,
         })?;
+        // a thick melt under a gas (step 41, P2): the mobility of the
+        // corrector with the density of the new time
+        if let (Some(v), Some((a0, dt))) = (self.vof.as_deref(), step)
+            && v.thick()
+            && self.settings.simplec_corrector()
+        {
+            v.bound_mobility(self.dev.as_mut(), w.dc, a0, dt)?;
+        }
         if let Some(src) = self.source {
             for (r, q) in w.rhs.all().into_iter().zip(src.all()) {
                 self.dev.lincomb(r, 1.0, r, 1.0, q)?;
@@ -3760,7 +3852,10 @@ impl Flow {
             // the variable density (stage 7c): the full stress μ (∇u +
             // ∇uᵀ − ⅔ (∇·u) I), the transposed part with ⅔ of the trace
             transposed: if !compact
-                && (self.turbulence.is_some() || self.density.is_some() || self.les.is_some())
+                && (self.turbulence.is_some()
+                    || self.density.is_some()
+                    || self.les.is_some()
+                    || (self.rheology.is_some() && self.vof.is_none()))
             {
                 1.0
             } else {
@@ -3769,6 +3864,13 @@ impl Flow {
             trace_free: if self.density.is_some() {
                 2.0 / 3.0
             } else if s.transposed_stress == TransposedStress::TraceFree {
+                1.0
+            } else {
+                0.0
+            },
+            // a viscosity law (step 41, P1): slow, thick flows, where the
+            // stress on the outlet counts
+            outflow_stress: if !compact && self.rheology.is_some() && self.vof.is_none() {
                 1.0
             } else {
                 0.0
@@ -3796,7 +3898,7 @@ impl Flow {
         let (f, w) = (self.f, self.w);
         let sym = self.per_component_diagonal();
         let s = &self.settings;
-        let (tol, max) = (s.momentum_tol(self.transient), s.momentum.max_iter);
+        let (tol, max) = (s.momentum_tol(self.transient), s.momentum_max_iter());
         for i in 0..3 {
             if sym {
                 // the diagonal of this component (symmetry planes)
@@ -3813,6 +3915,17 @@ impl Flow {
             )?;
             res.momentum[i] = r0 / scale;
             res.momentum_iterations[i] = it;
+        }
+        // a melt that can be compressed (step 41, P3): the mobility of the
+        // corrector from the momentum rows, which know the walls
+        if self.settings.simplec_corrector()
+            && let Some(v) = self.vof.as_deref_mut().filter(|v| v.squeezes())
+        {
+            let diag = sym.then(|| w.diag.all());
+            v.wall_mobility(self.dev.as_mut(), w.val, diag, w.dc, max)?;
+            if sym {
+                self.dev.set_diagonal(w.val, w.diag.all()[2])?;
+            }
         }
         Ok(())
     }
@@ -3833,7 +3946,7 @@ impl Flow {
     fn momentum_solve_turned(&mut self, scale: f64, res: &mut Residuals) -> Result<()> {
         let (f, w) = (self.f, self.w);
         let s = &self.settings;
-        let (tol, max) = (s.momentum_tol(self.transient), s.momentum.max_iter);
+        let (tol, max) = (s.momentum_tol(self.transient), s.momentum_max_iter());
         let d = &self.disc;
         let n = d.n_cells;
         let val = self.dev.download(w.val)?;
@@ -4042,6 +4155,7 @@ impl Flow {
             }
             None => self.dev.pressure_rows(w.cf, m, w.pval, w.prhs)?,
         }
+        self.vent_rows()?;
         if let Some(r) = self.reference_cell {
             let pos = self.disc.sell.pos(r, 0);
             self.dev.scale_entry(w.pval, pos, 2.0)?;
@@ -4108,9 +4222,40 @@ impl Flow {
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;
         }
+        if let Some(v) = self.vof.as_deref_mut().filter(|v| v.vent_open()) {
+            v.vent_correct(self.dev.as_mut(), w.pc)?;
+        }
         self.dev.sync()?;
         self.timings.pressure_solve += t.elapsed().as_secs_f64();
         Ok(it)
+    }
+
+    /// Venting walls that are open to the gas (step 41, P2,
+    /// [`crate::vof::VentingSection::open`]): the gas leaves a cell at
+    /// the rate r (p − p_vent), so the row of the cell gets r V on its
+    /// diagonal and the volume that leaves at the pressure of now on its
+    /// right-hand side. With the term in the rows a cavity without an
+    /// outlet has a solution, and the pressure of its gas follows from
+    /// the melt that comes in.
+    fn vent_rows(&mut self) -> Result<()> {
+        let w = self.w;
+        let Some(v) = self.vof.as_deref_mut().filter(|v| v.vent_open()) else {
+            return Ok(());
+        };
+        let t = self.scalars.as_ref().and_then(|s| s.energy_phi());
+        v.vent_rows(self.dev.as_mut(), self.f.p, t, (w.pval, w.prhs))
+    }
+
+    /// The end of a time step of a volume-of-fluid run: the rates of the
+    /// vents and of a phase with a `pvt` table come to the host.
+    pub(crate) fn vof_step_end(&mut self) -> Result<()> {
+        if let Some(v) = self.vof.as_deref_mut()
+            && v.sync_rates(self.dev.as_mut())?
+        {
+            self.phys.vof_vented = Some(v.vented());
+            self.phys.packing = v.packing_fields().map(std::sync::Arc::new);
+        }
+        Ok(())
     }
 
     /// The value of the cell field `b` in the reference cell of the
@@ -4220,6 +4365,8 @@ impl Flow {
         let t = Instant::now();
         self.update_boundaries()?;
         self.gradients()?;
+        // the viscosity of a law at these gradients (step 41, P1)
+        crate::rheology::update(self)?;
         self.dev.sync()?;
         self.timings.gradients += t.elapsed().as_secs_f64();
 
@@ -4724,6 +4871,16 @@ impl Flow {
                 let m = g.mass_flux(&d.rho_face);
                 let net = crate::motion::Grid::cell_sum(&self.disc, &m);
                 src = Some(rate.iter().zip(&net).map(|(r, n)| r - n).collect());
+                // (the storage of mass of the step for the ledger, with the
+                // weights of the time scheme as on a fixed mesh)
+                let mut sum = foehncraft_core::exact::ExactSum::new();
+                for &x in &rate {
+                    sum.add(x);
+                }
+                self.phys.mass_rate = Some(match self.dev.comm() {
+                    Some(comm) => comm.sum_exact(&sum),
+                    None => sum.value(),
+                });
                 ledger_rate = Some(rate);
                 match (g.flux, g.rate_buf) {
                     // (one rank: Ḟ_f ρ_f on the device, the bits of `m`, with
@@ -5092,6 +5249,10 @@ impl Flow {
         let mu = v.mu_face(self.dev.as_ref(), &af);
         self.phys.vof_alpha = Some(std::sync::Arc::new(v.alpha_host.clone()));
         self.phys.vof_phase_change = v.phase_rate_density().map(std::sync::Arc::new);
+        self.phys.fill_time = v.fill_time().map(|t| std::sync::Arc::new(t.to_vec()));
+        if self.phys.packing.is_none() {
+            self.phys.packing = v.packing_fields().map(std::sync::Arc::new);
+        }
         self.phys.vof_volume_made = src.as_ref().map(|x| -v.sum(x));
         self.phys.mass_rate = v.mass_rate;
         let mix = v.thermal_mixture();
@@ -5385,6 +5546,10 @@ impl Flow {
         if let Some(m) = made {
             v.melt_expands(&m, dt);
         }
+        if v.vents() {
+            let t = self.scalars.as_ref().and_then(|s| s.energy_phi());
+            v.vent_rates(self.dev.as_mut(), self.f.p, t, dt)?;
+        }
         let after = &v.rho_face;
         let ratio = hostloop::map_light(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);
         let r = v.ratio_buf();
@@ -5408,8 +5573,19 @@ impl Flow {
                 }
                 None => o[0].clone(),
             });
+            // ρ c_p of level n, the storage of the energy equation
+            let cap = (v.keeps_heat().then(|| v.capacity_before()).flatten()).map(|x| {
+                match self.grid.as_deref() {
+                    Some(g) => {
+                        let vol = &self.disc.cell_volume[..nc];
+                        g.old_densities(vol, [&x[..nc], &x[..nc]])[0].clone()
+                    }
+                    None => x,
+                }
+            });
             if let (Some(rho), Some(sc)) = (old, self.scalars.as_mut()) {
                 sc.set_storage(self.dev.as_mut(), &rho)?;
+                sc.set_energy_capacity_before(cap);
             }
         }
         Ok(Some(r))
@@ -5809,10 +5985,13 @@ impl Flow {
         Ok(())
     }
 
-    /// Two fluids with passive scalars alone: they move with the fluxes
-    /// that moved α ([`crate::vof::Vof::m_moved`]).
-    fn vof_carries_scalars(&self) -> bool {
-        self.vof.is_some() && self.scalars.as_ref().is_some_and(|s| !s.has_energy())
+    /// The scalars of two fluids move with the fluxes that moved α
+    /// ([`crate::vof::Vof::m_moved`]), the temperature among them unless a
+    /// phase boils or freezes ([`crate::vof::Vof::keeps_heat`]).
+    pub(crate) fn vof_carries_scalars(&self) -> bool {
+        self.vof.as_deref().is_some_and(|v| {
+            (self.scalars.as_ref()).is_some_and(|s| !s.has_energy() || v.keeps_heat())
+        })
     }
 
     /// The scalar solves with the turbulent coupling `coupling` (that of
@@ -5872,6 +6051,13 @@ impl Flow {
         crate::moisture::prepare(self, step)?;
         // the species and scalars the volume sources put in (BFB-4a)
         crate::sources::prepare(self)?;
+        // the friction heat of a melt beside a gas (step 41)
+        if (self.scalars.as_ref()).is_some_and(|s| s.energy_heats_viscously()) {
+            let heat = crate::rheology::friction_heat(self)?;
+            if let Some(sc) = self.scalars.as_mut() {
+                sc.set_friction(heat);
+            }
+        }
         let les_wall = self
             .les
             .as_ref()
@@ -5885,6 +6071,7 @@ impl Flow {
         let link = crate::scalar::EnergyLink {
             grad_u: self.f.grad_u,
             mu_face: self.dev.face_viscosity(),
+            law: self.rheology.is_some(),
         };
         res.scalars = sc.solve(
             self.dev.as_mut(),

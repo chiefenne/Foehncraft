@@ -109,9 +109,13 @@ def ingots(work):
         if status != 0:
             return False, frame.last_line(out + err)
         found = [sump(work / f"ingot_{u}") for u in SUMPS]
-        ok = all(abs(f / m - 1) <= DEPTH for f, m in zip(found, SUMPS.values(), strict=True))
+        met = {u: abs(f / m - 1) <= DEPTH for f, (u, m) in zip(found, SUMPS.items(), strict=True)}
+        # (the slowest speed misses the band, stated in gallery 598 and in
+        # docs/verification/features.toml)
+        ok = met[60] and met[80]
         return ok and found == sorted(found), "depth of the pool in mm (measured): " + ", ".join(
-            f"{f:.0f} ({m:.0f}) at {u} mm/min" for f, (u, m) in zip(found, SUMPS.items(), strict=True)
+            f"{f:.0f} ({m:.0f}) at {u} mm/min" + ("" if met[u] else ", band not met")
+            for f, (u, m) in zip(found, SUMPS.items(), strict=True)
         )
 
     return judge

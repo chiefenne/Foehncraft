@@ -159,14 +159,17 @@ struct Face {
     area: f64,
 }
 
+/// A face of a surface cell: the other cell or none, the area vector out of the
+/// cell, the weight of the own cell.
+type Neighbour = (Option<u32>, [f64; 3], f64);
+
 /// The surface of the pool with what acts on it.
 #[derive(Debug, Clone)]
 pub struct Pool {
     settings: PoolSection,
     faces: Vec<Face>,
-    /// Per face the faces of its cell, as (other cell or none, area vector
-    /// out of the cell, weight of the own cell).
-    around: Vec<Vec<(Option<u32>, [f64; 3], f64)>>,
+    /// Per face of the surface the faces of its cell.
+    around: Vec<Vec<Neighbour>>,
     volume: Vec<f64>,
 }
 

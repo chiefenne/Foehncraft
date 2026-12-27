@@ -51,6 +51,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 524 | [Compute an under-expanded jet with its Mach disk: mesh, still air around it, shock sensor](#mach-disk) |
 | 536 | [Close a box in the open air with a far field](#far-field) |
 | 552 | [Compute the flow through a poppet valve, at a fixed lift and while it opens](#exhaust-valve) |
+| 601 | [Compute the flow through a sharp-edged orifice or slot](#sharp-edged-orifice) |
 | 539 | [Run a water hammer, and put a vessel behind an outlet](#water-hammer) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
@@ -2252,10 +2253,9 @@ do not need them.
 
 - Turbulence (AS8), gravity. (The restart, several ranks and a GPU on
   one rank came with stages AS4c, AS4d and AS5.)
-- A motion bundle with more than one epoch (CMP001): the hand-over at
-  an event does not carry the time levels of the all-speed form yet. A
-  bundle of one epoch runs through the same code as a displacement but
-  has no case of its own.
+- Species, a real gas and the explicit method on a motion bundle with
+  more than one epoch (MOV007). One ideal gas runs through its events:
+  [recipe 610](moving-solids.md#engine-blowdown).
 - No case has an inlet or an outlet on a boundary that moves, or a
   moving wall with heat transfer.
 
@@ -3121,6 +3121,79 @@ outer_iterations = 10
 
 **Check it.** `python3 tools/check/all_speed.py --only valve` builds and
 runs both cases against the measured values.
+
+---
+
+<a id="sharp-edged-orifice"></a>
+## 601. Compute the flow through a sharp-edged orifice or slot
+
+**When.** The mass flow of a gas through a hole, a slot, a leak or a
+throttle with a sharp edge, choked or not ([gallery
+601](../gallery/energy.md#sharp-edged-orifice)). A round hole in the
+middle of a pipe is a wedge, a long slot a plane case.
+
+**The mesh.**
+
+```
+python3 examples/meshes/orifice.py hole.su2 --cells 48
+python3 examples/meshes/orifice.py slot.su2 --plane --cells 24
+```
+
+The dimensions (radius, thickness of the plate, pipe, still air) are the
+constants `ROUND` and `PLANE` at the top of the script. Keep the edge
+sharp: a rounded one passes more. Put the smallest cells at the edge.
+
+**The case.**
+
+```toml
+[mesh]
+file = "hole.su2"                # x along the axis, y the radius
+wedge = 2.0                      # a slot: thickness = 0.01
+
+[energy]
+initial = 294.26
+density = "compressible"
+
+[compressible]
+flux = "hybrid"                  # below Mach 1 "pressure-based"
+blending_threshold = 0.05        # no shock flux at the edge
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 303975.0
+total_temperature = 294.26
+
+[boundary.ambient]               # the still air round the jet, and `outlet`
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 294.26
+k = 1.0                          # of the air that the jet draws in
+omega = 1e4
+
+[solver]
+algorithm = "coupled"
+max_iterations = 800
+
+[solver.energy]
+relaxation = 1.0                 # else the balance stays open for thousands of iterations
+```
+
+- **Look at `shock_faces` in `flow.json`** (and CMP008 at the end of the
+  log). If the shock flux acts at the edge, the jet gets too wide. Raise
+  `blending_threshold`; with strong shocks further down, compare two values.
+- Mesh the still air behind the plate too: a pressure outlet in the hole
+  would fix the width of the jet that is to be found.
+- Start with the high pressure up to the plate and the low one behind it
+  (`[initial] pressure = "if(x < 0.0, 303975.0, 101325.0)"`).
+- **Watch the flow over the iterations** with a `[[monitor]]` of the
+  `mass_flow` of the inlet. A jet edge with next to no viscosity rolls up
+  into vortices and the flow wanders by some percent; the slot case
+  therefore sets a small viscosity.
+
+**Check it.** `python3 -m tools.plot.orifice --numbers RUN` prints the
+flow coefficient of a run beside its reference, `--exact 1.5` the exact
+one of a slot at a pressure ratio. `python3 tools/check/all_speed.py
+--only sharp-edged` builds and runs both cases.
 
 ---
 

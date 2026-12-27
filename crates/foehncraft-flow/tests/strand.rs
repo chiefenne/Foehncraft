@@ -29,12 +29,13 @@ fn go(text: &str, name: &str) -> FlowReport {
     r
 }
 
-/// The error of the temperature (K) falls with the mesh, and the latent heat
+/// The error of the temperature (K) falls with the mesh, also where the strand
+/// crosses two cells in a step, and the latent heat
 /// that the solid leaves behind is in the accounts of every step.
 #[test]
 fn the_front_stands_where_the_exact_solution_says() {
     let mut e = Vec::new();
-    for n in [50, 100] {
+    for n in [50, 200] {
         let t = with(
             &text(),
             "cells = [200, 1, 1]",

@@ -957,6 +957,10 @@ impl Melt {
             }
             let store = i.rho[j] * i.volume[j] * m.latent / i.dt;
             let q = -store * (a0 * f + a1 * self.old[0][j] + a2 * self.old[1][j]);
+            // (the solid of a strand that leaves the cell takes its missing
+            // latent heat along: one more part that follows f)
+            let away = (self.strand.as_deref()).map_or(0.0, |s| s.out[j] * i.dt / i.volume[j]);
+            let a0 = a0 + away;
             let (ts, g) = if self.changing[j] {
                 let stiff = STIFF * (a0 * i.cap[j] * i.volume[j] / i.dt + (i.k)(j) * self.shape[j]);
                 let (ts, slope) = self.range(j, m).state(f);

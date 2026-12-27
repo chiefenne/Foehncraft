@@ -13,6 +13,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 592 | [Where does the tin go when lead freezes?](#segregation) | M2 | `[materials.<name>.melting.solute]`, `segregation.csv` |
 | 594 | [How fine is the metal, and where does it tear?](#microstructure) | M3 | `dendrite_arm_spacing`, `grain_size`, `hot_tear_index` |
 | 597 | [How big is the melt pool below a laser?](#melt-pool) | M4 | `[energy.melting.pool]`: beam, losses, flow by surface tension |
+| 598 | [How deep is the melt in a strand?](#continuous-casting) | M5 | `[energy.melting] strand_velocity` |
 
 ---
 
@@ -529,7 +530,7 @@ One command checks all of it and draws the picture:
 <a id="melt-pool"></a>
 ## 597. How big is the melt pool below a laser?
 
-<img src="../figures/gallery/melt_pool.png" alt="@ALT@" width="800" height="@H@">
+<img src="../figures/gallery/melt_pool.png" alt="Top: the surface of the plate from above and in its middle plane, a melt pool 364 µm long behind the hot spot of the beam, with arrows that run to the hot spot and down below it. Bottom left: length, width and depth of three pools beside the measured ones. Bottom right: the speed over the height of a layer that its surface tension drives, on the exact curve" width="800" height="606">
 
 **A beam that melts a line.** Laser welding and metal printing draw a small
 pool of melt across the metal, a third of a millimetre long, for a few
@@ -541,15 +542,29 @@ join. `[energy.melting.pool]` puts on one flat boundary:
 | `laser` | a Gaussian beam: power, absorbed share, diameter D4σ, start, velocity, time it goes out |
 | `emissivity`, `ambient` | the heat that the surface radiates |
 | `evaporation` | the heat that boiling metal takes away, by its vapour pressure (Knight 1979) |
-| `surface_tension_slope` | dσ/dT: the surface pulls the melt from hot to cold and spreads the heat |
+| `surface_tension_slope` | dσ/dT: a negative one pulls the melt from hot to cold and spreads the heat, a positive one pulls it to the hot spot and down |
 
 **The tracks that NIST measured.** `melt_pool_in625.toml` is benchmark
 AMB2018-02 of the NIST AM-Bench 2018: single laser tracks on a bare plate of
 nickel alloy 625, a beam of 170 µm, three pairs of power and speed. The
-absorbed share of the power is not known well; it is the one number fitted
-(@A@), on the width of track B, and then the same for all.
+absorbed share of the power and the pull of the surface tension are not known
+for this plate. Both are fitted on track B alone (0.285 and
++5 · 10⁻⁵ N/(m K)) and then the same for all: tracks A and C are the test.
 
-@TABLE@
+| Track | Power, speed | | Length | Width | Depth |
+|---|---|---|---|---|---|
+| A (test) | 137.9 W, 0.4 m/s | measured | 300 µm | 148 µm | 42.5 µm |
+| | | computed | 305 µm (+2 %) | 135 µm (−9 %) | **54 µm (+27 %, limit missed)** |
+| B (fitted) | 179.2 W, 0.8 m/s | measured | 359 µm | 123.5 µm | 36 µm |
+| | | computed | 364 µm (+2 %) | 129 µm (+4 %) | 39 µm (+8 %) |
+| C (test) | 179.2 W, 1.2 m/s | measured | 370 µm | 106 µm | 29.5 µm |
+| | | computed | 331 µm (−10 %) | 116 µm (+10 %) | 26 µm (−12 %) |
+
+The limits, set before the first run, are 25 % of the length, 10 % of the width
+and 20 % of the depth. The slowest track misses the last one: its pool gets
+too deep. One slope for all temperatures is a rough picture of a metal with
+traces of sulphur and oxygen, whose slope changes its sign when it gets hot
+enough. The two numbers were not fitted again to hide it.
 
 **The heat against the exact temperature.** `melt_pool_conduction.toml` runs
 a beam of 20 W over a plate that does not melt. The exact temperature is a
@@ -577,3 +592,70 @@ $F/melt_pool_in625.toml --out output/track_b
 
 One command checks all of it and draws the picture:
 `python3 tools/check/melt_pool.py`.
+
+---
+
+<a id="continuous-casting"></a>
+## 598. How deep is the melt in a strand?
+
+<img src="../figures/gallery/continuous_casting.png" alt="Three cuts through an ingot at 50, 60 and 80 mm per minute: a yellow pool of melt in the shape of a V that reaches 353, 438 and 598 mm down, arrows of the flow in it, the metal below fading to dark blue at the faces; beside it the depth of the pool over the casting speed, computed and measured" width="800" height="434">
+
+**A casting without an end.** Aluminium for sheet and most of the steel are
+cast as a strand: melt runs in at the top, the skin freezes in a mould and
+under water, and the solid is drawn away below. Inside stands a pool of melt
+that gets deeper the faster one casts. Too deep, and the ingot cracks or the
+melt breaks out.
+
+`[energy.melting] strand_velocity = [0.0, -0.001, 0.0]` gives the solid its
+motion. The mesh stays where it is and the metal runs through it:
+
+- the mush holds the melt to the speed of the strand, not to rest;
+- solid that is drawn on carries no latent heat with it. The heat that it
+  gave off on the way stands in the heat account.
+
+**The measured ingot.** `dc_cast_ingot.toml` is the sheet ingot, 1860 × 510
+mm, of Drezet & Plata (Light Metals 1995). They let thermocouples travel down
+with the metal at three casting speeds. All three runs have the same material
+data and the same cooling, taken from the literature before the first run;
+nothing is fitted.
+
+| Casting speed | Measured depth of the pool | Computed | |
+|---|---|---|---|
+| 50 mm/min | 425 mm | 353 mm | 17 % too shallow, limit missed |
+| 60 mm/min | 480 mm | 438 mm | 9 % too shallow |
+| 80 mm/min | 580 mm | 598 mm | 3 % too deep |
+
+The limit, set before the first run, was 15 % of the measured depth. The
+slowest speed misses it and stays marked as missed. The computed depth grows
+in step with the speed, as it must with the same cooling at every speed; the
+measured one grows more slowly. A slower ingot may have been cooled less; the
+paper does not give the water for each speed. Where the water starts does not
+explain it: with the heat flux that the same group measured down the face of
+such an ingot later (Drezet & Rappaz 1996), water from 65 mm on and hardly
+any cooling above, the pool is 334 mm deep at 50 mm/min.
+
+**The exact front.** In `strand_front_exact.toml` melt enters on one side at
+973 K and solid leaves on the other at 500 K. The front stands where the
+latent heat and the heat of the melt balance what the solid conducts away:
+142.9 mm. The run starts from other values and settles.
+
+| Cells | Front off by | Temperature off by (L2) |
+|---|---|---|
+| 100 | 0.55 mm | 0.31 K |
+| 200 | 0.42 mm | 0.14 K |
+| 400 | 0.17 mm | 0.06 K |
+
+**What it does not do.** One velocity for the whole strand: no bending of a
+curved steel caster, no bulging between rolls. The cooling of the faces is an
+input. No stress and no change of shape: the shrinking faces of the ingot do
+not move.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/strand_front_exact.toml --out output/front
+$F/dc_cast_ingot.toml --out output/ingot
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/continuous_casting.py`.

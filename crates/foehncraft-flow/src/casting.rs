@@ -311,7 +311,14 @@ impl Casting {
                     && falls(liquidus)
                     && q > 0.0
                 {
-                    let rate = ABOVE_LIQUIDUS * (liquidus - solidus) / (r.way[FROM] - near);
+                    // (up to the start of this step, where all was still
+                    // melt: the latent heat of the step bends its cooling)
+                    let from = liquidus + ABOVE_LIQUIDUS * (liquidus - solidus);
+                    let rate = if told < from {
+                        (from - told) / (s.time - s.dt - near)
+                    } else {
+                        ABOVE_LIQUIDUS * (liquidus - solidus) / (r.way[FROM] - near)
+                    };
                     r.out[5] = g.smallest + g.growth / (q * rate.sqrt());
                 }
             }

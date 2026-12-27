@@ -127,11 +127,34 @@ pub fn rcm(adj: &[Vec<usize>]) -> Vec<usize> {
     order
 }
 
+/// The RCM ordering of a pattern, with the unknowns that many others hang on
+/// (the common movement of a face that stays plane, the strain across a
+/// slice) put last: inside the band one of them fills all of L behind it.
+fn ordering(mut adj: Vec<Vec<usize>>) -> Vec<usize> {
+    let mut degree: Vec<usize> = adj.iter().map(Vec::len).collect();
+    degree.sort_unstable();
+    let usual = degree.get(degree.len() / 2).copied().unwrap_or(0);
+    let hub: Vec<bool> = adj.iter().map(|a| a.len() > 10 * usual.max(20)).collect();
+    if !hub.contains(&true) {
+        return rcm(&adj);
+    }
+    for (a, hub_row) in adj.iter_mut().zip(&hub) {
+        if *hub_row {
+            a.clear();
+        } else {
+            a.retain(|&j| !hub[j]);
+        }
+    }
+    let (last, mut order): (Vec<usize>, Vec<usize>) = rcm(&adj).into_iter().partition(|&i| hub[i]);
+    order.extend(last);
+    order
+}
+
 impl Ldlt {
     /// Factorises `a` with the RCM ordering of its pattern. A pivot below
     /// `rel_tol` times the diagonal of A at that unknown is a zero pivot.
     pub fn factor(a: &SymCsc, rel_tol: f64) -> Result<Self, ZeroPivot> {
-        let perm = rcm(&a.adjacency());
+        let perm = ordering(a.adjacency());
         Self::factor_with(a, perm, rel_tol)
     }
 
@@ -320,6 +343,28 @@ mod tests {
         a.add(0, 0, 0.5);
         a.add(n - 1, n - 1, 0.5);
         a.finish()
+    }
+
+    /// One unknown that every row hangs on must not fill the factor.
+    #[test]
+    fn a_common_unknown_goes_last() {
+        let n = 2000;
+        let mut a = Assembly::new(n);
+        for i in 1..n {
+            a.add(i, i, 2.5);
+            a.add(0, i, -0.01);
+            if i + 1 < n {
+                a.add(i, i + 1, -1.0);
+            }
+        }
+        a.add(0, 0, 40.0);
+        let a = a.finish();
+        let f = Ldlt::factor(&a, 1e-13).unwrap();
+        assert!(f.nnz() < 3 * n, "{} entries in L", f.nnz());
+        let xs: Vec<f64> = (0..n).map(|i| (i as f64 * 0.37).sin()).collect();
+        for (u, v) in f.solve(&a.apply(&xs)).iter().zip(&xs) {
+            assert!((u - v).abs() < 1e-10, "{u} {v}");
+        }
     }
 
     #[test]

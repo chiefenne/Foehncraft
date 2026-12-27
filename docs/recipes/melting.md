@@ -13,6 +13,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 592 | [Let the melt carry the solute: segregation](#segregation) |
 | 594 | [Get arm spacing, grain size and the risk of hot tears](#microstructure) |
 | 597 | [Size the melt pool of a laser track](#melt-pool) |
+| 598 | [Draw a strand: continuous casting](#continuous-casting) |
 
 ---
 
@@ -423,8 +424,8 @@ Start from `examples/cases/flow/melt_pool_in625.toml`:
 [energy.melting.pool]
 surface = "zmax"                     # a slip-wall or symmetry, without its own heat
 emissivity = 0.4
-# surface_tension_slope = -1.0e-4    # N/(m K), see below
-laser = { power = 179.2, absorptivity = 0.235, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
+surface_tension_slope = 5.0e-5       # N/(m K), see below
+laser = { power = 179.2, absorptivity = 0.285, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
 evaporation = { boiling_temperature = 3190.0, latent_heat = 6.3e6, molar_mass = 0.0587 }
 ```
 
@@ -434,17 +435,61 @@ evaporation = { boiling_temperature = 3190.0, latent_heat = 6.3e6, molar_mass = 
 - **Time step.** The beam moves a fifth of a cell per step. The pool has its
   full length once the beam has gone about two pool lengths.
 - **Absorbed share.** Fit `absorptivity` on the width of one track that you
-  cut and measured, then keep it for the other powers and speeds. For this
+  cut and measured, and `surface_tension_slope` on its depth, then keep both
+  for the other powers and speeds. For this
   plate others fitted 0.38 (arXiv:1903.09076) and 0.43 in another machine
   with a narrower beam.
 - **Beam.** `diameter` is D4σ, the 1/e² diameter of a Gaussian beam. From a
   full width at half maximum multiply by 1.70.
 - **Surface tension.** A clean metal has a slope of −1 to −4 · 10⁻⁴ N/(m K):
   the pool gets wide and flat. Some hundredths of a percent of sulphur or
-  oxygen turn the slope and make it narrow and deep. Without a value for your
-  own metal, leave the key out and say so.
+  oxygen weaken the slope or turn it and make the pool narrow and deep. A
+  value from a handbook is for clean metal; say when you fitted yours.
 - **Is it a keyhole?** If the hottest cells come near `boiling_temperature`
   and the measured pool is deeper than half its width, this model does not
   hold.
 - **The heat it takes up** stands in `heat.csv` under `source`, less the
   losses.
+
+---
+
+<a id="continuous-casting"></a>
+## 598. Draw a strand: continuous casting
+
+Start from `examples/cases/flow/dc_cast_ingot.toml`:
+
+```toml
+[energy.melting]
+strand_velocity = [0.0, -0.001, 0.0]     # m/s, the same as at the inlet and the walls
+
+[boundary.ymax]                          # the metal level
+type = "velocity-inlet"
+velocity = [0.0, -0.001, 0.0]
+[boundary.ymax.energy]
+temperature = 938.15
+[boundary.ymin]                          # the strand leaves
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmax]                          # the face moves with the strand
+type = "wall"
+velocity = [0.0, -0.001, 0.0]
+[boundary.xmax.energy]
+heat_transfer_coefficient = "if(y > -0.05, 2000.0, if(y > -0.1, 200.0, 20000.0))"
+ambient_temperature = "if(y > -0.1, 373.15, 298.15)"
+```
+
+- **One speed in four places.** The strand, the inlet, the moving walls and
+  the initial velocity. If they differ, the solid slips along the wall or
+  piles up at the outlet.
+- **A nozzle in place of a whole inlet**: make the rest of the metal level a
+  slip wall and raise the speed of the melt so that the volume per second is
+  that of the strand.
+- **Length.** The outlet belongs well below the pool: twice its depth.
+- **Time.** The run marches in time until the pool stands still: about three
+  times the length divided by the speed, less with a good start temperature.
+- **Density** is that of the cold solid, so that the mass per second is right.
+- **Cooling.** Three zones are the least: metal against the mould, the gap
+  below, the water. The water decides the depth of the pool least once its
+  coefficient is high; the conductivity of the solid decides it most.
+- **Not together with** `[vof]`, `front = "sharp"`, `[energy.melting.casting]`,
+  `[energy.melting.pool]` or a solute.

@@ -15,13 +15,14 @@
 # specific heat of the maker (Special Metals, measured up to 982 and 1093 °C, here
 # continued as straight lines), melting range and latent heat after Mills
 # 2002. The viscosity of the melt is that of the kindred alloy 718. The
-# absorptivity is the one number fitted, on the width of track B.
+# absorptivity and the slope of the surface tension are not known for this
+# plate: both are fitted on track B alone and then kept for the other two.
 #
-# The pull of the surface tension is left out: with the -1e-4 N/(m K) of
-# clean alloy 718 the melt runs outwards and the pool gets too wide and too
-# flat, 377 x 184 x 26 µm at an absorptivity of 0.35. Traces of sulphur and
-# oxygen in the metal weaken or turn the slope. That was chosen after both
-# had been run.
+# The slope of clean alloy 718, -1e-4 N/(m K), makes the melt run outwards
+# and the pool too wide and too flat: 377 x 184 x 26 µm at an absorptivity of
+# 0.35. Without a slope the pool is narrow enough but does not get as deep.
+# Traces of sulphur and oxygen in the metal weaken the slope or turn it; a
+# small positive one, +5e-5, gives both width and depth.
 #
 # The check is `tools/check/melt_pool.py`.
 
@@ -58,7 +59,8 @@ initial = 298.0
 surface = "zmax"
 emissivity = 0.4
 ambient = 298.0
-laser = { power = 179.2, absorptivity = 0.235, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
+surface_tension_slope = 5.0e-5
+laser = { power = 179.2, absorptivity = 0.285, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
 evaporation = { boiling_temperature = 3190.0, latent_heat = 6.3e6, molar_mass = 0.0587 }
 
 [initial]
