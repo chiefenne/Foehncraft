@@ -1,0 +1,38 @@
+# A drop on a wall takes the contact angle of the wall (3D, no gravity,
+# step 40, stage S9): half a ball of 1 mm radius, 16 particles over the
+# radius, on a wall with the contact angle of 120 degrees. It comes to rest
+# as the cap of a ball that meets the wall at that angle.
+#
+#   foehn call sph.run --input examples/cases/tools/sph_drop_on_wall_3d.json
+case_format = "sph-0.1"
+
+[sph]
+dimension = 3
+spacing = 6.25e-5
+start = "packed"
+domain = [[-0.003, -0.003, -0.0013], [0.003, 0.003, 0.003]]
+
+[fluid]
+density = 1000.0
+viscosity = 0.05
+surface_tension = 0.072
+
+[[wall]]
+name = "floor"
+shape = "box"
+lower = [-0.0025, -0.0025, -0.0012]
+upper = [0.0025, 0.0025, 0.0]
+contact_angle = 120
+contact_hysteresis = 5
+
+[[fill]]
+shape = "sphere"
+center = [0.0, 0.0, 0.0]
+radius = 0.001
+
+[time]
+end = 0.02
+
+[output]
+monitor_every = 1.0e-3
+particles_every = 0.005
