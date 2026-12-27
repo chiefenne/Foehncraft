@@ -12,6 +12,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 584 | [Which part of a casting does the feeder reach?](#casting) | M1 | `path`, `casting_gap`, `[energy.melting.casting]`, `casting.csv` |
 | 592 | [Where does the tin go when lead freezes?](#segregation) | M2 | `[materials.<name>.melting.solute]`, `segregation.csv` |
 | 594 | [How fine is the metal, and where does it tear?](#microstructure) | M3 | `dendrite_arm_spacing`, `grain_size`, `hot_tear_index` |
+| 597 | [How big is the melt pool below a laser?](#melt-pool) | M4 | `[energy.melting.pool]`: beam, losses, flow by surface tension |
 
 ---
 
@@ -422,13 +423,15 @@ high, from one end. The first crystals hold a third of the tin of their
 melt. The rest stays in the melt between them, which is therefore lighter
 than the melt ahead: it rises through the mush and gathers under the lid on
 the far side. `segregation_lead_tin.toml` computes that. After freezing the
-ingot has between 41 and 62 % of tin where the alloy had 48 %.
+ingot has between 41 and 62 % of tin where the alloy had 48 %. (Two single
+cells under the lid have 26 and 35 %: hot melt streams into colder mush
+there, freezes and closes it.)
 
-Measured are 24 places. The computed tin is 4.7 percentage points of the
+Measured are 24 places. The computed tin is 3.6 percentage points of the
 nominal content off (root mean square, limit 7, set before the run), with a
-correlation of 0.94, and the bottom is poor and the top rich as measured.
-On a mesh of 100 × 60 cells with half the time step the difference is OFFF,
-the correlation CORRF. The run is plane: the friction of the front and back
+correlation of 0.96, and the bottom is poor and the top rich as measured.
+On a mesh of 100 × 60 cells with half the time step the difference is 3.1,
+the correlation 0.97, and no cell is below 41 %. The run is plane: the friction of the front and back
 wall of the flat box is left out.
 
 **What is new.** `[materials.<name>.melting.solute]` gives a freezing alloy
@@ -438,7 +441,7 @@ the metal in a cell, and only the melt carries it.
 | Part | Choice |
 |---|---|
 | The melt of a cell | from its solute, its temperature and the freezing path (`"lever"`, or `"scheil"`, where the solid keeps what it took). A cell that gets richer melts at a lower temperature |
-| Transport | after the energy step, with the mass fluxes of the flow, bounded, second order in space; no solute is lost (10⁻¹⁴ over a run) |
+| Transport | after the energy step, with the mass fluxes of the flow, bounded (Zalesak 1979), second order in space; no solute is lost (10⁻¹⁴ over a run) |
 | Buoyancy | `expansion`: how much lighter the melt is for its solute, beside the thermal expansion |
 | Records | the fields `solute` and `solute_melt`, and `segregation.csv` with the mean, the smallest, the largest and the standard deviation |
 
@@ -520,3 +523,71 @@ $F/casting_hot_tear_index.toml --out output/tear
 
 One command checks all of it and draws the picture:
 `python3 tools/check/microstructure.py`.
+
+---
+
+<a id="melt-pool"></a>
+## 597. How big is the melt pool below a laser?
+
+<img src="../figures/gallery/melt_pool.png" alt="Top: the surface of the plate from above and in its middle plane, a melt pool 364 µm long behind the hot spot of the beam, with arrows that run to the hot spot and down below it. Bottom left: length, width and depth of three pools beside the measured ones. Bottom right: the speed over the height of a layer that its surface tension drives, on the exact curve" width="800" height="606">
+
+**A beam that melts a line.** Laser welding and metal printing draw a small
+pool of melt across the metal, a third of a millimetre long, for a few
+thousandths of a second. Its width and depth decide whether two tracks
+join. `[energy.melting.pool]` puts on one flat boundary:
+
+| Key | What it does |
+|---|---|
+| `laser` | a Gaussian beam: power, absorbed share, diameter D4σ, start, velocity, time it goes out |
+| `emissivity`, `ambient` | the heat that the surface radiates |
+| `evaporation` | the heat that boiling metal takes away, by its vapour pressure (Knight 1979) |
+| `surface_tension_slope` | dσ/dT: a negative one pulls the melt from hot to cold and spreads the heat, a positive one pulls it to the hot spot and down |
+
+**The tracks that NIST measured.** `melt_pool_in625.toml` is benchmark
+AMB2018-02 of the NIST AM-Bench 2018: single laser tracks on a bare plate of
+nickel alloy 625, a beam of 170 µm, three pairs of power and speed. The
+absorbed share of the power and the pull of the surface tension are not known
+for this plate. Both are fitted on track B alone (0.285 and
++5 · 10⁻⁵ N/(m K)) and then the same for all: tracks A and C are the test.
+
+| Track | Power, speed | | Length | Width | Depth |
+|---|---|---|---|---|---|
+| A (test) | 137.9 W, 0.4 m/s | measured | 300 µm | 148 µm | 42.5 µm |
+| | | computed | 305 µm (+2 %) | 135 µm (−9 %) | **54 µm (+27 %, limit missed)** |
+| B (fitted) | 179.2 W, 0.8 m/s | measured | 359 µm | 123.5 µm | 36 µm |
+| | | computed | 364 µm (+2 %) | 129 µm (+4 %) | 39 µm (+8 %) |
+| C (test) | 179.2 W, 1.2 m/s | measured | 370 µm | 106 µm | 29.5 µm |
+| | | computed | 331 µm (−10 %) | 116 µm (+10 %) | 26 µm (−12 %) |
+
+The limits, set before the first run, are 25 % of the length, 10 % of the width
+and 20 % of the depth. The slowest track misses the last one: its pool gets
+too deep. One slope for all temperatures is a rough picture of a metal with
+traces of sulphur and oxygen, whose slope changes its sign when it gets hot
+enough. The two numbers were not fitted again to hide it.
+
+**The heat against the exact temperature.** `melt_pool_conduction.toml` runs
+a beam of 20 W over a plate that does not melt. The exact temperature is a
+sum of Gaussian spots that spread in a half space. After 1.6 ms all 32 000
+cells are within 3.8 K, 0.3 % of the peak of 1278 K (limit 3 %).
+
+**The flow against the exact profile.** In `melt_pool_layer.toml` a layer of
+melt, 1 mm deep, is hot on one side. Its surface tension pulls the surface to
+the cold side with 5 mm/s, and the melt returns below: 3 z² − 2 z of that
+speed (Sen & Davis 1982). The run is within 0.2 % (limit 2 %).
+
+**What it does not do.** The surface stays flat. There is no recoil pressure
+and no keyhole: with more power on a smaller spot the vapour digs a hole into
+the melt, and the pool gets deeper than this model says. No powder, no loss
+of mass by evaporation, no stress. The heat of the surface follows the
+temperature of the cells below it.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/melt_pool_conduction.toml --out output/plate
+$F/melt_pool_layer.toml --out output/layer
+$F/melt_pool_in625.toml --out output/track_b
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/melt_pool.py`.

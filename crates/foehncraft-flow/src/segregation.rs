@@ -169,8 +169,12 @@ impl Solute {
         self.state[c]
     }
 
-    /// The mass fraction in the melt of cell `c` at the liquid fraction `f`.
+    /// The mass fraction in the melt of cell `c` at the liquid fraction `f`:
+    /// that of the eutectic at most beside crystals, its own C without.
     pub fn melt(&self, m: &Model, c: usize, f: f64) -> f64 {
+        if f >= 1.0 {
+            return self.state[c][0];
+        }
         let most = m.solute.as_ref().map_or(f64::INFINITY, |s| s.most(m));
         free_melt(m, self.state[c], f).min(most)
     }
@@ -247,6 +251,9 @@ impl Solute {
                 })
                 .collect();
             let mut gain = vec![0.0; n];
+            // what the second order carries more than the upwind value, per
+            // interior face from the owner to the neighbour
+            let mut extra = vec![0.0; ni];
             for (i, &q) in flux.iter().enumerate() {
                 let o = g.owner[i] as usize;
                 if i >= ni {
@@ -276,7 +283,53 @@ impl Solute {
                 } else {
                     0.0
                 };
-                let through = q * (melt[up] + half) - conduct[i] * (melt[k] - melt[o]);
+                let through = q * melt[up] - conduct[i] * (melt[k] - melt[o]);
+                gain[o] -= through;
+                gain[k] += through;
+                extra[i] = q * half;
+            }
+            // (Zalesak 1979, J. Comput. Phys. 31, 335: no more of it than
+            // keeps the melt of a cell between the least and the most that
+            // the melt around it had; the slope across the flow would lift a
+            // plume above its source)
+            let mut range: Vec<[f64; 2]> = melt.iter().map(|&x| [x, x]).collect();
+            let mut sums = vec![[0.0; 2]; n];
+            for (i, &x) in extra.iter().enumerate() {
+                let (o, k) = (g.owner[i] as usize, g.neighbour[i] as usize);
+                if g.split[i] {
+                    continue;
+                }
+                if f[o] > 0.0 && f[k] > 0.0 {
+                    for (a, b) in [(o, k), (k, o)] {
+                        range[a] = [range[a][0].min(melt[b]), range[a][1].max(melt[b])];
+                    }
+                }
+                let (into, out) = if x >= 0.0 { (k, o) } else { (o, k) };
+                sums[into][1] += x.abs();
+                sums[out][0] += x.abs();
+            }
+            let share: Vec<[f64; 2]> = (0..n)
+                .map(|c| {
+                    let Some(m) = model(c).filter(|m| m.solute.is_some()) else {
+                        return [1.0; 2];
+                    };
+                    let room = rho[c] * g.volume[c] * holds(m, f[c].clamp(0.0, 1.0)) / h;
+                    let now = melt[c] + gain[c] / room;
+                    let part = |space: f64, x: f64| {
+                        if x > 0.0 {
+                            (space.max(0.0) * room / x).min(1.0)
+                        } else {
+                            1.0
+                        }
+                    };
+                    let [least, most] = range[c];
+                    [part(now - least, sums[c][0]), part(most - now, sums[c][1])]
+                })
+                .collect();
+            for (i, &x) in extra.iter().enumerate() {
+                let (o, k) = (g.owner[i] as usize, g.neighbour[i] as usize);
+                let (into, out) = if x >= 0.0 { (k, o) } else { (o, k) };
+                let through = x * share[into][1].min(share[out][0]);
                 gain[o] -= through;
                 gain[k] += through;
             }
@@ -404,6 +457,85 @@ mod tests {
         }
     }
 
+    /// A square of `n` by `n` cells of 1 m with its inner faces, and the
+    /// volume that crosses them in the vortex ψ = sin² sin² (m³/s).
+    fn vortex(n: usize) -> (Geometry, Vec<f64>) {
+        let psi = |i: usize, j: usize| {
+            let s = |i: usize| (std::f64::consts::PI * i as f64 / n as f64).sin().powi(2);
+            s(i) * s(j)
+        };
+        let (mut owner, mut neighbour, mut area) = (Vec::new(), Vec::new(), Vec::new());
+        let mut flux = Vec::new();
+        let mut of = vec![Vec::new(); n * n];
+        for j in 0..n {
+            for i in 0..n {
+                let c = j * n + i;
+                let mut face = |k: usize, a: [f64; 3], q: f64| {
+                    for x in [c, k] {
+                        of[x].push(owner.len() as u32);
+                    }
+                    owner.push(c as u32);
+                    neighbour.push(k as u32);
+                    area.push(a);
+                    flux.push(q);
+                };
+                if i + 1 < n {
+                    face(c + 1, [1.0, 0.0, 0.0], psi(i + 1, j + 1) - psi(i + 1, j));
+                }
+                if j + 1 < n {
+                    face(c + n, [0.0, 1.0, 0.0], psi(i, j + 1) - psi(i + 1, j + 1));
+                }
+            }
+        }
+        let mut ptr = vec![0];
+        for f in &of {
+            ptr.push(ptr[ptr.len() - 1] + f.len() as u32);
+        }
+        let nf = owner.len();
+        let geo = Geometry {
+            ptr,
+            faces: of.concat(),
+            owner,
+            neighbour,
+            reach: area.clone(),
+            area,
+            back: vec![[0.0; 3]; nf],
+            split: vec![false; nf],
+            volume: vec![1.0; n * n],
+        };
+        (geo, flux)
+    }
+
+    /// Melt that turns in a square keeps the solute of a spot between the
+    /// least and the most that it had, and its sum.
+    #[test]
+    fn a_vortex_makes_no_new_extremes() {
+        let n = 24;
+        let m = alloy(Path::Lever(TM, K));
+        let model = |_: usize| Some(&m);
+        let (geo, flux) = vortex(n);
+        let mut s = Solute::new(geo, &model);
+        let f = vec![1.0; n * n];
+        let (low, high) = (0.03, 0.09);
+        for (c, x) in s.state.iter_mut().enumerate() {
+            let (i, j) = (c % n, c / n);
+            let spot = (5..11).contains(&i) && (9..15).contains(&j);
+            *x = [if spot { high } else { low }; 2];
+        }
+        let sum = |s: &Solute| s.state.iter().map(|x| x[0]).sum::<f64>();
+        let start = sum(&s);
+        for _ in 0..200 {
+            s.advance(&f, &vec![1.0; n * n], &flux, 1.0, &model);
+            for x in &s.state {
+                assert!(x[0] > low - 1e-12 && x[0] < high + 1e-12, "{}", x[0]);
+            }
+        }
+        assert!((sum(&s) / start - 1.0).abs() < 1e-12);
+        // it is still a spot, not a smear
+        let top = s.state.iter().map(|x| x[0]).fold(0.0, f64::max);
+        assert!(top > 0.045, "{top}");
+    }
+
     /// Melt that flows through a mush whose isotherms move with the speed V
     /// (Flemings & Nereo, Trans. AIME 239 (1967) 1449, in one direction):
     /// C_l/C₀ = ((f − w)/(1 − w))^−(1−k) with w = u/V, and the metal keeps
@@ -432,10 +564,10 @@ mod tests {
             s.advance(&f, &rho, &flux, dt, &model);
         }
         let mut worst = 0.0f64;
-        for c in 60..190 {
+        for (c, f) in f.iter().enumerate().take(190).skip(60) {
             let melt = (TM - TL - grade * (c as f64 - end)) / (TM - TL);
             let exact = w + (1.0 - w) * melt.powf(-1.0 / (1.0 - K));
-            worst = worst.max((f[c] - exact).abs());
+            worst = worst.max((f - exact).abs());
             let mean = 1.0 + w * (melt - 1.0);
             worst = worst.max((s.at(c)[0] / 0.045 - mean).abs());
         }

@@ -1052,6 +1052,151 @@
    "range": {}
   },
   {
+   "id": "energy.melt_pool",
+   "title": "Melt pools below a moving beam: laser, losses, flow by surface tension on a flat surface (step 41, stage M4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the surface stays flat: no recoil pressure, no keyhole, no powder",
+    "the pool of the slowest laser track is 27 % too deep (band 20 %, not met)",
+    "the slope of the surface tension is one number, not a function of temperature and sulphur",
+    "the losses follow the cell temperature, not that of the face",
+    "evaporation takes heat, not mass"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.rheology",
+   "title": "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop",
+    "the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case",
+    "laminar single-phase flows without regions, one rank, steady or implicit transient runs",
+    "evaluated on the host in every outer iteration; not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.mould_filling",
+   "title": "Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured case yet: the published filling experiments found rest on material data of commercial libraries",
+    "the stress of a filling has no transposed part (every form tried diverged at the front)",
+    "the temperatures of a filling are not checked against an exact solution, only the books of its heat",
+    "the front stays nearly flat across a slit: the angle at which a front meets the wall is not modelled",
+    "the mass balance warns because the vented air is not in it",
+    "one rank; evaluated on the host in every outer iteration; not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.mould_filling_welds",
+   "title": "Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured case: no short-shot or weld-line experiment with free material data found yet",
+    "the gas is incompressible: a pocket without a vent stops the melt at once and builds up no pressure or heat",
+    "a gate pressure that stands from the first step diverges in it: it has to rise over some steps",
+    "without a pvt table a full cavity levels its pressure out only over some hundred time steps (the corrector knows the inertia of the melt, not its friction at the walls); with one it settles at once (flow.mould_packing)",
+    "the weld fields come from the fill time alone: no temperature of the fronts where they met",
+    "the vent terms of the pressure rows are assembled on the host; not run on a GPU yet; one rank"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.mould_packing",
+   "title": "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one measured cavity (an ABS strip in one plane); the give of its mould is read one of two ways that its source allows, the one that fits better",
+    "frozen is the cap of the viscosity (no no-flow temperature yet): a frozen gate lets a creep of 0.05 % of the weight pass in two seconds; the gate of the case is two and a half cells high, its freeze time is not mesh-converged",
+    "the convective part of the density change (u grad v) is left out: 0.2 % of the mass gain in the diffusion check",
+    "a void has the pressure of the air and no shape of its own (a volume fraction just below one where the melt is hottest)",
+    "a row of cells that passes the transition of the Tait law under pressure changes its volume at once: dips of 0.03 % in the weight",
+    "the frozen layer carries no stress (stage R2); the mould gives by one number for the whole cavity",
+    "the pvT law, the mobility and the sink are evaluated on the host; not run on a GPU yet; one rank",
+    "the pressure diffusion is 1.5 % off on 8 cells across; only the Newtonian law has an exact answer here"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.crystallisation",
+   "title": "Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the measured band is not met in fast cooling: at 600 K/min the model's peak is 14 K below the measured one (band 10 K); the kinetics were measured in slow cooling, and the wall layer of a moulding cools faster still",
+    "the measured comparison holds kinetics of one polypropylene grade against calorimeter peaks of another; no fast-calorimetry curve with kinetics of the same grade found yet",
+    "the rate does not follow the pressure or the shear: no flow-induced crystallisation, which rules the skin of a moulding",
+    "the specific volume of the pvt table does not follow the crystallinity: its Tait law switches at its own transition temperature",
+    "one crystal form and one Avrami exponent; no induction time",
+    "the heat of a step enters the energy equation one outer iteration late",
+    "the viscosity factor and the no-flow temperature have unit tests and the mould case, no exact flow check",
+    "the mould case uses round numbers, not a grade",
+    "the crystallinity, its heat and the viscosity factor are evaluated on the host; not run on a GPU yet; one rank"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.mould_cycle",
+   "title": "Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured mould temperature or measured cycle to compare with: the stage is checked against exact conduction and its own heat account only",
+    "with a pvt table the energy equation carries heat by volume with the constant density: the heat of the volume the melt gives up (6.2 % of a cycle in the slit) leaves its books, shown as shrinkage_heat; the part cools as if it were lighter by that share",
+    "no heat along the steel: one plate per wall face, so no spreading towards cooling channels and no hot corners; no cooling channels as geometry, one coolant temperature and coefficient for all walls",
+    "the gate is a boundary at the melt temperature and never cools; the ejection rule leaves it out by a volume share",
+    "the ejection is a time: no ejector pins, no ejection force, no stress in the part (stage R2)",
+    "the mould open between cycles loses heat to the coolant only, none to the air of the open cavity",
+    "no restart inside a cycle; the plates are advanced on the host; not run on a GPU yet; one rank"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.fibre_orientation",
+   "title": "The orientation of short fibres: the second-order orientation tensor carried by the flow and turned by the law of Folgar and Tucker with a hybrid, quadratic or linear closure (step 41, stage P6)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured orientation (the centre-gated disc of Bay & Tucker 1992 needs a disc case and the laws of their compound)",
+    "the solver-level checks compare with the same law integrated independently (consistency of transport and splitting), exact solutions cover the law itself for aligned and for random fibres only",
+    "Folgar-Tucker with these closures orients faster than concentrated compounds; the reduced strain closure and its successors and anisotropic rotary diffusion are left out",
+    "the orientation does not act back on the flow (no anisotropic viscosity); no fibre length or breakage",
+    "the transport of the components is first order along the streamlines of the shear case (0.007 on 80 cells); no realisability fix beyond the trace",
+    "the skins (shear across the thickness) and the core across the flow (spreading in the plane) are shown by two cases in two planes: no three-dimensional plate with both at once",
+    "the turning step runs on the host (downloads and uploads per step); not run on a GPU; one rank; transient cases only"
+   ],
+   "range": {}
+  },
+  {
    "id": "energy.volume_sources",
    "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
    "grade": "partial",
@@ -1502,7 +1647,7 @@
    "gaps": [
     "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
     "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-    "laminar: turbulence, gravity, regions, sprays, the fog handover to parcels, immersed bodies, radiation and motion bundles of several epochs are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species), the fog since stage C10 (fog.compressible)",
+    "laminar: turbulence, gravity, regions, sprays, the fog handover to parcels, immersed bodies, and radiation are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species), the fog since stage C10 (fog.compressible)",
     "stage AS5: on a GPU (cuda, hip) on one rank only, with the compressible terms assembled on the host (a download and an upload per pressure matrix): small cases are slower than on the CPU (on a Colab L4 the vessel of 180 cells 720 s against 66 s, the Sod tube 110 s against 29 s); the wedge on 86 400 cells is 3 to 5 times faster (35 s against 106 s, and 47 s against 249 s on another Colab machine)",
     "stage AS5: where the switch of the shock flux flips in some cells, CPU and GPU differ as much as two CPU runs whose inputs differ in the last bit, and such runs are judged by their exact solutions only (tools/check/gpu_same.py counts the cells): the pushed piston 10⁻² of the range in about 10 of 400 cells; the steady wedge, whose blending is held, up to 0.26 of the range in 1000 of 5400 cells near the shock, with p₂/p₁ 1.7066 or 1.7070 and Mach 1.6399 or 1.6394 against the exact 1.7065 and 1.6406: the field of a steady run with a held blending depends on its path",
     "stage AS5: the GPU check ran on Colab, not on the T4: the first run, on an L4 (sm_89), passed 14 of 16 steps, the two others (wedge, piston) failed on the band of the field comparison and on a step mass account at the warning level, both fixed in the check and the case; the second Colab run (2026-12-06) passed all 16 steps (switch flipped in 545 cells of the wedge and 12 of the piston, both in the bands of their exact solutions)",
@@ -1664,6 +1809,7 @@
     "a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on",
     "one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock",
     "the default pressure switch (blending_threshold 0.005) misses the weak oblique shocks that cross on the axis of a plane jet on a fine mesh (the plume on 171 400 cells, stage AS9b): the gas there loses entropy (148 J/(kg K) below the jet core after 90 outer iterations) and runs away in second order; 0.001 keeps the run; the sensor does not check the entropy",
+    "the sensor takes the steep fall of the pressure at a sharp edge for a shock: with blending_threshold 0.001 an orifice passes 8.5 % too much on a coarse mesh (check V17); 0.05 keeps the flux off there",
     "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
     "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
     "one reference-data case (a round free jet); its disk stands 2 to 4 % downstream of the measured one on 40 cells across the exit; at a pressure ratio of 20 that mesh does not settle, the gas ahead of the disk loses entropy on the axis (a coarser one does settle)"
@@ -1683,9 +1829,8 @@
     "gaps written"
    ],
    "gaps": [
-    "the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the cause is not known",
+    "the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the measured coefficient depends on the filling pressure and moves away from the fixed valve's at slower opening, which a choked gap does not explain, so these data cannot validate the run",
     "a piston whose velocity jumps at the start leaves the cells next to it wrong for the rest of the run: the first three cells of the piston pushed in at 200 m/s stay 13, 11 and 9 K too warm and the first is 8 m/s slower than the piston; a piston pulled away at once leaves its first cell 8 K too warm and 35 m/s too slow (wall heating; the pressure is right). Start a piston smoothly",
-    "a motion bundle of several epochs is refused (CMP001): the hand-over at an event does not carry the pressure and the kinetic energy of the old time level; a bundle of one epoch goes through the same code as a displacement but has no case",
     "no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number",
     "the gas itself stays below Mach 0.52 in the checks (the shock runs at Mach 1.40, and faces move at up to Mach 1.1 through the gas of the swinging mesh): a supersonic stream on a deforming mesh and a stronger shock driven by a piston have no case",
     "one mesh and one time step for the shock and for the simple wave: the observed order in space is not measured",
@@ -1771,7 +1916,7 @@
     "gaps written"
    ],
    "gaps": [
-    "the exhaust valve of check V9 passes 3 to 7 % more than measured at lifts of 2 to 6 mm and 29 % more at 1 mm, whatever the mesh, the shock settings and the turbulence model; the cause is not known; the separation bubble behind the ledge of the seat closes too early with k-ω SST",
+    "the exhaust valve of check V9 passes 3 to 7 % more than measured at lifts of 2 to 6 mm and 29 % more at 1 mm, whatever the mesh, the shock settings and the turbulence model; a lift 0.13 to 0.22 mm smaller than stated would explain it, but it is not proven; the separation bubble behind the ledge of the seat closes too early with k-ω SST",
     "the comparison of the diffuser with the measured wall pressures and shock positions of Bogar, Sajben & Kroutil was not made: the data stay out of the repository and the comparison waits for the maintainer's decision (A10 of the step page)",
     "the term ⅔ρk of the Boussinesq relation is left out (the all-speed form solves the static pressure, TMR variant SSTm): up to 1.6 % of the total pressure in the shear layer of the strong-shock diffuser",
     "the recovery factor of the plate at Mach 0.8 is 2.3 % below Pr^⅓ (0.8756 for 0.896)",
@@ -3504,7 +3649,7 @@
     "min_clearance and max_boundary_deviation of the certificate are the mesher's numbers: the replay does not compute them again",
     "the mesher's own bundles are not in this repository: the agreement with them is a recorded run, the tests use the fixtures of foehn motion example",
     "refused with MOV001 as for every deforming mesh: turning zones, regions, sprays, immersed bodies, periodic boundaries, level sweeps",
-    "valves that close (an epoch without gap cells), ports with inflow and the all-speed solver are later stages (EN2 to EN9)"
+    "the all-speed solver and measured engines are later stages (EN3 to EN9); valves that close are the row engine.valve-closure"
    ],
    "range": {}
   },
@@ -3516,14 +3661,76 @@
     "gaps written"
    ],
    "gaps": [
-    "the mass ledger of a constant density books no storage on a domain that changes its volume (older than this stage): a plug flow in front of a piston ends with BAL001 and BAL002 although its fields are exact to round-off",
     "the kinetic energy is not conserved at an event (the momentum is): it falls where the mesh gets coarser and its resolved part rises where it gets finer; booked as numerical dissipation, not repaired",
     "the level before on the new mesh uses overlaps fitted to the volumes of that level: exact where the cells of a column stretch evenly (layer events), not yet measured on polyhedral transfers of the mesher (its stage KE1)",
     "every rank carries out the transfer on the whole mesh: the memory of an event is that of the whole case on every rank",
     "not handed over, refused before the run (MOV007): field statistics, volume of fluid, two-fluid, chemistry in the cells, fog, the time-saving loops of the energy equation; sprays, solid regions and periodic boundaries are refused on every deforming mesh",
     "wall quantities per face (the /faces group of the transfer file, for wall films) are reserved by the format and not read",
-    "events of other kinds than cell layers (valves that open and close, regions that split and join) are stage EN2; no GPU run of an event yet",
+    "no GPU run of an event yet",
     "a steady restart with a variable density stays refused (ENE006); the first step after a restart on a deforming mesh starts its books from walls that are tight, so a wall with a mass flux of its own is booked without it in that step"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.valve-closure",
+   "title": "Valves that close and open at the events of a motion bundle: seals, regions and p₀ per closed region (engine stage EN2)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one rank only: the pressure of each closed region is not solved across ranks (MOV015)",
+    "low-Mach form only: an opening valve equalises the pressures within the event; a blow-down needs the all-speed form (engine.all-speed-events)",
+    "the gap at the smallest lift stays in the mesh and in the volume of the domain; a bundle that takes the gap cells out has not been run",
+    "the step after an event with a seal is of first order in time",
+    "the committed bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's round valve in a pipe has been run by hand only; no measured valve or engine yet",
+    "forces.csv has no columns for the two sides of a seal; no GPU run"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.all-speed-events",
+   "title": "Events of a motion bundle in the all-speed form: layer events and the blow-down through an opening valve",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one ideal gas: species, a cubic equation of state and the explicit method are refused across an event (MOV007)",
+    "a bundle with seals runs on one rank only (MOV015); layer events run on ranks",
+    "the step after the opening of a valve is of first order in time",
+    "the discharge of the gap is held against the ideal choked flow only; no measured blow-down has been run on a motion bundle (the measured valve of check V9 runs on one mesh)",
+    "laminar and plane; no turbulence, no heat transfer and no GPU run across an event"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.measured-flows",
+   "title": "In-cylinder flow on an epoch mesh against measurements: a tumbling vortex and the jet around an open valve (engine stage EN4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "square chamber: with the piston at 60 mm in the intake and at the bottom the vortex lies 15 and 23 mm too high in every cycle; 2, 4 and 8 cells across the jet give the same at 60 mm; the gate of the machine slides, the one of the run is there or not there, and the leak of the machine is not modelled",
+    "the averages rest on five and three cycles, the measured ones on many more",
+    "valve case: Courant number 3 in the jet and 5 in the gap, no run with a smaller step and none on a finer mesh",
+    "no wall heat transfer, no compression of the round cylinder (its valve is always open), no GPU run"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.crank-angle",
+   "title": "Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "while a valve is open the cylinder is the cells beyond a plane head; a pent roof needs a surface named by the mesher",
+    "the flow through the valves in engine.estimate is quasi-steady without a discharge coefficient or pressure waves: a warning, no prediction",
+    "swirl, tumble and the cycle statistics are checked on made flows; no comparison with a measured engine yet (stages EN4 and EN7)",
+    "phase averages take the field files the run wrote; no running statistics of every step over the cycles"
    ],
    "range": {}
   },
@@ -3994,6 +4201,46 @@
    "range": {}
   },
   {
+   "id": "structure.fibre_warpage",
+   "title": "Solids with short fibres, the buckling factor and large deflections: stiffness and expansion by the orientation tensor, (K + lambda K_sigma) phi = 0, total Lagrangian form (step 41, stage R4)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured warpage of a fibre-filled part",
+    "the two cases are judged by rules (flat, factor below 1, the path leaves the plane where the factor says), not against an independent solution",
+    "the moduli of the aligned material are those of Halpin and Tsai with Schapery's expansion; no Mori-Tanaka or Tandon-Weng",
+    "the stress march of a moulding (structure.moulding_stress) takes isotropic materials only: frozen-in pressure and fibres do not act together",
+    "an orientation field from a flow in the plane gives a plate one orientation through its thickness (no skins and core in one part)",
+    "solid elements only (no beams, no plates), no contact; loads keep their direction; St. Venant-Kirchhoff material (small strains)",
+    "equal load steps without arc length control: a path that snaps back is not followed",
+    "direct solver on the CPU only; no tetrahedra in the tests of the two analyses"
+   ],
+   "range": {}
+  },
+  {
+   "id": "structure.moulding_stress",
+   "title": "The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one band of the measured profile is not met: the lowest stress lies at the face of the strip and not a twentieth of the thickness below it",
+    "one measured profile, of an amorphous melt; none of a crystalline one",
+    "no ejector pins, no ejection force, no friction or contact during ejection: the mould lets go of the whole part in one step (maintainer decision 2026-12-25; pins need a new decision)",
+    "the mould holds the part even where the part pulls away from it: no loss of contact, no shrinkage inside the mould under a falling pressure",
+    "small strains; the stress does not act back on the flow (no sink marks); no stress from the shear of the flow (frozen-in orientation)",
+    "under a melt pressure an element sets as a whole: the layers are as thick as the elements",
+    "E, nu and alpha do not follow the crystallinity or the pressure; one Maxwell element, its table linear between the points",
+    "the two cases are checked against layer formulas fed with the fields of the same result (consistency), not against an independent solution",
+    "CPU only"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.temperature-field",
    "title": "Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)",
    "grade": "partial",
@@ -4412,6 +4659,23 @@
     "no measured bed compared yet: bubble size, bed expansion and segregation are not validated; a single sphere with Beetstra's drag at Re 400 has 43 % more drag than Schiller and Naumann",
     "no static friction (a heap has no angle of repose), no heat conduction through contacts, no heat transfer to immersed plates, no cohesion of moist crystals, no rotating drum",
     "a crowded cell passes close packing by some per cent for a few steps (single cells up to 0.78 in a violently bubbling bed); CPU only"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.cure",
+   "title": "Resins that cure: the degree of cure carried by the flow with the rate of Kamal and Sourour, an induction time, the heat of the cure and a viscosity that rises to the gel point (step 41, stage P7)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured cure or a measured moulding: the kinetics of the cases are round numbers; a published calorimeter fit of one compound with a measured cavity temperature is the missing reference",
+    "the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference",
+    "the heat of a step enters the next step: first order in time, the sum exact",
+    "no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver",
+    "the step that cures the cells runs in a device kernel but has not been run on a GPU; one rank"
    ],
    "range": {}
   }

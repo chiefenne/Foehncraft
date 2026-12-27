@@ -59,8 +59,7 @@ fn below_the_beam(x: [f64; 3], t: f64) -> f64 {
             let s = u * u;
             let wide = sigma * sigma + 2.0 * a * s;
             let r2 = (x[0] - speed * (t - s)).powi(2) + x[1] * x[1];
-            2.0 * power / (rho_c * (4.0 * PI * a).sqrt())
-                * (-r2 / (2.0 * wide)).exp()
+            2.0 * power / (rho_c * (4.0 * PI * a).sqrt()) * (-r2 / (2.0 * wide)).exp()
                 / (2.0 * PI * wide)
                 * (-x[2] * x[2] / (4.0 * a * s)).exp()
                 * 2.0

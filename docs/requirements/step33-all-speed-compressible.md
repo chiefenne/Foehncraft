@@ -195,9 +195,8 @@ numbers).
 - Mass and total energy close to round-off in every step. The first-law
   summary gets its missing row, the work on moving walls; this closes the
   open item "piston work" of the energy ledger.
-- For the engine track (not built: a motion bundle of several epochs is
-  refused with the all-speed form, CMP001): an epoch event transfers ρ,
-  ρu and ρE, so mass, momentum and total energy pass exactly; each closed
+- For the engine track (built 2026-12-26 for one ideal gas: step 32,
+  section 4e): an epoch event transfers ρ, ρu and ρE, so mass, momentum and total energy pass exactly; each closed
   or open region has its own pressure field by itself, so "p₀ per closed
   region" is not needed in the all-speed form.
 
@@ -384,7 +383,7 @@ its steps to it.
 | AS8c | The face density of the species' face composition (the wiggles at a contact of two gases), and the low-Mach forms of a mixture: the energy of AS8b and the conservative species storage of AS7 (section 9.16) | moving hydrogen–air contacts in the all-speed and the low-Mach form | built 2026-12-09; merged into dev-integration 2026-12-09 (maintainer's "merge", without his Mac run) |
 | AS9a | The jet start (D450 to D452): the pseudo-time step per cell of steady coupled runs with the total enthalpy on the step, the positivity of steady runs (CMP013), start velocity and pressure as expressions, fields of steady runs at chosen iterations, the CMP003 report with the temperature and the lowest cell (section 9.15). The Mach disk V10 stays in AS9 | the jet started from still air; the coupled steady cases again | built 2026-12-09, waits for the maintainer's test |
 | AS9b | The start of a fine mesh (D453 to D456): the acoustic Courant number from `courant_acoustic_start` over `courant_acoustic_ramp` outer iterations (off unless given), the turbulence step bounded in gas at rest and the positive cross diffusion of SST implicit in steady all-speed runs, the start from a run on another mesh by the conservative transfer of EN1 (`[initial.from]`, RUN027, RUN028), the coarse plume to 5000 outer iterations (section 9.17) | the gas film started from its coarse mesh; the AS9a cases with their counts; the plume on 31 284, 171 400 and 381 500 cells | built 2026-12-09, waits for the maintainer's test |
-| AS9 | Under-expanded round jet (section 9.18); poppet valve on a flow bench and in blow-down (section 9.25) | V9, V10 | built 2026-12-25 |
+| AS9 | Under-expanded round jet (section 9.18); poppet valve on a flow bench and in blow-down (section 9.25); a sharp-edged orifice (section 9.26) | V9, V10, V17 | built 2026-12-25 |
 | AS10 | Far field (section 9.22), liquids with a sound speed (water hammer) and the plenum (section 9.24); the semi-implicit variant stays a later option | V11 | built 2026-12-25 |
 
 Order: AS1 with AS1b, then AS2 to AS4 in sequence (AS3b and AS3c after
@@ -1007,8 +1006,8 @@ hybrid flux that stall for 200 iterations (the hold below).
 ### 9.7 Stage AS4 as built (2026-12-05)
 
 The all-speed form runs on a deforming mesh (`[mesh_motion]` of stage
-MS0: a displacement as expressions of x, y, z, t, or a motion bundle of
-one epoch), and the first-law table of every all-speed case is now that
+MS0: a displacement as expressions of x, y, z, t, or a motion bundle; one
+of several epochs since 2026-12-26, step 32, section 4e), and the first-law table of every all-speed case is now that
 of the conserved total energy, with the work on moving walls as a row and
 its check in every time step. On a mesh at rest the fields of every case
 of the earlier stages are what they were.
@@ -1128,11 +1127,8 @@ of the earlier stages are what they were.
   the vessel V8 to a stage of their own, AS4c: none of them needs the
   moving mesh, and the stage with the moving mesh and its ledger is
   complete without them. The refusals (CMP001) name the stage.
-- **Open.** A motion bundle of several epochs is refused with the
-  all-speed form (CMP001): the hand-over at an event carries the density
-  levels of the low-Mach form, not the pressure and the kinetic energy of
-  the old level (the engine track); a bundle of one epoch goes through the
-  same code as a displacement but has no case of its own. No case has a
+- **Open.** (A motion bundle of several epochs was refused here; it runs
+  since 2026-12-26, step 32, section 4e.) No case has a
   boundary with through-flow that moves (an inlet on a moving face), a
   moving wall with heat transfer, or friction at a moving wall as a
   number (the viscous work is checked on the lid cavity of AS2 only). The
@@ -1432,8 +1428,8 @@ moving mesh, the steady nozzle).
   calls of the communicator). The built-in rank check refuses a
   deforming mesh, as for every form: the moving-mesh cases were checked
   by runs with `--ranks`. Time steps started from a steady file were
-  checked on one rank only (9.8). A motion bundle of several epochs is
-  still refused (9.7). A GPU run is one rank (section 9.11).
+  checked on one rank only (9.8). A motion bundle of several epochs was
+  still refused (9.7; it runs since step 32, section 4e). A GPU run is one rank (section 9.11).
 
 ### 9.10 Stage AS4b as built (2026-12-05)
 
@@ -2129,7 +2125,13 @@ AS9 with the items of the gap list that a start from rest needs.
   the entering air, `blending_threshold = 0.001` and the default
   relaxation it converges to 10⁻⁷ in 1226 outer iterations: limits in
   64 of them, peak Mach 2.89, lowest pressure 44.9 kPa, hottest cell
-  1704.9 K, net mass flow 4·10⁻¹¹.
+  1704.9 K, net mass flow 4·10⁻¹¹. **Changed again (2026-12-26):** the
+  eddy viscosity of the plume sat on its cap of 10⁵ ν in 14 % of the
+  cells (TURB008, a warning since #569). With `max_viscosity_ratio =
+  1e7` it reaches 2.1·10⁵ ν: 1224 outer iterations, peak Mach 2.92, lowest pressure
+  43.1 kPa, first law closed to 3·10⁻⁵; the shear layer 1.5 m
+  downstream has up to 1.5 times the eddy viscosity, and the largest speeds at x = 0.5 to
+  1.9 m change by less than 0.5 %.
 - **The steady all-speed cases again (D452).** The coupled cases changed:
   the gas film 36, 98 and 315 outer iterations on its three meshes (27, 74
   and 247 with the global step; the same mass flows), the TMR plate at
@@ -2820,12 +2822,129 @@ changed; the stage is a mesh, two cases and their comparison.
   that moves in carries 2 to 4 % of the mass flow with it. The check judges
   the isentrope and the coefficient, and prints the measured values
   beside them without judging them.
+- **What the bench can prove (2026-12-26).** The solver meets the exact
+  choked-flow and emptying cases within 0.3 % (V3: mass flow 3·10⁻⁵, V8:
+  pressure 1.3·10⁻³, the nozzle that fills a vessel 3·10⁻³); separation
+  at a sharp edge is check V17 (section 9.26). The remaining difference
+  to the bench is within a plausible error of the lift for the fixed
+  valve; the data for the opening valve are not consistent enough to
+  validate against. This is our reading, not the authors':
+  - *Fixed, 1 mm.* The measured flow and the measured seat pressure
+    together leave 71 % of the gap at the pressure tap open to the flow,
+    0.2 mm of 0.7 mm blocked; in the run it is 8 %. A lift 0.2 mm smaller
+    than the nominal one gives the same.
+  - *Fixed, 2 to 6 mm.* 0.13 to 0.22 mm of lift are enough. The paper
+    states no uncertainty of the lift. But a part of our geometry is read
+    off a sketch, and the seat pressure of the run is up to 9 % off: the
+    3 to 7 % cannot be given to one side.
+  - *Opening, filling pressure.* The start temperature is the same and
+    the gap is choked, so the coefficient at a lift can depend on the
+    filling pressure through the Reynolds number only, which hardly
+    matters at the fixed valve. The opening valve of the bench has 0.67 at
+    300 kPa and 0.50 at 500 kPa (figure 16, 800 rpm, 3.5 mm).
+  - *Opening, speed.* The slower the valve opens, the closer it should
+    come to the fixed one (0.91). The bench goes the other way: 0.68 at
+    1350 rpm, 0.50 at 800 rpm (figure 17, 500 kPa, 3.5 mm). The authors
+    explain both by the time scale of the emptying cylinder.
+  - *Opening, lift.* The narrowest place jumps along the seat at a lift of
+    6.9 mm, and with it the pressure at the tap. Fixed runs at 6.0, 7.1,
+    7.5 and 7.9 mm give 0.41, 0.56, 0.63 and 0.65 of the cylinder's
+    pressure: the jump has begun by 7.1 mm. On the bench it comes at 7.6 to
+    7.8 mm, at every speed (figure 15), as if the lift were 0.7 mm smaller
+    than stated. That would explain about half of the missing flow at 7 mm; the
+    rest has no explanation.
 - **How long it takes.** 470 steps of 10 µs with 10 outer iterations on
   8 928 cells: 17 minutes on three cores. The mesh of the fixed lifts
   (22 288 cells with the cylinder) needed 9 s per step.
 - **Open.** Pressures other than 300 kPa at a fixed lift; the groove
   behind the seat and the valve's guide in the pipe (left out); a cylinder
   with a piston and two valves (EN7, with the engine mesher).
+
+### 9.26 Separation at a sharp edge as built (2026-12-26)
+
+Check V17, asked for by the maintainer after the valve of section 9.25:
+is a difference of some percent the fault of the bench or of the solver?
+Every exact case so far has smooth walls. In a valve the gas leaves the
+seat at an edge, and nothing had tested that by itself.
+
+- **References.** Exact: S. A. Chaplygin, *On gas jets* (1902, NACA TM
+  1063), the plane jet out of a slot in the wall of an endless vessel, by
+  a series in the plane of speed and direction, up to Mach 1 on the edge
+  of the jet. `tools/plot/orifice.py --exact` sums it: 0.6110 for a liquid (π/(π + 2)),
+  0.7446 at Mach 1. The usual hypergeometric series loses all digits
+  beyond some ten terms; a Riccati equation for the logarithmic
+  derivative of each term does not. Measured: E. E. Callaghan & D. T.
+  Bowden, NACA TN 1947 (1949), round holes in a plate of 1/16 inch,
+  ratios 1.15 to 3.2, flow meter accurate to 2 %; their fit in the
+  pressure ratio and the Reynolds number.
+- **Cases.** `sharp_edged_slot.toml` (plane, slipping walls, vessel 60 half
+  heights high, no turbulence model, pressure-based flux) and
+  `sharp_edged_orifice.toml` (wedge, a hole of 5/8 inch in a pipe of 6
+  inches, k-ω SST, hybrid flux with the threshold 0.05). One tensor grid,
+  `examples/meshes/orifice.py`, N cells from the axis to the edge, the
+  smallest 0.24/N of that length; 800 iterations with the coupled algorithm.
+- **Slot**, computed over exact:
+
+  | ratio | exact | N = 24 | N = 48 |
+  |---|---|---|---|
+  | 1.4286 | 0.679 | 0.680 (+0.2 %) | 0.678 (−0.1 %) |
+  | 1.6667 | 0.713 | 0.715 (+0.2 %) | – |
+  | 1.8929 | 0.745 | 0.747 (+0.4 %) | 0.745 (0.0 %) |
+
+  The set viscosity (10⁻³ Pa s, Reynolds number 3000 of the slot) thickens the edge of the
+  jet; four times as much gives about +1 % at the first ratio.
+  Even so the thin edge of the jet never quite comes to rest: the momentum
+  residual stays near 10⁻², the first law 1 to 4 % open (BAL004) and the mass balance up to
+  3·10⁻⁶, just above foehn's limit of 10⁻⁶, while the flow holds within 0.2 %. Other limiters,
+  smaller steps and a shorter stretch of still air change neither; twenty times the
+  viscosity settles it, at +1.8 %. The check script allows both for this step.
+- **Round hole**, computed over measured:
+
+  | ratio | measured | N = 24 | N = 48 | N = 72 |
+  |---|---|---|---|---|
+  | 1.5 | 0.669 | 0.675 (+0.9 %) | 0.675 (+0.8 %) | 0.674 (+0.8 %) |
+  | 2.0 | 0.739 | – | 0.745 (+0.9 %) | – |
+  | 2.5 | 0.778 | – | 0.783 (+0.5 %) | – |
+  | 3.0 | 0.805 | 0.805 (0.0 %) | 0.801 (−0.5 %) | 0.800 (−0.6 %) |
+
+  The Kato–Launder production gives 0.0 % at the ratio 3 on N = 24.
+- **The shock flux at the edge.** The first set of runs used the threshold
+  0.001 of the round jet of section 9.18. The hybrid flux then takes the
+  fall of the pressure at the edge for a shock and is first order there.
+  Hole at the ratio 1.5: +8.5 % (N = 24) and +3.3 % (48); at 3:
+  +3.5 and +1.7 %; slot: +2.3 % (24).
+- **The open first law was a setting.** With `[solver.energy] relaxation`
+  at its default 0.9 the first law of the end state was open by 14 %
+  (slot) and 6 % (hole) of its largest term after 1000 iterations (BAL004): the
+  relaxation holds back the total energy of the slow gas round the jet. After 4000 iterations 0.4 %
+  were left, with a relaxation of 1.0 0.1 % and less after 1000 (hole 2·10⁻⁴). The bench valve of section 9.25 closes to 10⁻⁵ with
+  1.0, with the same discharge coefficient.
+- **The older jets hold (checked 2026-12-26).** They run until
+  converged, not for a set number of iterations, and close the first law with the default too:
+
+  | Case | Relaxation 0.9 | 1.0 |
+  |---|---|---|
+  | round jet (V10): Mach disk, first law | 2.681 D, 5·10⁻⁸ | 2.681 D |
+  | jet start (9.15, with the old cap of ν_t): largest Mach number, first law | 2.893, 2·10⁻⁵ | 2.897, 9·10⁻⁶ |
+  | afterburner, unlit: thrust, first law | 60.26 kN, 5·10⁻⁴ | 60.28 kN, 2·10⁻⁵ |
+  | afterburner, lit: thrust, first law | 88.92 kN, 7·10⁻⁵ | diverges from the cold start in iteration 86 (RUN014) |
+
+  They keep the default. So 1.0 is for a subsonic jet that settles
+  slowly, not for the start of a flame.
+- **The lit afterburner is not at rest at its stopping point.** Run on
+  past 10⁻⁶ its residuals go back to 5·10⁻⁴ every 600 iterations and fall again, with
+  either relaxation. After 1700 iterations: 88.95 kN and 1977 K with 0.9, 88.91 kN and
+  1984 K with 1.0, first law open by 0.5 and 0.8 %. The thrust is good to
+  0.1 %, the exit temperature to about 10 K. The round jet likewise: at 1.0 it was at 10⁻⁸
+  after 2600 iterations and back at 10⁻³ after 3000, with the disk in place.
+- **A slot without viscosity has no steady flow.** With k-ω SST and the viscosity
+  of air the slot stood at +1.0 % for some 700 iterations, on eddy viscosity left over from
+  the start, and then moved to +2.3 % (N = 24) or wandered between +0.2 and +4 % (36).
+- **For the valve.** At an edge the solver is right within 0.9 % on
+  meshes like that of the valve. The +3 to +7 % of the bench valve do not come from
+  the way the jet leaves an edge (bubbles that close again on the seat are not
+  covered here); the shock flux is not the cause either, since the valve passes the same
+  at thresholds of 0.001 to 0.05.
 
 ## 10. Checks
 
@@ -2843,7 +2962,7 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | V6b | A gas film: an ideal gas at one temperature creeping through a gap with a pressure ratio of 2 | exact for h/L → 0 and Re h/L → 0: the Reynolds equation of a gas film, p² linear, mass flow h³(p₁² − p₂²)/(24 μ R T L) (Reynolds 1886; Harrison 1913; the limit without slip of Arkilic, Schmidt & Breuer 1997) | AS1b | a density change by a factor of 2 at Mach 0.004, which the low-Mach form cannot give; SIMPLEC and the coupled algorithm on the same solution. **AS1b:** `gas_film_gap.toml`: mass flow of observed order 2.02 on 100 × 16 to 400 × 64 cells, on N cells across the gap 1 + 2/N² times the exact value to 2·10⁻⁵, extrapolated within 3·10⁻⁵; pressure within 1 Pa away from the ends; 27, 74 and 247 coupled iterations, SIMPLEC 385 on the first mesh with the same mass flow to 3·10⁻⁸ (3·10⁻¹⁰ with both converged to 10⁻¹¹); the low-Mach form 0.66668 of the mass flow. **AS2:** with the total energy and a model gas of the Prandtl number of air the same numbers (on N cells 1·10⁻⁵ and 1·10⁻⁶, extrapolated within 3·10⁻⁵), the gas within 10⁻³ K of the walls, the heat balance closed to 10⁻¹⁰ W. Within one gap height of the outlet the velocity differs by 1 to 2 % on every mesh (the outlet condition, not the scheme) |
 | V7 | Moving mesh: (a) uniform state on a swinging mesh; (b) closed piston, isentropic; (c) piston pushed into a gas at constant speed (exact shock); (d) piston pulled away (exact rarefaction) | exact | AS4 | round-off for (a); p V^γ and entropy for (b); shock speed for (c); mass and total energy to round-off; the wall work row. **AS4:** (a) `compressible_moving_mesh_free_stream.toml`, 200 perturbed cells that swing 3 cm 2000 times per second (faces up to 377 m/s) in a stream of 100 m/s: after 50 steps 2·10⁻¹² m/s, 5·10⁻¹⁰ Pa and 9·10⁻¹³ K from uniform on two lines, the mass to 2·10⁻¹⁵ (the low-Mach form of the same case: 4·10⁻¹¹ m/s and 2·10⁻⁶ Pa, ±90 Pa before the fix of 9.7). (b) `compressible_piston_adiabatic.toml`, compression 4 in 0.5 s and back: 705.38 kPa and 522.12 K at the top dead centre with 100 steps per period (isentrope 705.50 kPa, 522.21 K: 1.7·10⁻⁴ below; 5.0·10⁻⁵ with 200 steps, second order), +6·10⁻⁵ after the period, the mass to 10⁻¹², the first law of every step to 3·10⁻¹⁰ of the work of the piston. (c) `compressible_piston_shock.toml`, a piston at 200 m/s, shock Mach number 1.4036, 400 cells, hybrid flux: after 1.4 ms the shock is 0.06 cells from its exact place (0.6823 m), 215.99 kPa and 376.99 K behind it (exact 216.01 kPa, 377.08 K), the gas at 199.98 m/s, 3.0 % of the jump as overshoot, the mass to 5·10⁻⁹; the work of the piston, 0.37857 J, is the change of the total energy to 3·10⁻⁹ J. (d) `compressible_piston_expansion.toml`, a piston pulled away at 150 m/s (reached in 0.4 ms), 400 cells: after 2 ms the mean differences from the exact simple wave are 1.3·10⁻⁴ p₁, 0.04 m/s and 0.014 K (largest at the head of the wave: 2.8·10⁻³ p₁), 53 830.9 Pa at the piston (exact 53 830.8), the entropy within −0.4 and +0.9 J/(kg K); the gas does 0.09282 J on the piston, the fall of its total energy to 2·10⁻⁹ J. (The numbers of (a), (c) and (d) are those after the corrector of stage AS4c, section 9.8; before it the shock of (c) stood 0.03 cells from its place with 2.7 % overshoot) |
 | V8 | Vessel emptying through a choked nozzle | exact for an isentropic vessel with the nozzle of V3 | AS4c | pressure history, the time when choking ends. **AS4c:** `vessel_emptying_nozzle.toml`, a vessel of 52.7 cm³ at 2 atm and 300 K in front of the nozzle of V3 (throat 1 mm, plane, 10 mm deep; 180 cells in a row), opened to 1 atm at t = 0, hybrid flux, 20 ms in steps of 10 µs: the pressure of the vessel falls from 202.65 to 123.61 kPa (law from the state at 4 ms: 123.58 kPa; time scale τ = 53.1 ms); from 4 ms on it follows p₀(t)/p₀(t₁) = (1 + (γ − 1)/2 (t − t₁)/τ)^(−2γ/(γ − 1)) within 1.3·10⁻³ (the ringing of the sudden opening; 2·10⁻⁴ in the last millisecond), the temperature within 4·10⁻⁴, the vessel stays on its isentrope within 7·10⁻⁵; the cells beside the throat are at Mach 0.978 and 1.019; the shock stands at 2.225 l after 7 ms and at 1.939 l after 20 ms (quasi-steady exact flow for the pressure ratio of the moment: 2.213 l and 1.928 l; a cell is 0.025 l), the Mach number along the nozzle within 0.005 of it away from the shock; continuity of the run −2·10⁻¹⁰, first law −3·10⁻⁹. The throat stays sonic down to 102.0 kPa in the vessel, which the law reaches after 27.8 ms: computed, the run ends before |
-| V9 | Poppet valve: steady bench and blow-down | Winroth, Ford & Alfredsson (2018) | AS9 | discharge coefficient, steady and dynamic. **AS9:** `poppet_valve_bench.toml`, 300 kPa, k-ω SST: 0.960 to 0.973 at lifts of 1 to 6 mm, measured 0.903 to 0.939 from 2 mm up (+3 to +7 %) and 0.745 at 1 mm (+29 %); cylinder over seat pressure 1 to 9 % low. `poppet_valve_blowdown.toml`: the opening valve passes 0.95 to 0.97, within 2 % of the valve held at the same lift; the bench measured 23 to 30 % less, which stays open (section 9.25) |
+| V9 | Poppet valve: steady bench and blow-down | Winroth, Ford & Alfredsson (2018) | AS9 | discharge coefficient, steady and dynamic. **AS9:** `poppet_valve_bench.toml`, 300 kPa, k-ω SST: 0.960 to 0.973 at lifts of 1 to 6 mm, measured 0.903 to 0.939 from 2 mm up (+3 to +7 %) and 0.745 at 1 mm (+29 %); cylinder over seat pressure 1 to 9 % low. `poppet_valve_blowdown.toml`: the opening valve passes 0.95 to 0.97, within 2 % of the valve held at the same lift; the bench measured 23 to 30 % less, which stays open; its data for the opening valve contradict each other (section 9.25) |
 | V10 | Under-expanded jet | measured Mach-disk position (Ashkenas & Sherman 1966; Crist, Sherman & Glass 1966) | AS9 | Mach-disk distance against pressure ratio. **AS9:** `underexpanded_round_jet.toml`, a round sonic nozzle on a wedge, k-ω SST, 21 280 cells: x/D 2.681 at the ratio 15 against 2.595 (+3.3 %), 2.153 at 10 against 2.119 (+1.6 %); the ratio 20 settles on 30 cells across the exit only (+5.6 %) (section 9.18) |
 | V11 | Water hammer in a pipe | exact (Joukowsky) | AS10 | pressure rise ρ c Δu, wave speed. **AS10b:** `water_hammer.toml`, 400 cells: rise 1.0003 of ρ c Δu, period 0.9993 of 4 L/c (section 9.24) |
 | V12 | Closed vessel with heat release; first acoustic mode of a cylinder | exact thermodynamics; analytic mode frequency | AS7 | end pressure, frequency. **AS7:** `hydrogen_closed_vessel.toml`, lean hydrogen and air (equivalence ratio 0.5) at 1 000 K and 1 bar, the hydrogen step of Jones–Lindstedt, BDF1: 2 532.947 K, 231 628.5 Pa and Y_H2 = 2.1149·10⁻⁴ at the end against the exact equilibrium at the internal energy of the start (`tools/plot/closed_vessel_exact.py`) to 1·10⁻⁴ K, 4·10⁻⁸ and 5·10⁻⁷; elements H and O to 10⁻⁶, mass to 10⁻¹². Instead of the mode of a cylinder the pulse `sound_pulse_hydrogen_air.toml` in stoichiometric hydrogen and air: at the speed of its composition, 408.78 m/s, the velocity error is 1.2·10⁻³ (air 1.0·10⁻³) |
@@ -2851,6 +2970,7 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | V14 | Motored engine with gas exchange | the project's own pent-roof engine of the engine plan, against a zero-dimensional model of the same engine | EN7 | pressure trace, trapped mass, ledgers |
 | V15 | Real gas: (a) identities of the property set (Maxwell relations, c_p − c_v, sound speed) to round-off; (b) density, sound speed and Joule–Thomson coefficient of nitrogen, carbon dioxide and n-dodecane against reference property data; (c) nozzle and shock tube with the cubic equation against the exact solution for that equation; (d) throttling through a choked gap | reference property data (source and terms checked at the stage); exact for (a) and (c) | AS4b | errors as numbers; total enthalpy conserved in (d); no pressure wiggles at a cold–warm contact surface |
 | V16 | Shock tube of two gases: hydrogen at 10 bar against air at 1 bar | exact Riemann solution of two thermally perfect gases (c_p(T) of the species; Toro 2009 with γ_L ≠ γ_R for the start) | AS7 | **AS7:** `hydrogen_shock_tube.toml`, 400 cells, hybrid flux, Barth–Jespersen: after 0.25 ms mean differences of 0.26 % (pressure), 0.28 % (velocity), 0.63 % (temperature) from the exact solution of `tools/plot/two_gas_tube_exact.py` (5.626 bar, 517.2 m/s, 559 K behind the shock); the shock 0.04 cells from its place, the contact smeared over about five cells; mass fractions in [−3·10⁻¹³, 1]; mass to 3·10⁻¹¹, total energy to 2·10⁻⁹ |
+| V17 | Sharp-edged orifice: how far the jet narrows | exact for a slot (Chaplygin 1902, NACA TM 1063); measured for a round hole (Callaghan & Bowden 1949, NACA TN 1947) | AS9 | flow coefficient against pressure ratio. **AS9:** `sharp_edged_slot.toml`, ratios 1.43 to 1.89: within 0.4 %; `sharp_edged_orifice.toml`, ratios 1.5 to 3: within 0.9 % on 20 664 cells, the measurement being accurate to 2 % (section 9.26) |
 
 ## 11. Risks
 

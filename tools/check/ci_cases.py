@@ -158,6 +158,7 @@ FLOW = {
         "two_fluid_cavitation_erosion",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
+        "engine_valve_cycle", "engine_valve_channel", "engine_crank_cycles", "engine_valve_blowdown",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
         # all-speed compressible flow (step 33, stages AS1 to AS4d and AS4b)
         "sound_pulse_tube", "compressible_tube_filling", "cavity_re100_compressible",
@@ -217,6 +218,8 @@ FLOW = {
         # thermal mixing in a T-junction (step 37, LES8): its mesh is made by Gmsh, not run in CI
         "les_tjunction_thermal_mixing",
         "finned_tube_gap", "finned_tube_gap_unsteady", "finned_tube_gap_laminar", "finned_tube_gap_row",
+        # engine flows against measurements (step 32, stage EN4)
+        "engine_square_chamber", "engine_fixed_valve",
         # the measured printed heat sinks (step 30, V1): their meshes are made by Gmsh, not run in CI
         "cht_printed_heat_sink_pins", "cht_printed_heat_sink_optimised",
         # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 150 time units
@@ -276,6 +279,27 @@ FLOW = {
         "casting_eutectic_front", "casting_boss_mould",
         "segregation_feeding", "segregation_lead_tin",
         "casting_directional_al_cu", "casting_hot_tear_index",
+        "melt_pool_conduction", "melt_pool_layer",
+        # (the first 40 µs of the track, ARGS)
+        "melt_pool_in625",
+        # viscosity laws of melts (step 41, P1)
+        "power_law_slit", "power_law_slit_heating", "melt_slit_die",
+        # mould filling (step 41, P2): the pin on a quarter of its steps (ARGS)
+        "mould_filling_slit", "mould_filling_cold_slit", "mould_filling_pin",
+        # weld lines and short shots (step 41, P2 part two)
+        "mould_filling_two_gates", "mould_filling_short_shot",
+        # packing and holding (step 41, P3)
+        "mould_packing_slit", "mould_packing_gate", "melt_pressure_diffusion", "melt_heated_cavity",
+        "mould_abs_strip",
+        # crystallisation by cooling rate (step 41, P4)
+        "mould_crystallisation_slit", "crystallisation_isothermal", "crystallisation_insulated",
+        "crystallisation_cooling",
+        # the mould with its coolant (step 41, P5)
+        "mould_cycle_slit", "mould_wall_steady", "mould_cooled_box",
+        # the orientation of short fibres (step 41, P6): the spreading flow on a tenth of its time (ARGS)
+        "fibres_shear_flow", "fibres_diverging_flow", "mould_filling_fibres",
+        # resins that cure (step 41, P7)
+        "cure_isothermal", "cure_insulated", "rubber_scorch_isothermal", "mould_filling_cure",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -308,6 +332,8 @@ FLOW = {
         "afterburner", "afterburner_unlit",
         # an exhaust valve on its flow bench and in blow-down (check V9)
         "poppet_valve_bench", "poppet_valve_blowdown",
+        # a sharp-edged round orifice and a slot (check V17)
+        "sharp_edged_orifice", "sharp_edged_slot",
         # the TU Delft hydrogen swirl burner (stage H5, D469)
         "swirl_burner_hydrogen_tud",
         # flamelet tables with heat-loss levels (F1, F2): the cooled slot flames
@@ -374,6 +400,9 @@ NEEDS_MESH = {
     F + "cht_printed_heat_sink_optimised.toml": "tools/check/printed_heat_sink.py",
     F + "fog_tower_luenen.toml": "tools/check/fog_towers.py",
     F + "fog_tower_gardanne.toml": "tools/check/fog_towers.py",
+    # (moving meshes that foehn writes itself, 20 to 45 MB)
+    F + "engine_square_chamber.toml": "tools/check/engine_measurements.py",
+    F + "engine_fixed_valve.toml": "tools/check/engine_measurements.py",
 }
 
 # Files named *_injectors.toml are included by a case (D246), not run.
@@ -392,6 +421,9 @@ ALLOWED_FAILURE = {
     # the exhaust valve (V9), 200 of 2000 iterations and 15 of 470 steps: its jet still opens
     F + "poppet_valve_bench.toml": "net mass flow out of the domain",
     F + "poppet_valve_blowdown.toml": "net mass flow out of the domain",
+    # the sharp-edged openings (V17), 200 of 800 iterations: their jets still open
+    F + "sharp_edged_orifice.toml": "net mass flow out of the domain",
+    F + "sharp_edged_slot.toml": "net mass flow out of the domain",
     # the vented hydrogen container (relief valve stage RV5): 10 outer
     # iterations per step do not converge the continuity of every step
     # (-5.7e-4 of the largest boundary flow in its last step; 20 iterations
@@ -429,6 +461,7 @@ ARGS = {
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
     F + "spray_a.toml": ["--set", "time.end_time=1e-5"],
+    F + "melt_pool_in625.toml": ["--set", "time.end_time=4e-5"],
     F + "fuel_jet_supercritical.toml": ["--set", "solver.max_iterations=100"],
     # the dense beds: 200 of 800 steps, and 100 of the 6000 of the dryer-cooler
     F + "spray_fluidisation.toml": ["--set", "time.end_time=0.2"],
@@ -472,11 +505,15 @@ ARGS = {
     F + "afterburner.toml": ["--set", "solver.max_iterations=100", "--set", "verification.require_convergence=false"],
     # the exhaust valve (V9): 200 of 2000 iterations at a fixed lift, 15 of 470 steps of the blow-down
     F + "poppet_valve_bench.toml": ["--set", "solver.max_iterations=200"],
+    F + "sharp_edged_orifice.toml": ["--set", "solver.max_iterations=200"],
+    F + "sharp_edged_slot.toml": ["--set", "solver.max_iterations=200"],
     F + "poppet_valve_blowdown.toml": ["--set", "time.end_time=1.5e-4", "--set", "output.fields_times=[]"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the 3D honeycomb store (PM3, 15 minutes on 31,904 cells): 14 x 14 x 45 cells, 50 minutes of charging, about 15 s
     F + "porous_storage_stack_3d.toml": ["--set", "mesh.generate.cells=[14,14,45]", "--set", "time.end_time=3000"],
+    F + "mould_filling_pin.toml": ["--set", "time.steps=70"],
+    F + "mould_abs_strip.toml": ["--set", "time.end_time=0.2"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here
@@ -496,6 +533,7 @@ ARGS = {
     F + "octadecane_melting.toml": ["--set", "time.end_time=50.0"],
     F + "ice_cup.toml": ["--set", "time.end_time=1.0"],
     F + "stress_lattice_cooling.toml": ["--set", "time.end_time=100.0"],
+    F + "fibres_diverging_flow.toml": ["--set", "time.end_time=0.5"],
     F + "ice_store.toml": ["--set", "time.end_time=20.0"],
     F + "casting_boss_mould.toml": ["--set", "time.end_time=10.0"],
     F + "segregation_lead_tin.toml": ["--set", "time.end_time=10.0"],
@@ -757,7 +795,7 @@ def run(name: str, foehn: str) -> int:
             print(f"{cmd} {f}: not run here, its table is not built in CI ({NEEDS_SLOW_TABLE[f]} runs it)")
             continue
         if f in NEEDS_MESH:
-            print(f"{cmd} {f}: not run here, its mesh is made by Gmsh ({NEEDS_MESH[f]} runs it)")
+            print(f"{cmd} {f}: not run here, its mesh is not in the repository ({NEEDS_MESH[f]} runs it)")
             continue
         print(f"::group::{cmd} {f}", flush=True)
         start = time.monotonic()

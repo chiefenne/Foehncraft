@@ -1,5 +1,5 @@
 # A beam that runs over a plate without melting it: the exact temperature
-# (step 41, stage M4, D595).
+# (step 41, stage M4, D597).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/melt_pool_conduction.toml
 #

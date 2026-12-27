@@ -843,7 +843,10 @@ pub struct OutputSection {
     /// the invariant features of D166), cell-diagnostics (the mass
     /// imbalance and the worst face quality of each cell, to find where a
     /// run has trouble), flashback (the wall velocity gradient and its
-    /// margin to boundary layer flashback, with `[output.flashback]`).
+    /// margin to boundary layer flashback, with `[output.flashback]`),
+    /// filling (the meeting angle of the fronts and the last places to
+    /// fill, with a filling of `[vof]`), packing (the density of a melt
+    /// with a `pvt` table and the shrinkage that is still to come).
     pub derived: Vec<crate::derived::Derived>,
     /// Reference values of the pressure coefficient and the Nusselt number.
     pub reference: crate::derived::ReferenceValues,
@@ -1028,6 +1031,17 @@ pub struct FlowCase {
     /// `[vof]` with two `[[vof.phase]]` tables.
     #[serde(default, skip_serializing_if = "crate::vof::VofSection::is_empty")]
     pub vof: crate::vof::VofSection,
+    /// The mould behind the cavity walls of a moulding, with its coolant
+    /// (step 41, P5): `[mould]`.
+    #[serde(default, skip_serializing_if = "crate::mould::MouldSection::is_empty")]
+    pub mould: crate::mould::MouldSection,
+    /// The orientation of short fibres carried by the flow (step 41, P6):
+    /// `[fibres]`.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::fibres::FibresSection::is_empty"
+    )]
+    pub fibres: crate::fibres::FibresSection,
     /// The liquid of a volume-of-fluid case as particles, everywhere or in
     /// a box (step 40, S5): `[sph]`.
     #[serde(default, skip_serializing_if = "crate::sph::SphSection::is_empty")]
@@ -1311,6 +1325,8 @@ impl FlowCase {
             buoyancy: _,
             immersed: _,
             vof: _,
+            mould: _,
+            fibres: _,
             sph: _,
             two_fluid: _,
             spray: _,
@@ -1446,6 +1462,7 @@ impl FlowCase {
         // which pressure values the file gives (D239: a value left out sits
         // at the operating pressure)
         let given = crate::pressure_values::Given::of(&v);
+        let timed = crate::crank::Given::of(&v);
         // the per-physics sub-tables of the boundaries (D116)
         let boundary_scalar = crate::scalar::extract_boundary_tables(&mut v)?;
         let boundary_energy = crate::energy::extract_boundary_tables(&mut v)?;
@@ -1539,6 +1556,15 @@ impl FlowCase {
         }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         c.solver.melting = !crate::melting::regions(&c).is_empty();
+        c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
+        c.solver.thick = crate::rheology::phase(&c).is_some();
+        crate::crystallisation::declare(&mut c);
+        crate::fibres::declare(&mut c);
+        crate::cure::declare(&mut c);
+        if let Some(f) = c.mould.start_from.as_mut() {
+            *f = dir.join(&*f);
+        }
+        crate::mould::declare(&mut c)?;
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
         if let Some(e) = &mut c.energy
@@ -1552,6 +1578,8 @@ impl FlowCase {
         {
             e.frozen_flow = None;
         }
+        // the run of an engine in degrees of crank angle (engine stage EN3)
+        crate::crank::resolve(&mut c, timed)?;
         c.validate()?;
         // absolute pressure values become the gauge values of the solver,
         // relative to the operating pressure of each fluid part (D239)
@@ -1759,6 +1787,12 @@ impl FlowCase {
         crate::porous::validate(self)?;
         crate::moisture::validate(self)?;
         crate::melting::validate(self)?;
+        crate::rheology::validate(self)?;
+        crate::pvt::phase(self)?;
+        crate::crystallisation::phase(self)?;
+        crate::mould::plate(self)?;
+        crate::fibres::law(self)?;
+        crate::cure::phase(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
@@ -2104,6 +2138,7 @@ impl FlowCase {
                 .flat_map(|e| [e.rotor_interface.clone(), e.stator_interface.clone()])
                 .flatten()
                 .collect(),
+            sometimes: crate::seals::patches(self),
             // (in time steps of the all-speed form the start fields may
             // drive waves)
             volume_source: !self.vof.is_empty()
@@ -2898,6 +2933,7 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
     {
         crate::motion::validate(case)?;
         if let Some(b) = crate::motion::bundle_start(case, true)? {
+            crate::seals::preflight(case, &b.bundle)?;
             let e = &b.bundle.index.epochs[b.epoch];
             let desc = format!(
                 "motion bundle {} ({}), epoch {} of {} for the crank angle {:.6} degrees ({}): {} \
@@ -3273,7 +3309,13 @@ pub fn physics(case: &FlowCase) -> Result<Physics> {
     let p = case.properties()?;
     Ok(Physics::constant(
         p.density(),
-        p.reference_viscosity(),
+        // a viscosity law (step 41, P1): its value at the shear rate 1/s
+        // (of the fluid; the law of a phase of [vof] enters with its mixture)
+        match crate::rheology::phase(case) {
+            Some(_) => None,
+            None => crate::rheology::reference_viscosity(case)?,
+        }
+        .unwrap_or(p.reference_viscosity()),
         // a momentum correction (D104) takes the body force the per-cell way
         case.uniform_body_force()
             .filter(|_| !case.corrections.momentum())
@@ -6537,6 +6579,13 @@ pub(crate) fn write_fields(
             values: a,
         });
     }
+    // the fill time of a filling (step 41, P2)
+    if let Some(a) = &fl.phys.fill_time {
+        fields.push(CellField {
+            name: "fill_time",
+            values: a,
+        });
+    }
     // the fields of the reactions (SF3)
     if let Some(r) = &fl.phys.reaction_fields {
         for (name, values) in r.iter() {
@@ -6564,6 +6613,13 @@ pub(crate) fn write_fields(
     // the subgrid fields of a large-eddy simulation (step 37, LES1)
     let les = fl.phys.les.clone();
     if let Some(l) = &les {
+        for (name, values) in l.output() {
+            fields.push(CellField { name, values });
+        }
+    }
+    // the viscosity and the shear rate of a viscosity law (step 41, P1)
+    let law = fl.phys.rheology.clone();
+    if let Some(l) = &law {
         for (name, values) in l.output() {
             fields.push(CellField { name, values });
         }
@@ -6631,7 +6687,12 @@ pub(crate) fn write_fields(
         .collect();
     let name = case_name(case);
     let units = format!(
-        "{FIELD_UNITS}{}{}{}{}{}",
+        "{FIELD_UNITS}{}{}{}{}{}{}",
+        if law.is_some() {
+            "; viscosity Pa s; shear_rate 1/s"
+        } else {
+            ""
+        },
         if hydro.is_some() {
             "; static_pressure Pa"
         } else {
@@ -6700,6 +6761,9 @@ pub(crate) fn write_fields(
         Some((n, Some(t))) => {
             attrs.push(("step", Attr::U64(n as u64)));
             attrs.push(("time", Attr::F64(t)));
+            if let Some(a) = crate::crank::Axis::of(case) {
+                attrs.push(("crank_angle", Attr::F64(a.angle(t))));
+            }
         }
         Some((n, None)) => attrs.push(("iteration", Attr::U64(n as u64))),
         None => {}

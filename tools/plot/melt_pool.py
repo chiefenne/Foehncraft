@@ -37,10 +37,10 @@ def main():
     track = work / "track_B"
     (x, y, z), t = block(track, "temperature")
     u, v, w = (block(track, f"velocity_{a}")[1] for a in "xyz")
-    fig = plt.figure(figsize=(14.0, 9.6), constrained_layout=True)
-    top, bottom = fig.subfigures(2, 1, height_ratios=(1.25, 1.0))
-    above, middle = top.subplots(2, 1, sharex=True, height_ratios=(1.7, 1.0))
-    levels = np.linspace(300.0, t.max(), 40)
+    fig = plt.figure(figsize=(14.0, 10.6), constrained_layout=True)
+    top, bottom = fig.subfigures(2, 1, height_ratios=(1.7, 1.0))
+    above, middle = top.subplots(2, 1, sharex=True, height_ratios=(2.0, 1.0))
+    levels = np.linspace(290.0, t.max(), 40)
 
     def draw(ax, s, a, name):
         pc = ax.contourf(x, s, a.T, levels=levels, cmap="inferno")

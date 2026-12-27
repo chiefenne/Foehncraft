@@ -448,6 +448,7 @@ fn the_trace_free_transposed_stress_differs_only_by_the_divergence() {
             convection: 0.0,
             transposed: 1.0,
             trace_free,
+            outflow_stress: 0.0,
         };
         let faces: Vec<[f64; 3]> = (0..nf)
             .map(|f| {

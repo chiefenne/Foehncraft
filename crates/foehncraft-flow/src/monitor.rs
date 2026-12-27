@@ -98,6 +98,16 @@ impl Probes {
             .collect()
     }
 
+    /// The transported scalar `name` at every probe (the value of its
+    /// cell); NaN when the run does not solve it.
+    pub fn scalar(&self, sol: &State, name: &str) -> Vec<f64> {
+        let s = sol.scalars.iter().find(|s| s.name == name);
+        self.cells
+            .iter()
+            .map(|&c| s.map_or(f64::NAN, |s| s.phi[c]))
+            .collect()
+    }
+
     /// The velocity relative to the turning zone at every probe (D183),
     /// from the values `vals` of [`Probes::values`].
     pub fn relative(
@@ -139,6 +149,8 @@ pub fn coefficients(case: &FlowCase, boundaries: &[BoundarySummary]) -> Option<[
 pub struct History {
     path: PathBuf,
     buf: String,
+    /// The crank angle of an engine run, a column after the time.
+    axis: Option<crate::crank::Axis>,
 }
 
 impl History {
@@ -152,6 +164,26 @@ impl History {
         header: &str,
         continue_after: Option<usize>,
     ) -> Result<Self> {
+        Self::with_axis(None, dir, name, preamble, header, continue_after)
+    }
+
+    /// As [`new`](Self::new); with the crank axis of an engine run a table
+    /// that starts with `step,time` gets the column `crank_angle` after the
+    /// time (engine stage EN3). The rows are given without it.
+    pub fn with_axis(
+        axis: Option<crate::crank::Axis>,
+        dir: &Path,
+        name: &str,
+        preamble: &str,
+        header: &str,
+        continue_after: Option<usize>,
+    ) -> Result<Self> {
+        let turned = axis.and_then(|_| crate::crank::Axis::header(header));
+        let axis = axis.filter(|_| turned.is_some());
+        let (preamble, header) = match &turned {
+            Some(h) => (&*crate::crank::Axis::preamble(preamble), h.as_str()),
+            None => (preamble, header),
+        };
         let path = dir.join(name);
         let mut text = format!("{preamble}{header}\n");
         if let Some(n) = continue_after
@@ -172,6 +204,7 @@ impl History {
         Ok(Self {
             path,
             buf: String::new(),
+            axis,
         })
     }
 
@@ -188,7 +221,10 @@ impl History {
 
     /// Adds a row (written on [`flush`](Self::flush)).
     pub fn row(&mut self, r: &str) {
-        self.buf.push_str(r);
+        match &self.axis {
+            Some(a) => self.buf.push_str(&a.row(r)),
+            None => self.buf.push_str(r),
+        }
         self.buf.push('\n');
     }
 
