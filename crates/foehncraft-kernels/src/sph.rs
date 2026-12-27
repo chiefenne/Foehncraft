@@ -1327,19 +1327,20 @@ pub struct DensitySums<R> {
     /// Σ (1 + 0.2 (W/W(Δx))⁴) ∇W V: the gradient of the particle
     /// concentration of the shifting (zero without `SHIFT`).
     pub drift: [R; 3],
-    /// The shortest way out of a wall that the particle got into, a unit
-    /// vector; zero outside of every wall. Inside, every motion comes nearer
-    /// to some wall particle, so that the density can only rise, and the
-    /// particle would leave at more than the speed of sound. At
-    /// [`INSIDE_MOST`] it stops rising and the particle goes out this way.
+    /// The way out from the nearest wall particle, a unit vector; zero
+    /// without walls in reach. A particle that got into a wall has wall
+    /// particles all around: every motion comes nearer to one of them, its
+    /// density can only rise, and it would leave at more than the speed of
+    /// sound. At [`WALL_MOST`] the density stops rising and the particle goes
+    /// this way.
     pub escape: [R; 3],
 }
 
-/// Largest density of a particle inside a wall, over that of rest: the
+/// Largest density of a particle beside walls, over that of rest: the
 /// pressure rho0 c0 v of an impact at the largest speed of the case (the
 /// speed of sound is ten times that), more than any wall needs to stop a
-/// particle.
-pub const INSIDE_MOST: f64 = 1.1;
+/// particle. A weakly compressible liquid comes nowhere near it otherwise.
+pub const WALL_MOST: f64 = 1.1;
 
 /// The density rate of liquid particle `i`, its div r and, with `SHIFT`,
 /// the gradient of the particle concentration (Lind et al. 2012; Sun et al.
@@ -1371,10 +1372,11 @@ pub fn density<
     let beside = walls_beside::<R, LANED, ADAPT>(i, p, s, &row);
     // the share of walls that the liquid leaves
     let mut open = R::ZERO;
-    // how high the particle stands over the surface at the wall particles
-    // (the highest of them) and the normal there; whether walls go on past
-    // it; the sum of the normals and their number
-    let (mut over, mut out) = (R::from_f64(-1e30), [R::ZERO; 3]);
+    // of the nearest wall particle: its normal and the one it acts along;
+    // whether walls go on past the particle; the sum of the normals and
+    // their number
+    let mut nearest = R::from_f64(1e30);
+    let (mut own, mut acting) = ([R::ZERO; 3], [R::ZERO; 3]);
     let (mut past, mut sum, mut walls) = (false, [R::ZERO; 3], R::ZERO);
     for k in row.liquid..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
@@ -1387,11 +1389,10 @@ pub fn density<
         let (r2, _, f, gw) = factors(&q, d, xj[3]);
         let (vj, n) = (s.wv[j], s.wn[j]);
         let nn = facing(d, n, beside.to);
-        let off = dot(d, [n[0], n[1], n[2]]);
-        if off - n[3] > over {
-            (over, out) = (off - n[3], [n[0], n[1], n[2]]);
+        if r2 < nearest {
+            (nearest, own, acting) = (r2, [n[0], n[1], n[2]], nn);
         }
-        past |= off > R::ZERO;
+        past |= dot(d, [n[0], n[1], n[2]]) > R::ZERO;
         for m in 0..3 {
             sum[m] += n[m];
         }
@@ -1438,17 +1439,14 @@ pub fn density<
     // pull below zero
     let above = xi[3].max_of(R::ZERO) / (p.rho0 * p.c0) * two * inv;
     let open = open.max_of(-above - rest.max_of(R::ZERO));
-    // inside a wall: a quarter of a spacing and more under every surface
-    // around it. Behind a thin wall all normals agree and no wall goes on
-    // past the particle
-    let under = half * half_spacing::<R, ADAPT>(p, hi);
-    let inside =
-        walls > R::ZERO && over < -under && (past || dot(sum, sum) < half * half * walls * walls);
+    // behind a thin wall all normals agree and no wall goes on past the
+    // particle: the way out is that in which the wall acts, not its normal
+    let within = past || dot(sum, sum) < half * half * walls * walls;
     DensitySums {
         rate: rho * (rest + open),
         div_r,
         drift,
-        escape: if inside { out } else { [R::ZERO; 3] },
+        escape: if within { own } else { acting },
     }
 }
 

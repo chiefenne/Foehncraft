@@ -368,6 +368,21 @@ What stays open:
 - From rest the oil of the housing takes about 40 turns to its balance
   (8 s of the flow for a rate of 10 rad/s); the check starts near it.
 
+## Findings of S6
+
+- **The check is not met.** With 1 mm at the teeth, on a GPU, the gear has
+  0.125 N m at 1000 rpm against 0.282 of the fit (−56 %) and 0.406 N m at
+  3000 rpm against 0.741 (−45 %); the band of D512 is 15 % and stays. The
+  runs have settled (9 and 4 % between the last two quarters) and lose no
+  particle. The maintainer chose on 2026-12-27 to merge the stage with the
+  check stated as not met and to look for the cause next.
+- 1 mm is no nearer to the fit than 2 mm (0.15 N m in the second turn at
+  1000 rpm, still falling), so three or six particles over a tooth is not
+  what is missing. 0.5 mm was not run (more than a day).
+- Two faults stopped the first runs with 1 mm: a particle inside a tooth
+  whose density could only rise, and forces that read a tension without its
+  limit ([pitfalls](../pitfalls.md#sph-inside-walls)).
+
 ## Findings of S7b
 
 The second measured rig (D515) is set up and runs: the wheel alone and the
