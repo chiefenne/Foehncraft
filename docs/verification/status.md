@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**315 features: 51 verified, 263 partial, 1 unverified.**
+**316 features: 51 verified, 264 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -293,6 +293,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Structures | [A relief plate moved by the flow on a block grid of one topology, smoothed during the run, with sliding walls (relief valve block-mesh stages BV2, BV3)](#structure-body_flow_block) | partial |
 | Structures | [Residual stress of a part that freezes and cools: a march through the temperatures of a flow run with von Mises yield (step 41, stage R1)](#structure-solidification) | partial |
 | Structures | [Solids with short fibres, the buckling factor and large deflections: stiffness and expansion by the orientation tensor, (K + lambda K_sigma) phi = 0, total Lagrangian form (step 41, stage R4)](#structure-fibre_warpage) | partial |
+| Structures | [The stress and the change of shape of a cast strand: a slice that travels through a steady continuous casting, with creep or a law of strain and rate (step 41, stage R3)](#structure-casting_stress) | partial |
 | Structures | [The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)](#structure-moulding_stress) | partial |
 | Structures | [Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)](#structure-temperature-field) | partial |
 | Moving meshes and solids | [Deforming meshes with a prescribed node displacement, and the piston (stage MS0)](#mesh-deforming) | partial |
@@ -5589,6 +5590,25 @@ Gaps:
 - solid elements only (no beams, no plates), no contact; loads keep their direction; St. Venant-Kirchhoff material (small strains)
 - equal load steps without arc length control: a path that snaps back is not followed
 - direct solver on the CPU only; no tetrahedra in the tests of the two analyses
+
+<a id="structure-casting_stress"></a>
+
+### The stress and the change of shape of a cast strand: a slice that travels through a steady continuous casting, with creep or a law of strain and rate (step 41, stage R3)
+
+**partial** (gaps written) · id `structure.casting_stress` · switch `structure.run with [solidification.strand]; material ludwik, creep, expansion_curve, hardening_curve` · decisions D605, D549
+
+- exact: [`a_held_metal_creeps_its_stress_away`](../../crates/foehncraft-structure/tests/growing.rs): a metal held at a strain gives up its stress by the power law of Norton as the exact integral says
+- exact: [`a_metal_after_ludwik_has_the_stress_of_its_strain_and_rate`](../../crates/foehncraft-structure/tests/growing.rs): the law of Ludwik cold, warm and hot: the stress after a step is that of its strain and rate, and the tangent is its derivative
+- consistency: [`the_tangent_of_a_creeping_metal`](../../crates/foehncraft-structure/tests/growing.rs): the tangent of creep, of creep with plastic flow and of both with hardening against differences of the stress
+- exact: [`a_slice_of_a_strand_cools_as_it_travels`](../../crates/foehncraft-structure/tests/growing.rs): a slice that travels through a field with an even gradient has the stress of a bar cooled at that rate, with and without creep
+- reference-data: [`dc_cast_billet`](../../examples/cases/flow/dc_cast_billet.toml): the stress left in a cast billet of AA6063 against neutron measurements (Drezet & Phillion 2010): 14, 24 and 21 MPa off in the mean (bands 15, 30, 30), sign changes 15 mm off (band 20) (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#casting-stress))
+- reference-data: [`dc_cast_ingot`](../../examples/cases/flow/dc_cast_ingot.toml): how far the faces of an AA1201 sheet ingot come in (Drezet & Rappaz 1996): 17.1 and 22.7 mm at 60 and 80 mm/min, measured 19.2 and 23.5 (band 15 %) (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#casting-stress))
+
+Gaps:
+
+- the stress does not act back on the cooling: where the shell leaves the mould is given
+- near the surface of the billet the stress is 20 to 30 MPa below the measured one
+- no weight of the melt, no cracks, no quenching of finished parts
 
 <a id="structure-moulding_stress"></a>
 
