@@ -586,8 +586,8 @@ pub struct Solver<R> {
     pub(crate) lift: f64,
     /// Density under the largest tension.
     pub(crate) least: f64,
-    /// The way out of a wall of the particles that are inside one (of the
-    /// last density pass, in its order; see `DensitySums::escape`).
+    /// The way out from the walls beside each particle (of the last density
+    /// pass, in its order; see `DensitySums::escape`).
     pub(crate) escape: Vec<[f64; 3]>,
     /// The loads on the walls.
     pub(crate) loads: MeanLoads,
@@ -1448,10 +1448,13 @@ impl<R: PairReal> Solver<R> {
         self.pack.strain = out;
     }
 
-    /// The offsets and pressures of the liquid.
+    /// The offsets and pressures of the liquid. The pressure is never under
+    /// the largest tension (`tension`), also with the densities half a step
+    /// on, which the pair sums read: a particle that pulls away would else be
+    /// pushed on by a tension of its own that grows without end.
     fn offsets(&mut self) {
         let l = &self.liquid;
-        let (c2, rho0) = (self.c0 * self.c0, self.rho0);
+        let (c2, rho0, least) = (self.c0 * self.c0, self.rho0, self.least);
         let r = R::from_f64;
         (0..l.x.len())
             .into_par_iter()
@@ -1462,7 +1465,7 @@ impl<R: PairReal> Solver<R> {
                     r(x[0] - c[0]),
                     r(x[1] - c[1]),
                     r(x[2] - c[2]),
-                    r(c2 * (l.rho[i] - rho0)),
+                    r(c2 * (l.rho[i].max(least) - rho0)),
                 ]
             })
             .collect_into_vec(&mut self.pack.x);
@@ -1672,9 +1675,9 @@ impl<R: PairReal> Solver<R> {
             .with_min_len(GRAIN)
             .for_each(|(i, ((((rho, rate), drift), surface), alone))| {
                 *rho = (*rho + half * *rate + lift).max(least);
-                // caught inside a wall (see `DensitySums::escape`)
-                if escape[i] != [0.0; 3] && *rho > rho0 * sph::INSIDE_MOST {
-                    (*rho, *rate) = (rho0 * sph::INSIDE_MOST, 0.0);
+                // caught by walls (see `DensitySums::escape`)
+                if escape[i] != [0.0; 3] && *rho > rho0 * sph::WALL_MOST {
+                    (*rho, *rate) = (rho0 * sph::WALL_MOST, 0.0);
                     *drift = escape[i].map(|v| cap * v);
                     caught.store(true, Ordering::Relaxed);
                 }
