@@ -3,3 +3,4 @@
 - **The docs are checked in CI.** `python3 -m tools.docs.links` finds links and anchors that lead nowhere and code blocks that are not closed.
 - **Subreleases from a release branch.** The Release workflow takes the input `branch` (`release-2-4` for 2.4.x) besides `main`.
 - **Tests without a profile.** Test threads get a 16 MiB stack in unoptimised builds (`.cargo/config.toml`), so `cargo test` does not overflow in the buoyant restart. The CI case sets are dealt out by the times of 2026-12-27 (long sets about 75 minutes each, 100 before).
+- **Two fluids at rest: no false failure of the mass balance.** In a closed cavity whose melt has come to rest the check divided rounding by rounding and could end a good run as failed (about one run in six of a cooled cavity). A flow that moves less than the rounding of the domain volume in a step now counts as none.
