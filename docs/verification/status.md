@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**321 features: 51 verified, 269 partial, 1 unverified.**
+**323 features: 51 verified, 271 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -275,6 +275,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Sprays | [Condensation of humid gas on cold droplets, with the latent heat in the first law (390a)](#sprays-condensation) | partial |
 | Species and reacting flows | [Real-gas species mixtures in the low-Mach solver: Peng-Robinson density, enthalpy and c_p (Spray A, SA5, D317)](#species-real_gas_mixture) | partial |
 | Immersed bodies | [Immersed bodies by Brinkman penalisation, primitive shapes (L13 stage 1)](#immersed-penalisation) | partial |
+| Immersed bodies | [Broken STL surfaces: check, geometry queries and repair (L13 stage 0)](#immersed-surface-check) | partial |
+| Immersed bodies | [Bodies from STL, surface files of MurmelCraft and STEP (L13, D589)](#immersed-body-files) | partial |
 | Immersed bodies | [Immersed bodies as cut cells, primitive shapes (L13 stage 2a, 2b)](#immersed-cut) | partial |
 | Immersed bodies | [Wall functions on cut bodies: exact first-cell distance, sampled wall function, y⁺ per body (L13 stage 2c)](#immersed-cut-wall-functions) | partial |
 | Immersed bodies | [Conjugate heat transfer through cut cells: a cut body kept as a solid region (L13 stage 2d)](#immersed-cut-cht) | partial |
@@ -5123,6 +5125,45 @@ Gaps:
 - the drag error depends on K/h²: with K = 0.01 h² the Stokes sphere array is 6.2, 5.5, 3.9, 2.6 % high on 16³ to 48³ (about first order); smaller K smears the body outward (up to +18 % at 1e-3 h² on 16³); in the Poiseuille channel the effective wall stays within half a cell (16 to 256 cells), its sign set by where the wall cuts its cell (sweeps run by tools/verification/immersed_sweeps.py, not in CI)
 - manufactured solution on 2D triangular prisms and the mixed 2D mesh: the velocity error stalls at about 2 % (6 % without the sink, so a gap of the flow discretisation on these meshes, not of the penalisation)
 - one rank only: `foehn run --ranks N` refuses immersed bodies
+
+<a id="immersed-surface-check"></a>
+
+### Broken STL surfaces: check, geometry queries and repair (L13 stage 0)
+
+**partial** (gaps written) · id `immersed.surface-check` · switch `tools mesh.surface, mesh.heal` · decisions D93, D225, D589
+
+- exact: [`orient3d_random_and_nearly_coplanar`](../../crates/foehncraft-mesh/tests/predicates.rs): the orientation signs against 128-bit integers on random and nearly coplanar points
+- exact: [`fast_winding_numbers_match_the_exact_sum`](../../crates/foehncraft-mesh/tests/surface.rs): the fast winding number within 0.005 of the exact sum at 2000 points, 1 inside and 0 outside a torus
+- exact: [`signed_distance_converges_to_the_sphere`](../../crates/foehncraft-mesh/tests/surface.rs): the signed distance of icospheres converges to the sphere at second order and equals the brute-force closest point
+- exact: [`degenerate_contacts_are_exact`](../../crates/foehncraft-mesh/tests/surface.rs): touching triangles decided exactly: a corner on a face or 1e-300 above it, an edge through an edge, folds, coplanar overlap
+- consistency: [`narrow_band_and_threads`](../../crates/foehncraft-mesh/tests/surface.rs): the band and the number of threads change no bit of the distance
+- exact: [`a_cavity_wound_like_the_outside_is_found_and_turned`](../../crates/foehncraft-mesh/tests/heal.rs): a cavity wound like the outside has winding number 2 and counts as solid; the check names it and the repair makes it a cavity
+- consistency: [`the_shared_test_set_is_found_and_mended`](../../crates/foehncraft-mesh/tests/heal.rs): ten made-up broken files, those of KoflCraft and MurmelCraft: the IMM codes, the shared list, and a clean solid after the default repairs, judged on the written file ([results](../gallery/immersed.md#surface-heal))
+- exact: [`a_repair_keeps_the_solids_of_the_file`](../../crates/foehncraft-mesh/tests/heal.rs): every triangle stays in its solid, a hole closed flat becomes a solid of its own
+
+Gaps:
+
+- `mesh.heal` reads STL and surface files of MurmelCraft, no STEP; a repair is not compared with the shape the CAD system meant, so holes that are inlets are closed too
+- edges of more than two triangles that no fin explains are listed and not repaired
+
+<a id="immersed-body-files"></a>
+
+### Bodies from STL, surface files of MurmelCraft and STEP (L13, D589)
+
+**partial** (gaps written) · id `immersed.body-files` · switch `[[immersed.body]] shape = "surface", file, scale, resolution` · decisions D93, D227, D589
+
+- exact: [`a_step_file_keeps_its_unit_and_its_volume`](../../crates/foehncraft-mesh/tests/surface_file.rs): a STEP box with a bubble and a STEP sphere in metres, their volumes within the chosen resolution of the exact ones
+- exact: [`a_surface_file_is_its_stl_with_the_patches`](../../crates/foehncraft-mesh/tests/surface_file.rs): a surface file MurmelCraft wrote has the triangles and patches of its STL
+- exact: [`a_surface_file_of_a_step_file_is_in_metres`](../../crates/foehncraft-mesh/tests/surface_file.rs): a surface file MurmelCraft made from a STEP file has the triangles of that STEP file, number by number, in metres
+- consistency: [`immersed_bored_sphere`](../../examples/cases/flow/immersed_bored_sphere.toml), [`a_step_sphere_has_the_drag_of_the_stl_sphere`](../../crates/foehncraft-flow/tests/immersed.rs): Stokes sphere array on 16^3 cells: the drag with a STEP sphere and with the STL sphere within 0.5 % (measured 0.1 %) ([results](../gallery/immersed.md#step-body))
+- consistency: [`a_surface_file_gives_the_flow_of_its_stl`](../../crates/foehncraft-flow/tests/immersed.rs): the blown cylinder from its surface file and from its STL: areas, mass flows and forces of slot, wall and outlet within 1e-4
+- contract (diagnostics): [`damaged_step_files_are_refused`](../../crates/foehncraft-mesh/tests/surface_file.rs): damaged and cut-off STEP and surface files end in an error, never in a panic
+- contract (schema): [`the_unit_of_a_surface_follows_the_case_format`](../../crates/foehncraft-flow/tests/immersed.rs): an STL without `scale` is in metres in case files before 0.8 and in millimetres from 0.8 on
+
+Gaps:
+
+- all solids of a STEP file are one body: no key takes one part of an assembly, and touching parts keep the faces between them inside
+- a damaged string heap in an HDF5 file can keep the HDF5 library busy without end; the damage test changes numbers and cuts the file short, not the heap
 
 <a id="immersed-cut"></a>
 
