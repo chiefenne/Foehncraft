@@ -2253,10 +2253,9 @@ do not need them.
 
 - Turbulence (AS8), gravity. (The restart, several ranks and a GPU on
   one rank came with stages AS4c, AS4d and AS5.)
-- A motion bundle with more than one epoch (CMP001): the hand-over at
-  an event does not carry the time levels of the all-speed form yet. A
-  bundle of one epoch runs through the same code as a displacement but
-  has no case of its own.
+- Species, a real gas and the explicit method on a motion bundle with
+  more than one epoch (MOV007). One ideal gas runs through its events:
+  [recipe 610](moving-solids.md#engine-blowdown).
 - No case has an inlet or an outlet on a boundary that moves, or a
   moving wall with heat transfer.
 

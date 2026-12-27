@@ -8,6 +8,11 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 307 | [A breathing channel on three ranks, continued from a restart file](#deforming-mesh-ranks) | MS0 part 2 (D91, D93) | `[run] rank_count`, restart files of a moving mesh, GPU check |
 | engine-motion-bundle | [A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed](#engine-motion-bundle) | EN0 (L55, D404, D405) | `[mesh_motion] bundle`, `[engine]`, `foehn motion replay`, `foehn motion example` |
 | engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
+| 593 | [A valve closes, the cylinder is compressed on its own, the valve opens again](#engine-valve-closure) | EN2 (L55, D404) | seals and regions of a motion bundle (format 0.4), `p0_<region>`, `[engine] max_pressure_jump`, `foehn motion example --valve`, MOV015, MOV016 |
+| 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
+| 610 | [A cylinder at 5 bar blows down through its opening valve](#engine-blowdown) | engine track (L55, D404, D407) | `density = "compressible"` on a motion bundle with events, `events.csv` `total_energy_before`, `total_energy_after` |
+| 611 | [Two engine flows against measurements: a tumbling vortex and the jet around a valve](#engine-measurements) | EN4 (L55, D404) | `foehn motion example --gate`, `--fixed-valve`, `tools/plot/engine_square_chamber.py`, `tools/plot/engine_fixed_valve.py`, large-eddy simulation on a mesh that changes its layers |
+| 606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](#engine-crank-angle) | EN3 (L55, D404) | `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles`, `fields_angle_interval`, `[engine.cylinder]`, `engine.csv`, column `crank_angle`, `foehn engine estimate`, `foehn engine report`, tools `engine.estimate`, `engine.report`, ENG001 to ENG003, `tools/check/engine_crank_angle.py` |
 | 417 | [A relief plate on a spring law pops off at its preload, strikes the stop and reseats](#relief-valve-body) | RV1 (L52, MS2 core, D288) | `[[bodies]]`, `[[bodies.springs]]` (linear, progressive, conical, table, expression, damper, friction), `[bodies.spring_law]` series/parallel, `foehn body run`, `foehn body spring-curve`, tools `body.run`, `body.springcurve`, `tools/check/relief_valve_body.py` |
 | 419 | [The gas of a box lifts a relief plate off its seat, the mesh follows, the seal closes again](#relief-valve-flow) | RV2 (L52, MS1 and MS3 in part, D286 to D288) | `[[bodies]] boundary` in a flow case, `[mesh_motion] body`, `morphing`, `rigid`, `[[mesh_motion.seal]]`, `body_<name>.csv`, MOV010, MOV011, `tools/check/relief_valve_flow.py` |
 | 421 | [Lean hydrogen burns in a container and blows a spring plate off its roof vent](#relief-valve-deflagration) | RV4, RV5 (L52, D288) | `[chemistry] interaction = "flame-speed"`, `[chemistry.deflagration]`, mechanism `hydrogen-global-1`, `[[bodies.springs]] mass`, `mass_share`, `tools/check/relief_valve_deflagration.py` |
@@ -271,10 +276,9 @@ table. The replay writes `replay.json`, `replay.csv` (one row per epoch and
 angle, with a digest of everything the device computed) and VTKHDF frames
 of the moved mesh.
 
-**Limits of stage EN0.** A run uses one epoch: a bundle with several
-epochs is read and replayed, but a run stops at the end of its epoch
-(MOV007) until the hand-over of stage EN1 exists. Seals and closed valves
-are refused (EN2). The solver's operators are still built again in every
+**Limits of stage EN0.** The events between epochs came with stage EN1
+([engine-epoch-handover](#engine-epoch-handover)), closing valves with stage
+EN2 ([593](#engine-valve-closure)). The solver's operators are still built again in every
 step, as in stage MS0. The motion kernels are single-source (D31) and the
 CUDA and HIP launchers are written, but the motion device has not run on a
 GPU yet: `foehn motion replay DIR --backend cuda --check-host` is the check
@@ -404,13 +408,10 @@ defect from 10⁻⁵ to below 10⁻¹⁵ kg/s by the repair, kinetic energy
 between +0.5 % and −1.0 %.
 
 **Limits of stage EN1.** Events that change cell layers; closing valves
-(regions that split and join) are stage EN2. Not handed over and refused
+(regions that split and join) came with stage EN2 ([593](#engine-valve-closure)). Not handed over and refused
 before the run (MOV007): field statistics, volume of fluid, two-fluid,
 chemistry in the cells, fog. Wall quantities per face (wall films) have a
-reserved place in the transfer file and are not read. The mass ledger of a
-constant density does not book the change of the domain volume (older than
-this stage): the valve run ends with BAL001 although every event conserves
-the mass. The case file ends with the warning BAL003: the kinetic energy
+reserved place in the transfer file and are not read. The case file ends with the warning BAL003: the kinetic energy
 book of a closed revolution is off by 9 % of its largest term, which is
 small because the net work on the gas is almost zero (3 % on one mesh;
 both fall with the time step). The list is in
@@ -433,6 +434,311 @@ python3 -m tools.plot.engine_epoch_handover docs/figures/gallery output/handover
 ```
 
 Recipe: [engine-epoch-handover](../recipes/moving-solids.md#engine-epoch-handover). Case file: `examples/cases/flow/engine_piston_layer_events.toml`; bundle `examples/bundles/piston_box_layers`.
+
+---
+
+<a id="engine-valve-closure"></a>
+## 593. A valve closes, the cylinder is compressed on its own, the valve opens again
+
+<img src="../figures/gallery/engine_valve_cycle.png" alt="Left: four views of a flat engine chamber 86 mm wide with a port 30 mm wide left of the middle of the head, a grey plate valve below the port and a grey piston. At 300 degrees the valve is closed; the gas in the cylinder is green at 428 K and the gas in the port blue at 300 K. At 360 degrees, the top dead centre, the cylinder is a slab 16 mm high, red at 653 K, and the port is still blue. At 630 degrees, in the exhaust stroke, the valve is open and two jets of up to 107 m/s leave through its gaps and join to a curved jet in the port. At 810 degrees, in the intake stroke, two jets of up to 88 m/s enter past the valve and roll up into two large vortices of unequal shape in the cylinder. Right, top: the pressure over the crank angle from 180 to 900 degrees; between 200 and 540 degrees, shaded grey, the cylinder rises to 15.4 bar at 360 degrees and falls back, on top of the wide line of the isentrope, while the port stays at 1 bar. Right, bottom: the mass of the gas over the crank angle; with the closing valve it is a flat line at 114 mg in the grey range, with a gap that stays open it falls to 29 mg at 360 degrees and rises again; after 540 degrees the two curves lie on each other." width="800" height="529">
+
+A valve that closes takes a region out of the flow. From that moment the
+cylinder has a mass of its own and a pressure of its own, and nothing may
+leak. Stage EN2 does this with the events of the motion bundle
+(L55, D404).
+
+**How a valve closes here.** The valve rests at the smallest lift of its
+law, 0.5 mm in this example. The mesh of the epoch in which it is closed is
+cut along the seat line: the faces between the cells of the gap there
+become two walls, the two sides of a **seal**. A face that is not there
+lets nothing through, so the leak is zero by construction. The cells are
+the same before and after, and the event changes neither the mass nor the
+momentum nor the kinetic energy of the gas. The closed gap keeps its small
+volume.
+
+**One pressure per region.** With the low-Mach form (`density =
+"variable"`) a region that has an inlet or an outlet stands at the
+operating pressure. A region without one is closed: its mass is fixed, and
+its thermodynamic pressure p₀ follows from this mass and its volume. While
+the valve is closed the port stays at 1 bar and the cylinder follows the
+isentrope of its volume to 15.42 bar, never more than 0.028 % off it
+(1° of crank angle per step). Its mass is constant to 2·10⁻¹⁶.
+
+**The opening.** At 540° the cylinder is 2.7 % below the ambient, because
+it was closed 20° after the bottom dead centre and opens at it. The
+low-Mach form equalises such a difference within the event: the density of
+every cell stays, the temperature follows the pressure. That is a good
+approximation for a small difference and a bad one for an exhaust valve
+that opens at several bar, which is a choked, compressible flow. Above
+`[engine] max_pressure_jump` (10 %) the run therefore stops with MOV016.
+
+**Without the closing** (the same valve, the gap left open at 0.5 mm) there
+is no compression at all: in the low-Mach form the open cylinder stays at
+the ambient pressure, and three quarters of the gas leave through the gap.
+
+<img src="../figures/gallery/engine_valve_channel.png" alt="Top: four views of the same port and valve above a channel 86 mm wide, coloured by the speed of the fluid. At 120 degrees the valve is closing; two thin jets of up to 0.57 m/s leave the gaps sideways and curl down along the walls, the right one longer than the left. At 210 degrees, 10 degrees after the closing, the port is at rest and one large and one small vortex still turn below the valve at up to 0.17 m/s. At 600 degrees the valve is opening again; short jets of 0.24 m/s start at the gaps and the old vortex has almost stopped. At 720 degrees the valve is fully open with jets of up to 0.65 m/s down both walls. Bottom left: the mass flow over the crank angle; it rises to 59 mg/s at 55 degrees, falls to a little below zero before the closing at 200 degrees, is zero in the grey range up to 540 degrees and rises to 73 mg/s at 720 degrees; the inflow and the outflow lie on each other. Bottom right: the size of the flow on a logarithmic axis; with the closing valve it falls from 10 to the minus 7 to below 10 to the minus 20 kg/s in the grey range, with the gap that stays open it is constant at 1.5 times 10 to the minus 7." width="800" height="506">
+
+**The same valve in a channel.** Here there is no piston; a pressure of
+0.3 Pa drives a fluid of constant density through the port and past the
+valve. The valve closes at 200° and opens at 540°. While it is closed at
+most 5·10⁻¹⁹ kg/s pass, against 7.3·10⁻⁵ kg/s with the valve open; the
+vortices in the channel go on turning and die away. With the gap left open
+at 0.5 mm, 1.48·10⁻⁷ kg/s pass, 0.95 of the film flow of lubrication
+theory, 2 h³ Δp b/(12 μ L). The flow turns slightly negative before the
+closing: the rising valve pushes fluid back into the port faster than the
+pressure drives it through the narrow gap.
+
+| | Valve closes | Gap stays open |
+|---|---|---|
+| Flow through the channel at rest at 370° (kg/s) | 0 to 5·10⁻¹⁹ | 1.48·10⁻⁷ |
+| Gas in port and cylinder at the top dead centre (mg) | 114 | 29 |
+| Pressure of the cylinder at the top dead centre (bar) | 15.42 | 1.01 |
+
+The views come from meshes of 2736 cells, the numbers and the curves
+from the case files with 774 cells. Both flows are laminar and plane: they show the
+method, not the gas exchange of an engine.
+
+**Limits of stage EN2.** Prescribed valves on one rank (MOV015). The
+low-Mach form cannot compute a blow-down; the all-speed form does ([610](#engine-blowdown)).
+The step after an event with a seal is of first order in time. The bundles
+here are written by `foehn motion example`; the mesher's own closing valve
+is a stage of KoflCraft. No GPU run. The list is in
+[step 32](../requirements/step32-engine-in-cylinder.md), sections 4c and 6.
+
+```sh
+python3 tools/check/engine_valve_closure.py     # builds, tests, runs and draws all of this; one PASS or FAIL line per step
+# the two case files by hand:
+target/release/foehn flow examples/cases/flow/engine_valve_cycle.toml
+target/release/foehn flow examples/cases/flow/engine_valve_channel.toml
+```
+
+Recipe: [593](../recipes/moving-solids.md#engine-valve-closure). Case files: `examples/cases/flow/engine_valve_cycle.toml`, `examples/cases/flow/engine_valve_channel.toml`; bundles `examples/bundles/piston_valve`, `examples/bundles/channel_valve`.
+
+---
+
+<a id="engine-crank-angle"></a>
+## 606. Five cycles of an engine, planned, run and compared in degrees of crank angle
+
+<img src="../figures/gallery/engine_crank_tumble.png" alt="Six views of a flat engine chamber 86 mm wide with a port 30 mm wide left of the middle of the head, a grey plate valve below the port and a grey piston. Top row, the speed of the flow averaged over four cycles, with arrows. At 90 degrees, in the intake stroke, two jets of up to 43 m/s enter past the valve, run down along both side walls and turn up again in the middle, a small vortex on the left and a large one on the right. At 270 degrees, in the compression, the right vortex fills most of the chamber at up to 34 m/s. At 360 degrees, the top dead centre, a row of small vortices of unequal strength is left in a slab 16 mm high, the strongest on the right at 23 m/s. Bottom row, the root mean square change of the velocity from cycle to cycle: at 90 degrees up to 8 m/s, only at the lower right; at 270 degrees up to 20 m/s over the whole large vortex; at 360 degrees up to 18 m/s, strongest at the two ends of the slab." width="800" height="486">
+
+An engine run is planned and read in degrees of crank angle. Stage EN3 puts
+the angle into the case file, into the outputs and into two commands
+(L55, D404).
+
+**In the case file** the run is said in degrees: `cycles = 2.0`,
+`step_angle = 1.0`, `fields_angles = [90.0, 270.0, 360.0]`. The solver turns
+them into the end time, the time step and the times of the field files, and
+refuses a case that says one thing in degrees and another in seconds.
+`[engine.cylinder]` names the axis of the cylinder; the run then writes
+`engine.csv` with the volume, pressure, mass, temperature, kinetic energy,
+swirl and tumble ratio of the gas in it.
+
+**Before the run**, `foehn engine estimate` goes through every epoch mesh of
+the bundle: 1440 steps and 4 events for the two cycles of the case file, and
+the wall time once a short run has measured the speed. It also asks whether
+the low-Mach form fits. The piston sweeps a volume, and its gas must pass
+the gap of the valve; at 600 rev/min this flow reaches Mach 0.16. At
+6000 rev/min it would need Mach 1.58, which no gap lets through, and the
+estimate refuses the case (ENG002).
+
+**After the run**, `foehn engine report` gives the numbers per cycle and
+their statistics.
+
+<img src="../figures/gallery/engine_crank_cycles.png" alt="Four charts over the crank angle from 180 to 900 degrees for five cycles; the range from 200 to 540 degrees, in which the valve is closed, is grey. Top left: the pressure of the cylinder rises from 1 bar to 15.43 bar at 360 degrees and falls back; the five curves lie on each other. Top right: the pressure over the volume on logarithmic axes; compression and expansion lie on the dashed isentrope with the exponent 1.400, and the gas exchange is a flat line at 1 bar. Bottom left: the tumble ratio; the first cycle, which starts from rest, stays at zero while the valve is closed; the other four rise to values near 2.5 at 210 degrees, swing between minus 2.5 and 4 from 270 to 350 degrees with a different course in every cycle, and are small after the top dead centre. Bottom right: the kinetic energy of the gas on a logarithmic axis; the first cycle starts a hundred times lower, the others lie close together, with 30 mJ in the compression, 0.2 mJ at 540 degrees, a valley of 0.02 mJ at 720 degrees and 20 mJ in the intake stroke." width="800" height="529">
+
+| Cycles 2 to 5, mesh of 2736 cells | Mean | Standard deviation |
+|---|---|---|
+| Peak pressure (bar) | 15.4261 | 6·10⁻⁷ |
+| Indicated work ∮ p dV (J) | −0.1589 | 0.0002 |
+| Mass at the top dead centre (mg) | 98.85 | 0.08 |
+| Largest tumble ratio | 3.4 | 0.6 |
+| Tumble ratio at the top dead centre | −0.13 | 0.15 |
+| Kinetic energy at the top dead centre (mJ) | 7.4 | 0.6 |
+
+- **The pressure repeats, the flow does not.** From one cycle to the next
+  the pressure differs by 0.03 % of its range, while the tumble ratio at the
+  top dead centre changes its size by more than its mean. The large vortex
+  of the intake breaks into a row of small ones when the piston flattens the
+  chamber, and small differences decide which ones win. A single cycle says
+  little about such a flow; the averages at the same crank angle do.
+- **The first cycle does not count.** It starts from gas at rest at the
+  bottom dead centre and has no intake stroke behind it: `--from-cycle 2`
+  leaves it out.
+- **The closed cylinder is an exact check.** With adiabatic walls the gas
+  follows p V^γ = const. The report fits the exponents 1.3998 to the
+  compression and to the expansion of every cycle; c_p/(c_p − R/M) of the
+  gas is 1.3998. The trapped mass stays to 4·10⁻¹⁶.
+- **The work is negative**: nothing burns here, and the piston spends 0.16 J
+  per cycle to push the gas out and to draw it in.
+
+The averages are exact in every cell: the motion bundle repeats, so the
+field files of one crank angle lie on the same mesh in every cycle.
+
+**Limits.** The flow is plane and laminar, on one coarse mesh, with one gas
+and adiabatic walls. It shows the tools; the differences from cycle to cycle
+are those of this plane flow and not of an engine. The steps are 0.5° for
+the pictures. Swirl and tumble are taken about the centre of mass of the
+gas, the usual definition (Heywood 1988, section 8.3); while a valve is open
+the cylinder ends at the head plane. The list is in
+[step 32](../requirements/step32-engine-in-cylinder.md), sections 4d and 6.
+
+```sh
+python3 tools/check/engine_crank_angle.py     # builds, tests, runs and draws all of this; one PASS or FAIL line per step
+# the case file by hand:
+target/release/foehn engine estimate examples/cases/flow/engine_crank_cycles.toml
+target/release/foehn flow examples/cases/flow/engine_crank_cycles.toml
+target/release/foehn engine report output/engine_crank_cycles
+```
+
+Recipe: [606](../recipes/moving-solids.md#engine-crank-angle). Case file: `examples/cases/flow/engine_crank_cycles.toml`; bundle `examples/bundles/piston_valve`.
+
+---
+
+<a id="engine-blowdown"></a>
+## 610. A cylinder at 5 bar blows down through its opening valve
+
+<img src="../figures/gallery/engine_blowdown_mach.png" alt="Eight views of the upper part of a flat engine chamber with a port 30 mm wide left of the middle of the head and a grey plate valve just below the port, in pairs of Mach number and temperature. At 545 degrees, 5 degrees after the opening, the gap below the head is 0.5 mm high; two jets of up to Mach 1.29 run from both sides towards the middle of the port, meet and rise as one jet at Mach 0.45; the cylinder is evenly red at 890 K, the port still holds blue gas of 300 K at its walls. At 560 degrees the port is full of hot gas but for two green bubbles beside the jet. At 580 degrees the jet reaches Mach 0.75 between two slow bands. At 600 degrees it leans to the right, the gap is 2 mm high with a supersonic patch on each side, fresh blue gas has come in along the left wall of the port, and the cylinder has cooled to 760 K." width="800" height="384">
+
+An exhaust valve opens while the cylinder is still at several bar. For the
+first part of its lift the gap is choked: the gas leaves at the speed of
+sound or faster, and the pressure of the port does not matter. The low-Mach
+form of the solver cannot compute this ([593](#engine-valve-closure) stops
+there with MOV016). The all-speed form can, and it now runs through the
+events of a motion bundle (L55, D404, D407).
+
+**What the event does.** At 540° the mesh changes from the one with the
+closed seat to the one with the open gap. The gas is handed over with its
+mass, momentum and total energy; nothing is equalised. The cylinder still
+has its 4.96 bar and the port its 1 bar, and the flow starts in the next
+time step.
+
+**The run.** The cylinder of 86 mm by 10 mm starts at 530° with 5 bar and
+900 K, the engine turns at 1200 rev/min, and the valve lifts from 0.5 mm.
+Two supersonic jets enter through the gap from both sides, meet in the
+middle and leave the port as one jet at up to Mach 0.75.
+
+<img src="../figures/gallery/engine_blowdown_curves.png" alt="Four charts. Top left: the pressure of the cylinder over the crank angle falls from 4.96 bar at the opening at 540 degrees to 1.63 bar at 620 degrees, on top of the wide line of the isentrope. Top right: the mass flow out of the cylinder rises from 5.4 g/s to 14 g/s at 605 degrees and falls to 12.3 g/s; the dashed ideal choked flow through the open gap lies above it, from 6.7 to 18.2 g/s. Bottom left: the pressure of a closed cylinder on a logarithmic axis rises from 1 bar at 180 degrees to 25.4 bar at 360 degrees and falls back to 1 bar at 540 degrees, on top of the wide line of the isentrope; five dotted lines at 250, 290, 362, 434 and 474 degrees mark changes of the mesh to 324, 216, 216, 324 and 504 cells. Bottom right: bars of the relative change of mass and total energy at these five events, all between 0 and 9 times 10 to the minus 16." width="800" height="529">
+
+| Check | Exact | Computed |
+|---|---|---|
+| Mass and total energy at the opening | unchanged | to 10⁻¹⁶ |
+| Pressure of the gas that stays in the cylinder, 4.96 to 1.63 bar | isentrope of its density | at most 0.32 % off |
+| Flow through the gap | below the ideal choked flow | 0.72 to 0.83 of it |
+| A closed cylinder, compressed by ten and expanded, five changes of the mesh: mass and total energy at every event | unchanged | to 10⁻¹⁵ |
+| Its pressure, up to 25.43 bar | isentrope of its volume | at most 0.05 % off |
+
+The factor 0.72 to 0.83 is the discharge coefficient of this sharp-edged,
+plane gap in a laminar run on a few cells; it is not a number for a real
+valve.
+
+**Limits.** One ideal gas, laminar, plane, adiabatic walls. Species, real
+gases and the explicit method are refused across an event (MOV007); a
+closed valve still needs one rank (MOV015). The outlet sits 40 mm above the
+head and does not reflect; at 600° the jet draws fresh gas in beside it. To which
+side the jet leans there depends on small differences: a run with a looser
+tolerance leaned to the other side, with the same pressure in the cylinder. The
+views come from a mesh of 2796 cells with steps of 0.05°, the curves from
+the case file with 774 cells and 0.1° (the finer run ends at 1.60 bar in
+place of 1.63, at most 0.21 % off the isentrope). A measured exhaust valve on one mesh
+is in [Energy equation](energy.md#exhaust-valve). The list is in
+[step 32](../requirements/step32-engine-in-cylinder.md), sections 4e and 6.
+
+```sh
+python3 tools/check/engine_blowdown.py     # builds, tests, runs and draws all of this; one PASS or FAIL line per step
+# the case file by hand:
+target/release/foehn flow examples/cases/flow/engine_valve_blowdown.toml
+```
+
+Recipe: [610](../recipes/moving-solids.md#engine-blowdown). Case files: `examples/cases/flow/engine_valve_blowdown.toml`, `examples/cases/flow/engine_piston_layer_events.toml` with `density = "compressible"`; bundles `examples/bundles/piston_valve`, `examples/bundles/piston_box_layers`.
+
+---
+
+<a id="engine-measurements"></a>
+## 611. Two engine flows against measurements: a tumbling vortex and the jet around a valve
+
+<img src="../figures/gallery/engine_square_chamber_tumble.png" alt="Eight pictures of the speed in the middle plane of a square chamber with streamlines, from 50 degrees in the intake to the top at 360 degrees. In the intake a jet along the lower wall turns up at the piston and winds one vortex that fills the chamber at the bottom of the stroke; the compression squeezes the vortex into a tall slender one that has nearly died at the top. A cross marks the vortex centre of the run and a circle the measured one, from 5 to 23 mm apart." width="800" height="405">
+
+The engine stages before this one are held against exact results: a uniform
+stream, the isentrope, a solid rotation. Stage EN4 (L55, D404) takes two
+published experiments and holds the flow itself against what was measured.
+Both run on layers of cells that follow the piston, and the mesh changes
+several times in a revolution.
+
+**A vortex that tumbles and breaks down.** The machine of Borée, Maurel &
+Bazile is a square chamber, 100 mm × 100 mm, with glass walls. Air comes in
+through a flat channel above the lower wall while the piston moves from
+25 mm to 100 mm from the head, at 206 rev/min. The jet turns at the piston
+and rolls up into one vortex that fills the chamber. A gate closes, and the
+piston compresses the vortex by four. It spins up, stretches along the
+piston and breaks down into turbulence near the top, which is what a tumble
+engine lives on. The picture shows the velocity averaged over five cycles.
+
+<img src="../figures/gallery/engine_square_chamber_path.png" alt="Three charts. Left: the path of the vortex centre in the intake, computed and measured, close for the piston at 30 and 80 mm from the head and 23 mm too high at 100 mm. Middle: the same for the compression, 10 mm apart on average. Right: the tumble ratio rises to 3.7 at 100 degrees, stays near 2.7 around the bottom and falls to 0.8 at the top, with the kinetic energy dashed." width="800" height="256">
+
+| Piston from the head (mm) | 30 | 40 | 60 | 80 | 100 | 80 | 60 | 40 | 30 | 25 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| | intake | | | | bottom | compression | | | | top |
+| Distance of the vortex centre from the measured one (mm) | 2 | 8 | 15 | 5 | 23 | 13 | 7 | 14 | 7 | 11 |
+| Scatter of single cycles (mm) | 11 | 5 | 4 | 13 | 5 | 9 | 10 | 8 | 20 | 18 |
+
+- **One cycle proves nothing.** The first cycle that was run hit the
+  measured centre to 1 to 5 mm at three positions of the compression. The
+  next one missed the same positions by 14 to 21 mm. The measured centres
+  are averages over many cycles, and only an average can be held against
+  them.
+- **What does not fit.** With the piston at 60 mm in the intake and at the
+  bottom the vortex lies 15 and 23 mm too high, in every cycle. Finer cells
+  do not cure it: at 60 mm the distance is 13, 15 and 14 mm with 2, 4 and 8
+  cells across the jet. At the bottom the gate of the machine is half
+  closed, since it slides shut between 155° and 205°; in the run it is there
+  at 180° or not at all.
+
+**The jet around an open valve.** Morse, Whitelaw & Yianneskis measured the
+flow in a round cylinder, 75 mm bore and 60 mm stroke, at 200 rev/min. The
+valve in the middle of the head never moves, so nothing is compressed. The
+air enters through a gap of 4 mm as a hollow jet.
+
+<img src="../figures/gallery/engine_fixed_valve_speed.png" alt="Four sections through the cylinder and the port with its fixed valve, coloured by the speed. At 36 and 90 degrees the air comes through the gap as a hollow jet that points outwards and down, at 144 degrees it meets the cylinder wall and the whole chamber is turbulent, at 270 degrees the piston pushes the air out and the jet lies along the walls of the port." width="800" height="352">
+
+<img src="../figures/gallery/engine_fixed_valve_profiles.png" alt="Twelve charts of the axial velocity over the radius, the measured points and the computed curve: mean and fluctuation at 36 and at 144 degrees, 10, 20 and 30 mm below the head. At 36 degrees the narrow jet of 8.7 at 23 mm is met in place and height, at 144 degrees the jet along the wall and the return flow in the middle; 30 mm below the head the computed edge between them is less steep." width="800" height="512">
+
+The profiles are averages around the axis and over three cycles. All velocities are
+given over the mean piston speed of 0.4 m/s; the jet reaches 8.7 at 36° and 9.7
+at 144°.
+
+| Distance from the measurement, 10 / 20 / 30 mm below the head | Mean velocity | Fluctuation |
+|---|---|---|
+| 36° after the top | 0.7 / 0.8 / 0.3 | 0.3 / 0.6 / 0.1 |
+| 144° after the top | 0.8 / 1.0 / 2.7 | 0.9 / 0.8 / 1.1 |
+
+- **The jet goes where the measured one goes**: straight down at 36°, along
+  the wall at 144° with a return flow in the middle. The weakest place is
+  30 mm below the head at 144°: the edge between the two is less steep than
+  the measured one, and the return flow reaches 5 instead of 7.
+- **The mesh changes leave no trace in the mass**: the 9
+  hand-overs of cycles three and four change it by nothing in 16 digits.
+
+- **The first cycle is wrong in kind, not only in detail.** It starts from
+  still air. The ring vortex behind the jet stays perfectly round and pulls
+  the jet to the axis, where the measured one follows the wall: the mean
+  profiles at 144° are 4.8, 7.3 and 12.4 mean piston speeds off. In the
+  second cycle the leftover turbulence breaks the ring, the jet attaches to
+  the wall, and the distances are 0.8, 0.8 and 2.1. Leave the first cycle out.
+
+**Limits.** Both flows are slow and their meshes coarse for a large-eddy simulation: 2 to 6 mm in the chamber, 1.3 to 2 mm around the valve. The time step of the valve case gives a Courant number of 3 in the jet; a smaller one has not been tried. The averages rest on five and three cycles. No wall heat transfer was measured or compared.
+
+```sh
+python3 tools/check/engine_measurements.py          # tests, meshes, the first revolution, the jet at 36 degrees
+python3 tools/check/engine_measurements.py --full   # the runs of this page and the pictures (hours)
+```
+
+Recipe: [611](../recipes/moving-solids.md#engine-measurements). Case files: `examples/cases/flow/engine_square_chamber.toml`, `engine_fixed_valve.toml`.
+
+The measurements: J. Borée, S. Maurel, R. Bazile, Phys. Fluids 14 (2002)
+2543, as shown in case UFR 4-13 of the ERCOFTAC knowledge base; A. Morse,
+J. H. Whitelaw, M. Yianneskis, J. Fluids Eng. 101 (1979) 208, with the
+dimensions and the profiles as printed by R. Verzicco et al., Center for
+Turbulence Research, Proc. Summer Program 1998, p. 171.
 
 ---
 
@@ -1305,7 +1611,7 @@ Recipe: [533](../recipes/moving-solids.md#relief-valve-3d).
 
 <img src="../../assets/readme/hero_container.webp" alt="Video of 18.6 seconds: the closed container, whose near wall fades away; a small flame at the left end grows over the first stack in fast forward; in slow motion it turns into a detonation that runs to the far wall while the plate on the roof lifts; then the same milliseconds again from close to the plate, its four springs pressed flat as pale shells of the pressure wave and reddish gas stream out from under it." width="800" height="450">
 
-[MP4, 1280 x 720](../../assets/readme/hero_container.mp4).
+[MP4, 1920 x 1080](../../assets/readme/hero_container.mp4).
 
 The run of [533](#relief-valve-3d), rendered. **The gas is the result of the
 run and nothing else:** its light grows with its density and temperature

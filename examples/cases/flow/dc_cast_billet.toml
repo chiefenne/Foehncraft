@@ -1,0 +1,100 @@
+# Direct chill casting of a round billet of AA6063, 320 mm across: the
+# temperatures that the stress of the cold billet comes from (step 41, R3)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/dc_cast_billet.toml
+#
+# then examples/cases/structure/billet_residual_stress.toml, whose result is
+# compared with the stresses that Drezet & Phillion (Metallurgical and
+# Materials Transactions A 41 (2010) 3396) measured with neutrons.
+#
+# x along the casting direction from the metal level, y the radius. The
+# billet leaves at 66 mm/min, the melt comes in at 670 C. The heat goes into
+# the mould for 45 mm, then hardly anywhere where the metal has shrunk from
+# it, and from 65 mm on into running water: 280, 10 and 20 000 W/(m2 K). The
+# first is the 0.15 MW/m2 that Drezet & Rappaz (ibid. 27 (1996) 3214, figure
+# 4) found for a sheet ingot, the last a round value within the boiling curve.
+#
+# Liquidus and solidus are those of the paper (655 and 557 C). The freezing
+# path between them is Scheil's; it has 12 % of melt left at 630 C, as the
+# paper has. The other properties are round values of the alloy.
+
+case_format = "0.7"
+
+[constants]
+U = 0.0011                           # casting speed (m/s)
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+wedge = 4.0                          # degrees, the axis is y = 0
+upper = [0.8, 0.160, 1.0]
+cells = [160, 40, 1]
+
+[fluid]
+material = "aa6063"
+
+[gravity]
+vector = [9.81, 0.0, 0.0]
+
+[materials.aa6063]
+kind = "liquid"
+description = "aluminium with 0.5 % silicon and 0.6 % magnesium"
+density = 2700.0
+viscosity = 1.3e-3
+specific_heat = 1180.0
+conductivity = 90.0
+[materials.aa6063.melting]
+path = "scheil"
+liquidus = 928.15
+solidus = 830.15
+solvent_temperature = 933.5
+partition = 0.2
+latent_heat = 3.9e5
+dendrite_spacing = 5.0e-5
+solid = { specific_heat = "890.0 + 0.45*(T - 300.0)", conductivity = "205.0 - 0.02*(T - 300.0)" }
+
+[energy]
+initial = "max(943.15 - 900.0*x, 400.0)"
+
+[energy.melting]
+strand_velocity = [0.0011, 0.0, 0.0]
+
+[buoyancy]
+model = "boussinesq"
+expansion_coefficient = 1.2e-4
+reference_temperature = 943.15
+
+[initial]
+velocity = ["U", 0.0, 0.0]
+
+[boundary.xmin]                      # the metal level
+type = "velocity-inlet"
+velocity = ["U", 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 943.15
+[boundary.xmax]                      # the billet leaves
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]                      # its face moves along
+type = "wall"
+velocity = ["U", 0.0, 0.0]
+[boundary.ymax.energy]
+heat_transfer_coefficient = "if(x < 0.045, 280.0, if(x < 0.065, 10.0, 20000.0))"
+ambient_temperature = "if(x < 0.065, 373.15, 298.15)"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+time_step = 0.5
+end_time = 1500.0
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+log_every = 50
+
+[output]
+wall_csv = false

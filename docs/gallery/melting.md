@@ -11,6 +11,10 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 516 | [Ice in a store, in a pipe and on a cold wall beside warm water](#ice-water) | I1 | `[buoyancy] expansion = "curve"` |
 | 584 | [Which part of a casting does the feeder reach?](#casting) | M1 | `path`, `casting_gap`, `[energy.melting.casting]`, `casting.csv` |
 | 592 | [Where does the tin go when lead freezes?](#segregation) | M2 | `[materials.<name>.melting.solute]`, `segregation.csv` |
+| 594 | [How fine is the metal, and where does it tear?](#microstructure) | M3 | `dendrite_arm_spacing`, `grain_size`, `hot_tear_index` |
+| 597 | [How big is the melt pool below a laser?](#melt-pool) | M4 | `[energy.melting.pool]`: beam, losses, flow by surface tension |
+| 598 | [How deep is the melt in a strand?](#continuous-casting) | M5 | `[energy.melting] strand_velocity` |
+| 605 | [What stress does a casting keep?](#casting-stress) | R3 | `[solidification.strand]`, `ludwik`, `creep` |
 
 ---
 
@@ -469,3 +473,263 @@ python3 -m tools.plot.segregation docs/figures/gallery output/ingot output/feedi
 ```
 
 One command checks all of it: `python3 tools/check/segregation.py`.
+
+---
+
+<a id="microstructure"></a>
+## 594. How fine is the metal, and where does it tear?
+
+<img src="../figures/gallery/casting_microstructure.png" alt="Three coloured strips of a column of 100 mm that froze from its left end: the arm spacing grows from dark blue at the chill to yellow at the far end, the grain size too, the hot tear index is even along the first 70 mm, falls to almost nothing where the last melt pool cools as a whole, and is highest at the far end. Below left the arm spacing over the distance to the chill: the computed line rises from 15 to 35 µm, a little below the dashed measured one, which falls again behind 65 mm. Below right the hot tear index over the copper content: a steep rise to a peak at 0.7 % and a slow fall to 4.5 %, the runs as dots on the curve" width="800" height="491">
+
+**Three numbers per place.** The strength of a casting follows from how fine
+its structure is, and whether it cracks as it freezes from how long it stays
+nearly solid. `[energy.melting.casting]` now keeps, from the cooling of each
+cell:
+
+| Field | Law |
+|---|---|
+| `dendrite_arm_spacing` | λ₂ = C t_sⁿ over the local solidification time: the side arms of the dendrites ripen as long as there is melt |
+| `grain_size` | d = a + b/(Q √Ṫ) with the cooling rate just above the liquidus (Easton & StJohn 2008): solute (Q) and fast cooling start more grains |
+| `hot_tear_index` | the time with 10 to 1 % of melt over the time from 60 to 10 % (Clyne & Davies 1981): long in the brittle range, short in the range where melt still heals a gap |
+
+They are laws over the cooling curve; no grain is resolved. C, n, a and b
+belong to the alloy and come from measurements.
+
+**Arms against a measurement.** `casting_directional_al_cu.toml` freezes a
+column of aluminium with 4.5 % copper from one end, with the constants of
+Quaresma, Santos & Garcia (Metall. Mater. Trans. A 31 (2000) 3167), who
+measured λ₂ = 29.9 µm · V^(−2/3) over the speed V of the liquidus in mm/s. The
+run takes its law from another measurement, 7.5 µm · t_s^0.39 (Bower, Brody &
+Flemings 1966), and the time from its own cooling curves. The run's arms are
+18, 24 and 34 µm at 10, 30 and 70 mm, the measured law gives 23, 30 and 37 µm:
+8 to 24 % less (limit 25 % from 10 to 70 mm, set before the run).
+
+**The tear index against its closed form.** `casting_hot_tear_index.toml`:
+one cell that loses heat at a constant rate, for ten copper contents. The
+index follows the closed form within 0.2 %. It has its peak at 0.7 % copper
+and falls to a quarter of that at 4.5 %: with little copper the last melt
+freezes over a long range, with much of it eutectic is left to fill the gaps.
+
+**What it does not do.** The tear index knows no strain: it compares alloys
+and places, it does not say that a part will crack. The grain size has no
+measured case yet, its numbers in the example are round ones. It needs a melt that starts
+a tenth of the freezing range above its liquidus or higher. No columnar or
+equiaxed zones, no phases, no strength.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/casting_directional_al_cu.toml --out output/column
+$F/casting_hot_tear_index.toml --out output/tear
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/microstructure.py`.
+
+---
+
+<a id="melt-pool"></a>
+## 597. How big is the melt pool below a laser?
+
+<img src="../figures/gallery/melt_pool.png" alt="Top: the surface of the plate from above and in its middle plane, a melt pool 364 µm long behind the hot spot of the beam, with arrows that run to the hot spot and down below it. Bottom left: length, width and depth of three pools beside the measured ones. Bottom right: the speed over the height of a layer that its surface tension drives, on the exact curve" width="800" height="606">
+
+**A beam that melts a line.** Laser welding and metal printing draw a small
+pool of melt across the metal, a third of a millimetre long, for a few
+thousandths of a second. Its width and depth decide whether two tracks
+join. `[energy.melting.pool]` puts on one flat boundary:
+
+| Key | What it does |
+|---|---|
+| `laser` | a Gaussian beam: power, absorbed share, diameter D4σ, start, velocity, time it goes out |
+| `emissivity`, `ambient` | the heat that the surface radiates |
+| `evaporation` | the heat that boiling metal takes away, by its vapour pressure (Knight 1979) |
+| `surface_tension_slope` | dσ/dT: a negative one pulls the melt from hot to cold and spreads the heat, a positive one pulls it to the hot spot and down |
+
+**The tracks that NIST measured.** `melt_pool_in625.toml` is benchmark
+AMB2018-02 of the NIST AM-Bench 2018: single laser tracks on a bare plate of
+nickel alloy 625, a beam of 170 µm, three pairs of power and speed. The
+absorbed share of the power and the pull of the surface tension are not known
+for this plate. Both are fitted on track B alone (0.285 and
++5 · 10⁻⁵ N/(m K)) and then the same for all: tracks A and C are the test.
+
+| Track | Power, speed | | Length | Width | Depth |
+|---|---|---|---|---|---|
+| A (test) | 137.9 W, 0.4 m/s | measured | 300 µm | 148 µm | 42.5 µm |
+| | | computed | 305 µm (+2 %) | 135 µm (−9 %) | **54 µm (+27 %, limit missed)** |
+| B (fitted) | 179.2 W, 0.8 m/s | measured | 359 µm | 123.5 µm | 36 µm |
+| | | computed | 364 µm (+2 %) | 129 µm (+4 %) | 39 µm (+8 %) |
+| C (test) | 179.2 W, 1.2 m/s | measured | 370 µm | 106 µm | 29.5 µm |
+| | | computed | 331 µm (−10 %) | 116 µm (+10 %) | 26 µm (−12 %) |
+
+The limits, set before the first run, are 25 % of the length, 10 % of the width
+and 20 % of the depth. The slowest track misses the last one: its pool gets
+too deep. One slope for all temperatures is a rough picture of a metal with
+traces of sulphur and oxygen, whose slope changes its sign when it gets hot
+enough. The two numbers were not fitted again to hide it.
+
+**The heat against the exact temperature.** `melt_pool_conduction.toml` runs
+a beam of 20 W over a plate that does not melt. The exact temperature is a
+sum of Gaussian spots that spread in a half space. After 1.6 ms all 32 000
+cells are within 3.8 K, 0.3 % of the peak of 1278 K (limit 3 %).
+
+**The flow against the exact profile.** In `melt_pool_layer.toml` a layer of
+melt, 1 mm deep, is hot on one side. Its surface tension pulls the surface to
+the cold side with 5 mm/s, and the melt returns below: 3 z² − 2 z of that
+speed (Sen & Davis 1982). The run is within 0.2 % (limit 2 %).
+
+**What it does not do.** The surface stays flat. There is no recoil pressure
+and no keyhole: with more power on a smaller spot the vapour digs a hole into
+the melt, and the pool gets deeper than this model says. No powder, no loss
+of mass by evaporation, no stress. The heat of the surface follows the
+temperature of the cells below it.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/melt_pool_conduction.toml --out output/plate
+$F/melt_pool_layer.toml --out output/layer
+$F/melt_pool_in625.toml --out output/track_b
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/melt_pool.py`.
+
+---
+
+<a id="continuous-casting"></a>
+## 598. How deep is the melt in a strand?
+
+<img src="../figures/gallery/continuous_casting.png" alt="Three cuts through an ingot at 50, 60 and 80 mm per minute: a yellow pool of melt in the shape of a V that reaches 353, 438 and 598 mm down, arrows of the flow in it, the metal below fading to dark blue at the faces; beside it the depth of the pool over the casting speed, computed and measured" width="800" height="434">
+
+**A casting without an end.** Aluminium for sheet and most of the steel are
+cast as a strand: melt runs in at the top, the skin freezes in a mould and
+under water, and the solid is drawn away below. Inside stands a pool of melt
+that gets deeper the faster one casts. Too deep, and the ingot cracks or the
+melt breaks out.
+
+`[energy.melting] strand_velocity = [0.0, -0.001, 0.0]` gives the solid its
+motion. The mesh stays where it is and the metal runs through it:
+
+- the mush holds the melt to the speed of the strand, not to rest;
+- solid that is drawn on carries no latent heat with it. The heat that it
+  gave off on the way stands in the heat account.
+
+**The measured ingot.** `dc_cast_ingot.toml` is the sheet ingot, 1860 × 510
+mm, of Drezet & Plata (Light Metals 1995). They let thermocouples travel down
+with the metal at three casting speeds. All three runs have the same material
+data and the same cooling, taken from the literature before the first run;
+nothing is fitted.
+
+| Casting speed | Measured depth of the pool | Computed | |
+|---|---|---|---|
+| 50 mm/min | 425 mm | 353 mm | 17 % too shallow, limit missed |
+| 60 mm/min | 480 mm | 438 mm | 9 % too shallow |
+| 80 mm/min | 580 mm | 598 mm | 3 % too deep |
+
+The limit, set before the first run, was 15 % of the measured depth. The
+slowest speed misses it and stays marked as missed. The computed depth grows
+in step with the speed, as it must with the same cooling at every speed; the
+measured one grows more slowly. A slower ingot may have been cooled less; the
+paper does not give the water for each speed. Where the water starts does not
+explain it: with the heat flux that the same group measured down the face of
+such an ingot later (Drezet & Rappaz 1996), water from 65 mm on and hardly
+any cooling above, the pool is 334 mm deep at 50 mm/min.
+
+**The exact front.** In `strand_front_exact.toml` melt enters on one side at
+973 K and solid leaves on the other at 500 K. The front stands where the
+latent heat and the heat of the melt balance what the solid conducts away:
+142.9 mm. The run starts from other values and settles.
+
+| Cells | Front off by | Temperature off by (L2) |
+|---|---|---|
+| 100 | 0.55 mm | 0.31 K |
+| 200 | 0.42 mm | 0.14 K |
+| 400 | 0.17 mm | 0.06 K |
+
+**What it does not do.** One velocity for the whole strand: no bending of a
+curved steel caster, no bulging between rolls. The cooling of the faces is an
+input. No stress and no change of shape: the shrinking faces of the ingot do
+not move.
+
+```
+cargo build --release -p foehncraft-cli
+F="target/release/foehn flow examples/cases/flow"
+$F/strand_front_exact.toml --out output/front
+$F/dc_cast_ingot.toml --out output/ingot
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/continuous_casting.py`.
+
+<a id="casting-stress"></a>
+## 605. What stress does a casting keep?
+
+<img src="../figures/gallery/casting_stress.png" alt="Left: the stress along a cold aluminium billet over its round section, 70 MPa of pull in the middle and 42 MPa of pressure at the surface. Middle: the three stresses over the radius as lines beside the measured dots. Right: how far each face of a sheet ingot comes in at two casting speeds beside the measured distance" width="800" height="309">
+
+**Cold outside, hot inside.** The skin of a billet freezes and shrinks first,
+the middle last. When the middle wants to shrink, the cold skin holds it: the
+finished billet is pulled in the middle and pressed at the surface. Sawn
+apart, such a billet can break. A hot metal cannot carry much of this stress
+at once: it creeps. How much it creeps decides what is left.
+
+The stress march of a solidifying part has two new laws for that and a new
+way to get the temperatures:
+
+- `[materials.x.ludwik]`: the stress is K(T) εⁿ⁽ᵀ⁾ ε̇ᵐ⁽ᵀ⁾, hardening when cold
+  and flow by the rate when hot in one law;
+- `[materials.x.creep]`: the rate follows from the stress by the power law of
+  Norton or the hyperbolic sine of Garofalo, with an activation energy;
+- `[solidification.strand]`: a slice travels with the metal through one
+  steady temperature field, that of a
+  [continuous casting](#continuous-casting);
+- `expansion_curve` and `hardening_curve` over the temperature.
+
+**A round billet, measured with neutrons.** AA6063, 320 mm across, cast at
+66 mm/min. Drezet & Phillion (2010) measured the strain of the crystals over
+the radius. The law of the metal is the one of their paper, nothing is
+fitted.
+
+| Stress | In the middle | At the surface | Mean distance from the measured points | Limit |
+|---|---|---|---|---|
+| across (radial) | 39 MPa | 0 | 14 MPa | 15 MPa |
+| around (hoop) | 39 MPa | −39 MPa | 24 MPa | 30 MPa |
+| along (axial) | 70 MPa | −42 MPa | 21 MPa | 30 MPa |
+
+The stress around the billet changes its sign at 75 mm from the middle
+(measured 60 mm), the one along it at 100 mm (measured 85 mm; limit 20 mm for
+both). The computed stress is lower than the measured one near the surface: 39
+in place of 68 MPa around the billet. Half as many steps give the same
+numbers.
+
+**An ingot that gets thinner.** A sheet ingot does not keep the shape of its
+mould. Under the mould the shell is cold outside and hot inside and bends
+inwards while the middle is still liquid. What freezes next freezes onto a
+shell that leans. Drezet & Rappaz (1996) measured by how much each rolling
+face comes in; shrinkage alone gives 5.5 mm.
+
+| Casting speed | Each face comes in by | Measured | Off | Limit |
+|---|---|---|---|---|
+| 60 mm/min | 17.1 mm | 19.2 mm | 11 % | 15 % |
+| 80 mm/min | 22.7 mm | 23.5 mm | 3 % | 15 % |
+
+The first half metre of the ingot comes in by less, because no shell below it
+leans yet. The small teeth on the curves are one element high. With elements a third
+smaller the faces come in by 16.9 mm at 60 mm/min.
+
+All limits were set before the first run: 15 MPa across and 30 MPa around and
+along the billet, 20 mm for the places without stress, 15 % for the ingot.
+
+**What it does not do.** The stress does not act back on the flow or on the
+heat: where the shell leaves the mould is part of the given cooling. The
+melt has no weight in the ingot. No cracks, only the stress that opens them.
+Quenching of a finished part is not covered.
+
+```
+cargo build --release -p foehncraft-cli
+F=target/release/foehn
+$F flow examples/cases/flow/dc_cast_billet.toml
+$F call structure.run --input '{ "case": "examples/cases/structure/billet_residual_stress.toml" }'
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/casting_stress.py`.
