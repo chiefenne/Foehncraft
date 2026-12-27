@@ -15,6 +15,11 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 568 | [Find out whether a fibre-filled part buckles when it cools](#fibre-warpage) |
 | 572 | [Cure a thermoset, a rubber or a casting resin in its mould](#cure) |
 | 590 | [Compare a moulding with cavity transducers and measured stress](#measured-moulding) |
+| 599 | [Blow gas into a melt and read the skin](#gas-assist) |
+| 600 | [Find where the resin leaves dry fibres](#resin-infusion) |
+| 602 | [See how far a core melt runs](#two-melts) |
+| 603 | [Press a charge and read the force](#compression-moulding) |
+| 604 | [Let a melt foam](#foam-moulding) |
 
 ---
 
@@ -931,3 +936,203 @@ Cases: `cure_isothermal.toml`, `cure_insulated.toml`,
 **What to expect.** The core and the skins within 1 to 3 MPa. The outermost
 twentieth of the thickness depends on the first layer of cells: do not read
 a crazing risk off it.
+
+---
+
+<a id="gas-assist"></a>
+## 599. Blow gas into a melt and read the skin
+
+Start from `examples/cases/flow/gas_assist_tube.toml`:
+
+```toml
+[vof]
+scheme = "thinc"
+full_stress = true                   # both parts of the viscous stress
+surface_tension = 50.0               # N/m: sets Ca = mu U/sigma, see below
+[[vof.phase]]
+name = "melt"
+density = 200000.0                   # raised, see below
+[vof.phase.rheology]                 # needed with full_stress
+model = "power_law"
+consistency = 1000.0                 # Pa s
+index = 1.0
+[[vof.phase]]
+name = "gas"
+density = 20000.0
+viscosity = 1.0
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+```
+
+- **Your own Ca.** Only Ca counts, not σ and μ alone. A real melt has
+  σ ≈ 0.03 N/m, so Ca is in the thousands and the skin is at its upper limit:
+  0.42 of the half gap between plates, 0.6 of the area in a round channel.
+  Any Ca above 5 is close to it.
+- **Density.** Raise it until ρUH/μ is about 0.02, the density of the gas by
+  the same factor. Check: halve the density and the time step, and the skin
+  must stay as it is.
+- **Time step** below a third of μ·cell/σ (here 10⁻⁴ s for σ = 50 N/m is on
+  the safe side), for the surface tension is explicit.
+- **Is the step short enough?** Look at the finger in ParaView: its sides are
+  straight behind the nose. Waves or bulges mean a longer step than the
+  solver can follow; raise `outer_iterations`, or shorten the step.
+- **Viscosity of the gas.** A thousandth of the melt is thin enough to
+  exert no force; the true value only costs iterations.
+- **Mesh.** 24 cells over the half gap give the skin within about 5 to 8 %.
+- **Read the skin** one to two gaps behind the tip: the mean of
+  `volume_fraction` over the section.
+- **Short shot first.** Fill the part to 70 or 80 % ([recipe
+  547](#weld-lines-short-shots)), then go on with the gas at the gate.
+
+---
+
+<a id="resin-infusion"></a>
+## 600. Find where the resin leaves dry fibres
+
+Start from `examples/cases/flow/infusion_plate.toml`:
+
+```toml
+[vof]
+scheme = "thinc"
+[vof.preform]
+porosity = 0.5                       # half of the volume is fibres
+permeability = "if(y > 0.196, 2.0e-9, 1.0e-10)"    # m2: a gap along the edge
+[[vof.phase]]
+name = "resin"
+density = 1100.0
+viscosity = 0.1
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.0e-4
+```
+
+- **Permeability** is the number that decides. Take it from the data sheet of
+  the fabric at your fibre content, or measure it with a strip: the exact
+  front of `infusion_strip.toml` turns a filling time into a permeability.
+- **A gap** between fibres and mould of width w has a permeability of up to
+  w²/12. Start with ten to thirty times that of the fabric and see how the
+  filling changes.
+- **Viscosity of the air.** A thousandth of the resin is thin enough; the
+  true value moves the front by less than that and costs iterations.
+- **Gate and vent.** `static-pressure-inlet` for the resin pot,
+  `static-pressure-outlet` for the vent or the vacuum. Use absolute
+  pressures.
+- **Walls** are `slip-wall`: the drag of the fibres is far larger than that of
+  the wall.
+- **Time step.** The resin starts at once and slows down as it advances, so
+  the first steps are the fastest: when `clipped` in `vof.csv` grows there,
+  resin is lost and the step is too long. `substeps` says how often the
+  surface moved in a step.
+- **Resin in the part** is `porosity` times `volume` of `vof.csv`, for that
+  column counts filled preform.
+- **Try the vent** where the resin arrives last in the picture, and run again.
+
+---
+
+<a id="two-melts"></a>
+## 602. See how far a core melt runs
+
+Start from `examples/cases/flow/two_melts_core.toml`:
+
+```toml
+[vof]
+scheme = "thinc"
+full_stress = true
+[[vof.phase]]
+name = "core"
+density = 200000.0                   # raised, as in recipe 599
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0                 # Pa s^n
+index = 1.0
+[[vof.phase]]
+name = "skin"
+density = 200000.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0
+index = 1.0
+[vof.inflow]
+xmin = 1.0                           # core melt from the start
+```
+
+- **Your melts.** Give each phase the law of its data sheet (`cross_wlf`,
+  `cross`, `power_law`). With `[energy]` both follow the temperature.
+- **Skin first.** The slit is full of skin melt at the start: `[[vof.region]]`
+  puts core melt where it already is.
+- **Density.** What [recipe 599](#gas-assist) says about it holds here too.
+- **Breakthrough.** Look for the time at which `volume_fraction` rises at the
+  end of the part. A core that is thinner than the skin breaks through early.
+- **Core in the part** is `volume` in `vof.csv`.
+- **Even layers** (a barrier layer, coextrusion): start from
+  `two_melts_layers.toml` and give the pressure gradient.
+
+---
+
+<a id="compression-moulding"></a>
+## 603. Press a charge and read the force
+
+Start from `examples/cases/flow/compression_disc.toml`:
+
+```toml
+[constants]
+V = 0.001                            # speed of the upper half (m/s)
+h0 = 0.002                           # height at the start (m)
+
+[mesh_motion]
+displacement = ["-V*t*x/h0", 0.0, 0.0]
+
+[vof.venting]                        # the walls let the air out
+```
+
+- **The way of the press** is the expression in `displacement`: every node
+  moves in proportion to its height, so the cells flatten evenly. Another
+  profile over the time goes in place of `V*t`.
+- **Vent the walls.** Without `[vof.venting]` a film of air stays on them, the
+  melt slides on it and the force comes out up to 40 % too low, without a
+  message.
+- **The force** is `xmax_fx` in `forces.csv`. A wedge of 4 degrees holds a
+  ninetieth of the disc.
+- **Time step.** Raise the densities as in [recipe 599](#gas-assist) and halve
+  the step once: the force must stay. As the cells flatten, the step that was
+  short enough at the start may not be so at the end.
+- **Mesh.** 12 cells over the gap; the rim needs no more than half the gap
+  along the radius.
+- **Speed and force.** With the power law the force goes with V to the power
+  n: pressing twice as slowly with n = 0.5 saves 30 % of the force.
+
+---
+
+<a id="foam-moulding"></a>
+## 604. Let a melt foam
+
+Start from `examples/cases/flow/foam_mould.toml`:
+
+```toml
+[vof.phase.foam]
+gas_content = 0.002                  # kg of gas per kg of melt
+solubility = 4.0e-9                  # kg/(kg Pa)
+diffusivity = 1.0e-9                 # m2/s
+molar_mass = 0.04401                 # carbon dioxide
+bubble_density = 1.0e12              # per m3 of melt
+melt_density = 1000.0                # the true one
+```
+
+- **Does it foam at all?** The gas stays dissolved while the pressure is above
+  `gas_content/solubility`, 5 bar here. Less than that outside, and it comes
+  out.
+- **How far does it rise?** Until the bubbles hold what the melt cannot:
+  bubbles over melt = ρ R T (gas_content − solubility p)/(M p).
+- **The number of bubbles** decides over their size and over the speed. A
+  part under the microscope gives it: cells per volume of melt. A typical
+  structural foam has 10¹¹ to 10¹⁴ per m³.
+- **Raise the density of the phase**, not `melt_density`, as in
+  [recipe 599](#gas-assist): the time step may then be long, the Reynolds
+  number stays small.
+- **Results.** `foam` is the volume of the bubbles over that of the melt, the
+  density of the part follows as `melt_density/(1 + foam)`. The radius of the
+  bubbles is (3 foam/(4π bubble_density))^(1/3).
+- **Vent the walls** (`[vof.venting]`): the air of the mould has to leave.

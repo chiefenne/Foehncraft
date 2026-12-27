@@ -242,9 +242,22 @@ not read such a count as poor cells, and do not ask the mesher to merge
 the pieces. Since #518 the quality report judges the pieces of one cell
 that lie side by side on a smooth wall as one face
 (`quality::JoinedBoundary`), and its line "boundary faces that are pieces
-of one wall face" says how many there are. The fluxes need no such care:
-the coefficient of a piece is its area over its distance along the normal,
-and the corrections along the wall cancel over the pieces of a face.
+of one wall face" says how many there are.
+
+The fluxes need the same care. The pieces of a curved wall lie at
+different heights below the cell centre, by as much as a thin first layer
+is high. With a distance of its own for each piece, the wall heat of a
+ring gap (radii 50 and 100 mm, first layer 0.1 mm, edges of 8 mm,
+conduction with an exact answer) came out in the wall tables as 4.74 times
+the exact one on the inner wall and 0.64 times on the outer, although the
+temperature in the gap was right, and a finer mesh of the gap diverged
+after 70 iterations. Since #616 the pieces of a bent wall face share the
+distance of the face they form (`JoinedBoundary::distance`, in the
+diffusion coefficient and in y of the wall treatment): both walls give
+1.02 of the exact heat, single faces scatter by 0.02, and the finer mesh
+converges. Give them the distance only. With the area vector and the centroid of the joined
+face as well, the Gauss gradient of the pressure no longer fits the cell,
+and the finer mesh does not converge.
 
 ### Polyhedra from Netgen tetrahedra
 
@@ -1347,6 +1360,12 @@ Found with the circuits behind the walls (SF7c, #356):
   gives a condition (older cases list conditions for them, and BC002 then
   refused the missing boundary).
 
+- **A closed surface with a positive volume can still be wrong.** A cavity
+  wound like the outside only makes the enclosed volume larger, and every
+  edge has its two triangles in opposite directions. Its winding number is 2,
+  so inside ≥ ½ takes it as solid. Judge every closed piece for itself: how
+  many others hold it (#589).
+
 <a id="refine"></a>
 ## Near-body refinement
 
@@ -2304,7 +2323,9 @@ jet on meshes of 171 400 and 381 500 cells.
   residual looked settled: the first law stayed open by 14 % of its
   largest term (BAL004), 0.4 % after 4000 iterations. With 1.0 it closes
   to 0.1 % in 1000. A BAL004 at the end of a steady run is a reason
-  to look, not a property of jets.
+  to look, not a property of jets. A run that converges closes with 0.9
+  too, and 1.0 is not safe everywhere: the lit afterburner diverges
+  with it from a cold start. Start such a case with the default.
 - **One value after 1000 iterations is not a result** (stage AS9, check V17).
   The flow of a slot stood at one value for 700 iterations, then moved by 1.3 %, and
   on a finer mesh never settled: the edge of the jet had next to no

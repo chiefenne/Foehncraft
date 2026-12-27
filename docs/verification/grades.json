@@ -126,6 +126,7 @@
    "gaps": [
     "no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)",
     "the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet",
+    "the one wall distance of joined pieces (#616) was held to the exact heat of a ring gap by hand (1.02 of it on both walls, before 4.74 and 0.64); that mesh is not in the repository",
     "the joined wall faces (#518) are tested on one cell; the KoflCraft meshes with curved walls (two tubes, a heat exchanger) were read by hand, no file of that kind is in the repository",
     "interior faces that two cells share in pieces are joined in the discretisation only, the quality report still takes each piece alone"
    ],
@@ -1038,6 +1039,50 @@
    "range": {}
   },
   {
+   "id": "energy.microstructure",
+   "title": "The structure of a casting: dendrite arm spacing, grain size, hot tear index (step 41, stage M3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the grain size has no measured case",
+    "the hot tear index knows no strain; no criterion of the pull on the mush",
+    "no columnar or equiaxed zones, no phases, no strength"
+   ],
+   "range": {}
+  },
+  {
+   "id": "energy.melt_pool",
+   "title": "Melt pools below a moving beam: laser, losses, flow by surface tension on a flat surface (step 41, stage M4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the surface stays flat: no recoil pressure, no keyhole, no powder",
+    "the pool of the slowest laser track is 27 % too deep (band 20 %, not met)",
+    "the slope of the surface tension is one number, not a function of temperature and sulphur",
+    "the losses follow the cell temperature, not that of the face",
+    "evaporation takes heat, not mass"
+   ],
+   "range": {}
+  },
+  {
+   "id": "energy.strand",
+   "title": "Continuous casting: a solid that is drawn away through a fixed mesh (step 41, stage M5)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the depth of the pool at 50 mm/min is 17 % too shallow (band 15 %, not met)",
+    "one velocity for the whole strand: no curved casters, no bulging",
+    "no stress and no shrinkage of the faces"
+   ],
+   "range": {}
+  },
+  {
    "id": "flow.rheology",
    "title": "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)",
    "grade": "partial",
@@ -1086,6 +1131,75 @@
     "without a pvt table a full cavity levels its pressure out only over some hundred time steps (the corrector knows the inertia of the melt, not its friction at the walls); with one it settles at once (flow.mould_packing)",
     "the weld fields come from the fill time alone: no temperature of the fronts where they met",
     "the vent terms of the pressure rows are assembled on the host; not run on a GPU yet; one rank"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.gas_assist",
+   "title": "Gas assist: a finger of gas through a thick melt, with the whole viscous stress (step 41, stage P8)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "the gas is incompressible: no pressure hold by a closed bubble",
+    "no measured part: only the skin in straight channels, at constant viscosity and temperature",
+    "a time step too long for a creeping melt gives a wavy skin without a message"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.resin_infusion",
+   "title": "Resin infusion: a free surface in dry fibres (step 41, stage P8)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured part: only exact fronts",
+    "one porosity for the whole mesh, the same permeability in all directions, no capillary pull, no heat or cure in the same run"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.two_melts",
+   "title": "Two melts, each with its viscosity law: co-injection and layers (step 41, stage P8)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured part; no air in the same run, so a mould that is not full yet cannot be computed",
+    "one melt only with cure, crystallisation, packing and venting; one rank; not run on a GPU yet"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.compression_moulding",
+   "title": "Compression moulding: a charge of melt in a mould that closes (step 41, stage P8)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured part; the press follows a given way, not a given force"
+   ],
+   "range": {}
+  },
+  {
+   "id": "flow.foam_moulding",
+   "title": "Foam moulding: gas that comes out of a melt and pushes it apart (step 41, stage P8)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the number of bubbles is given and they are all there at the start; the melt is viscous, not elastic, and does not thin by its gas",
+    "one temperature, one rank; no measured part; not run on a GPU yet"
    ],
    "range": {}
   },
@@ -1617,7 +1731,7 @@
    "gaps": [
     "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
     "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-    "laminar: turbulence, gravity, regions, sprays, the fog handover to parcels, immersed bodies, radiation and motion bundles of several epochs are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species), the fog since stage C10 (fog.compressible)",
+    "laminar: turbulence, gravity, regions, sprays, the fog handover to parcels, immersed bodies, and radiation are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species), the fog since stage C10 (fog.compressible)",
     "stage AS5: on a GPU (cuda, hip) on one rank only, with the compressible terms assembled on the host (a download and an upload per pressure matrix): small cases are slower than on the CPU (on a Colab L4 the vessel of 180 cells 720 s against 66 s, the Sod tube 110 s against 29 s); the wedge on 86 400 cells is 3 to 5 times faster (35 s against 106 s, and 47 s against 249 s on another Colab machine)",
     "stage AS5: where the switch of the shock flux flips in some cells, CPU and GPU differ as much as two CPU runs whose inputs differ in the last bit, and such runs are judged by their exact solutions only (tools/check/gpu_same.py counts the cells): the pushed piston 10⁻² of the range in about 10 of 400 cells; the steady wedge, whose blending is held, up to 0.26 of the range in 1000 of 5400 cells near the shock, with p₂/p₁ 1.7066 or 1.7070 and Mach 1.6399 or 1.6394 against the exact 1.7065 and 1.6406: the field of a steady run with a held blending depends on its path",
     "stage AS5: the GPU check ran on Colab, not on the T4: the first run, on an L4 (sm_89), passed 14 of 16 steps, the two others (wedge, piston) failed on the band of the field comparison and on a step mass account at the warning level, both fixed in the check and the case; the second Colab run (2026-12-06) passed all 16 steps (switch flipped in 545 cells of the wedge and 12 of the piston, both in the bands of their exact solutions)",
@@ -1801,7 +1915,6 @@
    "gaps": [
     "the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the measured coefficient depends on the filling pressure and moves away from the fixed valve's at slower opening, which a choked gap does not explain, so these data cannot validate the run",
     "a piston whose velocity jumps at the start leaves the cells next to it wrong for the rest of the run: the first three cells of the piston pushed in at 200 m/s stay 13, 11 and 9 K too warm and the first is 8 m/s slower than the piston; a piston pulled away at once leaves its first cell 8 K too warm and 35 m/s too slow (wall heating; the pressure is right). Start a piston smoothly",
-    "a motion bundle of several epochs is refused (CMP001): the hand-over at an event does not carry the pressure and the kinetic energy of the old time level; a bundle of one epoch goes through the same code as a displacement but has no case",
     "no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number",
     "the gas itself stays below Mach 0.52 in the checks (the shock runs at Mach 1.40, and faces move at up to Mach 1.1 through the gas of the swinging mesh): a supersonic stream on a deforming mesh and a stronger shock driven by a piston have no case",
     "one mesh and one time step for the shock and for the simple wave: the observed order in space is not measured",
@@ -3306,6 +3419,32 @@
    "range": {}
   },
   {
+   "id": "immersed.surface-check",
+   "title": "Broken STL surfaces: check, geometry queries and repair (L13 stage 0)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "`mesh.heal` reads STL and surface files of MurmelCraft, no STEP; a repair is not compared with the shape the CAD system meant, so holes that are inlets are closed too",
+    "edges of more than two triangles that no fin explains are listed and not repaired"
+   ],
+   "range": {}
+  },
+  {
+   "id": "immersed.body-files",
+   "title": "Bodies from STL, surface files of MurmelCraft and STEP (L13, D589)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "all solids of a STEP file are one body: no key takes one part of an assembly, and touching parts keep the faces between them inside",
+    "a damaged string heap in an HDF5 file can keep the HDF5 library busy without end; the damage test changes numbers and cuts the file short, not the heap"
+   ],
+   "range": {}
+  },
+  {
    "id": "immersed.cut",
    "title": "Immersed bodies as cut cells, primitive shapes (L13 stage 2a, 2b)",
    "grade": "partial",
@@ -3690,7 +3829,7 @@
     "min_clearance and max_boundary_deviation of the certificate are the mesher's numbers: the replay does not compute them again",
     "the mesher's own bundles are not in this repository: the agreement with them is a recorded run, the tests use the fixtures of foehn motion example",
     "refused with MOV001 as for every deforming mesh: turning zones, regions, sprays, immersed bodies, periodic boundaries, level sweeps",
-    "valves that close (an epoch without gap cells), ports with inflow and the all-speed solver are later stages (EN2 to EN9)"
+    "the all-speed solver and measured engines are later stages (EN3 to EN9); valves that close are the row engine.valve-closure"
    ],
    "range": {}
   },
@@ -3702,14 +3841,76 @@
     "gaps written"
    ],
    "gaps": [
-    "the mass ledger of a constant density books no storage on a domain that changes its volume (older than this stage): a plug flow in front of a piston ends with BAL001 and BAL002 although its fields are exact to round-off",
     "the kinetic energy is not conserved at an event (the momentum is): it falls where the mesh gets coarser and its resolved part rises where it gets finer; booked as numerical dissipation, not repaired",
     "the level before on the new mesh uses overlaps fitted to the volumes of that level: exact where the cells of a column stretch evenly (layer events), not yet measured on polyhedral transfers of the mesher (its stage KE1)",
     "every rank carries out the transfer on the whole mesh: the memory of an event is that of the whole case on every rank",
     "not handed over, refused before the run (MOV007): field statistics, volume of fluid, two-fluid, chemistry in the cells, fog, the time-saving loops of the energy equation; sprays, solid regions and periodic boundaries are refused on every deforming mesh",
     "wall quantities per face (the /faces group of the transfer file, for wall films) are reserved by the format and not read",
-    "events of other kinds than cell layers (valves that open and close, regions that split and join) are stage EN2; no GPU run of an event yet",
+    "no GPU run of an event yet",
     "a steady restart with a variable density stays refused (ENE006); the first step after a restart on a deforming mesh starts its books from walls that are tight, so a wall with a mass flux of its own is booked without it in that step"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.valve-closure",
+   "title": "Valves that close and open at the events of a motion bundle: seals, regions and p₀ per closed region (engine stage EN2)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one rank only: the pressure of each closed region is not solved across ranks (MOV015)",
+    "low-Mach form only: an opening valve equalises the pressures within the event; a blow-down needs the all-speed form (engine.all-speed-events)",
+    "the gap at the smallest lift stays in the mesh and in the volume of the domain; a bundle that takes the gap cells out has not been run",
+    "the step after an event with a seal is of first order in time",
+    "the committed bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's round valve in a pipe has been run by hand only; no measured valve or engine yet",
+    "forces.csv has no columns for the two sides of a seal; no GPU run"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.all-speed-events",
+   "title": "Events of a motion bundle in the all-speed form: layer events and the blow-down through an opening valve",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one ideal gas: species, a cubic equation of state and the explicit method are refused across an event (MOV007)",
+    "a bundle with seals runs on one rank only (MOV015); layer events run on ranks",
+    "the step after the opening of a valve is of first order in time",
+    "the discharge of the gap is held against the ideal choked flow only; no measured blow-down has been run on a motion bundle (the measured valve of check V9 runs on one mesh)",
+    "laminar and plane; no turbulence, no heat transfer and no GPU run across an event"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.measured-flows",
+   "title": "In-cylinder flow on an epoch mesh against measurements: a tumbling vortex and the jet around an open valve (engine stage EN4)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "square chamber: with the piston at 60 mm in the intake and at the bottom the vortex lies 15 and 23 mm too high in every cycle; 2, 4 and 8 cells across the jet give the same at 60 mm; the gate of the machine slides, the one of the run is there or not there, and the leak of the machine is not modelled",
+    "the averages rest on five and three cycles, the measured ones on many more",
+    "valve case: Courant number 3 in the jet and 5 in the gap, no run with a smaller step and none on a finer mesh",
+    "no wall heat transfer, no compression of the round cylinder (its valve is always open), no GPU run"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.crank-angle",
+   "title": "Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "while a valve is open the cylinder is the cells beyond a plane head; a pent roof needs a surface named by the mesher",
+    "the flow through the valves in engine.estimate is quasi-steady without a discharge coefficient or pressure waves: a warning, no prediction",
+    "swirl, tumble and the cycle statistics are checked on made flows; no comparison with a measured engine yet (stages EN4 and EN7)",
+    "phase averages take the field files the run wrote; no running statistics of every step over the cycles"
    ],
    "range": {}
   },
@@ -4196,6 +4397,20 @@
     "solid elements only (no beams, no plates), no contact; loads keep their direction; St. Venant-Kirchhoff material (small strains)",
     "equal load steps without arc length control: a path that snaps back is not followed",
     "direct solver on the CPU only; no tetrahedra in the tests of the two analyses"
+   ],
+   "range": {}
+  },
+  {
+   "id": "structure.casting_stress",
+   "title": "The stress and the change of shape of a cast strand: a slice that travels through a steady continuous casting, with creep or a law of strain and rate (step 41, stage R3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the stress does not act back on the cooling: where the shell leaves the mould is given",
+    "near the surface of the billet the stress is 20 to 30 MPa below the measured one",
+    "no weight of the melt, no cracks, no quenching of finished parts"
    ],
    "range": {}
   },
