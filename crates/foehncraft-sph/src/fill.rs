@@ -102,6 +102,9 @@ pub struct Start {
     pub x: Vec<[f64; 3]>,
     /// Velocities of the liquid.
     pub v: Vec<[f64; 3]>,
+    /// The fluid of every particle, a number of [`Case::materials`]; empty
+    /// with one fluid.
+    pub fluid: Vec<u8>,
     /// Wall particles.
     pub walls: Vec<WallParticle>,
     /// Volume of a particle.
@@ -157,6 +160,15 @@ impl Shapes {
             }
         }
         best
+    }
+
+    /// The last `[[fill]]` that holds a point, else the nearest.
+    fn holds(&self, x: [f64; 3]) -> usize {
+        let inside = |s: &Shape| s.distance(x) <= 0.0;
+        self.fills
+            .iter()
+            .rposition(inside)
+            .unwrap_or_else(|| self.filled(x).1)
     }
 
     /// The gradient of [`Self::room`] where a triangle surface is the edge.
@@ -354,6 +366,7 @@ pub fn start(c: &Case) -> Result<Start, Error> {
     let mut out = Start {
         x: Vec::new(),
         v: Vec::new(),
+        fluid: Vec::new(),
         walls: Vec::new(),
         volume,
         volumes: Vec::new(),
@@ -367,6 +380,9 @@ pub fn start(c: &Case) -> Result<Start, Error> {
             Side::Liquid => {
                 out.x.push(*x);
                 out.v.push(c.fill[sh.filled(*x).1].start(*x));
+                if !c.fluids.is_empty() {
+                    out.fluid.push(c.fluid_of(&c.fill[sh.holds(*x)]));
+                }
                 if let Some(v) = volumes.get(i) {
                     out.volumes.push(*v);
                 }

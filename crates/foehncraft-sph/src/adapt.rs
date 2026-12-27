@@ -460,9 +460,17 @@ impl Liquid {
             .map(|x| field.at(*x, motions, time))
             .collect();
         let wanted: Vec<f64> = spacing.par_iter().map(|s| s.powi(dim as i32)).collect();
-        // the volume at rest
-        let volume: Vec<f64> = self.m.par_iter().map(|m| m / rho0).collect();
-        let c = changes(&self.x, &volume, &wanted, dim, |_| 0, flat)?;
+        // the volume at rest; with several fluids the volume that the
+        // particle has, because a gas does not keep that of its start
+        let volume: Vec<f64> = if self.kind.is_empty() {
+            self.m.par_iter().map(|m| m / rho0).collect()
+        } else {
+            (self.m.par_iter().zip(&self.rho))
+                .map(|(m, rho)| m / rho)
+                .collect()
+        };
+        let kind = |i: usize| self.kind.get(i).map_or(0, |k| u32::from(*k));
+        let c = changes(&self.x, &volume, &wanted, dim, kind, flat)?;
         self.h = spacing.iter().map(|s| smoothing * s).collect();
         if c.is_empty() {
             return Ok(false);
@@ -497,6 +505,9 @@ impl Liquid {
             self.alone.push(self.alone[i]);
             self.m.push(self.m[i]);
             self.h.push(self.h[i]);
+            if !self.kind.is_empty() {
+                self.kind.push(self.kind[i]);
+            }
             self.id.push(n.next);
             n.next = n.next.wrapping_add(1);
         }
@@ -521,6 +532,9 @@ impl Liquid {
         keep(&mut self.m, &gone);
         keep(&mut self.h, &gone);
         keep(&mut self.id, &gone);
+        if !self.kind.is_empty() {
+            keep(&mut self.kind, &gone);
+        }
         Ok(true)
     }
 }

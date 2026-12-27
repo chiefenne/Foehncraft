@@ -53,8 +53,11 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `sph_drum_with_fine_bars.json` | `sph.run` | the same drum with fine particles at the bars, into `output/sph_drum_with_fine_bars` ([gallery 497](../gallery/particles.md#sph-fine-zones)) |
 | `sph_gear_in_oil.json` | `sph.run` | a spur gear in an oil bath, 3D particles, into `output/sph_gear_in_oil` ([gallery 499a](../gallery/particles.md#sph-gear)) |
 | `sph_disc_in_housing.json` | `sph.run` | a disc in a closed housing, 3D particles with the wall function of turning walls, into `output/sph_disc_in_housing` ([gallery 521](../gallery/particles.md#sph-disc)) |
+| `sph_gear_in_oil_and_air.json` | `sph.run` | the gear in oil with air as particles around it, 3D, into `output/sph_gear_in_oil_and_air` ([gallery 556](../gallery/particles.md#sph-two-fluids)) |
 | `sph_rotating_cylinders.json` | `sph.run`, `sph.fill` | oil between two cylinders, as particles, into `output/sph_rotating_cylinders` ([gallery 471](../gallery/particles.md#sph-splashing)) |
+| `sph_sloshing_two_fluids.json` | `sph.run` | water sloshes under air, both as particles, into `output/sph_sloshing_two_fluids` ([gallery 556](../gallery/particles.md#sph-two-fluids)) |
 | `sph_still_water.json` | `sph.run`, `sph.fill` | water at rest, as particles, into `output/sph_still_water` ([gallery 471](../gallery/particles.md#sph-splashing)) |
+| `sph_two_layers.json` | `sph.run` | water under air at rest, both as particles, into `output/sph_two_layers` ([gallery 556](../gallery/particles.md#sph-two-fluids)) |
 | `structure_reed_beam.json` | `structure.run` | the reed valve beam with a rigid clamp: static deflection and eight modes into `output/reed_beam` ([gallery 295](../gallery/structure.md#reed-beam)) |
 | `structure_reed_beam_clamp_springs.json` | `structure.run` | the same reed on clamp springs (D290) into `output/reed_beam_clamp_springs` |
 | `structure_reed_plate.json` | `structure.run` | the reed petal as MITC4 shells on clamp springs along its edge into `output/reed_plate` ([gallery 297](../gallery/structure.md#reed-plate)) |
