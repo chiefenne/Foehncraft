@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**317 features: 51 verified, 265 partial, 1 unverified.**
+**318 features: 51 verified, 266 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -121,6 +121,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow | [Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)](#flow-mould_filling) | partial |
 | Flow | [Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)](#flow-mould_filling_welds) | partial |
 | Flow | [Gas assist: a finger of gas through a thick melt, with the whole viscous stress (step 41, stage P8)](#flow-gas_assist) | partial |
+| Flow | [Resin infusion: a free surface in dry fibres (step 41, stage P8)](#flow-resin_infusion) | partial |
 | Flow | [Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)](#flow-mould_packing) | partial |
 | Flow | [Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)](#flow-crystallisation) | partial |
 | Flow | [Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)](#flow-mould_cycle) | partial |
@@ -1934,6 +1935,21 @@ Gaps:
 - the gas is incompressible: no pressure hold by a closed bubble
 - no measured part: only the skin in straight channels, at constant viscosity and temperature
 - a time step too long for a creeping melt gives a wavy skin without a message
+
+<a id="flow-resin_infusion"></a>
+
+### Resin infusion: a free surface in dry fibres (step 41, stage P8)
+
+**partial** (a model without reference data; gaps written) · id `flow.resin_infusion` · switch `[vof.preform]` · decisions D600
+
+- exact: [`infusion_strip`](../../examples/cases/flow/infusion_strip.toml): front of resin in a strip of 300 mm of dry fibres over 150 s: at most 1.9, 1.0 and 0.5 mm off on 75, 150 and 300 cells (band 3 mm) (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#resin-infusion))
+- exact: [`infusion_radial`](../../examples/cases/flow/infusion_radial.toml): radius of the resin around a round gate over 200 s: at most 1.3 mm off at 182.5 mm (band 1.9 mm) (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#resin-infusion))
+- consistency: [`infusion_plate`](../../examples/cases/flow/infusion_plate.toml): a plate with a gap along one edge and an insert: the resin that came in stays in the books to 6e-8 (band 1e-6) (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#resin-infusion))
+
+Gaps:
+
+- no measured part: only exact fronts
+- one porosity for the whole mesh, the same permeability in all directions, no capillary pull, no heat or cure in the same run
 
 <a id="flow-mould_packing"></a>
 

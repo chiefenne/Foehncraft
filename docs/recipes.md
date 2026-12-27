@@ -26,7 +26,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 521 |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
-| [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599 |
+| [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 593, 606, 610, 611, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
@@ -421,6 +421,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="melt-pool"></a>597 | [Size the melt pool of a laser track](recipes/melting.md#melt-pool) | [Melting and solidification](recipes/melting.md) |
 | <a id="continuous-casting"></a>598 | [Draw a strand: continuous casting](recipes/melting.md#continuous-casting) | [Melting and solidification](recipes/melting.md) |
 | <a id="gas-assist"></a>599 | [Blow gas into a melt and read the skin](recipes/plastics.md#gas-assist) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="resin-infusion"></a>600 | [Find where the resin leaves dry fibres](recipes/plastics.md#resin-infusion) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="sharp-edged-orifice"></a>601 | [Compute the flow through a sharp-edged orifice or slot](recipes/energy.md#sharp-edged-orifice) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="casting-stress"></a>605 | [Get the stress of a cast strand](recipes/melting.md#casting-stress) | [Melting and solidification](recipes/melting.md) |
 | <a id="engine-crank-angle"></a>606 | [Run, estimate and report an engine in degrees of crank angle](recipes/moving-solids.md#engine-crank-angle) | [Moving meshes and solids](recipes/moving-solids.md) |
