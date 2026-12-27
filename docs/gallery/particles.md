@@ -153,7 +153,7 @@ Finer particles have not brought it nearer so far: with 2 mm the torque at
 been run. What is missing is the oil in the gaps between the teeth: the oil
 stays about two particles away from the passing teeth, which slide over it.
 Every tooth pushed the oil as it came nearer and did not pull it back as it
-left. Since NNN a wall that passes fast does both; a flat (2D) gear then has
+left. Since #625 a wall that passes fast does both; a flat (2D) gear then has
 three times the torque with 1 mm, and 1 and 0.5 mm agree
 ([findings of S6](../requirements/step40-sph.md#findings-of-s6)). The table
 is from before that change, the runs on the GPU are to be repeated. The runs
