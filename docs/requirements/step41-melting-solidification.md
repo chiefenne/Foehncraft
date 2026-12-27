@@ -352,3 +352,7 @@ been run on a GPU yet.
 - **D602** Two melts (stage P8): both phases of `[vof]` may carry a viscosity
   law. Not together with cure, crystallisation, packing or venting, which
   know one melt; no third fluid, so no air in front of the two melts.
+- **D603** Compression moulding (stage P8): a mesh in given motion closes the
+  mould, the free surface and the venting walls do the rest. Judged on the
+  force of a thin charge (Stefan 1874, Scott 1931). A press with a given
+  force is left for later.

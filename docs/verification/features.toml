@@ -1500,6 +1500,20 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.compression_moulding"
+area = "Flow"
+title = "Compression moulding: a charge of melt in a mould that closes (step 41, stage P8)"
+switch = "[mesh_motion] displacement with [vof] and [vof.venting]"
+decisions = ["D603"]
+model = true
+evidence = [
+  { kind = "exact", case = "compression_disc", what = "force of the press on a thin round charge against Stefan (1874) and Scott (1931), second half of the stroke: at most 5.2 % off for a constant viscosity, 5.5 % for a power law with n = 0.5 (band 6 %, set before the run with the power law); volume to 6e-12", doc = "docs/gallery/plastics.md#compression-moulding" },
+]
+gaps = [
+  "no measured part; the press follows a given way, not a given force",
+]
+
+[[feature]]
 id = "flow.mould_packing"
 area = "Flow"
 title = "Packing and holding: a compressible melt with a pvT law, voids, melt density and shrinkage fields (step 41, stage P3)"

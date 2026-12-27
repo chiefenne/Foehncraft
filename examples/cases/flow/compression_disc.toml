@@ -1,0 +1,85 @@
+# Compression moulding: a round charge of melt that is pressed flat, against
+# the exact force (step 41, stage P8, D603)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/compression_disc.toml
+#
+# A charge of 40 mm radius lies in an open mould 2 mm high. The upper half
+# comes down at 1 mm/s until 1 mm is left. The melt creeps outwards, and its
+# radius follows from its volume, R = R0 sqrt(h0/h). For a melt with the power
+# law K, n the force is (Scott 1931; n = 1: Stefan 1874)
+#
+#   F = ((2n + 1)/n)^n 2 pi K V^n R^(n + 3)/((n + 3) h^(2n + 1)).
+#
+# y is the radius, x the height. The mesh is a wedge of 4 degrees whose cells
+# flatten with the mould. The densities are 2000 times the real ones: inertia
+# is still less than a thousandth of the friction, and the time step can be
+# as much longer (recipe 599).
+
+case_format = "0.7"
+
+[constants]
+V = 0.001                            # speed of the upper half (m/s)
+h0 = 0.002                           # height at the start (m)
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+wedge = 4.0                          # degrees
+upper = [0.002, 0.07, 1.0]
+cells = [12, 140, 1]
+
+[mesh_motion]
+displacement = ["-V*t*x/h0", 0.0, 0.0]
+
+[fluid]
+density = 2.0e6
+viscosity = 1000.0
+
+[vof]
+scheme = "thinc"
+[[vof.phase]]
+name = "melt"
+density = 2.0e6
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1000.0                 # Pa s
+index = 1.0
+[[vof.phase]]
+name = "air"
+density = 2000.0
+viscosity = 0.1
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 0.04, 1.0]
+
+[vof.venting]                        # the walls let the air out, else a film of it stays
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]                      # the upper half
+type = "wall"
+[boundary.ymax]                      # open: the air leaves
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-3
+steps = 1000
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+log_every = 50
+
+[output]
+fields_every = 250
+wall_csv = false
+
+[verification]
+require_convergence = false

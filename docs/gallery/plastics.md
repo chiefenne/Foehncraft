@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 599 | [How thick is the skin that the gas leaves?](#gas-assist) | P8 | `[vof] full_stress` |
 | 600 | [Resin that runs ahead along a gap in the fibres](#resin-infusion) | P8 | `[vof.preform]`: `porosity`, `permeability` |
 | 602 | [A core melt inside a skin melt](#two-melts) | P8 | `[vof.phase.rheology]` in both phases |
+| 603 | [How hard must the press push?](#compression-moulding) | P8 | `[mesh_motion]` with `[vof]` and `[vof.venting]` |
 
 ---
 
@@ -1263,3 +1264,47 @@ $F/two_melts_core.toml --out output/core
 
 One command checks all of it and draws the picture:
 `python3 tools/check/two_melts.py`.
+
+---
+
+<a id="compression-moulding"></a>
+## 603. How hard must the press push?
+
+<img src="../figures/gallery/compression.png" alt="Four cuts through a round charge of melt between two grey halves of a mould, at 1.75, 1.5, 1.25 and 1 mm: the charge gets thinner and wider and its rim faster, from violet to yellow; below, the force of the press over the time for two melts, the computed points on the exact curves that rise steeply at the end" width="800" height="457">
+
+**No gate, no runner.** In compression moulding a warm charge lies in the
+open mould and the press closes it. Large flat parts and parts with long
+fibres are made this way. What the press must give grows steeply at the end:
+the force goes with the fifth power of the gap.
+
+**What the solver does.** The mesh closes with the mould (`[mesh_motion]`),
+the free surface carries the charge outwards, and the walls let the air out
+(`[vof.venting]`). Nothing new was built for it: the case shows that these
+three work together.
+
+**Against the exact force.** A thin charge between two plates has an exact
+solution, for a constant viscosity (Stefan 1874) and for a power law (Scott
+1931).
+
+| Melt | Force at 1 mm, exact | Computed | Largest error, second half of the stroke |
+|---|---|---|---|
+| constant viscosity, 1000 Pa s | 48.3 kN | 46.5 kN | 5.2 % |
+| thins, 5000 Pa sⁿ, n = 0.5 | 24.4 kN | 23.9 kN | 5.5 % |
+
+The melt keeps its volume to 11 digits. The limit of 6 % was set after trial
+runs with the first melt and before any run with the second. The computed
+force is always a little low: the exact solution takes the rim of the charge
+as a straight cylinder, the real one bulges.
+
+**What it does not do.** The press follows a given way, not a given force.
+The charge has one temperature here; a cold mould works with `[energy]`, but
+is not compared with anything. The mesh must keep some cells over the gap,
+so a mould that closes to nothing is out of reach.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/compression_disc.toml --out output/compression
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/compression.py`.
