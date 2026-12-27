@@ -9,7 +9,7 @@ use foehncraft_mesh::geometry::{norm, sub};
 use foehncraft_mesh::handover::HandOver;
 use foehncraft_mesh::locate::{Locator, Walk, WalkEnd, step_limit};
 use foehncraft_mesh::partition::{Method, partition};
-use foehncraft_mesh::query::{Bvh, SurfaceFaces};
+use foehncraft_mesh::query::{Bvh, MeshFaces, SurfaceFaces};
 use foehncraft_mesh::{Geometry, Mesh};
 
 /// Turns every point about an oblique axis, so no wall lies in a

@@ -11,8 +11,10 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 | 392c | [Design an extruded part, the same cross-section along an axis](#topology-extrusion-recipe) |
 | 313 | [Cut a body out of a mesh](#cut-body) |
 | 310 | [Check an STL surface before it becomes a body](#surface-check) |
+| 589 | [Repair a broken STL surface](#surface-repair) |
 | 315 | [Cut a mesh exactly by an STL surface](#cut-moments) |
 | 322 | [Put an STL body into the flow](#stl-body) |
+| 595 | [Put a STEP part or a MurmelCraft surface file into the flow](#step-body) |
 | 357 | [Run a turbulent flow with wall functions on a cut body](#cut-wall-functions) |
 | 359 | [Keep a cut body as a solid region (conjugate heat transfer)](#cut-cht) |
 | 360 | [Give a cut body inlets, outlets and a turning wall](#cut-patches) |
@@ -141,28 +143,51 @@ No permeability is needed. The log has the cut report (IMM203): cells cut, remov
 <a id="surface-check"></a>
 ## 310. Check an STL surface before it becomes a body
 
-**Run the check** on the file (ASCII or binary STL; `scale` converts the file's unit to metres):
+**Run the check** on the file (ASCII or binary STL, a surface file of MurmelCraft or STEP; an STL is taken as millimetres, `scale` is the factor to metres for another unit):
 
 ```sh
-echo '{"input": "body.stl", "scale": 1e-3}' | target/release/foehn call mesh.surface --input -
+echo '{"input": "body.stl"}' | target/release/foehn call mesh.surface --input -
 ```
 
-It prints the counts (triangles, distinct corners, pieces, area, enclosed volume, closed or open) and one line per finding; with `--json` the whole report (`clean`, the counts and the first 20 defective triangles or pairs of each kind). Nothing is repaired.
+It prints the counts (triangles, distinct corners, pieces, area, enclosed volume, closed or open) and one line per finding; with `--json` the whole report (`clean`, the counts and the first 20 defective triangles or pairs of each kind) and `items`, the list of what [recipe 589](#surface-repair) can repair. The check changes nothing.
 
 | Code | What | What to do |
 |---|---|---|
 | IMM001 | no triangles, non-finite corners | export again |
-| IMM002 | holes (edges with one triangle) | small holes are fine for inside/outside (the winding number closes them); close large ones in CAD |
+| IMM002 | holes (edges with one triangle) | small holes are fine for inside/outside (the winding number closes them); close large ones ([recipe 589](#surface-repair) or CAD) |
 | IMM003 | edges with more than two triangles | separate touching bodies |
-| IMM004 | inconsistent orientation | fix the normals in CAD; a few flipped triangles only dent the inside test locally |
+| IMM004 | inconsistent orientation | [recipe 589](#surface-repair); a few flipped triangles only dent the inside test locally |
 | IMM005 | self-intersections | tolerated by the winding number; a cut (stage 2) needs a clean surface |
-| IMM006, IMM007 | degenerate, duplicate triangles | remove in CAD |
-| IMM008 | inward normals (negative volume) | flip all triangles |
-| IMM009 | box larger than 20 m, near-duplicate corners | set `scale`; weld in CAD |
+| IMM006, IMM007 | degenerate, duplicate triangles | [recipe 589](#surface-repair) |
+| IMM008 | pieces wound the wrong way: inward normals (negative volume), or a cavity wound like the outside, which counts as solid | [recipe 589](#surface-repair) |
+| IMM009 | box larger than 20 m or smaller than 2 mm, near-duplicate corners | set `scale` (1 for a file in metres); join them ([recipe 589](#surface-repair)) |
 
-**In code** (Rust, `foehncraft_mesh::surface`): `Surface::read_stl(path, scale)`, `check(&s)`, `s.winding_number(x)` (fast, β = 2) or `winding_number_exact(x)`, `s.inside(x)`, `s.signed_distance(x)` and `signed_distances(&points, Some(band))` (negative inside, ±band beyond the band), `s.crossings(p, q)` and `first_crossing(p, q)` (the exact points where a segment enters or leaves the body: the root along a mesh edge for the cut of stage 2).
+**In code** (Rust, `foehncraft_mesh::surface`): `surface::file::read(path, None, Resolution::Fine)?.into_surface()`, `check(&s)`, `s.winding_number(x)` (fast, β = 2) or `winding_number_exact(x)`, `s.inside(x)`, `s.signed_distance(x)` and `signed_distances(&points, Some(band))` (negative inside, ±band beyond the band), `s.crossings(p, q)` and `first_crossing(p, q)` (the exact points where a segment enters or leaves the body: the root along a mesh edge for the cut of stage 2).
 
 **Limits.** The fast winding number is within about 4e-3 of the exact sum next to the surface, which decides inside and outside except within a hair of the surface (there `inside` re-evaluates more precisely). The signed distance of a self-overlapping surface counts the buried triangles (its sign is right, its magnitude inside is the distance to the nearest triangle). The signed-distance benchmark and the exact cut followed in [recipe 315](#cut-moments).
+
+<a id="surface-repair"></a>
+## 589. Repair a broken STL surface
+
+**Repair a copy** with `mesh.heal`. The input stays as it is, and a flow run never repairs a body by itself:
+
+```sh
+echo '{"input": "body.stl", "output": "body_healed.stl", "all": true}' | target/release/foehn call mesh.heal --input -
+```
+
+| Call | What it does |
+|---|---|
+| without `all` | what keeps the shape: near points joined (a millionth of the box diagonal, or `weld_tol`), duplicates and triangles without area out, every piece wound the right way, cavities inward |
+| `"all": true` | also fins and small loose pieces removed, holes filled, crossings cut so that only the outer skin stays |
+| `"items": [3], "repair": {"repair": "remove_pieces"}` | one repair on items of the list of `mesh.surface`, by their `number`; `repair` is one of their `choices` (left out: the first) |
+
+It prints each repair and says whether the new file is a clean solid (exit status 0; otherwise 2, and `items` lists what is left). `cell_size` and `weld_tol` are in the unit of the file, like the coordinates it writes.
+
+**Patches stay.** The new file is an ASCII STL with the solids of the input, so `patches = "solids"` still works; the attributes of a binary file become solids `tag_<n>`. A hole closed with a flat cap is a solid `opening`, which can carry an inlet or outlet.
+
+**Look before you trust it.** A hole that is an inlet is closed as well, and a cut keeps the outer skin only. Compare the volume before and after, or look at the file in MurmelCraft, whose Heal step does the same repairs one place at a time. KoflCraft's `kofl heal` is the same code.
+
+**Limits.** STL and surface files of MurmelCraft; a STEP part is mended in the CAD system. Edges of more than two triangles that no fin explains stay in the list, and so do needles: thin triangles do no harm to a cut.
 
 <a id="cut-moments"></a>
 ## 315. Cut a mesh exactly by an STL surface
@@ -170,7 +195,7 @@ It prints the counts (triangles, distinct corners, pieces, area, enclosed volume
 The geometry kernel gives the numbers a cut-cell method needs, for any polyhedral mesh (Rust, `foehncraft_mesh::surface`):
 
 ```rust
-let s = Surface::read_stl(path, 1e-3)?;            // file in mm
+let s = file::read(path, None, Resolution::Fine)?.into_surface(); // STL in mm
 let geo = Geometry::compute(&mesh);
 let cut = s.cut_moments(&mesh, &geo);
 // cut.cell_inside_volume[c], cut.cell_inside_centroid[c]   part of cell c inside the body
@@ -188,7 +213,7 @@ The fluid part of a cell is its volume minus the inside volume; the fluid apertu
 <a id="stl-body"></a>
 ## 322. Put an STL body into the flow
 
-**Name the file** in a body of `shape = "stl"`; the surface becomes a wall boundary with the body's name when it is cut out of the mesh, or a penalised body without `method = "cut"`:
+**Name the file** in a body of `shape = "surface"` (`"stl"` is its older name and still works); the surface becomes a wall boundary with the body's name when it is cut out of the mesh, or a penalised body without `method = "cut"`:
 
 ```toml
 [immersed]
@@ -196,13 +221,15 @@ method = "cut"              # or leave it out (penalisation, needs permeability)
 
 [[immersed.body]]
 name = "part"
-shape = "stl"
+shape = "surface"
 file = "part.stl"           # ASCII or binary, relative to the case file
-scale = 1e-3                # file in millimetres (default 1)
+# scale = 1e-3              # factor to metres (default: a file in millimetres)
 
 [boundary.part]
 type = "wall"
 ```
+
+**Units.** An STL does not say its unit. From case format 0.8 on it is taken as millimetres, and the log says how large the body is (IMM010). For a file in metres set `scale = 1`. A case file of an older format keeps its meaning, metres, and says so in the log. STEP parts and MurmelCraft's files: [recipe 595](#step-body).
 
 **Check the surface first** ([recipe 310](#surface-check)): the run does the same check and writes its findings to the log (IMM002 to IMM009); holes and overlaps are tolerated through the winding number, a patch of flipped triangles gives wrong signs next to it. A file that cannot be read (missing, no triangles, a corner that is not a number) stops the run with CASE006.
 
@@ -211,6 +238,42 @@ type = "wall"
 **Resolution.** About 6 cells per radius give the drag of a sphere array within 2.3 %, 10 cells within 0.9 % (hexahedra, second order). A part of the surface thinner than a cell can vanish; put two or more cells across thin walls.
 
 **Limits.** Hexahedral meshes are the best checked; on tetrahedra the force balance of the wall is within 5 %, on polyhedra the cut is less accurate (the faces are not planar). Merged cells keep faces that do not lie in one plane apart, so two cells can share several faces (IMM203 counts them). Wall functions: [recipe 357](#cut-wall-functions), conjugate heat transfer: [recipe 359](#cut-cht). Other wall conditions per surface patch and near-body refinement follow (stages 2e and 2f). One rank only.
+
+---
+
+<a id="step-body"></a>
+## 595. Put a STEP part or a MurmelCraft surface file into the flow
+
+**Name the file.** A body of `shape = "surface"` takes three kinds of file and tells them apart by their content:
+
+```toml
+case_format = "0.8"
+
+[[immersed.body]]
+name = "valve"
+shape = "surface"
+file = "valve.step"         # or valve.stl, or valve.vtkhdf from MurmelCraft
+# resolution = "fine"       # STEP only: coarse, normal or fine (default)
+
+[boundary.valve]
+type = "wall"
+```
+
+| File | Unit without `scale` | Patches with `patches = "solids"` |
+|---|---|---|
+| STL | millimetres | the solids of an ASCII file |
+| surface file of MurmelCraft (`.vtkhdf`) | the one the file states (`length_unit`, chosen in MurmelCraft); older files: millimetres, or metres when made from a STEP file | its patches |
+| STEP | the unit the file states | the named faces, all others under the name of their part |
+
+`scale` is always the factor from the numbers of the file to metres; for STEP it comes on top (`scale = 2.0` doubles the part). The log lists for each body what was read, the unit and the size of its box (IMM010). Read that line first when a drag looks a million times off.
+
+**Conditions per face without an STL editor.** Name the faces in the CAD system, or paint patches in MurmelCraft and save the surface file. With `patches = "solids"` each becomes a boundary `<body>-<patch>` ([recipe 360](#cut-patches)).
+
+**How fine.** The exact faces of a STEP file are cut into triangles that stay within 1/500 (`coarse`), 1/2000 (`normal`) or 1/10000 (`fine`) of the diagonal of its box. `fine` costs little: the bored sphere of [gallery 595](../gallery/immersed.md#step-body) has 77 752 triangles and the whole run takes 30 s. Take a coarser one only when a part has very many faces.
+
+**The same files elsewhere.** `mesh.surface` checks all three; `[[datum]] type = "surface"`, the drawing of an injector (`geometry = "stl"`) and the SPH shapes (`shape = "surface"`) read them with the same units, SPH from `case_format = "sph-0.2"` on.
+
+**Limits.** All solids of a STEP file are one body: an assembly whose parts touch keeps the faces between them inside (IMM003). Export the parts one by one, or join them. Sheets without a volume are left out and named in the log; a face that cannot be cut into triangles stops the run. Reading `.vtkhdf` needs a build with HDF5 (the default).
 
 ---
 
@@ -316,7 +379,7 @@ method = "cut"
 
 [[immersed.body]]
 name = "cylinder"
-shape = "stl"
+shape = "surface"
 file = "blown_cylinder.stl"
 patches = "solids"              # ASCII: one patch per solid
 # patches = { slot = 1, wall = 2 }   # binary: patch = attribute

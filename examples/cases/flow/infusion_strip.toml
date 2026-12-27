@@ -1,0 +1,71 @@
+# Resin that is pressed through a strip of dry fibres: the exact front
+# (step 41, stage P8, D600)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/infusion_strip.toml
+#
+# The pressure drop of resin and air add up, so the front x of a strip of
+# length L follows from
+#
+#   (mu1 - mu2) (x^2 - x0^2)/2 + mu2 L (x - x0) = K dp t/phi.
+#
+# It starts at x0 = 20 mm and stands at 245.6 mm after 150 s.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.3, 0.01, 0.01]
+cells = [150, 1, 1]
+
+[fluid]
+density = 1100.0
+viscosity = 0.1
+
+[vof]
+scheme = "thinc"
+[vof.preform]
+porosity = 0.5                       # half of the volume is fibres
+permeability = 1.0e-10              # m2
+[[vof.phase]]
+name = "resin"
+density = 1100.0
+viscosity = 0.1
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.0e-4
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.02, 1.0, 1.0]
+[vof.inflow]
+xmin = 1.0
+
+[boundary.xmin]                      # the gate: resin at 1 bar above the vent
+type = "static-pressure-inlet"
+pressure = 201325.0
+[boundary.xmax]                      # the vent
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 0.1
+end_time = 150.0
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+log_every = 100
+
+[output]
+wall_csv = false

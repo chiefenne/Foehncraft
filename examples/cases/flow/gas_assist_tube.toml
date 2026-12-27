@@ -1,0 +1,99 @@
+# Gas assisted moulding: the finger of gas in a round channel
+# (step 41, stage P8a, D599)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/gas_assist_tube.toml
+#
+# Gas pushes a thick melt out of a round channel and leaves a skin on the wall. How
+# thick the skin is depends on one number, the capillary number Ca = mu U/sigma
+# with U the speed of the tip: Taylor (1961) measured it, and
+# h/R = 1.34 Ca^(2/3)/(1 + 3.35 Ca^(2/3)) goes through his points (Aussillous
+# & Quere 2000).
+#
+# The melt has a viscosity of 1000 Pa s and creeps: Re is about 0.02. Its
+# density is raised two hundred times, which changes nothing in the result as
+# long as Re stays far below 1, and lets the time step be two hundred times
+# longer. With the true density of 1000 kg/m3 the split between pressure and
+# velocity does not converge at this step, and the skin gets wavy and wrong.
+#
+# Another Ca: --set constants.V=0.05 --set vof.surface_tension=50.0
+# The check is `tools/check/gas_assist.py`.
+
+case_format = "0.7"
+
+[constants]
+V = 0.21                             # speed of the gas on the axis of the pin (m/s)
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+wedge = 4.0                          # degrees, the axis is y = 0
+upper = [0.012, 0.001, 1.0]
+cells = [288, 24, 1]
+
+[fluid]
+density = 20000.0
+viscosity = 1.0
+
+[vof]
+scheme = "thinc"
+full_stress = true                   # the whole viscous stress, both parts
+surface_tension = 50.0
+[[vof.phase]]
+name = "melt"
+density = 200000.0
+[vof.phase.rheology]                 # a real melt: cross_wlf and others
+model = "power_law"
+consistency = 1000.0                 # Pa s
+index = 1.0
+[[vof.phase]]
+name = "gas"
+density = 20000.0
+viscosity = 1.0
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+[[vof.region]]                       # the finger that has begun: 1.5 mm
+shape = "cylinder"
+centre = [0.0, 0.0, 0.0]
+axis = [1.0, 0.0, 0.0]
+radius = 0.00072
+length = 0.003
+alpha = 0.0
+[[vof.region]]                       # and its round nose
+shape = "sphere"
+centre = [0.0015, 0.0, 0.0]
+radius = 0.00072
+alpha = 0.0
+[vof.inflow]
+xmin = 0.0
+
+[boundary.xmin]                      # the gas pin, open up to 0.72 mm
+type = "velocity-inlet"
+velocity = ["V*max(1 - (y/0.00072)^2, 0)", 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-4
+steps = 500
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+log_every = 50
+
+[output]
+fields_every = 100
+wall_csv = false
+
+[verification]
+require_convergence = false

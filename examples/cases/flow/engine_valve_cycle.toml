@@ -1,0 +1,114 @@
+# One cycle of a flat engine whose valve closes for the compression and the
+# expansion and opens for the exhaust and the intake stroke (engine stage
+# EN2, L55, D404: seals and regions of a motion bundle).
+#
+#   cargo run --release -p foehncraft-cli -- motion replay examples/bundles/piston_valve --out output/piston_valve_replay
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/engine_valve_cycle.toml
+#
+# The bundle `examples/bundles/piston_valve` (written by `foehn motion
+# example --valve '{"cell":0.003,"gap_cells":2,"chamber_cells":16}'`) is a
+# chamber 86 mm wide and one cell of 10 mm deep with a piston on a crank
+# (stroke 86 mm, rod 148 mm), a port of 30 mm beside the middle of the head
+# and a plate valve of 38 mm below it (lift 0.5 to 8 mm); 774 hexahedra. The
+# valve is closed from 200 to 540 degrees. The mesh of that epoch is cut
+# along the seat line; the two sides of the cut are the patches `seat_port`
+# and `seat_cylinder`, which need a wall condition although they are not on
+# the mesh while the valve is open.
+#
+# What to look at: `p0_cylinder` in `history.csv` is the pressure of the
+# closed cylinder: 15.42 bar at 360 degrees, at most 0.028 % off the
+# isentrope of its volume; its mass is constant to 2e-16. At 540 degrees the
+# cylinder is 2.7 % below the ambient, which the event equalises
+# (`events.csv`, `pressure_jump` in `result.json`; an opening above
+# `[engine] max_pressure_jump` is refused, MOV016). `monitors.csv` has the
+# flow through the manifold: round-off while the valve is closed (gallery
+# 593).
+
+case_format = "0.7"
+
+[mesh_motion]
+bundle = "../../bundles/piston_valve"
+
+[engine]
+speed = 1200.0        # rev/min
+start_angle = 180.0   # the bottom dead centre before the compression
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+pressure_values = "gauge"
+
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"   # of the cylinder while the valve is closed
+
+[boundary.manifold]
+type = "static-pressure-outlet"   # the gas also comes back in through it
+pressure = 0.0
+[boundary.manifold.energy]
+temperature = 300.0
+[boundary.front]
+type = "symmetry"
+[boundary.back]
+type = "symmetry"
+[boundary.port_wall]
+type = "wall"
+[boundary.port_wall.energy]
+heat_flux = 0.0
+[boundary.head]
+type = "wall"
+[boundary.head.energy]
+heat_flux = 0.0
+[boundary.valve]
+type = "wall"
+[boundary.valve.energy]
+heat_flux = 0.0
+[boundary.liner]
+type = "wall"
+[boundary.liner.energy]
+heat_flux = 0.0
+[boundary.piston]
+type = "wall"
+[boundary.piston.energy]
+heat_flux = 0.0
+
+# the two sides of the closed seal: walls from 200 to 540 degrees, not on
+# the mesh while the valve is open
+[boundary.seat_port]
+type = "wall"
+[boundary.seat_port.energy]
+heat_flux = 0.0
+[boundary.seat_cylinder]
+type = "wall"
+[boundary.seat_cylinder.energy]
+heat_flux = 0.0
+
+[time]
+scheme = "bdf2"
+time_step = 1.388888888888889e-4   # 1 degree of crank angle
+end_time = 0.1                     # one cycle of 720 degrees
+
+[solver]
+outer_iterations = 20
+outer_tolerance = 1e-7
+
+[[monitor]]
+name = "manifold_flow"
+quantity = "mass_flow"
+boundaries = ["manifold"]
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

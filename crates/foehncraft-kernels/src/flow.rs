@@ -199,7 +199,10 @@ pub struct MomentumInputs<'a, T> {
     pub convection: T,
     /// 1 with the transposed part ∇·[μ (∇u)ᵀ] of the viscous stress as a
     /// deferred term (variable eddy viscosity, stage 6 specification 2.4),
-    /// 0 without (laminar flow: it vanishes for constant μ).
+    /// 0 without (laminar flow: it vanishes for constant μ). 2: the same
+    /// stress, and the diffusion of the interior faces counts twice in the
+    /// matrix with the second part taken off at the lagged velocity: thick
+    /// melts beside a gas, where the plain deferred term diverges.
     pub transposed: T,
     /// The fraction of the trace taken off the transposed part,
     /// ∇·[μ ((∇u)ᵀ − c (∇·u) I)]: 1 without its trace (the cell-quality
@@ -371,6 +374,17 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                     i += 1;
                 }
             }
+            let more = if inp.transposed > T::ONE {
+                let (vp, vn) = (inp.u.at(p), inp.u.at(n));
+                let mut i = 0;
+                while i < 3 {
+                    b[i] -= dd * (vp[i] - vn[i]);
+                    i += 1;
+                }
+                dd
+            } else {
+                T::ZERO
+            };
             if let Some(r) = &turn {
                 // the implicit part takes u_N per component; the turned
                 // rest c_N (R u_N − u_N) is deferred
@@ -382,7 +396,7 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                     i += 1;
                 }
             }
-            (mp + dd, mm - dd, b)
+            (mp + dd + more, mm - dd - more, b)
         } else {
             let fb = f - t.n_interior;
             let ub = inp.ub.at(fb);
@@ -418,7 +432,12 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                 // normal part μ |S| ∂u_n/∂n n̂, the part the Laplacian
                 // takes once more. On the planes of a wedge it is half of
                 // the hoop stress, −2μ v/r² (stage 6 part 6g)
-                let dd = dd * (T::ONE + inp.transposed);
+                let once = if inp.transposed > T::ONE {
+                    T::ONE
+                } else {
+                    inp.transposed
+                };
+                let dd = dd * (T::ONE + once);
                 let s = g.area.at(f);
                 let a2 = dot(s, s);
                 let up = inp.u.at(p);

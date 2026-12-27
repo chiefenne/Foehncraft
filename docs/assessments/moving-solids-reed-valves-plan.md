@@ -19,7 +19,7 @@ D122 (3), D182, D186, D201, D226, D234, L4, L13, L19, L22, L36), the
 and the crates `foehncraft-flow` (`unsteady.rs`, `transient.rs`,
 `sliding.rs`, `immersed.rs`, `restart.rs`, `balance.rs`, `monitor.rs`),
 `foehncraft-mesh` (`geometry.rs`, `imprint.rs`) and `foehncraft-core`
-(`predicates.rs`).
+(`predicates.rs`, since #589 in `foehncraft-mesh`).
 
 Clean room (D201): methods from papers and textbooks; measurements, analytic
 solutions and correlations as references. No copyleft source is read (this
@@ -128,7 +128,7 @@ matters:
 | Transient solver | PISO with outer correctors, BDF1, BDF2 with variable steps, Crank–Nicolson; Courant number check | the time loop that the coupling iterates in |
 | Forces on boundaries | monitors D43 (force coefficients), immersed force Σ s u (#270) | the fluid force on a body |
 | Penalisation | `[immersed]` Brinkman sink (#270) | option for the sealed gap and for a body in a cage |
-| Exact predicates | `foehncraft-core::predicates` (orient2d, orient3d) | contact and inversion checks |
+| Exact predicates | `foehncraft_mesh::query::predicates` (orient2d, orient3d) | contact and inversion checks |
 | Expressions, tables (D53) | strings and Python objects, same form | user laws for the mechanical model |
 | Ledger as data (D119) | modules book rows per account | a mechanical-energy account: work of the fluid on the body = kinetic + spring energy + dissipation |
 | Solid regions (D112), CHT | solid cells and interface faces | a heated valve later; the structural solver of L53 is separate (thin reeds do not fit a CFD solid region) |

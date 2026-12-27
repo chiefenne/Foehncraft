@@ -1,0 +1,104 @@
+# Direct chill casting of an aluminium sheet ingot, 1860 x 510 mm: how deep
+# is the pool of melt at three casting speeds? (step 41, stage M5)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/dc_cast_ingot.toml
+#
+# Drezet & Plata (Light Metals 1995, table II) let thermocouples travel down
+# with an ingot of AA1xxx. On the centre line the last melt froze 425, 480
+# and 580 mm below the metal level at 50, 60 and 80 mm/min. This file is
+# 60 mm/min; another speed: --set constants.U=0.000833
+#   --set energy.melting.strand_velocity=[0.0,-0.000833,0.0]
+#
+# The section half way along the 1860 mm: x from the middle of the ingot to
+# its rolling face, y down from the metal level (y = 0) to -1 m. Melt enters
+# at the top at the 665 °C that were measured in the pool.
+#
+# The cooling of the face is taken from the literature, not fitted (Sabau
+# and others, Light Metals): 2000 W/(m² K) where the metal touches the
+# mould, 200 where a gap has opened, both against 100 °C, half of the mould
+# each. The mould reaches 100 mm below the metal level (assumed, the paper
+# does not say). Below it runs water: 20 000 W/(m² K) against 25 °C, a round
+# value within the boiling curve. Solidus and liquidus are those of the
+# paper; the other properties are those of pure aluminium (Touloukian and
+# others 1970). The density is that of the cold ingot, so that the mass per
+# second is right.
+
+case_format = "0.7"
+
+[constants]
+U = 0.001                            # casting speed (m/s)
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, -1.0, 0.0]
+upper = [0.255, 0.0, 0.01]
+cells = [51, 200, 1]
+
+[fluid]
+material = "aa1xxx"
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[materials.aa1xxx]
+kind = "liquid"
+description = "aluminium with 0.4 % iron and 0.14 % silicon"
+density = 2700.0
+viscosity = 1.3e-3
+specific_heat = 1180.0
+conductivity = 91.0
+[materials.aa1xxx.melting]
+solidus = 905.15
+liquidus = 929.15
+latent_heat = 3.97e5
+dendrite_spacing = 5.0e-5
+solid = { specific_heat = "900.0 + 0.45*(T - 300.0)", conductivity = "237.0 - 0.043*(T - 300.0)" }
+
+[energy]
+initial = "938.15 + 450.0*max(y/1.0, -1.0)"
+
+[energy.melting]
+strand_velocity = [0.0, -0.001, 0.0]
+
+[buoyancy]
+model = "boussinesq"
+expansion_coefficient = 1.2e-4
+reference_temperature = 938.15
+
+[initial]
+velocity = [0.0, "-U", 0.0]
+
+[boundary.ymax]                      # the metal level
+type = "velocity-inlet"
+velocity = [0.0, "-U", 0.0]
+[boundary.ymax.energy]
+temperature = 938.15
+[boundary.ymin]                      # the ingot leaves
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]                      # the rolling face moves with the ingot
+type = "wall"
+velocity = [0.0, "-U", 0.0]
+[boundary.xmax.energy]
+heat_transfer_coefficient = "if(y > -0.05, 2000.0, if(y > -0.1, 200.0, 20000.0))"
+ambient_temperature = "if(y > -0.1, 373.15, 298.15)"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 0.5
+end_time = 2000.0
+
+[solver]
+algorithm = "piso"
+outer_iterations = 2
+log_every = 50
+
+[output]
+wall_csv = false

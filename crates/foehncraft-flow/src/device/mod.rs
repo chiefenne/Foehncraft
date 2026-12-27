@@ -1765,6 +1765,8 @@ pub enum PlasticsOp {
         /// Two fluids: α per face, the phase with the law and the
         /// viscosity of the other one.
         mixed: Option<(Buf, usize, f64)>,
+        /// Two melts: the law of the other phase and α per cell.
+        both: Option<(foehncraft_kernels::plastics::ViscosityLaw, Buf)>,
         /// The viscosity of the law per face, updated in place.
         last: Buf,
         /// Output: η per cell.
@@ -1849,6 +1851,33 @@ pub enum PlasticsOp {
         rows: Option<(Buf, Buf)>,
         /// The state.
         b: MeltVolumeBufs,
+    },
+    /// A melt that foams: `op` is one of `FOAM_*` of
+    /// [`foehncraft_kernels::plastics`].
+    Foam {
+        /// The operation.
+        op: u64,
+        /// The law.
+        law: foehncraft_kernels::plastics::FoamLaw,
+        /// The time step (s).
+        dt: f64,
+        /// The phase that foams.
+        phase: usize,
+        /// What makes the pressure absolute (Pa).
+        operating: f64,
+        /// α per cell.
+        alpha: Buf,
+        /// The pressure per cell, after the solve its correction.
+        p: Buf,
+        /// The volume of the bubbles over that of the melt.
+        bubbles: Buf,
+        /// The gas in the bubbles per kilogram of melt.
+        gas: Buf,
+        /// The growth and its change with the pressure.
+        rate: [Buf; 2],
+        /// The matrix and the right-hand side of the pressure rows
+        /// (`FOAM_ROWS`).
+        rows: Option<(Buf, Buf)>,
     },
     /// The mobility `d` of the corrector in a thick melt: `op` is one of
     /// `MOBILITY_*` of [`foehncraft_kernels::plastics`].
@@ -2132,6 +2161,12 @@ pub trait FlowDevice {
     fn name(&self) -> String;
     /// Device description.
     fn device(&self) -> String;
+
+    /// Frees the buffers and the linear solvers of a device that will not
+    /// compute again (the solver of a mesh that is replaced), so that its
+    /// memory is free before the next one is built. Any later use of a
+    /// buffer is an error.
+    fn release(&mut self) {}
 
     /// A new buffer of `n` zeros.
     fn alloc(&mut self, n: usize) -> Result<Buf>;
