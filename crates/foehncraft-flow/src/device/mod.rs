@@ -2162,6 +2162,12 @@ pub trait FlowDevice {
     /// Device description.
     fn device(&self) -> String;
 
+    /// Frees the buffers and the linear solvers of a device that will not
+    /// compute again (the solver of a mesh that is replaced), so that its
+    /// memory is free before the next one is built. Any later use of a
+    /// buffer is an error.
+    fn release(&mut self) {}
+
     /// A new buffer of `n` zeros.
     fn alloc(&mut self, n: usize) -> Result<Buf>;
     /// Copies host values into a buffer.
