@@ -128,26 +128,30 @@ within 0.5 %, with 7 900 instead of 23 600 particles (0.2 s after the start).
 
 <img src="../figures/gallery/sph_gear_in_oil.png" alt="Three cuts through the middle of a gear that turns in a box with oil. After 30 ms the teeth drag a fast layer of oil along and up the side. After 72 and 126 ms a groove is open where the teeth enter the oil; below the gear and on the rising side the oil stays at the teeth and climbs the wall. Below, the torque over two turns: 0.55 N m while the gear speeds up, then between 0.07 and 0.25, below the line of the fit at 0.41" width="1125" height="720">
 
-A spur gear (module 3 mm, 53 teeth, 24 mm wide) turns at 1000 rpm, a third
-of its height in oil of 45 mm²/s. The particles are 2 mm large at the gear
-and 4 mm elsewhere, 42 533 of oil at the start. The boundary layer on the
+A spur gear (module 3 mm, 53 teeth, 24 mm wide) turns at 1000 rpm in oil of
+45 mm²/s. The case is a measured rig (Changenet & Velex 2008: a housing of
+380 x 260 x 100 mm, oil up to half the pitch radius). The particles are 2 mm
+large at the gear and 4 mm elsewhere, 71 929 of oil at the start. The picture
+is from the first version of the case, a smaller box filled a third of the
+gear's height, for which the fit gives about 0.41 N m. The boundary layer on the
 ends of the gear is about 1 mm thick, so the wall function gives its stress.
 
 **The torque does not match the measurements.** While the gear comes up to
 its speed, the teeth fling the oil out of their gaps. After that a groove
-stays open where the teeth enter the oil:
+stays open where the teeth enter the oil. The check
+`tools/check/sph_gear.py` ([recipe 501](../recipes/particles.md#sph-gear-check))
+ran the rig with particles of 1 mm at the teeth on a GPU (RTX 2080), for 1 s
+at 1000 rpm and 0.5 s at 3000 rpm. **It is not met**, its band is 15 %:
 
-| Speed | Mean torque of the last full turn | Fit of measured torques (Changenet & Velex 2007) |
-|---|---:|---:|
-| 1000 rpm | 0.14 N m | about 0.41 N m |
-| 3000 rpm | 0.32 N m | about 1.4 N m |
+| Speed | Mean torque of the last quarter, 1 mm | Fit of the measured torques | Difference | Hours |
+|---|---:|---:|---:|---:|
+| 1000 rpm | 0.125 N m | 0.282 N m | −56 % | 1.2 |
+| 3000 rpm | 0.406 N m | 0.741 N m | −45 % | 2.0 |
 
-The fit is evaluated for the box and oil depth of this case, which is smaller
-and filled deeper than the test rig behind it, so it holds only roughly.
-
-The runs have no air, which in a real box flows into the groove and mixes
-with the oil, and three particles over the height of a tooth. How much each
-of these adds to the gap is not known yet. The wall function is no longer
+Finer particles have not brought it nearer so far: with 2 mm the torque at
+1000 rpm was 0.15 N m in the second turn and still falling. 0.5 mm has not
+been run. The runs have no air, which in a real box flows into the groove
+and mixes with the oil. What the gap comes from is not known yet. The wall function is no longer
 part of it: on a plain disc it now gives the torque within a few per cent
 ([gallery 521](#sph-disc)), and with it the torques of the gear rose from
 0.09 and 0.19 N m. Use the case to see where the oil goes, not for the loss
@@ -159,7 +163,7 @@ target/release/foehn call sph.run --input examples/cases/tools/sph_gear_in_oil.j
 python3 -m tools.plot.sph gear gear.png output/sph_gear_in_oil
 ```
 
-The two turns take 12 000 steps, about 20 minutes on four cores of a cloud
+The two turns take 12 000 steps, about 40 minutes on four cores of a cloud
 machine.
 
 ---
