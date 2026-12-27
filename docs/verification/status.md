@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**313 features: 51 verified, 261 partial, 1 unverified.**
+**315 features: 51 verified, 263 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -111,6 +111,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [Castings: freezing paths of alloys, the gap to the mould, solidification times and feeding (step 41, stage M1)](#energy-casting) | partial |
 | Energy | [Segregation: the solute that the melt of a freezing alloy carries (step 41, stage M2)](#energy-segregation) | partial |
 | Energy | [The structure of a casting: dendrite arm spacing, grain size, hot tear index (step 41, stage M3)](#energy-microstructure) | partial |
+| Energy | [Melt pools below a moving beam: laser, losses, flow by surface tension on a flat surface (step 41, stage M4)](#energy-melt_pool) | partial |
+| Energy | [Continuous casting: a solid that is drawn away through a fixed mesh (step 41, stage M5)](#energy-strand) | partial |
 | Energy | [Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)](#energy-volume_sources) | partial |
 | Energy | [Water and steam of IAPWS-IF97: states, saturation, transport properties and the if97 material form (SF7a)](#materials-if97-water-steam) | partial |
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
@@ -1704,6 +1706,42 @@ Gaps:
 - the grain size has no measured case
 - the hot tear index knows no strain; no criterion of the pull on the mush
 - no columnar or equiaxed zones, no phases, no strength
+
+<a id="energy-melt_pool"></a>
+
+### Melt pools below a moving beam: laser, losses, flow by surface tension on a flat surface (step 41, stage M4)
+
+**partial** (gaps written) · id `energy.melt_pool` · switch `[energy.melting.pool]` · decisions D597
+
+- exact: [`melt_pool_conduction`](../../examples/cases/flow/melt_pool_conduction.toml), [`a_beam_heats_a_plate_as_the_exact_solution_says`](../../crates/foehncraft-flow/tests/melt_pool.rs): a Gaussian beam over a plate that does not melt: 32 000 cells within 0.3 % of the peak of the exact temperature after 1.6 ms ([results](../gallery/melting.md#melt-pool))
+- exact: [`melt_pool_layer`](../../examples/cases/flow/melt_pool_layer.toml), [`a_layer_flows_as_its_surface_tension_pulls`](../../crates/foehncraft-flow/tests/melt_pool.rs): a layer that its surface tension drives: the profile of Sen & Davis (1982) within 0.2 % of the surface speed ([results](../gallery/melting.md#melt-pool))
+- reference-data: [`melt_pool_in625`](../../examples/cases/flow/melt_pool_in625.toml): three laser tracks on alloy 625 (NIST AMB2018-02), absorptivity and slope of the surface tension fitted on track B: tracks A and C within 11 % in length and 10 % in width (bands 25 and 10 %), depth 12 % off on C and 27 % on A, which misses the band of 20 % (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#melt-pool))
+- exact: [`the_losses_have_their_slope`](../../crates/foehncraft-flow/src/melt_pool.rs): evaporation and radiation by hand, their slope with the temperature
+- contract (diagnostics): [`a_melt_pool_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/melt_pool.rs): a surface that is no boundary, a no-slip surface, a second heat condition and values out of range end in MEL001
+
+Gaps:
+
+- the surface stays flat: no recoil pressure, no keyhole, no powder
+- the pool of the slowest laser track is 27 % too deep (band 20 %, not met)
+- the slope of the surface tension is one number, not a function of temperature and sulphur
+- the losses follow the cell temperature, not that of the face
+- evaporation takes heat, not mass
+
+<a id="energy-strand"></a>
+
+### Continuous casting: a solid that is drawn away through a fixed mesh (step 41, stage M5)
+
+**partial** (gaps written) · id `energy.strand` · switch `[energy.melting] strand_velocity` · decisions D598
+
+- exact: [`strand_front_exact`](../../examples/cases/flow/strand_front_exact.toml), [`the_front_stands_where_the_exact_solution_says`](../../crates/foehncraft-flow/tests/strand.rs): front of a strand that stands still: 0.55, 0.42 and 0.17 mm off on 100, 200 and 400 cells of 200 mm (band 2 mm), temperature 0.14 K off on 200 cells, heat closed to 6e-9 ([results](../gallery/melting.md#continuous-casting))
+- reference-data: [`dc_cast_ingot`](../../examples/cases/flow/dc_cast_ingot.toml): depth of the pool of a 510 mm aluminium ingot (Drezet & Plata 1995): 438 mm at 60 mm/min and 598 at 80 (measured 480 and 580, band 15 %); 353 at 50 (425) misses the band; nothing fitted (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#continuous-casting))
+- contract (diagnostics): [`a_strand_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/strand.rs): a strand with a sharp front or with the report of a casting ends in MEL002
+
+Gaps:
+
+- the depth of the pool at 50 mm/min is 17 % too shallow (band 15 %, not met)
+- one velocity for the whole strand: no curved casters, no bulging
+- no stress and no shrinkage of the faces
 
 <a id="energy-volume_sources"></a>
 
