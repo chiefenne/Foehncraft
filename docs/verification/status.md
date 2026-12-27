@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**311 features: 51 verified, 259 partial, 1 unverified.**
+**312 features: 51 verified, 260 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -297,6 +297,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Moving meshes and solids | [Hand-over of the solution between the epoch meshes of a motion bundle at an event (engine stage EN1)](#engine-epoch-handover) | partial |
 | Moving meshes and solids | [Valves that close and open at the events of a motion bundle: seals, regions and p₀ per closed region (engine stage EN2)](#engine-valve-closure) | partial |
 | Moving meshes and solids | [Events of a motion bundle in the all-speed form: layer events and the blow-down through an opening valve](#engine-all-speed-events) | partial |
+| Moving meshes and solids | [In-cylinder flow on an epoch mesh against measurements: a tumbling vortex and the jet around an open valve (engine stage EN4)](#engine-measured-flows) | partial |
 | Moving meshes and solids | [Engine runs over the crank angle: keys and tables in degrees, the gas of the cylinder, engine.estimate and engine.report (engine stage EN3)](#engine-crank-angle) | partial |
 | Multiphase | [Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)](#multiphase-vof) | partial |
 | Multiphase | [Large-eddy simulation with the volume of fluid: interface closures, one-equation subgrid energy, a-priori and a-posteriori tools (step 38, LM3, LM5, D490, D493, D496)](#multiphase-vof-les) | partial |
@@ -5722,6 +5723,26 @@ Gaps:
 - the step after the opening of a valve is of first order in time
 - the discharge of the gap is held against the ideal choked flow only; no measured blow-down has been run on a motion bundle (the measured valve of check V9 runs on one mesh)
 - laminar and plane; no turbulence, no heat transfer and no GPU run across an event
+
+<a id="engine-measured-flows"></a>
+
+### In-cylinder flow on an epoch mesh against measurements: a tumbling vortex and the jet around an open valve (engine stage EN4)
+
+**partial** (gaps written) · id `engine.measured-flows` · switch `[mesh_motion] bundle with [engine], [les] model = "sigma"; foehn motion example --gate, --fixed-valve` · decisions D404
+
+- reference-data: [`engine_square_chamber`](../../examples/cases/flow/engine_square_chamber.toml): the square compression machine of Boree, Maurel & Bazile (2002; UFR 4-13), 4884 to 9724 cells, average of five cycles after the first: the centre of the tumbling vortex at ten positions of the piston lies 2, 8, 15, 5 and 23 mm (intake) and 13, 7, 14, 7 and 11 mm (compression) from the measured one in a chamber of 100 mm; the structure (jet along the piston, one vortex, breakdown near the top) is that of the measurement; single cycles scatter by 4 to 20 mm (passes in CI (set long), not yet in the manual) ([results](../gallery/moving-solids.md#engine-measurements))
+- reference-data: [`engine_fixed_valve`](../../examples/cases/flow/engine_fixed_valve.toml): the cylinder with a fixed open valve of Morse, Whitelaw & Yianneskis (1979), 35856 to 57936 cells, average of three cycles after the first, laser-Doppler profiles as printed by Verzicco et al. (1998): the mean axial velocity is 0.7, 0.8 and 0.3 mean piston speeds off at 36 degrees and 0.8, 1.0 and 2.7 at 144 degrees (10, 20 and 30 mm below the head; jet 8.7 to 9.7), the fluctuation 0.3, 0.6 and 0.1 and 0.9, 0.8 and 1.1; the 9 mesh changes of cycles three and four change the mass by nothing in 16 digits (passes in CI (set long), not yet in the manual) ([results](../gallery/moving-solids.md#engine-measurements))
+- exact: [`the_square_chamber_with_a_gate_is_replayed`](../../crates/foehncraft-flow/tests/engine_bundle.rs): the moving mesh of the square chamber passes the replay checks over its cycle, with the volumes of chamber and channel
+- exact: [`the_cylinder_with_a_fixed_valve_is_replayed`](../../crates/foehncraft-flow/tests/engine_bundle.rs): the moving mesh of the round cylinder passes the replay checks with one mesh and with five and nine; its largest volume is that of cylinder, gap, port and cone times the share of the polygon to 1e-9
+- contract (diagnostics): [`a_gate_that_does_not_fit_is_refused`](../../crates/foehncraft-flow/tests/engine_bundle.rs): MOV005 with the reason for a channel or a gate that cannot be built
+- contract (diagnostics): [`a_fixed_valve_that_does_not_fit_is_refused`](../../crates/foehncraft-flow/tests/engine_bundle.rs): MOV005 with the reason for a valve, port or cell size that cannot be built, and for two kinds of chamber at once
+
+Gaps:
+
+- square chamber: with the piston at 60 mm in the intake and at the bottom the vortex lies 15 and 23 mm too high in every cycle; 2, 4 and 8 cells across the jet give the same at 60 mm; the gate of the machine slides, the one of the run is there or not there, and the leak of the machine is not modelled
+- the averages rest on five and three cycles, the measured ones on many more
+- valve case: Courant number 3 in the jet and 5 in the gap, no run with a smaller step and none on a finer mesh
+- no wall heat transfer, no compression of the round cylinder (its valve is always open), no GPU run
 
 <a id="engine-crank-angle"></a>
 
