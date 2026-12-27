@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**326 features: 51 verified, 274 partial, 1 unverified.**
+**327 features: 51 verified, 275 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -288,6 +288,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [Several fluids as particles, air among them (L56, step 40 stage S8)](#sph-fluids) | partial |
 | Particles without a mesh | [Surface tension and contact angle of particles (L56, step 40 stage S9)](#sph-tension) | partial |
 | Particles without a mesh | [The particle solver with the same results in less time: the search for the neighbour lists, the loads on the walls with the forces, the seconds of the passes (L56, step 40 stage S10)](#sph-speed) | partial |
+| Particles without a mesh | [A reference density for the pressure of particles in a full container, and a start without rows (L56, step 40 stage S11)](#sph-reference) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
@@ -5384,7 +5385,7 @@ Gaps:
 
 Gaps:
 
-- under a second fluid of similar weight the waves lose height: water under a gas of 200 kg/m3 keeps 72 % of the height of its first mode over one period (88 % under air, 85 % with the gas as finite volumes), more with a higher pressure level; the cure is stage S11
+- under a second fluid of similar weight the waves lose height: water under a gas of 200 kg/m3 keeps 72 % of the height of its first mode over one period (88 % under air, 85 % with the gas as finite volumes), more with a higher pressure level; in a container full of fluids a reference density and a shaken start keep 88 % (sph.reference, D580), with a free surface there is no cure
 - a gas must not stand under pressure: two layers at rest with a start pressure of 0.1 rho_gas c0^2 are noisy (0.24 m/s against 0.015), with 0.3 the run stops; so the gas lies on top of the liquid, and gas under a column of liquid needs a larger `max_speed`
 - all fluids have the speed of sound of the run, so air is softer than real air (7 times at the speed of sound of the gear case), and a gas bears no tension
 - air that a body traps against the liquid is squeezed out at many times the speed of the body (in nature up to 27 times for oil and air): in two turns of the gear single particles reach 49 m/s at a speed of sound of 130 m/s (16 m/s without air), on a flat wheel in 2D 74 m/s; a particle that reaches the speed of sound stops the run, and a larger `max_speed` raises the speed with it; the gear with air is compared with the run without only over two turns after the start, not at a steady torque
@@ -5435,6 +5436,31 @@ Gaps:
 - a time step of its own for every size, as the stage was planned, is not built: on the gear 62 to 69 % of the particles are of the finest size (80 % with 0.5 mm, an estimate), so it could save a quarter of the work at best, and its results are not those of one time step
 - the start of a run with its packing of the particles is not faster and is repeated when a run goes on from a restart file (4.5 minutes with 1 mm at the teeth on four cores)
 - the seconds are those of one cloud machine with four cores, whose speed wanders by a tenth between two runs; the check asks for 1.15 times on the CPU threads and for any gain on a GPU
+
+<a id="sph-reference"></a>
+
+### A reference density for the pressure of particles in a full container, and a start without rows (L56, step 40 stage S11)
+
+**partial** (a model without reference data; gaps written) · id `sph.reference` · switch `sph.reference_density, sph.start = "shaken"` · decisions D580
+
+- exact: [`sloshing_under_a_heavy_gas_keeps_its_height`](../../crates/foehncraft-sph/tests/checks.rs): water sloshes under a gas of 200 kg/m3 in a closed tank, both as particles, 100 on 1 m, over the reference density of the gas and from a shaken start: the period of the first mode within 3 % of the linear theory of two fluids (1.0 % short) and more than 85 % of the height after one period (87.6 %; 72.5 % without both keys); with the reference density alone more than 80 % (84.2 %)
+- exact: [`layers_rest_over_a_reference_density`](../../crates/foehncraft-sph/tests/checks.rs): at rest for 2 s in a closed tank over a reference density: water under oil of 900 kg/m3 over 900 from the lattice and shaken, water under air over 1.2, water alone over 1000 and over 500: the whole pressure of the particle files within 2 % rms of that at the bottom, start pressure included (0.00 to 0.40 %), no particle faster than 3 % of 2 sqrt(g H), the whole weight on the tank within 3 % (0.06 to 0.48 %), the surface between two fluids within one spacing
+- exact: [`a_pair_of_two_fluids_keeps_the_momentum`](../../crates/foehncraft-kernels/src/sph.rs): over a reference density a fluid has the weight 1 - rho_ref/rho0 (none at its own density), the reference pressure is rho_ref (g x - datum) and zero without the key, and the forces of a pair of two fluids stay equal and opposite
+- consistency: [`a_reference_density_needs_a_full_container`](../../crates/foehncraft-sph/tests/checks.rs): refused, each with what to give instead: a free surface at the start, a lightest fluid that bears tension without a start pressure, a surface tension, a reference above the density of the lightest fluid; a gas, or a fluid with `tension = 0`, needs no start pressure
+- consistency: [`a_shaken_start_has_no_rows`](../../crates/foehncraft-sph/tests/checks.rs): a shaken start is the same in every run, has the density of the lattice start within 1.5 % rms, and fewer than 30 % of its particles within a hundredth of a spacing of a row of the lattice (12 %; all of them from the lattice)
+- consistency: [`gpu_kernels_agree_with_the_cpu_solver`](../../crates/foehncraft-sph/tests/checks.rs): the GPU kernels on the CPU threads against the thread solver for the sloshing over a reference density from a shaken start: positions to 1e-7 of a spacing, the loads on the tank with the weight of the reference to 1e-7
+- consistency: [`a_restart_keeps_the_bits`](../../crates/foehncraft-sph/tests/checks.rs): a run over a reference density that goes on from its restart file has the bits of the run that never stopped, thread solver and GPU kernels; a restart file of another reference density is refused
+- consistency: [`refusals`](../../crates/foehncraft-flow/tests/sph.rs): particles with a reference density inside a finite-volume flow are refused
+- consistency: recorded run (python3 tools/check/sph_reference.py (cloud, 4 cores, 2026-12-26): ALL 10 STEPS PASSED): the wave under the gas of 200 kg/m3: 87.6 % of its height after one period with both keys (band 85 %), period 1.0 % short; printed beside it 72.5 % without the keys and 84.2 % with the reference density alone; under air with both 91.4 %; water under oil and water alone at rest over a reference density: pressure 0.02 and 0.00 %, weight on the tank 0.36 and 0.48 % low ([results](../gallery/particles.md#sph-reference-density))
+
+Gaps:
+
+- the band of 85 % of the wave height after one period is met with both keys only: with the reference density from a lattice start the wave keeps 84.2 %
+- the wave still loses height: 8 % in the first half period and 4 % in each later one under the gas of 200 kg/m3 (2.5 % per half period under air); what makes that rest is not traced
+- for containers full of fluids only: with a free surface the pressure level is that of the liquid itself and the key is refused, as with a surface tension and for particles inside a finite-volume flow
+- the fluid at the reference density needs a start pressure (refused without one unless it is a gas), and more of it costs height again: 300 Pa three points of 84
+- the weight of the reference reaches the walls through the sum over the wall particles: 0.4 to 0.5 % low in 2D with 50 particles on the width, 1.6 % low in a cube with 20 on its side (a scratch run, no test in 3D)
+- not run with particles of several sizes (`[[refine]]`), and no GPU has run it: the kernels are the same code and agree with the thread solver on the CPU threads
 
 <a id="sph-coupled"></a>
 
