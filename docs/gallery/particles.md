@@ -150,9 +150,14 @@ at 1000 rpm and 0.5 s at 3000 rpm. **It is not met**, its band is 15 %:
 
 Finer particles have not brought it nearer so far: with 2 mm the torque at
 1000 rpm was 0.15 N m in the second turn and still falling. 0.5 mm has not
-been run. The runs have no air, which in a real box flows into the groove
-and mixes with the oil. What the gap comes from is not known yet. The wall function is no longer
-part of it: on a plain disc it now gives the torque within a few per cent
+been run. What is missing is the oil in the gaps between the teeth: the oil
+stays about two particles away from the passing teeth, which slide over it.
+A flat (2D) gear shows it at every size from 2 to 0.25 mm; its torque grows
+with finer particles and does not settle, and with 1 and 0.5 mm it is lower
+than that of a smooth wheel
+([findings of S6](../requirements/step40-sph.md#findings-of-s6)). The runs
+have no air, which adds 12 % ([gallery 556](#sph-two-fluids)). The wall
+function is no longer part of it: on a plain disc it now gives the torque within a few per cent
 ([gallery 521](#sph-disc)), and with it the torques of the gear rose from
 0.09 and 0.19 N m. Use the case to see where the oil goes, not for the loss
 of a gearbox.

@@ -516,8 +516,32 @@ What stays open:
   particle. The maintainer chose on 2026-12-27 to merge the stage with the
   check stated as not met and to look for the cause next.
 - 1 mm is no nearer to the fit than 2 mm (0.15 N m in the second turn at
-  1000 rpm, still falling), so three or six particles over a tooth is not
-  what is missing. 0.5 mm was not run (more than a day).
+  1000 rpm, still falling). 0.5 mm was not run (more than a day).
+- **What is missing is the oil in the gaps between the teeth** (found on
+  2026-12-27, CPU). In the 2 mm run after two turns the oil lies against the
+  ends of the gear, but the submerged gaps are empty and the oil under the
+  teeth moves at 0.5 to 2 m/s, the tips at 8.6 m/s: the teeth slide over the
+  oil. A tooth passes every 1.1 ms, in which oil under this head comes
+  0.5 to 1 mm nearer, less than a particle.
+- The same gear as a flat (2D) case at 1000 rpm, torque for 24 mm of width,
+  mean from 30 to 135 ms, against a smooth wheel of the tip radius (mean from
+  30 to 120 ms):
+
+  | Particles at the teeth | Gear | Smooth wheel |
+  |---:|---:|---:|
+  | 2 mm | 0.006 N m |  |
+  | 1 mm | 0.019 N m | 0.090 N m |
+  | 0.5 mm | 0.030 N m | 0.058 N m |
+  | 0.25 mm | 0.054 N m |  |
+
+  The torque of the teeth grows with every step and has not settled at
+  0.25 mm. A gear with less torque than a smooth wheel cannot be right: the
+  oil touches the smooth wheel, but stays about two particle spacings away
+  from turning teeth, at every size. That the passing teeth push it off
+  (their pressure reaches as far as the kernel, and a free surface does not
+  pull back) is the likely mechanism, not yet shown. 1 and 2 mm therefore
+  agree with each other because both miss the gaps, not because the size is
+  fine enough. These were scratch runs, not a check of the repository.
 - Two faults stopped the first runs with 1 mm: a particle inside a tooth
   whose density could only rise, and forces that read a tension without its
   limit ([pitfalls](../pitfalls.md#sph-inside-walls)).
