@@ -1348,9 +1348,8 @@ yet the Spray A validation (SA6). The difference between the two laws
 (0.9 mm) is within the scatter of the Corrected Distortion run (s.d. 1.6
 mm). The correlations of Feng and Michaelides and of Richter and
 Nikrityuk are taken as Nguyen et al. print them; the originals are still
-to be checked. The liquid volume does not yet displace the gas, and the
-sources are not yet spread over a fixed radius (SA4 part 2, D316).
-Collisions are later work.
+to be checked. The liquid volume, the exchange over a sphere of fixed
+radius and the collisions came later ([gallery 527](#spray-dense)).
 
 [Recipe 326](../recipes/sprays.md#spray-a-distortion),
 [case row](../cases/flow.md#lagrangian-sprays),

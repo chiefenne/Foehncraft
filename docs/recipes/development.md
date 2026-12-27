@@ -158,6 +158,13 @@ A release is a Git tag `v<version>` (D46; `v0.1` to `v0.7`, then `v1.0.0`, `v1.0
 2. After the merge: GitHub, Actions, **Release**, *Run workflow*, version
    `1.3.0` (the number without the `v`), first with *dry run* checked (prints the notes), then without.
 
+A subrelease such as 2.4.1 holds only fixes and is made from the branch
+`release-2-4`, which starts at the tag `v2.4.0`. Each fix is merged to main
+first and copied to the branch with `git cherry-pick -x <commit>`; the
+changelog section and the version go through steps 1 and 2 there, with
+*Use workflow from* and the input `branch` both set to `release-2-4`. The
+section is then copied to `CHANGELOG.md` on main.
+
 The workflow refuses a version without a changelog section, and creates
 only the release if the tag already exists. The assistant starts it through
 the GitHub API in the same way.
