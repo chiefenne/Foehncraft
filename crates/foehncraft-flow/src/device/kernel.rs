@@ -34,7 +34,7 @@ pub trait Exec {
     fn device(&self) -> String;
     /// A new buffer of `n` zeros.
     fn alloc(&mut self, n: usize) -> Result<Buf>;
-    /// [`FlowDevice::release`](super::FlowDevice::release).
+    /// [`FlowDevice::release`].
     fn release(&mut self) {}
     /// A new buffer of `n` zeros that is neither a cell nor a face field
     /// (on ranks every entry is the rank's own).
