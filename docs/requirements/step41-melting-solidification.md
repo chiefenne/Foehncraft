@@ -50,10 +50,10 @@ spacing, no resolved grains.
 |---|---|---|
 | M1 | freezing paths of alloys, the gap to the mould, solidification times, feeding | implemented (#584, [gallery 584](../gallery/melting.md#casting)) |
 | M2 | the solute that the melt carries: segregation | implemented (#592, [gallery 592](../gallery/melting.md#segregation)) |
-| M3 | grain size, dendrite spacing, hot-tear risk | go given |
-| R3 | creep and hardening by temperature | go given |
-| M4 | melt pools of welding and additive manufacturing | go given |
-| M5 | continuous casting | go given |
+| M3 | grain size, dendrite spacing, hot-tear risk | implemented (#594, [gallery 594](../gallery/melting.md#microstructure)) |
+| R3 | creep and hardening by temperature | implemented (#605, [gallery 605](../gallery/melting.md#casting-stress)): laws of Ludwik, Norton and Garofalo, a slice that travels through a continuous casting; quenching left out |
+| M4 | melt pools of welding and additive manufacturing | implemented for a flat surface (#597, [gallery 597](../gallery/melting.md#melt-pool)); keyholes open |
+| M5 | continuous casting | implemented (#598, [gallery 598](../gallery/melting.md#continuous-casting)) |
 
 What M1 does:
 
@@ -147,6 +147,24 @@ the user's: the material database has no polymer grades yet.
   sub-steps, with the mass fluxes of the flow: conservative to round-off,
   first order in time. Enriched melt drives the flow through one expansion
   coefficient. One density: shrinkage does not feed the mush by itself.
+- **D594** The structure of a casting comes from laws over the cooling
+  curve of each cell, no grain is resolved (maintainer card 10): arms by
+  their ripening time, grains by growth restriction and cooling rate, hot
+  tears by the ratio of times of Clyne and Davies. The numbers of the alloy
+  are given by the user; the index knows no strain.
+- **D597** A melt pool lies below a flat boundary: a moving Gaussian beam and
+  the losses as linear sources of the surface cells, the pull of the surface
+  tension as a force on their melt. No recoil pressure, no keyhole, and no
+  control of a machine from the result.
+- **D598** A strand is a solid with one given velocity on a fixed mesh. The
+  drag of the mush pulls the melt to it, and the solid that crosses a face
+  carries no latent heat: a cell gains ρL Σ (1 − f) **v**·**S**, taken with f
+  of the cell the solid comes from.
+- **D605** The stress of a strand comes from one steady flow result: a slice
+  travels through it with the metal. The metal flows by one law of strain and
+  rate (Ludwik) or creeps beside a yield stress (Norton, Garofalo). A point
+  keeps the place at which it set, so the change of shape of the casting is
+  the displacement since then. The stress does not act back on the cooling.
 - **D549** The residual stress is computed after the flow, on the mesh of the
   structure: a march through the field files of the run. A point carries no
   stress above the solidus and starts with its shape of the moment it falls

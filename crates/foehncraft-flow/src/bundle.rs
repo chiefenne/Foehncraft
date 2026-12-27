@@ -1916,6 +1916,12 @@ impl Bundle {
             .collect()
     }
 
+    /// The value s_b of the motion law of body `b` at the angle `theta` (m):
+    /// the lift of a valve.
+    pub fn lift(&self, b: usize, theta: f64) -> f64 {
+        self.motions[b].s(theta)
+    }
+
     /// The velocity ds_b/dt a_b of every body at the angle `theta` when the
     /// cycle parameter runs at `rate` degrees per second (m/s).
     pub fn velocities(&self, theta: f64, rate: f64) -> Vec<[f64; 3]> {

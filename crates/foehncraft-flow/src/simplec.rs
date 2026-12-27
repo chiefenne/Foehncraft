@@ -1962,6 +1962,12 @@ pub struct Flow {
     pub immersed: Option<crate::immersed::Attached>,
     /// The device buffer of the buoyancy source B_P V of the momentum rows.
     buoyancy_source: Option<Buf3>,
+    /// The pull of the surface tension on a melt pool per cell (N; step 41,
+    /// stage M4).
+    surface_pull: Option<Buf3>,
+    /// The push of the solid of a strand on the melt per cell, its drag
+    /// times its velocity (N; step 41, stage M5).
+    strand_push: Option<Buf3>,
     /// The variable density ρ(T, p₀) of stage 7c.
     pub density: Option<Box<crate::density::Variable>>,
     /// Two fluids by the volume-of-fluid method (L3, MP1).
@@ -2697,6 +2703,8 @@ impl Flow {
             buoyancy: None,
             immersed: None,
             buoyancy_source: None,
+            surface_pull: None,
+            strand_push: None,
             density: None,
             vof: None,
             two_fluid: None,
@@ -3666,6 +3674,11 @@ impl Flow {
                 for (r, t) in w.rhs.all().into_iter().zip(d.direction) {
                     self.dev.lincomb(r, 1.0, r, d.beta * t, mv)?;
                 }
+            }
+        }
+        for src in [self.surface_pull, self.strand_push].into_iter().flatten() {
+            for (r, q) in w.rhs.all().into_iter().zip(src.all()) {
+                self.dev.lincomb(r, 1.0, r, 1.0, q)?;
             }
         }
         if let Some(src) = self.buoyancy_source {
@@ -5702,6 +5715,37 @@ impl Flow {
         }
     }
 
+    /// The pull of the surface tension on a melt pool at the temperature of
+    /// now (step 41, stage M4).
+    fn refresh_surface_pull(&mut self) -> Result<()> {
+        if !self.scalars.as_ref().is_some_and(|s| s.pool_pulls()) {
+            return Ok(());
+        }
+        let Some(t) = self.fluid_temperature()? else {
+            return Ok(());
+        };
+        let pull = self.scalars.as_ref().map(|s| s.pool_pull(&t));
+        let nc = self.disc.n_cells;
+        let src = match self.surface_pull {
+            Some(b) => b,
+            None => *self.surface_pull.insert(Buf3 {
+                x: self.dev.alloc(nc)?,
+                y: self.dev.alloc(nc)?,
+                z: self.dev.alloc(nc)?,
+            }),
+        };
+        let mut x = [vec![0.0; nc], vec![0.0; nc], vec![0.0; nc]];
+        for (c, p) in pull.unwrap_or_default() {
+            for (x, p) in x.iter_mut().zip(p) {
+                x[c as usize] += p;
+            }
+        }
+        for (b, x) in src.all().into_iter().zip(&x) {
+            self.dev.upload(b, x)?;
+        }
+        Ok(())
+    }
+
     /// The fluid temperature per cell of the flow's cells: that of its own
     /// energy equation, or in a conjugate case of the energy view's.
     pub fn fluid_temperature(&mut self) -> Result<Option<Vec<f64>>> {
@@ -5793,12 +5837,32 @@ impl Flow {
             .map(|c| self.phys.rho_at(c) * self.disc.cell_volume[c].powf(2.0 / 3.0))
             .fold(f64::INFINITY, f64::min)
             * 1e-18;
+        let strand = match self.cht.as_deref() {
+            Some(c) => c.fe.scalars.as_ref(),
+            None => self.scalars.as_ref(),
+        }
+        .and_then(|s| s.strand_velocity());
+        if let Some(v) = strand {
+            let to = match self.strand_push {
+                Some(b) => b,
+                None => *self.strand_push.insert(Buf3 {
+                    x: self.dev.alloc(drag.len())?,
+                    y: self.dev.alloc(drag.len())?,
+                    z: self.dev.alloc(drag.len())?,
+                }),
+            };
+            for (b, v) in to.all().into_iter().zip(v) {
+                let push: Vec<f64> = drag.iter().map(|d| d * v).collect();
+                self.dev.upload(b, &push)?;
+            }
+        }
         self.set_immersed(&drag)
     }
 
     /// Recomputes the balanced-force arrays of the buoyancy from the
     /// current temperature and uploads them (nothing without buoyancy).
     pub fn refresh_buoyancy(&mut self) -> Result<()> {
+        self.refresh_surface_pull()?;
         if self.buoyancy.is_none() {
             return Ok(());
         }

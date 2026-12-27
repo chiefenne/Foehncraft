@@ -155,7 +155,9 @@ pub struct ExampleInput {
     /// The chamber: dimensions, cell type and intervals (default: 86 mm
     /// bore and stroke, 148 mm rod, compression ratio 10, 12 × 10 × 10
     /// hexahedra, a cycle of 720 degrees); with `layers` the epochs of
-    /// layer events (engine stage EN1).
+    /// layer events (engine stage EN1); with `gate` the square chamber of
+    /// the validation case V4, with `fixed_valve` the round cylinder of
+    /// the validation case V5 (engine stage EN4).
     #[serde(default)]
     pub chamber: ExampleSpec,
 }
@@ -175,7 +177,7 @@ pub struct Example;
 impl Tool for Example {
     const ID: &'static str = "motion.example";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Write an example motion bundle (a box-shaped chamber with a piston on a crank: one epoch, or with `layers` several epochs with layer events and transfer files; or with `valve` a chamber or a channel with a plate valve that closes and opens) for the reader, the replay, the hand-over between epochs and the gallery.";
+    const SUMMARY: &'static str = "Write an example motion bundle (a box-shaped chamber with a piston on a crank: one epoch, or with `layers` several epochs with layer events and transfer files; with `valve` a chamber or a channel with a plate valve that closes and opens; with `gate` a square chamber filled through a flat channel with a gate; or with `fixed_valve` a round cylinder with a valve that stays open) for the reader, the replay, the hand-over between epochs and the gallery.";
     const CATEGORY: Category = Category::Motion;
     const ACTION: Action = Action::WriteFiles;
     type Input = ExampleInput;
