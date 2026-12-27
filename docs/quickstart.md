@@ -195,7 +195,7 @@ junction.
 
 KoflCraft can also fill the junction with hexahedra in blocks. It finds the
 two pipes in the STL by itself and proposes 27 blocks. You look at them, and
-only then it builds the mesh. (This step needs a KoflCraft newer than 1.0.0.)
+only then it builds the mesh. (This step needs KoflCraft 1.1.0 or newer.)
 Get the files for this step and the next one:
 
 ```sh
@@ -281,7 +281,7 @@ differences between meshes, not distances from the truth.
 Blocks can be refined without a new mesh. Foehncraft reads the finished run
 and splits the hexahedra into eight where a quantity is large. It can use
 several quantities at once, here the pressure gradient and the turbulent
-kinetic energy `k`. (This step needs a Foehncraft newer than 2.3.0.)
+kinetic energy `k`. (This step needs Foehncraft 2.4.0 or newer.)
 
 ```sh
 foehn flow t_junction.toml --set 'mesh.file="mesh_block/foehncraft.vtkhdf"' --set solver.algorithm=coupled --set 'mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep_height=["walls"], keep={inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}' --out run_hex

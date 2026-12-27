@@ -6,13 +6,14 @@ The full list of what Foehncraft does on `main` now. The
 commands, and the [Engineering Gallery](applications.md) puts them together
 on industrial geometries.
 
-Everything below is in release 2.0.0 and on `main`, checked by the
+Everything below is on `main` (the [changelog](../CHANGELOG.md) says which
+release brought it), checked by the
 verification cases of the [case catalogue](cases.md) and shown in the
 [gallery](gallery.md). How well each feature is checked (verified,
 partial or unverified, with the evidence and the known gaps) is on the
 [verification status](verification/status.md) page (the generated
-[verification manual](verification/manual.md) was last run on 0.6.0;
-its regeneration is in v1.1), and every run
+[verification manual](verification/manual.md) names the release it was
+last run on), and every run
 lists its limitations (a partial feature in use, a value outside the
 validated range, one mesh only, …) in its report and its JSON result.
 
@@ -1018,8 +1019,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   over to other flows is the later step of L37.
   [Gallery 388d](gallery/turbulence.md#field-inversion).
 - **GPU and Python.** The flow loop on NVIDIA GPUs; its results agree
-  with the CPU to rounding (bitwise until the exact CPU sums of W2; the
-  GPU keeps block sums until v1.1); the Python package `foehncraft` that builds, runs and
+  with the CPU to rounding (the CPU sums exactly, the GPU in blocks); the Python package `foehncraft` that builds, runs and
   studies cases; the grid convergence index of every mesh sweep.
 - **Host transfers and the GPU sweep (GPU plan G0).** Every copy between
   the flow device and the host is booked by the source file and line that

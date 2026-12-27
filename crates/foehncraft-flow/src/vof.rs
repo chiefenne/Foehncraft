@@ -2038,7 +2038,8 @@ impl Vof {
 }
 
 impl Vof {
-    /// The face values of the conductivities `kc` per cell in series.
+    /// The face values of the conductivities `kc` per cell in series: the
+    /// weight of the owner is the share of the neighbour's distance.
     fn series_faces(&self, kc: &[f64]) -> Vec<f64> {
         let ni = self.neighbour.len();
         (0..self.owner.len())
@@ -2047,7 +2048,7 @@ impl Vof {
                 if f < ni {
                     let n = self.neighbour[f] as usize;
                     let w = self.weight[f];
-                    1.0 / (w / kc[o] + (1.0 - w) / kc[n])
+                    1.0 / ((1.0 - w) / kc[o] + w / kc[n])
                 } else {
                     kc[o]
                 }
