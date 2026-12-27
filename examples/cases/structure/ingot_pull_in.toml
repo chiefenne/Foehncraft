@@ -1,0 +1,83 @@
+# How far do the faces of a cast ingot come in? (step 41, stage R3)
+#
+# It reads the temperatures of a sheet ingot 550 mm thick in its mould:
+#
+#   F="cargo run --release -p foehncraft-cli --"
+#   $F flow examples/cases/flow/dc_cast_ingot.toml --out output/dc_cast_ingot_1201 (with the changes that
+#   tools/check/casting_stress.py makes: speed, thickness and the cooling of the face)
+#   $F call structure.run --input '{ "case": "examples/cases/structure/ingot_pull_in.toml" }'
+#
+# An ingot of AA1201, 1860 mm wide, cast at 60 mm/min through a mould whose
+# faces stand 275 mm from the middle, is 19 to 20 mm thinner on each side
+# when it is cold (Drezet & Rappaz, Metallurgical and Materials Transactions
+# A 27 (1996) 3214, figure 11). Shrinkage alone would be 5.5 mm: below the
+# mould the cold outside of the shell bends it inwards while the inside is
+# still liquid, and what comes next freezes onto a shell that leans.
+#
+# The section half way along the width: x from the middle to the face, y
+# along the casting direction. The part is 1.6 m of ingot. It starts above
+# the metal level, where everything is melt, and travels down through the
+# steady temperature field. The section is long in z, so z stays plane and
+# does not move; what the ingot shrinks along its width is left out.
+#
+# Moduli, expansion and creep are tables II and III of the paper. The creep
+# of the solid is used up to 650 C, where the crystals begin to hang
+# together; the paper has a law of its own for the last 20 K below that.
+# There is no yield stress: at every temperature the stress follows from the
+# rate. The weight of the melt is left out, as in the paper.
+
+[structure]
+name = "ingot_pull_in"
+
+[materials.aa1201]
+young = 6.82e10
+poisson = 0.37
+density = 2650.0
+young_curve = [[298.15, 6.82e10], [473.15, 6.06e10], [673.15, 5.18e10], [903.15, 4.18e10], [923.15, 4.0e10]]
+# the mean one between 650 C and T
+expansion_curve = [[298.15, 2.32e-5], [473.15, 2.52e-5], [673.15, 3.023e-5], [903.15, 3.43e-5], [923.15, 3.84e-5]]
+solidus = 923.15
+creep = { law = "garofalo", rate = 28.2e25, stress = 13.6e6, exponent = 7.13, activation_energy = 4.0e5 }
+
+[[solids]]
+name = "ingot"
+material = "aa1201"
+[solids.block]
+origin = [0.0, 0.0, 0.0]
+size = [0.275, 1.6, 0.01]
+divisions = [11, 64, 1]
+
+[[supports]]
+part = "ingot"
+surface = "xmin"
+fix = ["ux"]
+[[supports]]
+part = "ingot"
+surface = "zmin"
+fix = ["uz"]
+[[supports]]
+part = "ingot"
+surface = "zmax"
+fix = ["uz"]
+[[supports]]
+at = [0.0, 0.0, 0.0]
+fix = ["uy"]
+
+[solidification]
+solver = "direct"
+series = "../../../output/dc_cast_ingot_1201/fields.vtkhdf"
+offset = [0.0, 0.0, 0.0]
+cool_to = 298.15
+cool_time = 3600.0
+cool_steps = 40
+output_every = 100
+
+[solidification.strand]
+velocity = [0.0, -0.001, 0.0]
+time = 2400.0
+steps = 600
+
+[points]
+face = [0.275, 0.9, 0.0]
+face_low = [0.275, 0.7, 0.0]
+face_high = [0.275, 1.1, 0.0]

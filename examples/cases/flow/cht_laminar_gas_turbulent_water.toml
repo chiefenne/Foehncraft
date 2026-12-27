@@ -1,0 +1,128 @@
+# Laminar air in a narrow gap beside turbulent water: a model per fluid
+# region (D194, MF1, stage MF-C). One plate of a gas cooler in counterflow.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cht_laminar_gas_turbulent_water.toml
+#
+# The air (database, at 325 K) flows at a mean of 6.75 m/s through a gap of
+# h = 2 mm: Re = U 2h/ν = 1489 on the hydraulic diameter D_h = 2h, below the
+# 2300 of transition, so it is laminar. The water (300 K) flows the other
+# way through a channel of 10 mm (its lower half is modelled, up to the
+# symmetry plane) at 1 m/s: Re = 2.3·10⁴, turbulent. A steel plate of 1 mm
+# parts them, 0.5 m long; the lower wall of the gap is adiabatic.
+#
+# [turbulence] sets the k-ω SST model of the case, and the region `gas` is
+# laminar: no eddy viscosity and no wall function in the gap. With one model
+# for the whole case SST makes the gap turbulent (its transition is that of
+# the model, not that of the flow): see the gallery for the difference.
+#
+# Checks:
+# - the air against ε–NTU: the water is so much heavier a stream
+#   (C_r = 0.001) that the plate is nearly isothermal, Nu = 4.861 in the
+#   developed gap (one side isothermal, the other insulated; Shah & London
+#   1978, Table 51);
+# - its pressure drop against 12 μ U L/h² (Poiseuille, it enters with the
+#   developed profile);
+# - the heat of the air equals the heat into the water (the ledger).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.5, 0.008, 0.001]
+cells = [100, 64, 1]
+segments = { y = [ { to = 0.002, cells = 20, ratio = 1.0 }, { to = 0.003, cells = 4, ratio = 1.0 }, { to = 0.008, cells = 40, ratio = 25.0 } ] }
+split = [
+  { boundary = "xmin", axis = "y", at = 0.003, name = "water_out" },
+  { boundary = "xmin", axis = "y", at = 0.002, name = "plate_left" },
+  { boundary = "xmax", axis = "y", at = 0.003, name = "water_in" },
+  { boundary = "xmax", axis = "y", at = 0.002, name = "plate_right" },
+]
+zones = [
+  { name = "gas", lower = [0.0, 0.0, 0.0], upper = [0.5, 0.002, 0.001] },
+  { name = "plate", lower = [0.0, 0.002, 0.0], upper = [0.5, 0.003, 0.001] },
+  { name = "water", lower = [0.0, 0.003, 0.0], upper = [0.5, 0.008, 0.001] },
+]
+
+[fluid]
+material = "water"
+temperature = 300.0
+pressure_values = "gauge"
+
+[materials.plate-steel]
+kind = "solid"
+description = "a stainless steel plate with constant properties"
+density = 7900.0
+specific_heat = 500.0
+conductivity = 15.0
+
+[turbulence]
+model = "k-omega-sst"
+
+[regions.gas]
+kind = "fluid"
+zones = ["gas"]
+material = "air"
+temperature = 325.0
+turbulence = "laminar"
+[regions.gas.initial]
+velocity = [6.75, 0.0, 0.0]
+temperature = 320.0
+
+[regions.water]
+kind = "fluid"
+zones = ["water"]
+turbulent_prandtl = 0.9
+[regions.water.initial]
+velocity = [-1.0, 0.0, 0.0]
+
+[regions.plate]
+kind = "solid"
+zones = ["plate"]
+material = "plate-steel"
+
+[energy]
+initial = 300.0
+temperature_dependent = false
+
+# air: mean speed 6.75 m/s, the developed laminar profile
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["40.5*(y/0.002)*(1 - y/0.002)", "0", "0"]
+[boundary.xmin.energy]
+temperature = 350.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+# water: 1 m/s against x
+[boundary.water_in]
+type = "velocity-inlet"
+velocity = [-1.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.water_in.energy]
+temperature = 300.0
+[boundary.water_out]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.plate_left]
+type = "wall"
+[boundary.plate_right]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-8
+max_iterations = 3000
+
+[output]
+derived = ["turbulence-scales"]       # viscosity_ratio: 0 in the gap

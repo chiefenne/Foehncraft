@@ -249,6 +249,22 @@ fn coarse_channel_runs_and_reports() {
     );
 }
 
+/// The cap of ν_t/ν says so when it still acts at the end (TURB008), and is
+/// silent at its default in the same channel.
+#[test]
+fn a_cap_that_acts_at_the_end_warns() {
+    let with = |cap: &str| {
+        let c = small_channel("").replace(
+            "model = \"k-omega-sst\"",
+            &format!("model = \"k-omega-sst\"\n{cap}"),
+        );
+        let r = run_case(&parse(&c), "cap");
+        r.warnings.iter().any(|w| w.code == "TURB008")
+    };
+    assert!(with("max_viscosity_ratio = 2.0"));
+    assert!(!with(""));
+}
+
 /// Turbulence values and keys that are wrong are refused with their codes;
 /// a laminar case with turbulence values warns.
 #[test]

@@ -1,4 +1,5 @@
-//! `post.derive`: derived fields from a restart file (D72).
+//! `post.derive`: derived fields from a restart file (D72); `post.timing`:
+//! where the wall time of a run goes.
 
 use crate::{Action, Category, Ctx, Tool};
 use anyhow::Result;
@@ -143,6 +144,25 @@ impl Tool for Derive {
     }
 }
 
+/// 0, 1, 2 of `x`, `y`, `z`.
+fn direction(key: &str, name: &str) -> Result<usize> {
+    (["x", "y", "z"].iter().position(|d| *d == name)).ok_or_else(|| {
+        diag::err(diag::Diagnostic::new(
+            diag::CASE_BAD_VALUE,
+            format!("{key}: unknown direction `{name}`; known: x, y, z"),
+        ))
+    })
+}
+
+/// The periodic directions of a list of names.
+fn directions(names: &[String]) -> Result<[bool; 3]> {
+    let mut periodic = [false; 3];
+    for p in names {
+        periodic[direction("periodic", p)?] = true;
+    }
+    Ok(periodic)
+}
+
 /// Input of `post.apriori`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -183,18 +203,7 @@ impl Tool for Apriori {
 
     fn call(a: AprioriInput, ctx: &mut Ctx<'_>) -> Result<foehncraft_flow::apriori::Report> {
         ctx.roots.check_read(&a.source, "the fields file")?;
-        let mut periodic = [false; 3];
-        for p in &a.periodic {
-            match ["x", "y", "z"].iter().position(|d| d == p) {
-                Some(d) => periodic[d] = true,
-                None => {
-                    return Err(diag::err(diag::Diagnostic::new(
-                        diag::CASE_BAD_VALUE,
-                        format!("periodic: unknown direction `{p}`; known: x, y, z"),
-                    )));
-                }
-            }
-        }
+        let periodic = directions(&a.periodic)?;
         let r = foehncraft_flow::apriori::run(
             &a.source,
             &foehncraft_flow::apriori::Options {
@@ -252,6 +261,99 @@ impl Tool for Apriori {
                     e.c_epsilon
                         .map_or(String::new(), |c| format!(", C_epsilon {c:.2}")),
                     e.stress_correlation
+                ));
+            }
+        }
+        Ok(r)
+    }
+}
+
+/// Input of `post.aposteriori`.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AposterioriInput {
+    /// Output folder of the run on the fine mesh (with `series.json`).
+    pub reference: PathBuf,
+    /// The runs on coarse meshes, whose cells are blocks of n x n x n cells
+    /// of the fine one.
+    pub runs: Vec<foehncraft_flow::aposteriori::Named>,
+    /// Densities of phase 1 and phase 2 (kg/m³).
+    pub density: [f64; 2],
+    /// Periodic directions: `x`, `y`, `z`; the spectra go along them.
+    #[serde(default)]
+    pub periodic: Vec<String>,
+    /// The direction across the mixed layer (default `z`).
+    #[serde(default)]
+    pub axis: Option<String>,
+    /// Only the times nearest to these (s; default every time that the
+    /// fine run and a coarse one have written).
+    #[serde(default)]
+    pub times: Vec<f64>,
+}
+
+/// `post.aposteriori`.
+pub struct Aposteriori;
+
+impl Tool for Aposteriori {
+    const ID: &'static str = "post.aposteriori";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Compare large-eddy simulations of two fluids on coarse meshes with a run on a fine one (D490, LM5): filter the fine fields to the mesh of each run and compare kinetic energy, spectra, interface area, mixed layer, drop sizes and the volume fraction itself at every common time.";
+    const CATEGORY: Category = Category::Post;
+    const ACTION: Action = Action::Read;
+    type Input = AposterioriInput;
+    type Output = foehncraft_flow::aposteriori::Report;
+
+    fn call(
+        a: AposterioriInput,
+        ctx: &mut Ctx<'_>,
+    ) -> Result<foehncraft_flow::aposteriori::Report> {
+        ctx.roots.check_read(&a.reference, "the fine run")?;
+        for r in &a.runs {
+            ctx.roots.check_read(&r.directory, "a coarse run")?;
+        }
+        let r = foehncraft_flow::aposteriori::run(
+            &a.reference,
+            &a.runs,
+            &foehncraft_flow::aposteriori::Options {
+                periodic: directions(&a.periodic)?,
+                density: a.density,
+                axis: match &a.axis {
+                    Some(d) => direction("axis", d)?,
+                    None => 2,
+                },
+                times: a.times.clone(),
+            },
+        )?;
+        ctx.line(&format!(
+            "{}: {} x {} x {} cells, filtered to the mesh of each run; run over fine, 1 is perfect",
+            r.reference.display(),
+            r.cells[0],
+            r.cells[1],
+            r.cells[2]
+        ));
+        for c in &r.runs {
+            ctx.line(&format!(
+                "  {}: {} x {} x {} cells, mesh ratio {}",
+                c.name, c.cells[0], c.cells[1], c.cells[2], c.mesh_ratio
+            ));
+            ctx.line(
+                "    time s   energy  small scales  interface  layer  profile rms  correlation  drops 1  (fine)  drops 2  (fine)",
+            );
+            for m in &c.moments {
+                ctx.line(&format!(
+                    "    {:<7.4} {:>7.3} {:>13} {:>10.3} {:>6.3} {:>12.4} {:>12.3} {:>8} {:>7} {:>8} {:>7}",
+                    m.time,
+                    m.kinetic_energy_ratio,
+                    m.small_scales_ratio
+                        .map_or("-".into(), |s| format!("{s:.3}")),
+                    m.interface_area_ratio,
+                    m.layer_thickness_ratio,
+                    m.profile_error,
+                    m.field_correlation,
+                    m.run.drops_1.number,
+                    m.fine.drops_1.number,
+                    m.run.drops_2.number,
+                    m.fine.drops_2.number,
                 ));
             }
         }
@@ -522,5 +624,60 @@ impl Tool for SprayPenetration {
             "injectors": r.injectors,
             "definitions": r.definitions,
         }))
+    }
+}
+
+/// Input of `post.timing`, the argument of `foehn post timing`.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TimingInput {
+    /// Output directory of a running, stopped or finished flow run.
+    pub directory: PathBuf,
+}
+
+/// `post.timing`.
+pub struct Timing;
+
+impl Tool for Timing {
+    const ID: &'static str = "post.timing";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Where the wall time of a flow run goes, also while it runs: seconds per phase, busy cores, slow iterations, and the settings that help.";
+    const CATEGORY: Category = Category::Post;
+    const ACTION: Action = Action::Read;
+    type Input = TimingInput;
+    type Output = foehncraft_flow::run_timing::Analysis;
+
+    fn call(a: TimingInput, ctx: &mut Ctx<'_>) -> Result<Self::Output> {
+        ctx.roots
+            .check_read(&a.directory, "the output directory of the run")?;
+        let t = foehncraft_flow::run_timing::read(&a.directory)?;
+        ctx.line(&format!(
+            "{} {}s up to {} {} in {:.1} s, median {:.2} s, {} cells",
+            t.count, t.unit, t.unit, t.at, t.wall, t.median, t.cells
+        ));
+        for p in &t.phases {
+            ctx.line(&format!(
+                "  {:<18} {:>10.1} s {:>5.1} %",
+                p.phase,
+                p.seconds,
+                100.0 * p.share
+            ));
+        }
+        if let (Some(c), Some(n)) = (t.cores_busy, t.threads) {
+            ctx.line(&format!("  busy cores {c:.1} of {n} threads"));
+        }
+        if t.slow > 0 {
+            ctx.line(&format!(
+                "  {} slow {}s cost {:.1} s more than the median",
+                t.slow, t.unit, t.slow_seconds
+            ));
+        }
+        for l in t.lines() {
+            ctx.line(&l);
+        }
+        if t.findings.is_empty() {
+            ctx.line("no finding: nothing stands out");
+        }
+        Ok(t)
     }
 }

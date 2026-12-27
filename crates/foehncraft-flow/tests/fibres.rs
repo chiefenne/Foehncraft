@@ -1,4 +1,4 @@
-//! The orientation of short fibres (step 41, stage P6, D566): `[fibres]`,
+//! The orientation of short fibres (step 41, stage P6, D554): `[fibres]`,
 //! docs/requirements/step41-melting-solidification.md.
 
 use foehncraft_flow::case::{FlowCase, run};

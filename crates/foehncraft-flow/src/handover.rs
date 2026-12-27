@@ -38,6 +38,19 @@
 //! - **Not conserved quantities** (the pressure, ν_t, the elliptic f)
 //!   take the volume average with the same gradient and limiter.
 //!
+//! # A gas in the all-speed form
+//!
+//! With `density = "compressible"` (step 33) the third conserved density is
+//! the total energy ρ (e + ½|u|²) ([`IdealGas`]). The pressure takes the
+//! volume average: for a constant c_v it is the internal energy per volume,
+//! and a uniform pressure stays uniform, so an event makes no sound. The
+//! rest goes per unit mass into the temperature: the curvature of e(T) of a
+//! variable c_v and the kinetic energy the averaging of ρu takes. Then
+//! ρ = p/(R T) holds in every new cell and mass, momentum and total energy
+//! are those of the old cells to round-off. A region behind a closed valve
+//! needs no pressure of its own, and an opening valve equalises nothing
+//! (step 32, section 4e).
+//!
 //! # The level before
 //!
 //! A time scheme of second order needs the level n−1 on the new mesh, with
@@ -81,10 +94,11 @@
 //! is booked as one in the energy ledger of the run (D90).
 //!
 //! Not handed over (refused before the run, MOV007): field statistics per
-//! cell, sprays, regions and everything else the deforming mesh of stage
-//! MS0 refuses. Wall quantities per face (`/faces` of the transfer file)
-//! are reserved by the format and not built: a wall film belongs to its
-//! wall, not to the faces (step 32, section 5).
+//! cell, species, real gases and the explicit method of the all-speed form,
+//! sprays, regions and everything else the deforming mesh of stage MS0
+//! refuses. Wall quantities per face (`/faces` of the transfer file) are
+//! reserved by the format and not built: a wall film belongs to its wall,
+//! not to the faces (step 32, section 5).
 
 use crate::bundle::Transfer;
 use crate::diag::{self, Diagnostic};
@@ -93,7 +107,7 @@ use crate::scalar::ScalarState;
 use crate::simplec::{Flow, State};
 use crate::transient::{OldLevels, Transient};
 use crate::turbulence::{TurbState, ZetaState};
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use foehncraft_core::exact::ExactSumIter as _;
 use foehncraft_fv::disc::Soa3;
 use foehncraft_mesh::{Geometry, Mesh};
@@ -467,6 +481,20 @@ impl Overlap {
                 i => q[i as usize],
             })
             .collect()
+    }
+
+    /// Calls `f` with every old and new cell that share a volume.
+    pub(crate) fn each_pair(&self, mut f: impl FnMut(usize, usize)) {
+        for j in 0..self.n_new {
+            match self.same[j] {
+                ROW => {
+                    for &i in &self.col[self.start[j]..self.start[j + 1]] {
+                        f(i as usize, j);
+                    }
+                }
+                i => f(i as usize, j),
+            }
+        }
     }
 
     /// The new cell of pair `k`.
@@ -939,6 +967,69 @@ pub struct EventRecord {
     /// See `kept_flux_change`.
     #[serde(default)]
     pub boundary_flow: f64,
+    /// The seals that the event closed and opened (engine stage EN2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seals_closed: Vec<String>,
+    /// See `seals_closed`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seals_opened: Vec<String>,
+    /// The regions of the domain before and after an event with a seal.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regions_before: Vec<RegionState>,
+    /// See `regions_before`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regions_after: Vec<RegionState>,
+    /// The largest relative pressure difference of the regions that the
+    /// event joined, equalised within it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_jump: Option<f64>,
+    /// The total energy ∫ ρ(h_s + ½|u|²) − p dV in the domain before and
+    /// after (J; the all-speed form).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_energy: Option<[f64; 2]>,
+}
+
+/// A connected region of the domain at an event (engine stage EN2).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RegionState {
+    /// Its name ([`crate::seals::Region`]).
+    pub name: String,
+    /// It has no inlet and no outlet.
+    pub closed: bool,
+    /// Its volume (m³).
+    pub volume: f64,
+    /// Its mass (kg).
+    pub mass: f64,
+    /// Its thermodynamic pressure (Pa; only with a variable density).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p0: Option<f64>,
+}
+
+/// The states of the regions `r` of a mesh with the cell densities `rho`
+/// and volumes `vol`.
+fn region_states(
+    r: &crate::seals::Regions,
+    rho: &dyn Fn(usize) -> f64,
+    vol: &[f64],
+    p0: Option<&[f64]>,
+) -> Vec<RegionState> {
+    (r.list.iter().enumerate())
+        .map(|(k, x)| {
+            let sum = |w: &dyn Fn(usize) -> f64| {
+                (0..r.of_cell.len())
+                    .filter(|&c| r.of_cell[c] as usize == k)
+                    .map(|c| w(c) * vol[c])
+                    .exact_sum()
+            };
+            RegionState {
+                name: x.name.clone(),
+                closed: !x.open,
+                volume: sum(&|_| 1.0),
+                mass: sum(rho),
+                p0: p0.map(|p| p[k]),
+            }
+        })
+        .collect()
 }
 
 impl EventRecord {
@@ -956,7 +1047,8 @@ impl EventRecord {
         }
         h.push_str(
             ",p0_before,p0_after,continuity_before,continuity_after,repair_iterations,\
-             kept_flux_change,boundary_flow",
+             kept_flux_change,boundary_flow,seals_closed,seals_opened,total_energy_before,\
+             total_energy_after",
         );
         h
     }
@@ -1009,13 +1101,19 @@ impl EventRecord {
             None => r.push_str(",,"),
         }
         r.push_str(&format!(
-            ",{:e},{:e},{},{:e},{:e}",
+            ",{:e},{:e},{},{:e},{:e},{},{}",
             self.continuity[0],
             self.continuity[1],
             self.repair_iterations,
             self.kept_flux_change,
-            self.boundary_flow
+            self.boundary_flow,
+            self.seals_closed.join(" "),
+            self.seals_opened.join(" "),
         ));
+        match self.total_energy {
+            Some(e) => r.push_str(&format!(",{:e},{:e}", e[0], e[1])),
+            None => r.push_str(",,"),
+        }
         r
     }
 
@@ -1046,8 +1144,60 @@ impl EventRecord {
         )
     }
 
+    /// The lines of the seals and the regions for the log (none for an
+    /// event without a seal).
+    pub fn seal_lines(&self) -> Vec<String> {
+        let mut what = Vec::new();
+        if !self.seals_closed.is_empty() {
+            what.push(format!("{} closed", self.seals_closed.join(", ")));
+        }
+        if !self.seals_opened.is_empty() {
+            what.push(format!("{} opened", self.seals_opened.join(", ")));
+        }
+        if what.is_empty() {
+            return Vec::new();
+        }
+        let list = |v: &[RegionState]| {
+            (v.iter())
+                .map(|r| {
+                    let p = r.p0.map_or(String::new(), |p| format!(", p0 {p:.1} Pa"));
+                    format!(
+                        "{} ({}, {:.4e} m3, {:.4e} kg{p})",
+                        r.name,
+                        if r.closed { "closed" } else { "open" },
+                        r.volume,
+                        r.mass
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        let mut out = vec![
+            format!("event {}: {}", self.event, what.join(", ")),
+            format!("  before: {}", list(&self.regions_before)),
+            format!("  after:  {}", list(&self.regions_after)),
+        ];
+        if let Some(j) = self.pressure_jump.filter(|j| *j > 0.0) {
+            out.push(format!(
+                "  pressure difference equalised within the event: {:.3} %",
+                100.0 * j
+            ));
+        }
+        out
+    }
+
     /// The line of the flux repair for the log.
     pub fn repair_line(&self) -> String {
+        if let Some([a, b]) = self.total_energy {
+            return format!(
+                "event {}: {} of {} interior faces kept their flux; the others start from the \
+                 interpolated velocity; total energy {:+.1e} (relative)",
+                self.event,
+                self.faces_kept,
+                self.faces,
+                (b - a) / a.abs().max(f64::MIN_POSITIVE),
+            );
+        }
         format!(
             "event {}: {} of {} interior faces kept their flux; the others start from the \
              interpolated velocity, and one pressure correction gave every cell the net \
@@ -1084,6 +1234,8 @@ pub fn not_carried(case: &crate::case::FlowCase) -> Option<&'static str> {
         Some("chemistry in the cells ([chemistry])")
     } else if case.fog.is_some() {
         Some("fog ([fog])")
+    } else if crate::compressible::wanted(case) {
+        crate::compressible::not_carried(case)
     } else if case
         .energy
         .as_ref()
@@ -1144,6 +1296,182 @@ pub struct Event<'a> {
     /// The name of the scalar that is the temperature of a variable
     /// density.
     pub temperature: Option<&'a str>,
+    /// The regions of the two meshes of a bundle whose valves close
+    /// (engine stage EN2; `None` without seals).
+    pub seals: Option<Seals<'a>>,
+    /// The gas of the all-speed form (`None` in the other forms).
+    pub gas: Option<IdealGas>,
+}
+
+/// The gas of the all-speed form at an event: an ideal gas, or a
+/// stiffened gas, which is one at the pressure p + π.
+#[derive(Debug, Clone)]
+pub struct IdealGas {
+    /// The operating pressure, with the π of a stiffened gas (Pa).
+    pub p_op: f64,
+    /// The specific gas constant (J/(kg K)).
+    pub r: f64,
+    /// h_s(T) of its specific heat.
+    pub enthalpy: crate::energy::Enthalpy,
+}
+
+/// Pressure (relative to the operating pressure), temperature and ½|u|² of
+/// one time level on the new mesh.
+struct GasLevel {
+    p: Vec<f64>,
+    t: Vec<f64>,
+    k: Vec<f64>,
+}
+
+/// ½|u|² of the first `n` cells.
+fn kinetic(u: [&[f64]; 3], n: usize) -> Vec<f64> {
+    (0..n)
+        .map(|c| 0.5 * (u[0][c].powi(2) + u[1][c].powi(2) + u[2][c].powi(2)))
+        .collect()
+}
+
+impl IdealGas {
+    /// The gas of `case` (`None` without the all-speed form).
+    pub fn of(case: &crate::case::FlowCase) -> Result<Option<Self>> {
+        if !crate::compressible::wanted(case) {
+            return Ok(None);
+        }
+        let (curve, _) = crate::density::fluid_curve(case)?;
+        let pm_over_r = curve
+            .ideal_gas()
+            .context("the hand-over of the all-speed form needs an ideal gas")?;
+        let p_op = case.fluid.conditions().pressure + curve.stiffness();
+        let cp = crate::energy::fluid(case, &case.env()?)?.cp;
+        Ok(Some(Self {
+            p_op,
+            r: p_op / pm_over_r,
+            enthalpy: crate::energy::Enthalpy::of(&cp),
+        }))
+    }
+
+    /// The total energy per volume ρ(h_s + k) − p (J/m³) of a cell with
+    /// the pressure `p` relative to the operating pressure.
+    fn energy(&self, rho: f64, p: f64, t: f64, k: f64) -> f64 {
+        rho * (self.enthalpy.at(t) + k) - (self.p_op + p)
+    }
+
+    /// The internal energy e = h_s − R T (J/kg) and c_v at `t`.
+    fn internal(&self, t: f64) -> (f64, f64) {
+        const D: f64 = 0.5;
+        let cp = (self.enthalpy.at(t + D) - self.enthalpy.at(t - D)) / (2.0 * D);
+        (self.enthalpy.at(t) - self.r * t, cp - self.r)
+    }
+
+    /// The gas of a level on the new mesh from `[p, T, ½|u|²]` of the old
+    /// cells, the densities of `lv` and the velocity `u` of the new cells.
+    ///
+    /// The mass and the total energy ρ(e + ½|u|²) of the level are those of
+    /// the old mesh. The pressure is averaged over the volume: with a
+    /// constant c_v it is the internal energy per volume, times γ − 1, so a
+    /// uniform pressure stays uniform whatever the temperature does. What
+    /// is left of e, the curvature of e(T) with a c_p that depends on T, is
+    /// averaged per unit mass, and so is ½|u|²: the kinetic energy that the
+    /// averaging of the momentum takes becomes heat in its cell. T follows
+    /// from the energy and p from the equation of state.
+    fn level(&self, lv: &Level<'_>, [p, t, k]: [&[f64]; 3], u: [&[f64]; 3]) -> Result<GasLevel> {
+        let o = lv.o;
+        let rho = lv.density().context("a level without its density")?;
+        let mut out = GasLevel {
+            p: lv.per_volume(&p[..o.n_old]),
+            t: vec![0.0; o.n_new],
+            k: kinetic(u, o.n_new),
+        };
+        let k_mean = lv.per_mass(&k[..o.n_old]).0;
+        // e = e₀ + c_v0 (T − T₀) + δe(T), T₀ the mean temperature
+        let t0 = t[..o.n_old].iter().copied().exact_sum() / o.n_old as f64;
+        let (e0, cv0) = self.internal(t0);
+        let constant = self.enthalpy.is_constant();
+        let rest = |t: f64| self.internal(t).0 - e0 - cv0 * (t - t0);
+        let rest_mean = if constant {
+            None
+        } else {
+            let of_old: Vec<f64> = t[..o.n_old].iter().map(|&t| rest(t)).collect();
+            Some(lv.per_mass(&of_old).0)
+        };
+        for j in 0..o.n_new {
+            if o.same[j] != ROW {
+                let i = o.same[j] as usize;
+                (out.p[j], out.t[j], out.k[j]) = (p[i], t[i], k[i]);
+                continue;
+            }
+            let heat = k_mean[j] - out.k[j];
+            let of_p = |p: f64| (self.p_op + p) / (rho[j] * self.r);
+            match &rest_mean {
+                None => {
+                    out.p[j] += self.r / cv0 * rho[j] * heat;
+                    out.t[j] = of_p(out.p[j]);
+                }
+                Some(d) => {
+                    // c_v0 (T − T₀) + δe(T) = the energy without e₀
+                    let want = cv0 * (of_p(out.p[j]) - t0) + d[j] + heat;
+                    let mut x = of_p(out.p[j]);
+                    for _ in 0..50 {
+                        let (e, cv) = self.internal(x);
+                        let dx = (want - (e - e0)) / cv;
+                        x += dx;
+                        if dx.abs() <= 1e-13 * x.abs() {
+                            break;
+                        }
+                    }
+                    out.t[j] = x;
+                    out.p[j] = rho[j] * self.r * x - self.p_op;
+                }
+            }
+            if !(out.t[j] > 0.0 && out.t[j].is_finite()) {
+                return Err(transfer_error(format!(
+                    "cell {j} of the new mesh gets the temperature {} K from the energy of the \
+                     old cells",
+                    out.t[j]
+                )));
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// The values `v` per boundary face of the old mesh as area means per
+/// patch on the faces of the new mesh; 0 on a patch that the old mesh has
+/// not.
+fn patch_means(v: &[f64], old: (&Mesh, &Geometry), new: (&Mesh, &Geometry)) -> Vec<f64> {
+    let ((mo, go), (mn, _)) = (old, new);
+    let mut out = vec![0.0; mn.n_faces() - mn.n_interior_faces()];
+    let (no, nn) = (mo.n_interior_faces(), mn.n_interior_faces());
+    for b in &mn.boundaries {
+        let Some(a) = mo.boundaries.iter().find(|a| a.name == b.name) else {
+            continue;
+        };
+        let area = |f: usize| {
+            let s = go.face_area[f];
+            (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt()
+        };
+        let sum = a.range().map(area).exact_sum();
+        if sum > 0.0 {
+            let m = a.range().map(|f| area(f) * v[f - no]).exact_sum() / sum;
+            for f in b.range() {
+                out[f - nn] = m;
+            }
+        }
+    }
+    out
+}
+
+/// The seals and regions of an event.
+pub struct Seals<'a> {
+    /// The event of the bundle.
+    pub event: &'a crate::bundle::Event,
+    /// The regions of the old mesh.
+    pub old: crate::seals::Regions,
+    /// Those of the new mesh.
+    pub new: crate::seals::Regions,
+    /// The thermodynamic pressure of an open region (Pa).
+    pub operating_pressure: f64,
+    /// `[engine] max_pressure_jump`.
+    pub max_jump: f64,
 }
 
 /// What the fluxes of the new mesh are repaired to
@@ -1186,10 +1514,10 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         transient,
         geometry,
         spray,
+        nuclei,
         cht,
         density,
-        // (a bundle of several epochs is refused with the all-speed form)
-        all_speed: _,
+        all_speed,
         two_fluid: _,
         vof: _,
         les_dynamic: _,
@@ -1213,6 +1541,9 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
     if spray.is_some() {
         return Err(refuse("a spray"));
     }
+    if nuclei.is_some() {
+        return Err(refuse("nuclei of cavitation"));
+    }
     if cht.is_some() {
         return Err(refuse("solid regions"));
     }
@@ -1227,11 +1558,73 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
     let (nc_o, nc_n) = (mo.n_cells, mn.n_cells);
     let o = Overlap::new(ev.transfer, ev.old, ev.new, ev.closure_limit)?;
 
-    // the level before: its volumes on both meshes
+    // the regions of a bundle whose valves close: the pressure of each
+    // (engine stage EN2)
+    let seals = ev.seals.as_ref();
+    let changed = seals.is_some_and(|s| s.event.changes_seals());
+    // the all-speed form: the pressure of every cell is that of its gas, so
+    // no region has a level of its own and nothing is equalised: what
+    // stands behind a valve that opens flows out in the steps that follow
+    let gas = ev.gas.as_ref();
+    anyhow::ensure!(
+        gas.is_some() == all_speed.is_some(),
+        "the state at the event is not that of the density form of the case"
+    );
+    if let Some(s) = seals {
+        let (closes, opens) = (
+            !s.event.seals_closed.is_empty(),
+            !s.event.seals_opened.is_empty(),
+        );
+        if crate::seals::leaks(&o, &s.old, &s.new, closes, opens) {
+            return Err(transfer_error(format!(
+                "the transfer file of event {} joins cells on the two sides of a closed seal: \
+                 the valve would leak in the hand-over",
+                ev.transfer.event
+            )));
+        }
+    }
+    let p_regions: Option<Vec<f64>> = match (seals.filter(|_| gas.is_none()), density.as_ref()) {
+        (Some(s), Some(d)) => {
+            let mut own = d.parts.iter().map(|p| p[1]);
+            Some(
+                (s.old.list.iter())
+                    .map(|r| {
+                        if r.open {
+                            Some(s.operating_pressure)
+                        } else {
+                            own.next()
+                        }
+                    })
+                    .collect::<Option<Vec<f64>>>()
+                    .ok_or_else(|| anyhow::anyhow!("a closed region without its pressure"))?,
+            )
+        }
+        _ => None,
+    };
+    let equal = match (seals, &p_regions) {
+        (Some(s), Some(p)) if changed => {
+            let e = crate::seals::equalise(
+                &o,
+                (&s.old, &s.new),
+                p,
+                s.operating_pressure,
+                &go.cell_volume[..nc_o],
+            );
+            crate::seals::check_jump(ev.transfer.event, ev.transfer.theta, &e, s.max_jump)?;
+            Some(e)
+        }
+        _ => None,
+    };
+
+    // the level before: its volumes on both meshes (it belongs to other
+    // walls when a seal closes or opens)
     let vol_before = match (
         ev.old_volume_before,
         ev.new_geometry.volumes.get(1),
-        clock.levels >= 1 && ev.level_before,
+        clock.levels >= 1
+            && ev.level_before
+            && !changed
+            && all_speed.as_ref().is_none_or(|a| a.old.is_some()),
     ) {
         (Some(a), Some(b), true) => Some((a, b.as_slice())),
         _ => None,
@@ -1291,7 +1684,46 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         }
         None => [u.x.clone(), u.y.clone(), u.z.clone()],
     };
-    let p = now.per_volume(&state.p);
+    let mut p = now.per_volume(&state.p);
+    // a valve that closes: from here on the level of the region is its p₀,
+    // and the flow through the closing gap must not leave its pressure
+    // difference on top of it
+    if let (Some(s), true, Some(_), None) = (seals, changed, variable, gas) {
+        for (k, _) in (s.new.list.iter().enumerate()).filter(|(_, r)| !r.open) {
+            let of = |c: usize| s.new.of_cell[c] == k as u32;
+            let cells = || (0..nc_n).filter(|&c| of(c));
+            let volume = cells().map(|c| gn.cell_volume[c]).exact_sum();
+            let level = cells().map(|c| gn.cell_volume[c] * p[c]).exact_sum() / volume;
+            for (c, x) in p.iter_mut().enumerate() {
+                if of(c) {
+                    *x -= level;
+                }
+            }
+        }
+    }
+    // the all-speed form: pressure and temperature of the two levels from
+    // the mass, the energy and the equation of state
+    let of_t = |old: bool| {
+        (state.scalars.iter())
+            .find(|s| ev.temperature == Some(s.name.as_str()))
+            .and_then(|s| if old { s.old.as_ref() } else { Some(&s.phi) })
+    };
+    let mut gas_now = None;
+    let mut gas_before = None;
+    if let Some(g) = gas {
+        let t = of_t(false).context("the all-speed form without its temperature")?;
+        let k = kinetic([&state.u.x, &state.u.y, &state.u.z], nc_o);
+        gas_now = Some(g.level(&now, [&state.p, t, &k], [&u.x, &u.y, &u.z])?);
+        if let (Some(b), Some([p1, k1])) =
+            (&before, all_speed.as_ref().and_then(|a| a.old.as_ref()))
+        {
+            let t = of_t(true).context("the all-speed form without the temperature before")?;
+            gas_before = Some(g.level(b, [p1, t, k1], [&u_old[0], &u_old[1], &u_old[2]])?);
+        }
+    }
+    if let Some(g) = &gas_now {
+        p.clone_from(&g.p);
+    }
     let zeros_c = || vec![0.0; nc_n];
     let nf_n = mn.n_faces();
     let nb_n = nf_n - mn.n_interior_faces();
@@ -1307,12 +1739,22 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         .iter()
         .map(|s| {
             let is_t = ev.temperature == Some(s.name.as_str());
-            let phi = if is_t {
+            let phi = if let (true, Some(g)) = (is_t, &gas_now) {
+                g.t.clone()
+            } else if let (true, Some(e)) = (is_t, &equal) {
+                // (every cell keeps its density when the pressures of two
+                // regions equalise)
+                let t: Vec<f64> = s.phi.iter().zip(&e.factor).map(|(t, f)| t * f).collect();
+                now.temperature(&t)
+            } else if is_t {
                 now.temperature(&s.phi)
             } else {
                 now.per_mass(&s.phi).0
             };
             let old = s.old.as_ref().map(|q| match &before {
+                Some(_) if is_t && gas_before.is_some() => {
+                    gas_before.as_ref().map_or_else(Vec::new, |g| g.t.clone())
+                }
                 Some(b) if is_t => b.temperature(q),
                 Some(b) => b.per_mass(q).0,
                 None => phi.clone(),
@@ -1472,8 +1914,40 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
             p0: d.p0,
             p0_old: d.p0_old,
             mass: d.mass,
-            rho: now_new,
+            rho: now_new.clone(),
             old: vec![older.clone(), older],
+            parts: match seals.filter(|_| gas.is_none()) {
+                Some(s) => {
+                    let of_new = |k: usize| {
+                        let mut from = None;
+                        o.each_pair(|i, j| {
+                            if s.new.of_cell[j] as usize == k {
+                                from.get_or_insert(s.old.of_cell[i] as usize);
+                            }
+                        });
+                        from
+                    };
+                    // the parts of the old mesh are its closed regions
+                    let slot = |r: usize| s.old.list[..r].iter().filter(|x| !x.open).count();
+                    (s.new.list.iter().enumerate())
+                        .filter(|(_, x)| !x.open)
+                        .map(|(k, _)| match &equal {
+                            Some(e) => {
+                                let m = (now_new.iter().zip(&gn.cell_volume[..nc_n]))
+                                    .zip(&s.new.of_cell)
+                                    .filter(|(_, r)| **r as usize == k)
+                                    .map(|((r, v), _)| r * v)
+                                    .exact_sum();
+                                [m, e.p0[k], e.p0[k], e.p0[k]]
+                            }
+                            None => d.parts[slot(of_new(k).unwrap_or(0))],
+                        })
+                        .collect()
+                }
+                None => d.parts.clone(),
+            },
+            // (the sprays give theirs in the next step)
+            gas_fraction: Vec::new(),
         }
     });
 
@@ -1532,7 +2006,50 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         repair_iterations: 0,
         kept_flux_change: 0.0,
         boundary_flow: 0.0,
+        seals_closed: seals.map_or(Vec::new(), |s| s.event.seals_closed.clone()),
+        seals_opened: seals.map_or(Vec::new(), |s| s.event.seals_opened.clone()),
+        regions_before: match seals.filter(|_| changed) {
+            Some(s) => region_states(&s.old, &rho_o, vo, p_regions.as_deref()),
+            None => Vec::new(),
+        },
+        regions_after: match seals.filter(|_| changed) {
+            Some(s) => region_states(&s.new, &rn, vn, equal.as_ref().map(|e| e.p0.as_slice())),
+            None => Vec::new(),
+        },
+        pressure_jump: equal.as_ref().map(|e| e.jump),
+        total_energy: gas
+            .zip(gas_now.as_ref())
+            .zip(of_t(false))
+            .map(|((g, n), t)| {
+                let k = kinetic(uo, nc_o);
+                [
+                    (0..nc_o)
+                        .map(|c| vo[c] * g.energy(rho_o(c), state.p[c], t[c], k[c]))
+                        .exact_sum(),
+                    (0..nc_n)
+                        .map(|c| vn[c] * g.energy(rho_n[c], n.p[c], n.t[c], n.k[c]))
+                        .exact_sum(),
+                ]
+            }),
     };
+    let new_all_speed = all_speed.as_ref().zip(gas_now.as_ref()).map(|(a, _)| {
+        crate::restart::AllSpeedRestart {
+            old: gas_before.map(|g| [g.p, g.k]),
+            mass_start: a.mass_start,
+            // (the shock part of the flux: that of the kept faces)
+            shock_flux: a.shock_flux.as_ref().map(|v| {
+                face(v)
+                    .into_iter()
+                    .map(|x| if x.is_nan() { 0.0 } else { x })
+                    .collect()
+            }),
+            inflow_mach: (a.inflow_mach.as_ref()).map(|v| patch_means(v, (mo, go), (mn, gn))),
+            plenum: a.plenum.clone(),
+            // (the multigrid of the run is built anew)
+            multigrid: -1,
+            ..Default::default()
+        }
+    });
     let mut new_geometry = ev.new_geometry.clone();
     if let (Some(a), Some(g)) = (
         new_geometry.volume_ratio.as_mut(),
@@ -1553,9 +2070,10 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         transient: Some((new_levels, clock, dt_next, scheme)),
         geometry: Some(new_geometry),
         spray: None,
+        nuclei: None,
         cht: None,
         density: new_density,
-        all_speed: None,
+        all_speed: new_all_speed,
         two_fluid: None,
         vof: None,
         les_dynamic: None,
@@ -1685,6 +2203,33 @@ impl Flow {
         })
     }
 
+    /// Spreads, in every connected part of the mesh without a pressure
+    /// boundary, the difference between the flow `m` through its boundaries
+    /// and the net outflow `target` of its cells over its volume, so that
+    /// the pressure correction of the part has a solution.
+    fn close_regions(&self, target: &mut [f64], m: &[f64]) {
+        let (part, n) = crate::simplec::cell_parts(&self.disc);
+        let (ni, nc) = (self.disc.n_interior, self.disc.n_cells);
+        let mut open = vec![false; n];
+        let mut through = vec![Vec::new(); n];
+        for (fb, &k) in self.bc.flux_kind.iter().enumerate() {
+            let p = part[self.disc.owner[ni + fb] as usize] as usize;
+            open[p] |= k == foehncraft_kernels::flow::FLUX_PRESSURE
+                || k == foehncraft_kernels::flow::FLUX_PRESSURE_NO_BACKFLOW;
+            through[p].push(m[ni + fb]);
+        }
+        for p in (0..n).filter(|&p| !open[p]) {
+            let cells: Vec<usize> = (0..nc).filter(|&c| part[c] as usize == p).collect();
+            let vol = &self.disc.cell_volume;
+            let volume = cells.iter().map(|&c| vol[c]).exact_sum();
+            let sum = cells.iter().map(|&c| target[c]).exact_sum();
+            let rate = (through[p].iter().copied().exact_sum() - sum) / volume;
+            for &c in &cells {
+                target[c] += rate * vol[c];
+            }
+        }
+    }
+
     /// A sum over the ranks.
     fn over_ranks(&self, local: f64) -> f64 {
         match self.dev.comm() {
@@ -1748,10 +2293,18 @@ impl Flow {
             }
         }
         self.load(&loaded)?;
+        self.compressible_loaded(&loaded)?;
         if let (Some(d), Some(dr)) = (self.density.as_deref_mut(), r.density.as_ref()) {
             d.restore(dr)?;
         }
         self.refresh_density()?;
+        let all_speed = r.all_speed.is_some();
+        self.compressible_restore(
+            r.all_speed.as_ref(),
+            0,
+            std::path::Path::new("the hand-over"),
+            false,
+        )?;
         // the step that ended at the event, on this mesh: the velocity of
         // its walls
         if let Some(g) = grid.filter(|_| dt > 0.0) {
@@ -1792,11 +2345,33 @@ impl Flow {
             }
         }
         self.dev.upload(f.mass_flux, &m)?;
+        if all_speed {
+            // the storage of the gas takes up what the interpolated fluxes
+            // do not carry: the pressure equation of the next step gives
+            // the fluxes, and a correction by a potential would act at once
+            // over the whole domain, where the gas answers at the speed of
+            // sound
+            self.amg_setups = 0;
+            self.set_setup_matrix(None);
+            self.sweep = Default::default();
+            self.refresh_density()?;
+            tr.restore(self, old, *clock)?;
+            tr.finish_hand_over(self, &kept, old)?;
+            self.dev.sync()?;
+            return Ok(Repair {
+                scale: size,
+                ..Default::default()
+            });
+        }
         // the net outflow of the cells; in a closed domain the sum of the
         // cells is that of the boundaries
         let mut target = outflow[..nc].to_vec();
         let closed = self.reference_cell.is_some() || self.reference_rank.is_some();
-        if closed {
+        if self.bc.closed_parts && self.dev.comm().is_none() {
+            // (the regions of closed valves, engine stage EN2: the same for
+            // every region without a pressure boundary)
+            self.close_regions(&mut target, &m);
+        } else if closed {
             let sum = self.over_ranks(target.iter().copied().exact_sum());
             let vol = &self.disc.cell_volume[..nc];
             let volume = self.over_ranks(vol.iter().copied().exact_sum());
@@ -1991,6 +2566,93 @@ mod tests {
             // identity cells copy their value bit for bit
             let (rows, _) = o.size();
             assert_eq!(rows, (nb - keep) * 6, "{na} to {nb}");
+        }
+    }
+
+    /// The gas of the all-speed form: mass and total energy of a level are
+    /// kept with a c_p that is constant and one that grows with T, T and p
+    /// of every new cell satisfy the equation of state, and a uniform
+    /// pressure stays uniform over any density with a constant c_p.
+    #[test]
+    fn the_total_energy_of_a_gas_is_conserved() {
+        use crate::expr::Env;
+        use crate::materials::{Conditions, MaterialSection, Property, curve};
+        let (ma, ga, mb, gb, t) = layers(8, 5, 1);
+        let o = Overlap::new(&t, (&ma, &ga), (&mb, &gb), 1e-10).unwrap();
+        let cp = curve(
+            &Property::Expr("950 + 0.2 * T".into()),
+            "specific_heat",
+            "test",
+            &MaterialSection::default(),
+            &Env::default(),
+            Conditions::default(),
+        )
+        .unwrap();
+        for (enthalpy, constant) in [
+            (crate::energy::Enthalpy::constant(1005.0), true),
+            (crate::energy::Enthalpy::of(&cp), false),
+        ] {
+            let gas = IdealGas {
+                p_op: 1e5,
+                r: 287.0,
+                enthalpy,
+            };
+            for wave in [0.0, 3e4] {
+                let p = field(&ga, ma.n_cells, |x| wave * (4.0 * x[0]).sin());
+                let temp = field(&ga, ma.n_cells, |x| 600.0 + 300.0 * (5.0 * x[0]).cos());
+                let rho: Vec<f64> = (p.iter().zip(&temp))
+                    .map(|(p, t)| (1e5 + p) / (287.0 * t))
+                    .collect();
+                let u = field(&ga, ma.n_cells, |x| 200.0 * (6.0 * x[0]).sin());
+                let zero = vec![0.0; ma.n_cells];
+                let k = kinetic([&u, &zero, &zero], ma.n_cells);
+                let mut lv = o.level(None).unwrap();
+                lv.set_density(&rho);
+                let ub = lv.per_mass(&u).0;
+                let zb = vec![0.0; mb.n_cells];
+                let new = gas.level(&lv, [&p, &temp, &k], [&ub, &zb, &zb]).unwrap();
+                let rb = lv.density().unwrap();
+                let sum = |g: &Geometry, r: &[f64], l: [&[f64]; 3]| -> f64 {
+                    (0..r.len())
+                        .map(|c| g.cell_volume[c] * gas.energy(r[c], l[0][c], l[1][c], l[2][c]))
+                        .exact_sum()
+                };
+                let (e0, e1) = (
+                    sum(&ga, &rho, [&p, &temp, &k]),
+                    sum(&gb, rb, [&new.p, &new.t, &new.k]),
+                );
+                assert!(
+                    (e0 - e1).abs() < 1e-13 * e0.abs(),
+                    "constant c_p {constant}, wave {wave}: {e0} and {e1} J"
+                );
+                for c in 0..mb.n_cells {
+                    let eos = rb[c] * 287.0 * new.t[c];
+                    assert!((eos / (1e5 + new.p[c]) - 1.0).abs() < 1e-14, "cell {c}");
+                }
+            }
+            // no wave and no motion: with a constant c_v the pressure stays,
+            // with one that depends on T the mixing of warm and cold gas
+            // changes it, by no more than the curvature of e(T) (0.1 T² here)
+            // gives over the temperatures that meet in a new cell
+            let temp = field(&ga, ma.n_cells, |x| 600.0 + 300.0 * (5.0 * x[0]).cos());
+            let rho: Vec<f64> = temp.iter().map(|t| 1e5 / (287.0 * t)).collect();
+            let (zero, zb) = (vec![0.0; ma.n_cells], vec![0.0; mb.n_cells]);
+            let mut lv = o.level(None).unwrap();
+            lv.set_density(&rho);
+            let new = gas
+                .level(&lv, [&zero, &temp, &zero], [&zb, &zb, &zb])
+                .unwrap();
+            let worst = new.p.iter().fold(0.0_f64, |a, p| a.max(p.abs()));
+            let step = (0..ma.n_interior_faces())
+                .map(|f| (temp[ma.owner[f] as usize] - temp[ma.neighbour[f] as usize]).abs())
+                .fold(0.0, f64::max);
+            // R/c_v ρ times the variance 0.1 (2 step)²/4 at the coldest gas
+            let bound = if constant {
+                1e-10
+            } else {
+                287.0 / 700.0 * 1e5 / (287.0 * 300.0) * 0.1 * step * step
+            };
+            assert!(worst < bound, "{worst} Pa, bound {bound} Pa");
         }
     }
 

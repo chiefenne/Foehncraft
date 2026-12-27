@@ -27,6 +27,7 @@ Part of the [Recipes](../recipes.md): generate, read (Gmsh, SU2, CGNS, OpenFOAM,
 | 303 | [Run species, a variable density or statistics on ranks](#run-ranks-species) |
 | 304 | [Run a sliding rotor in conformal stepping on ranks](#run-ranks-sliding) |
 | 305 | [Run a sliding rotor by imprinting on ranks](#run-ranks-imprint) |
+| 557 | [Refine a hexahedral mesh where a finished run asks for it](#refine-by-result) |
 
 ---
 
@@ -968,5 +969,49 @@ whole mesh on every rank. A moving mesh writes no restart file yet (on one
 rank as on ranks). The five-blade stirred vessel of gallery 305 is
 `examples/studies/mixer/sliding_ranks.toml` (mesh from
 `python3 examples/meshes/mixer.py --blades 5 --baffles 3`).
+
+[↑ back to top](#meshes)
+
+---
+
+<a id="refine-by-result"></a>
+## 557. Refine a hexahedral mesh where a finished run asks for it
+
+Run the case once, then add this table and run it again into a new folder:
+
+```toml
+[mesh.refine]
+result = "output/first/fields.vtkhdf"  # the finished run
+by = ["grad(pressure)", "k"]           # fields, or the size of their gradients
+share = 0.06                           # of the volume, for all quantities together
+levels = 2                             # the better half of it is split twice
+keep_height = ["walls"]                # split these cells along the wall only
+
+[mesh.refine.keep]                     # leave whole what is closer than this (m)
+inlet = 0.025
+outlet = 0.025
+```
+
+`foehn mesh CASE` with the same `[mesh]` tables writes the refined mesh and
+its quality report without a run.
+
+- **Only hexahedra are split.** Other cells are kept; a mesh without any
+  hexahedron is refused (`MESH007`). The mesh stays closed: a face between a
+  split and a whole cell becomes four faces.
+- **How many cells.** Every split makes 8 cells of one, a second one 64. On
+  the block mesh of the T-junction 6 % of the volume with two levels turned
+  22 672 cells into 83 714.
+- **Which quantity.** The gradient of the pressure finds edges where the flow
+  turns or leaves the wall, `k` finds the mixing layers. A wrong field name
+  is answered with the list of the fields in the file.
+- **Wall functions.** Name the walls in `keep_height`. Without it y⁺ of the
+  split wall cells halves, and 30 becomes 15, between the two wall laws. With
+  a mesh that resolves the wall it does no harm to leave it out.
+- **Another round.** Give the second run as `result` and keep `mesh.file`: the
+  marks may come from any mesh of the same body. Raise `levels` to go deeper.
+- **It ranks, it does not estimate an error.** Compare two rounds, or a mesh
+  that is finer everywhere, before you trust the answer.
+
+Example: [gallery 557](../gallery/meshes.md#refine-by-result).
 
 [↑ back to top](#meshes)
