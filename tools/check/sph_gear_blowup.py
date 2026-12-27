@@ -139,12 +139,24 @@ class Gear:
         w = (qv * e2).sum(1) * inv
         return int((ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (w > 0)).sum()) % 2 == 1
 
+    def depth(self, p):
+        """The way from a point inside the gear to its surface (a straight gear:
+        its outline, and its two faces)."""
+        np = self.np
+        z0 = self.tri[:, :, 2].min()
+        low = [t[np.abs(t[:, 2] - z0) < 1e-6] for t in self.tri if len({round(float(z), 6) for z in t[:, 2]}) == 2]
+        seg = np.array([e[:, :2] for e in low if len(e) == 2])
+        a, ab = seg[:, 0], seg[:, 1] - seg[:, 0]
+        s = np.clip(((p[:2] - a) * ab).sum(1) / (ab * ab).sum(1), 0, 1)
+        side = float(np.linalg.norm(p[:2] - (a + s[:, None] * ab), axis=1).min())
+        return min(side, WIDTH / 2 - abs(float(p[2])))
+
     def where(self, x, t):
         p = self.local(x, t)
         r = math.hypot(p[0], p[1])
         pitch = 360.0 / TEETH
         phase = math.degrees(math.atan2(p[1], p[0])) % pitch
-        return f"r {r * 1e3:6.2f} mm, {phase:4.1f} of {pitch:.1f} deg, z {x[2] * 1e3:+6.2f} mm{', INSIDE THE GEAR' if self.inside(p) else ''}"
+        return f"r {r * 1e3:6.2f} mm, {phase:4.1f} of {pitch:.1f} deg, z {x[2] * 1e3:+6.2f} mm{f', INSIDE THE GEAR by {self.depth(p) * 1e3:.2f} mm' if self.inside(p) else ''}"
 
 
 class Snap:

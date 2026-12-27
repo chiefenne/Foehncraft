@@ -1361,10 +1361,10 @@ entry2!(
         if rho < least {
             rho = least;
         }
-        // caught inside a wall (see `DensitySums::escape`)
+        // caught by walls (see `DensitySums::escape`)
         let escape = sums.escape.map(Real::to_f64);
-        if dot(escape, escape) > 0.0 && rho > rho0 * sph::INSIDE_MOST {
-            (rho, rate) = (rho0 * sph::INSIDE_MOST, 0.0);
+        if dot(escape, escape) > 0.0 && rho > rho0 * sph::WALL_MOST {
+            (rho, rate) = (rho0 * sph::WALL_MOST, 0.0);
             drift = escape.map(|v| a.cap * v);
         }
         if alone || (free && rho < rho0) {

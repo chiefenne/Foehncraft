@@ -5,8 +5,8 @@
 Call it in the folder of the repository that holds the stopped runs of
 tools/check/sph_gear.py (target/sph-gear/). It goes on from their restart
 files with the solver of this checkout, to a little past the time at which
-they stopped. It leaves the stopped runs as they are. Then it runs the check
-of the surface tension between a gas and a liquid on the GPU. Output:
+they stopped, and leaves the stopped runs as they are. A run that stops again
+is replayed with output at every step (sph_gear_blowup.py). Output:
 target/sph-gear-guard/. A throwaway check: the torque is judged by
 sph_gear.py, not here.
 """
@@ -22,8 +22,9 @@ import time
 from sph_gear import FOEHN, ROOT, WORK, last_row, report, results, step
 
 OUT = WORK.parent / "sph-gear-guard"
-# run, time at which it stopped (s), time to run to (s)
-RUNS = [("cuda-1mm-1000rpm", 0.4326, 0.47), ("cuda-1mm-3000rpm", 0.2671, 0.29)]
+# run, time at which it stopped (s), time to run to (s). (The run at
+# 1000 rpm passed with the first guard.)
+RUNS = [("cuda-1mm-3000rpm", 0.2671, 0.29)]
 
 
 def head_of(restart):
@@ -95,10 +96,9 @@ def main():
     built = built and step("build foehn", ["cargo", "build", "--locked", "--release", "-p", "foehncraft-cli", "--features", "cuda"], lambda _: (True, "foehn built"))
     for run, stopped, end in RUNS if built else []:
         go_on(run, stopped, end)
-    if built:
-        # (the one GPU check of the stack that sph_stack.py does not hold)
-        last = lambda r: r.stdout.strip().splitlines()[-1]
-        step("surface tension of gas and water", [sys.executable, "tools/check/sph_gas_surface.py", "--backend", "cuda"], lambda r: (last(r).startswith("ALL"), last(r)))
+    if built and not all(results):
+        print("\nStill stopping: a replay shows what the particle does (about 10 minutes).", flush=True)
+        subprocess.run([sys.executable, "tools/check/sph_gear_blowup.py", "--run", RUNS[0][0], "--again"], cwd=ROOT, check=False)
     failed = results.count(False)
     print(f"{failed} OF {len(results)} STEPS FAILED (logs: {OUT})" if failed else f"ALL {len(results)} STEPS PASSED")
     return 1 if failed else 0

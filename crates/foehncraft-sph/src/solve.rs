@@ -711,8 +711,8 @@ pub struct Solver<R> {
     /// With several fluids: whether nothing is beyond the surface at a
     /// particle (of the last density pass, in its order).
     pub(crate) free: Vec<bool>,
-    /// The way out of a wall of the particles that are inside one (of the
-    /// last density pass, in its order; see `DensitySums::escape`).
+    /// The way out from the walls beside each particle (of the last density
+    /// pass, in its order; see `DensitySums::escape`).
     pub(crate) escape: Vec<[f64; 3]>,
     /// The loads on the walls.
     pub(crate) loads: MeanLoads,
@@ -2083,9 +2083,9 @@ impl<R: PairReal> Solver<R> {
                     None => (rho0, least),
                 };
                 *rho = (*rho + half * *rate + lift).max(least);
-                // caught inside a wall (see `DensitySums::escape`)
-                if escape[i] != [0.0; 3] && *rho > rho0 * sph::INSIDE_MOST {
-                    (*rho, *rate) = (rho0 * sph::INSIDE_MOST, 0.0);
+                // caught by walls (see `DensitySums::escape`)
+                if escape[i] != [0.0; 3] && *rho > rho0 * sph::WALL_MOST {
+                    (*rho, *rate) = (rho0 * sph::WALL_MOST, 0.0);
                     *drift = escape[i].map(|v| cap * v);
                     caught.store(true, Ordering::Relaxed);
                 }
