@@ -23,12 +23,15 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+pub mod adjoint;
 pub mod approval;
 pub mod body;
 pub mod case;
 pub mod chemistry;
 pub mod circuits;
 pub mod control;
+pub mod enclosure;
+pub mod engine_cycle;
 pub mod expression;
 pub mod flow;
 pub mod fuel;
@@ -41,6 +44,7 @@ pub mod mpi;
 pub mod post;
 pub mod radiation;
 pub mod session;
+pub mod settings;
 pub mod sph;
 pub mod spray;
 pub mod structure;
@@ -100,8 +104,14 @@ pub enum Category {
     Radiation,
     /// Flow sessions: the stepping API (D105).
     Session,
+    /// Derivatives of a run by the discrete adjoint (L17).
+    Adjoint,
+    /// Checks of derivatives (D222, D223).
+    Gradient,
     /// Motion bundles of moving meshes (engine stage EN0).
     Motion,
+    /// Engine runs over the crank angle (engine stage EN3).
+    Engine,
     /// The benchmark suite (benchmarks/README.md).
     Bench,
     /// Solid fuels: the gas surrogate of a fuel and its bed stream, one
@@ -133,7 +143,10 @@ impl Category {
             Self::Sph => "sph",
             Self::Radiation => "radiation",
             Self::Session => "session",
+            Self::Adjoint => "adjoint",
+            Self::Gradient => "gradient",
             Self::Motion => "motion",
+            Self::Engine => "engine",
             Self::Bench => "bench",
             Self::Fuel => "fuel",
         }
@@ -437,6 +450,8 @@ pub fn registry() -> Vec<Entry> {
         entry::<mesh::SurfaceCheck>(),
         entry::<motion::Replay>(),
         entry::<motion::Example>(),
+        entry::<engine_cycle::Estimate>(),
+        entry::<engine_cycle::ReportTool>(),
         entry::<flow::Run>(),
         entry::<flow::Read>(),
         entry::<flow::Page>(),
@@ -449,12 +464,17 @@ pub fn registry() -> Vec<Entry> {
         entry::<session::Restore>(),
         entry::<session::Close>(),
         entry::<session::List>(),
+        entry::<adjoint::Solve>(),
+        entry::<adjoint::Check>(),
+        entry::<adjoint::Estimate>(),
         entry::<control::Status>(),
         entry::<control::Stop>(),
         entry::<control::Set>(),
         entry::<post::Derive>(),
+        entry::<post::Timing>(),
         entry::<post::Dataset>(),
         entry::<post::Apriori>(),
+        entry::<post::Aposteriori>(),
         entry::<post::DatumReport>(),
         entry::<post::SprayStatistics>(),
         entry::<post::SprayPenetration>(),
@@ -464,12 +484,14 @@ pub fn registry() -> Vec<Entry> {
         entry::<sph::Fill>(),
         entry::<structure::Run>(),
         entry::<structure::FitClamp>(),
+        entry::<structure::CoilCurve>(),
         entry::<circuits::Run>(),
         entry::<body::Run>(),
         entry::<body::SpringCurve>(),
         entry::<study::Scalar>(),
         entry::<study::Poisson>(),
         entry::<study::G1>(),
+        entry::<settings::Settings>(),
         entry::<suite::Suite>(),
         entry::<journal::Replay>(),
         entry::<chemistry::Reactor>(),
@@ -482,6 +504,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<fuel::Bed>(),
         entry::<radiation::Lbl>(),
         entry::<radiation::Mie>(),
+        entry::<enclosure::Enclosure>(),
     ]
 }
 

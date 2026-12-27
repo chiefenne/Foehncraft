@@ -1110,7 +1110,7 @@ One command checks all of it and draws the picture:
 <a id="gas-assist"></a>
 ## 599. How thick is the skin that the gas leaves?
 
-<img src="../figures/gallery/gas_assist.png" alt="@ALT@" width="800" height="@H@">
+<img src="../figures/gallery/gas_assist.png" alt="Four cuts along a round channel at 20, 30, 40 and 50 ms: a light blue finger of gas runs through orange melt and leaves an even skin; below, the share of melt left behind over the capillary number in a flat and a round channel, computed points on the published curves" width="800" height="514">
 
 **Hollow on purpose.** A thick handle takes minutes to cool and sinks in at
 its surface. In gas assisted moulding nitrogen is blown into the melt: it
@@ -1129,7 +1129,17 @@ stress.
 Ca = μU/σ, with the speed U of the tip. The limits, 10 % of each value, were
 set before these runs.
 
-@TABLE@
+| Channel | Ca | Melt left on the wall | Published | Off by |
+|---|---|---|---|---|
+| flat | 0.52 | 31.8 % | 29.4 % | 8 % |
+| flat | 1.68 | 37.5 % | 37.0 % | 1 % |
+| flat | 5.51 | 40.7 % | 40.9 % | 0.5 % |
+| round | 0.43 | 49.4 % | 45.6 % | 8 % |
+| round | 1.57 | 56.9 % | 54.8 % | 4 % |
+
+Flat: the computed values of Halpern & Gaver (1994) in their closed form.
+Round: the measurements of Taylor (1961) in the form of Aussillous & Quéré
+(2000). The volume of the melt is kept to 1e-9.
 
 **A trick that is not one.** A melt creeps: its inertia is ten thousand times
 smaller than its friction. The time step of the solver, however, is limited
@@ -1209,7 +1219,7 @@ One command checks all of it and draws the picture:
 <a id="two-melts"></a>
 ## 602. A core melt inside a skin melt
 
-<img src="../figures/gallery/two_melts.png" alt="@ALT@" width="800" height="@H@">
+<img src="../figures/gallery/two_melts.png" alt="Three cuts along a slit full of blue skin melt into which yellow core melt is pushed from the left: a narrow finger for a thin core, a parabola on the dashed exact line for two like melts, a blunt plug for a thick core; beside them the speed over the distance to the middle, the points on the exact curve with a bend where the melts meet" width="800" height="434">
 
 **Good outside, cheap inside.** In co-injection a second melt follows the
 first through the same gate. The first one lies down on the cold walls, the
@@ -1228,7 +1238,16 @@ between them moves with the known flow of one melt. The limits were set
 before the first run: 2 % of the largest speed on the finest mesh, and 3 % of
 the way of the core.
 
-@TABLE@
+| | Computed against exact |
+|---|---|
+| Two power-law melts in layers, speed | 1.5, 0.7 and 0.4 % of the largest speed off on 20, 40 and 80 cells |
+| Boundary between two like melts after a way of 9 mm | 0.004 mm off |
+
+| Core against skin | Tip of the core after 0.09 s |
+|---|---|
+| ten times thinner | 9.8 mm |
+| alike | 9.0 mm |
+| ten times thicker | 7.8 mm |
 
 **What it does not do.** Three fluids in one run: the air in the empty mould
 is not there together with two melts, so the slit is full of skin melt at the

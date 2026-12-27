@@ -17,6 +17,12 @@
 //! dependent viscosity of the fluid goes back to the fluid view after each
 //! energy solve.
 //!
+//! A **thin wall between two fluids** (`[interfaces.<name>] thin_wall`
+//! between two fluid regions, D194 stage MF-D) has no cells: every face
+//! between the two regions becomes a no-slip wall of each fluid in the
+//! fluid view (`interface-<name>-<region>`), and carries R″ = t/k in series
+//! with the two fluid sides in the energy equation.
+//!
 //! Case file: a `[regions.<name>]` table with `kind = "solid"`, the cell
 //! zones and a material with density, specific heat and conductivity
 //! (MAT006); the outer boundaries of a solid take the thermal conditions
@@ -34,8 +40,15 @@ use std::sync::Arc;
 /// solid region.
 pub const INTERFACE: &str = "interface-";
 
-/// True for a case with the energy equation and at least one solid region.
+/// True for a case with the energy equation and at least one solid region
+/// or a thin wall between two fluids: the energy equation then runs on a
+/// mesh of its own ([`view`]).
 pub fn is_cht(case: &FlowCase) -> bool {
+    has_solids(case) || (case.energy.is_some() && crate::fluids::thin_walls(case).next().is_some())
+}
+
+/// True for a case with the energy equation and at least one solid region.
+pub fn has_solids(case: &FlowCase) -> bool {
     case.energy.is_some() && case.regions.values().any(|r| r.kind == RegionKind::Solid)
 }
 
@@ -60,6 +73,9 @@ pub struct FluidView {
     pub solid: Vec<Option<String>>,
     /// The interface boundaries of the fluid view, by solid region.
     pub interfaces: Vec<String>,
+    /// The faces of the full mesh that are thin walls between two fluids:
+    /// two walls of the fluid view each, `interface-<entry>-<region>`.
+    pub thin_faces: Vec<u32>,
     /// The faces of the full mesh that are phase-change interfaces: two
     /// walls of the fluid view each ([`crate::phase`]).
     pub phase_faces: Vec<u32>,
@@ -207,18 +223,49 @@ pub(crate) fn interface_specs(
             }
             continue;
         }
-        if a == b || (is_fluid(a) && is_fluid(b)) {
+        let between = crate::fluids::thin_walls(case).any(|(n, _)| n == name);
+        if a == b || (is_fluid(a) && is_fluid(b) && !between) {
             return Err(bad(
                 name,
                 format!(
                     "[interfaces.{name}] regions = [\"{a}\", \"{b}\"]: an interface is between two \
-                     different regions, not two fluids (a wall between two fluids is a thin wall \
-                     of D189)"
+                     different regions; between two fluids it is a thin_wall, and both sides are \
+                     fluid regions of [regions] (give the rest of the [fluid] a region too)"
                 ),
             ));
         }
-        let r = match (&sec.contact_resistance, &sec.thin_wall) {
-            (Some(r), None) => {
+        let melts = |n: &str| {
+            let m = match case.regions.get(n) {
+                Some(r) if r.kind == RegionKind::Fluid => {
+                    r.material.as_ref().or(case.fluid.material.as_ref())
+                }
+                Some(r) => r.material.as_ref(),
+                None => case.fluid.material.as_ref(),
+            };
+            m.and_then(|m| crate::materials::lookup(m, &case.materials).ok())
+                .is_some_and(|m| m.melting.is_some())
+        };
+        let gap = match &sec.casting_gap {
+            Some(g) => {
+                let one = usize::from(sec.contact_resistance.is_some())
+                    + usize::from(sec.thin_wall.is_some());
+                let wrong = if one > 0 {
+                    Some("goes without contact_resistance and thin_wall".to_string())
+                } else if melts(a) == melts(b) {
+                    Some("needs one side with a material that melts, the metal".to_string())
+                } else {
+                    g.mistake()
+                };
+                if let Some(w) = wrong {
+                    return Err(bad(name, format!("[interfaces.{name}] casting_gap {w}")));
+                }
+                Some(Resistance::Gap(g.clone()))
+            }
+            None => None,
+        };
+        let r = match (gap, &sec.contact_resistance, &sec.thin_wall) {
+            (Some(g), _, _) => g,
+            (None, Some(r), None) => {
                 if !(r.is_finite() && *r >= 0.0) {
                     return Err(bad(
                         name,
@@ -227,7 +274,7 @@ pub(crate) fn interface_specs(
                 }
                 Resistance::Fixed(*r)
             }
-            (None, Some(w)) => {
+            (None, None, Some(w)) => {
                 if !(w.thickness.is_finite() && w.thickness > 0.0) {
                     return Err(bad(
                         name,
@@ -280,8 +327,8 @@ pub(crate) fn interface_specs(
                 return Err(bad(
                     name,
                     format!(
-                        "[interfaces.{name}] needs one of `contact_resistance` (m²K/W) and \
-                         `thin_wall`"
+                        "[interfaces.{name}] needs one of `contact_resistance` (m²K/W), \
+                         `thin_wall` and `casting_gap`"
                     ),
                 ));
             }
@@ -325,8 +372,8 @@ pub(crate) fn interface_specs(
 
 /// The fluid view of a case on its full mesh: the case of the flow (the
 /// boundaries of the fluid cells and the interface walls, with the view
-/// attached), its mesh and geometry. A case without solid regions comes
-/// back as it is.
+/// attached), its mesh and geometry. A case without solid regions and thin
+/// walls between fluids comes back as it is.
 pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mesh, Geometry)> {
     let full_case = match &case.fluid_view {
         Some(v) => v.full_case.clone(),
@@ -336,8 +383,8 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
         crate::need!(
             full_case.interfaces.is_empty(),
             CHT_INTERFACE,
-            "[interfaces] needs the energy equation and a solid region ([energy] and \
-             [regions.<name>] kind = \"solid\")"
+            "[interfaces] needs the energy equation ([energy]) and a solid region \
+             ([regions.<name>] kind = \"solid\") or a thin_wall between two fluid regions"
         );
         // a single-fluid case radiates on the flow's own mesh (BFB-3a, D460):
         // its walls with their thermal condition, no solid region needed
@@ -440,20 +487,55 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
             [side(l), side(v)],
         ));
     }
-    let phase_of = |o: usize, n: usize| -> Option<(&[String; 2], bool)> {
-        let (zo, zn) = (mesh.cell_zone[o] as usize, mesh.cell_zone[n] as usize);
-        phase_sides.iter().find_map(|(_, names, [l, v])| {
-            if l[zo] && v[zn] {
-                Some((names, true))
-            } else if v[zo] && l[zn] {
-                Some((names, false))
-            } else {
-                None
+    // the thin walls between two fluids, likewise
+    let n_phase = phase_sides.len();
+    for (name, sides) in crate::fluids::thin_walls(&full_case) {
+        let side = |r: &str| -> Vec<bool> {
+            let zones = &full_case.regions[r].zones;
+            mesh.zones.iter().map(|z| zones.contains(z)).collect()
+        };
+        let [a, b] = sides;
+        crate::need!(
+            full_case.radiation.is_none(),
+            RAD_CONFIG,
+            "[radiation] with a thin wall between two fluids ([interfaces.{name}]) is not in this \
+             version: give the wall cells (a solid region)"
+        );
+        let walls = [a, b].map(|r| interface_name(&format!("{name}-{r}")));
+        for w in &walls {
+            if mesh.boundary(w).is_some() || full_case.regions.contains_key(&w[INTERFACE.len()..]) {
+                return Err(crate::diag::err(crate::diag::Diagnostic::new(
+                    crate::diag::CHT_INTERFACE,
+                    format!(
+                        "[interfaces.{name}]: the name `{w}` of one side of the thin wall is \
+                         taken by a boundary or a region; rename the interface"
+                    ),
+                )));
             }
-        })
+        }
+        phase_sides.push((name.to_string(), walls, [side(a), side(b)]));
+    }
+    // (the walls of the two sides, whether the owner is the first, whether
+    // it is a phase-change interface)
+    let phase_of = |o: usize, n: usize| -> Option<(&[String; 2], bool, bool)> {
+        let (zo, zn) = (mesh.cell_zone[o] as usize, mesh.cell_zone[n] as usize);
+        phase_sides
+            .iter()
+            .enumerate()
+            .find_map(|(i, (_, names, [l, v]))| {
+                if l[zo] && v[zn] {
+                    Some((names, true, i < n_phase))
+                } else if v[zo] && l[zn] {
+                    Some((names, false, i < n_phase))
+                } else {
+                    None
+                }
+            })
     };
     let mut phase_walls: Vec<String> = Vec::new();
     let mut phase_faces: Vec<u32> = Vec::new();
+    let mut thin_names: Vec<String> = Vec::new();
+    let mut thin_faces: Vec<u32> = Vec::new();
     let nc = mesh.n_cells;
     let mut local = vec![u32::MAX; nc];
     let mut cell = Vec::new();
@@ -571,11 +653,16 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
             match (&solid[o], &solid[n]) {
                 (None, None) if phase_of(o, n).is_some() => {
                     // a phase-change face: a wall of the liquid and a wall
-                    // of the vapour
-                    let (names, owner_liquid) = phase_of(o, n).expect("checked");
+                    // of the vapour; a thin wall: a wall of each fluid
+                    let (names, owner_liquid, phase) = phase_of(o, n).expect("checked");
+                    let walls = if phase {
+                        &mut phase_walls
+                    } else {
+                        &mut thin_names
+                    };
                     for name in names {
-                        if !phase_walls.contains(name) {
-                            phase_walls.push(name.clone());
+                        if !walls.contains(name) {
+                            walls.push(name.clone());
                             b.declare_boundary(name);
                         }
                     }
@@ -588,7 +675,11 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
                     inserted.push((f as u32, false));
                     b.add_boundary(&remap(mesh.face(f), true), local[n], nb);
                     inserted.push((f as u32, true));
-                    phase_faces.push(f as u32);
+                    if phase {
+                        phase_faces.push(f as u32);
+                    } else {
+                        thin_faces.push(f as u32);
+                    }
                 }
                 (None, None) => {
                     b.add_interior(&remap(mesh.face(f), false), local[o], local[n]);
@@ -664,7 +755,7 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
                 .as_ref()
                 .is_some_and(|p| p.pair_of(name).is_some())
     });
-    for name in &interfaces {
+    for name in interfaces.iter().chain(&thin_names) {
         let wall: crate::bc::BoundaryCondition =
             toml::from_str("type = \"wall\"").map_err(|e| anyhow!("interface wall: {e}"))?;
         fc.boundary.insert(name.clone(), wall);
@@ -686,6 +777,7 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
         flip,
         solid,
         interfaces,
+        thin_faces,
         phase_faces,
     }));
     Ok((fc, fluid, fgeo))
@@ -884,6 +976,29 @@ pub(crate) fn energy_fields_any(
     Some((sc, dev))
 }
 
+/// The end of a time step for the records of a casting
+/// ([`crate::casting`]) and for its solute ([`crate::segregation`]).
+pub(crate) fn casting_step(fl: &mut crate::simplec::Flow, time: f64, dt: f64) -> Result<()> {
+    let solute = energy_fields_any(fl).is_some_and(|(sc, _)| sc.has_solute());
+    if solute {
+        let flux = match fl.cht.as_deref_mut() {
+            Some(c) => c.fe.dev.download(c.fe.f.mass_flux)?,
+            None => fl.dev.download(fl.f.mass_flux)?,
+        };
+        if let Some((sc, _)) = energy_fields_any(fl) {
+            sc.solute_step(&flux, dt);
+        }
+        // the force of the melt as the solute now lies: the next step reads
+        // it before its energy equation refreshes it, and so does a run
+        // that starts from the restart file of this step
+        fl.refresh_buoyancy()?;
+    }
+    match energy_fields_any(fl) {
+        Some((sc, dev)) => sc.casting_step(dev, time, dt),
+        None => Ok(()),
+    }
+}
+
 /// The energy equation of a conjugate case for a restart file: the
 /// temperature on the full mesh, its level before (transient) and the
 /// states of the cycle-averaged loop and of the frozen-flow march, if
@@ -918,6 +1033,18 @@ pub(crate) fn restart_part(
             let f = s.phi.clone();
             (f.clone(), s.old.clone().unwrap_or(f))
         });
+    let solute = states
+        .iter()
+        .find(|s| s.name == crate::segregation::FIELD)
+        .map(|s| {
+            let c = s.phi.clone();
+            (c.clone(), s.old.clone().unwrap_or(c))
+        });
+    let casting: Vec<_> = crate::casting::FIELDS
+        .iter()
+        .filter_map(|n| states.iter().find(|s| s.name == *n))
+        .flat_map(|s| std::iter::once(s.phi.clone()).chain(s.old.clone()))
+        .collect();
     let Some(st) = states.into_iter().find(|s| s.name == crate::energy::FIELD) else {
         return Ok(None);
     };
@@ -929,6 +1056,8 @@ pub(crate) fn restart_part(
         matrix,
         matrix_old,
         liquid,
+        solute,
+        casting,
         cell_id,
         t: st.phi,
         t_old: st.old,
@@ -1014,8 +1143,34 @@ pub(crate) fn load_restart(
             wall: None,
         });
     }
+    if let Some((c, path)) = &r.solute {
+        states.push(crate::scalar::ScalarState {
+            name: crate::segregation::FIELD.into(),
+            phi: remap(c),
+            old: Some(remap(path)),
+            psi: None,
+            wall: None,
+        });
+    }
+    {
+        let names = crate::casting::FIELDS.iter().take(r.casting.len() / 2);
+        for (i, name) in names.enumerate() {
+            states.push(crate::scalar::ScalarState {
+                name: name.to_string(),
+                phi: remap(&r.casting[2 * i]),
+                old: Some(remap(&r.casting[2 * i + 1])),
+                psi: None,
+                wall: None,
+            });
+        }
+    }
     if let Some((sc, dev)) = energy_fields(fl) {
         sc.load(dev, &states)?;
+    }
+    // the density of these temperatures (the flow state is loaded before
+    // them: its density was that of the start temperature)
+    if fl.density.is_some() {
+        fl.refresh_density()?;
     }
     // μ(T) as the energy last passed it to the flow (else the first
     // momentum solve would take the viscosity of the case temperature)
@@ -1225,7 +1380,21 @@ pub(crate) fn solve_with_flux(
         // μ(T) back to the fluid view: the face viscosity of a laminar
         // flow, the laminar viscosity of a turbulence model (which adds μ_t)
         if let (true, Some(mu)) = (back, fe.scalars.as_ref().and_then(|s| s.energy_viscosity())) {
-            let back = v.faces_from_full(mu);
+            let mut back = v.faces_from_full(mu);
+            // each side of a thin wall has the viscosity of its own fluid
+            // at its own wall temperature
+            if !v.thin_faces.is_empty() {
+                let thin: std::collections::HashSet<u32> = v.thin_faces.iter().copied().collect();
+                let (at, faces): (Vec<usize>, Vec<(u32, bool)>) = (v.face.iter().zip(&v.flip))
+                    .enumerate()
+                    .filter(|(_, (f, _))| thin.contains(f))
+                    .map(|(i, (&f, &flip))| (i, (f, flip)))
+                    .unzip();
+                let own = (fe.scalars.as_ref()).and_then(|s| s.energy_wall_viscosity(&faces));
+                for (i, x) in at.into_iter().zip(own.into_iter().flatten()) {
+                    back[i] = x;
+                }
+            }
             fl.dev.upload(lam_target, &back)?;
             fl.phys.mu_face = Some(Arc::new(back));
         }
@@ -1311,5 +1480,56 @@ pub fn full_state(
     ] {
         *dst = v.boundary_faces_to_full(src, fni, 0.0);
     }
+    s.turbulence = fluid
+        .turbulence
+        .as_ref()
+        .map(|t| full_turbulence(v, t, fni));
     Ok(s)
+}
+
+/// The turbulence of the fluid view on the full mesh for the output: k, ω
+/// or ε, ν_t and the rest are 0 in the solids.
+fn full_turbulence(
+    v: &FluidView,
+    t: &crate::turbulence::TurbState,
+    fni: usize,
+) -> crate::turbulence::TurbState {
+    let cells = |x: &[f64]| v.cells_to_full(x, 0.0);
+    let faces = |x: &[f64]| v.boundary_faces_to_full(x, fni, 0.0);
+    crate::turbulence::TurbState {
+        epsilon: t.epsilon,
+        k: cells(&t.k),
+        omega: cells(&t.omega),
+        nu_t: cells(&t.nu_t),
+        k_old: None,
+        omega_old: None,
+        mu_eff: v.faces_to_full(&t.mu_eff, false, 0.0),
+        k_b: faces(&t.k_b),
+        omega_b: faces(&t.omega_b),
+        u_tau: faces(&t.u_tau),
+        y_plus: faces(&t.y_plus),
+        wall_blending: t.wall_blending.as_deref().map(faces),
+        p_modified: cells(&t.p_modified),
+        pb_modified: faces(&t.pb_modified),
+        wall_distance: if t.wall_distance.is_empty() {
+            Vec::new()
+        } else {
+            cells(&t.wall_distance)
+        },
+        zeta: t.zeta.as_ref().map(|z| crate::turbulence::ZetaState {
+            zeta: cells(&z.zeta),
+            f: cells(&z.f),
+            zeta_old: None,
+            zeta_b: faces(&z.zeta_b),
+            f_b: faces(&z.f_b),
+            t: cells(&z.t),
+        }),
+        amg: Vec::new(),
+        fr1: t.fr1.as_deref().map(cells),
+        hybrid: t
+            .hybrid
+            .iter()
+            .map(|(n, x)| (n.clone(), cells(x)))
+            .collect(),
+    }
 }

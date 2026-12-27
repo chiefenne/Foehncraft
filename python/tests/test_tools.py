@@ -11,6 +11,46 @@ import foehncraft as fc
 
 ROOT = CASES.parents[2]
 
+ADJOINT_DUCT = """
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 1.0, 0.1]
+cells = [16, 8, 1]
+[constants]
+speed = 1.0
+[fluid]
+density = 1.0
+viscosity = 0.05
+pressure_values = "gauge"
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["speed", 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[[monitor]]
+name = "inlet_pressure"
+quantity = "mass_average"
+boundaries = ["xmin"]
+field = "pressure"
+[adjoint]
+objectives = ["inlet_pressure"]
+parameters = ["constants.speed", "fluid.viscosity"]
+[solver]
+tolerance = 1e-9
+max_iterations = 2000
+"""
+
 
 @needs_native
 def test_the_catalogue_lists_every_tool():
@@ -46,7 +86,7 @@ def test_every_tool_through_call(tmp_path):
         "flow.run",
         case=flow / "les_vof_rayleigh_taylor.toml",
         out=mixing_out,
-        set=["mesh.generate.cells=[8,8,16]", "time.steps=2"],
+        set=["mesh.generate.cells=[8,8,16]", "time.steps=2", "output.fields_every=1"],
     )
     assert r["status"] == "finished", r["diagnostics"]
     compare_case = tmp_path / "compare.toml"
@@ -76,6 +116,16 @@ def test_every_tool_through_call(tmp_path):
         "mixture_fraction_segregation = [0.0, 1.0]\n"
         "progress_segregation = [0.0, 1.0]\n"
     )
+    # a few steps of an engine run for its report (engine stage EN3)
+    engine_out = tmp_path / "engine"
+    engine_case = tmp_path / "engine.toml"
+    text = (flow / "engine_crank_cycles.toml").read_text()
+    assert text.count("\ncycles = ") == 1
+    text = re.sub(r"\ncycles = [^\n]*", "\nend_angle = 190.0", text)
+    bundles = (ROOT / "examples/bundles").as_posix()
+    engine_case.write_text(text.replace("../../bundles", bundles))
+    r = fc.call("flow.run", case=engine_case, out=engine_out, set=["engine.step_angle=5.0"])
+    assert r["status"] == "finished", r["diagnostics"]
     # water at rest as particles, a few steps
     sph_case = tmp_path / "still_water.toml"
     text = (ROOT / "examples/cases/sph/still_water.toml").read_text()
@@ -94,6 +144,21 @@ def test_every_tool_through_call(tmp_path):
         'solver = "exact"\n'
         'layers = [{ thickness = 0.5, state = "hot", parts = 4 }]\n'
     )
+    enclosure_case = tmp_path / "enclosure.toml"
+    enclosure_case.write_text(
+        "[enclosure]\n"
+        "size = [1.0, 0.5, 0.1]\n"
+        "cells = [8, 4, 1]\n"
+        'temperature = "1000 + 200*x"\n'
+        "x_h2o = 0.2\nx_co2 = 0.1\n"
+        "wall = { temperature = 300.0 }\n"
+        "bundles = 20000\ndirections = 8\n"
+        '[[enclosure.model]]\nname = "WSGG"\nwsgg = "bordbar2014"\n'
+        '[[enclosure.probe]]\nname = "top"\npoint = [0.5, 0.5, 0.05]\nside = "ymax"\n'
+    )
+    # laminar flow in a short duct with one objective, for the adjoint (L17)
+    adjoint_case = tmp_path / "adjoint_duct.toml"
+    adjoint_case.write_text(ADJOINT_DUCT)
     inputs = {
         "system.info": {},
         "system.backends": {},
@@ -132,6 +197,10 @@ def test_every_tool_through_call(tmp_path):
         "run.status": {"dir": out},
         "run.stop": {"dir": out},
         "run.set": {"dir": out, "set": {"time.time_step": 0.01}},
+        # the discrete adjoint of stage A1 (L17)
+        "adjoint.solve": {"case": adjoint_case, "out": tmp_path / "adjoint"},
+        "adjoint.estimate": {"case": adjoint_case},
+        "gradient.check": {"case": adjoint_case},
         "post.derive": {"case": case, "out": out, "fields": ["vorticity"]},
         # the training-data export (D106) of the derived file just written
         "post.dataset": {"source": out / "derived.vtkhdf", "file": tmp_path / "sample.h5"},
@@ -140,9 +209,16 @@ def test_every_tool_through_call(tmp_path):
             "widths": [2],
             "periodic": ["x", "y"],
         },
+        "post.aposteriori": {
+            "reference": mixing_out,
+            "runs": [{"name": "itself", "directory": mixing_out}],
+            "density": [3.0, 1.0],
+            "periodic": ["x", "y"],
+        },
         "post.datums": {"case": spray, "out": spray_out, "datums": ["x06", "outlet"]},
         "post.droplets": {"case": spray, "file": parcels, "datum": "nozzle_box"},
         "post.penetration": {"case": spray, "file": parcels},
+        "post.timing": {"directory": out},
         # injector devices (D346)
         "spray.devices": {"file": flow / "spray_multihole_device_injectors.toml"},
         "spray.place": {
@@ -174,6 +250,14 @@ def test_every_tool_through_call(tmp_path):
             "case": ROOT / "examples/cases/bench/g1_ci_small.toml",
             "out": tmp_path / "g1",
         },
+        # a settings search (D566) of two candidates, counted in iterations
+        "study.settings": {
+            "case": case,
+            "out": tmp_path / "settings",
+            "evaluations": 2,
+            "objectives": ["iterations", "deviation"],
+            "parameters": [{"key": "solver.amg_rebuild", "values": [5, 20]}],
+        },
         "sph.run": {"case": sph_case, "out": tmp_path / "sph"},
         "sph.fill": {"case": sph_case, "out": tmp_path / "sph_fill"},
         "structure.run": {
@@ -190,6 +274,11 @@ def test_every_tool_through_call(tmp_path):
             "out": tmp_path / "circuits",
         },
         # bodies on spring laws without flow (relief valve stage RV1)
+        # the force curve of a coil spring from its wire (relief valve RV9)
+        "structure.coilcurve": {
+            "case": ROOT / "examples/cases/structure/relief_valve_coil.toml",
+            "out": tmp_path / "coil",
+        },
         "body.run": {
             "case": ROOT / "examples/cases/body/relief_plate_pop_off.toml",
             "out": tmp_path / "body",
@@ -231,6 +320,8 @@ def test_every_tool_through_call(tmp_path):
         "chemistry.table": {"case": table_case, "output": tmp_path / "table.json"},
         # the line-by-line reference of gas radiation (RA3), a tiny slab
         "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
+        # a benchmark enclosure of the non-grey gas models (RA4), coarse
+        "radiation.enclosure": {"case": enclosure_case, "out": tmp_path / "enclosure"},
         # the Mie table of fog droplets (fog track C9), a few radii only
         "radiation.mie": {
             "output": tmp_path / "mie.json",
@@ -241,6 +332,8 @@ def test_every_tool_through_call(tmp_path):
         # moved through its cycle, and an example bundle written
         "motion.replay": {"bundle": ROOT / "examples/bundles/piston_box", "step": 30.0},
         "motion.example": {"out": tmp_path / "bundle"},
+        "engine.estimate": {"case": engine_case},
+        "engine.report": {"dir": engine_out},
         # the call of flow.run in its run record, run again
         "journal.replay": {"script": out / "run.jsonl"},
     }
@@ -273,21 +366,38 @@ def test_every_tool_through_call(tmp_path):
     assert results["case.estimate"]["cells"] == results["case.check"]["estimate"]["cells"]
     assert {d["name"] for d in results["post.datums"]["datums"]} == {"x06", "outlet"}
     assert results["post.penetration"]["injectors"][0]["name"] == "nozzle"
+    timing = results["post.timing"]
+    assert timing["format"] == "foehncraft-timing"
+    assert timing["count"] >= 1
+    assert abs(sum(p["share"] for p in timing["phases"]) - 1.0) < 1e-9
     assert len(results["spray.devices"]["injectors"]) == 5
     assert (tmp_path / "devices" / "spray" / "devices.vtu").exists()
     assert results["sph.run"]["summary"]["particles"] == 1250
     assert (tmp_path / "sph" / "sph.csv").exists()
     assert (tmp_path / "sph_fill" / "sph" / "particles_000000.vtkhdf").exists()
+    speed, viscosity = results["adjoint.solve"]["objectives"][0]["gradient"]
+    assert speed["derivative"] > 0.0 and viscosity["derivative"] > 0.0
+    assert results["gradient.check"]["passed"]
+    assert len(results["gradient.check"]["comparisons"]) == 2
+    assert results["adjoint.estimate"]["cells"] == 128
     assert results["structure.run"]["modal"]["sturm"]["ok"]
     assert abs(results["structure.fitclamp"]["frequency"] - 150.0) < 1e-3
     assert results["circuits.run"]["format"] == "foehncraft.circuit-result"
     assert abs(results["body.run"]["bodies"][0]["first_lift_off"] - 0.03) < 1e-12
     assert results["body.springcurve"]["preload"] == 300.0
+    coil = results["structure.coilcurve"]
+    assert abs(coil["stiffness"] / coil["textbook"] - 1.0) < 0.03
+    assert (tmp_path / "coil" / "spring.toml").exists()
     assert results["motion.replay"]["passed"]
-    assert len(results["motion.replay"]["report"]["checks"]) == 13
+    assert len(results["motion.replay"]["report"]["checks"]) == 14
     assert (tmp_path / "bundle" / "motion.json").exists()
+    assert results["engine.estimate"]["passed"]
+    assert results["engine.report"]["report"]["cycles"][0]["complete"] is False
+    assert (engine_out / "engine_report.json").exists()
     assert results["chemistry.reactor"]["failures"] == []
     assert 2690.0 < results["chemistry.equilibrium"]["state"]["temperature"] < 2705.0
+    top = results["radiation.enclosure"]["models"][0]["probes"][0]
+    assert abs(top["value"] - top["monte_carlo"]) < 6.0 * top["error"]
     assert results["radiation.lbl"]["slab"]["exact_wall_net"][0] > 0.0
     assert results["fuel.surrogate"]["largest_element_difference"] < 1e-12
     assert (tmp_path / "bed.toml").exists()

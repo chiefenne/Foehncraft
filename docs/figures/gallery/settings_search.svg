@@ -1,0 +1,330 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="735" viewBox="0 0 1360 735" font-family="sans-serif" font-size="13">
+<rect width="100%" height="100%" fill="white"/>
+<text x="230" y="23" text-anchor="middle" font-size="16.5">Heated wall with a solid</text>
+<rect x="75" y="144.7" width="356" height="145.3" fill="#e9f4ec"/>
+<rect x="75" y="72" width="356" height="218" fill="none" stroke="#444"/>
+<line x1="75" x2="431" y1="290.0" y2="290.0" stroke="#e6e6e6"/>
+<text x="69" y="294.0" text-anchor="end">≤ 1e-5</text>
+<line x1="75" x2="431" y1="217.3" y2="217.3" stroke="#e6e6e6"/>
+<text x="69" y="221.3" text-anchor="end">1e-4</text>
+<line x1="75" x2="431" y1="144.7" y2="144.7" stroke="#e6e6e6"/>
+<text x="69" y="148.7" text-anchor="end">1e-3</text>
+<line x1="75" x2="431" y1="72.0" y2="72.0" stroke="#e6e6e6"/>
+<text x="69" y="76.0" text-anchor="end">1e-2</text>
+<line x1="137.5" x2="137.5" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="137.5" y="307" text-anchor="middle">5</text>
+<line x1="242.1" x2="242.1" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="242.1" y="307" text-anchor="middle">10</text>
+<line x1="346.6" x2="346.6" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="346.6" y="307" text-anchor="middle">15</text>
+<line x1="75" x2="431" y1="144.7" y2="144.7" stroke="#2e9a5a" stroke-dasharray="5 3"/>
+<text x="427" y="159.7" text-anchor="end" fill="#2e9a5a">same answer below</text>
+<text x="253" y="327" text-anchor="middle">wall time (s)</text>
+<text x="19" y="181" text-anchor="middle" transform="rotate(-90 19 181)">deviation from the reference</text>
+<circle cx="350.5" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="273.2" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="411.9" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="377.0" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="357.6" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="360.8" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="133.1" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="160.8" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="351.7" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="344.5" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="252.1" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="360.7" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="325.8" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="307.9" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="331.3" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="108.4" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="196.3" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="277.1" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="316.6" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="153.9" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="112.9" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="99.0" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="351.0" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="96.2" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="236.7" cy="285.4" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="293.9" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="118.8" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="109.3" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="284.0" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="311.0" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="94.1" cy="290.0" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="104.3" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="320.7" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="131.0" cy="196.1" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="146.9" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="110.8" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="144.4" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="220.8" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<rect x="345.5" y="285.0" width="10" height="10" fill="#d0582f" stroke="#fff"/>
+<polygon points="94.1,283.0 100.6,295.0 87.6,295.0" fill="#2e9a5a" stroke="#fff"/>
+<text x="230" y="42" text-anchor="middle" fill="#555">41 candidates (3 capped)</text>
+<text x="230" y="59" text-anchor="middle" fill="#555">recommended: 81 % less, 80 % on the finer mesh</text>
+<text x="230" y="360" text-anchor="middle" font-size="14">one setting changed alone: change of the cost</text>
+<line x1="339.0" x2="339.0" y1="370" y2="644.0" stroke="#444"/>
+<text x="249" y="385.0" text-anchor="end" font-size="12">tolerance = 1e-7</text>
+<rect x="324.1" y="374.0" width="14.9" height="13.0" fill="#2e9a5a"/>
+<text x="321.1" y="385.0" text-anchor="end" font-size="12">-24 %</text>
+<text x="249" y="402.0" text-anchor="end" font-size="12">momentum.relaxation = 0.8</text>
+<rect x="339.0" y="391.0" width="11.9" height="13.0" fill="#d0582f"/>
+<text x="353.9" y="402.0" text-anchor="start" font-size="12">+19 %</text>
+<text x="249" y="419.0" text-anchor="end" font-size="12">momentum.relaxation = 0.95</text>
+<text x="343.0" y="419.0" font-size="12" fill="#b3261e">capped</text>
+<text x="249" y="436.0" text-anchor="end" font-size="12">momentum.tolerance = 0.1</text>
+<rect x="339.0" y="425.0" width="5.1" height="13.0" fill="#d0582f"/>
+<text x="347.1" y="436.0" text-anchor="start" font-size="12">+8 %</text>
+<text x="249" y="453.0" text-anchor="end" font-size="12">pressure.tolerance = 0.1</text>
+<rect x="339.0" y="442.0" width="1.4" height="13.0" fill="#d0582f"/>
+<text x="343.4" y="453.0" text-anchor="start" font-size="12">+2 %</text>
+<text x="249" y="470.0" text-anchor="end" font-size="12">energy.tolerance = 1e-6</text>
+<rect x="339.0" y="459.0" width="2.0" height="13.0" fill="#d0582f"/>
+<text x="344.0" y="470.0" text-anchor="start" font-size="12">+3 %</text>
+<text x="249" y="487.0" text-anchor="end" font-size="12">energy.max_iter = 50</text>
+<rect x="297.0" y="476.0" width="42.0" height="13.0" fill="#2e9a5a"/>
+<text x="294.0" y="487.0" text-anchor="end" font-size="12">-68 %</text>
+<text x="249" y="504.0" text-anchor="end" font-size="12">energy.preconditioner = "reduction"</text>
+<rect x="302.4" y="493.0" width="36.6" height="13.0" fill="#2e9a5a"/>
+<text x="299.4" y="504.0" text-anchor="end" font-size="12">-60 %</text>
+<text x="249" y="521.0" text-anchor="end" font-size="12">amg_rebuild = 5</text>
+<rect x="339.0" y="510.0" width="0.5" height="13.0" fill="#d0582f"/>
+<text x="342.2" y="521.0" text-anchor="start" font-size="12">+0 %</text>
+<text x="249" y="538.0" text-anchor="end" font-size="12">amg_rebuild = 20</text>
+<rect x="337.8" y="527.0" width="1.2" height="13.0" fill="#2e9a5a"/>
+<text x="334.8" y="538.0" text-anchor="end" font-size="12">-2 %</text>
+<text x="249" y="555.0" text-anchor="end" font-size="12">tolerance = 1e-6</text>
+<rect x="320.0" y="544.0" width="19.0" height="13.0" fill="#2e9a5a"/>
+<text x="317.0" y="555.0" text-anchor="end" font-size="12">-31 %</text>
+<text x="249" y="572.0" text-anchor="end" font-size="12">momentum.relaxation = 0.7</text>
+<text x="343.0" y="572.0" font-size="12" fill="#b3261e">capped</text>
+<text x="249" y="589.0" text-anchor="end" font-size="12">momentum.tolerance = 0.001</text>
+<rect x="339.0" y="578.0" width="2.0" height="13.0" fill="#d0582f"/>
+<text x="344.0" y="589.0" text-anchor="start" font-size="12">+3 %</text>
+<text x="249" y="606.0" text-anchor="end" font-size="12">pressure.tolerance = 0.001</text>
+<rect x="334.2" y="595.0" width="4.8" height="13.0" fill="#2e9a5a"/>
+<text x="331.2" y="606.0" text-anchor="end" font-size="12">-8 %</text>
+<text x="249" y="623.0" text-anchor="end" font-size="12">energy.tolerance = 0.001</text>
+<rect x="330.8" y="612.0" width="8.2" height="13.0" fill="#2e9a5a"/>
+<text x="327.8" y="623.0" text-anchor="end" font-size="12">-13 %</text>
+<text x="249" y="640.0" text-anchor="end" font-size="12">amg_rebuild = 50</text>
+<rect x="335.3" y="629.0" width="3.7" height="13.0" fill="#2e9a5a"/>
+<text x="332.3" y="640.0" text-anchor="end" font-size="12">-6 %</text>
+<text x="680" y="23" text-anchor="middle" font-size="16.5">Transient cavity start</text>
+<rect x="525" y="144.7" width="356" height="145.3" fill="#e9f4ec"/>
+<rect x="525" y="72" width="356" height="218" fill="none" stroke="#444"/>
+<line x1="525" x2="881" y1="290.0" y2="290.0" stroke="#e6e6e6"/>
+<text x="519" y="294.0" text-anchor="end">≤ 1e-5</text>
+<line x1="525" x2="881" y1="217.3" y2="217.3" stroke="#e6e6e6"/>
+<text x="519" y="221.3" text-anchor="end">1e-4</text>
+<line x1="525" x2="881" y1="144.7" y2="144.7" stroke="#e6e6e6"/>
+<text x="519" y="148.7" text-anchor="end">1e-3</text>
+<line x1="525" x2="881" y1="72.0" y2="72.0" stroke="#e6e6e6"/>
+<text x="519" y="76.0" text-anchor="end">1e-2</text>
+<line x1="566.9" x2="566.9" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="566.9" y="307" text-anchor="middle">7</text>
+<line x1="643.9" x2="643.9" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="643.9" y="307" text-anchor="middle">8</text>
+<line x1="720.8" x2="720.8" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="720.8" y="307" text-anchor="middle">9</text>
+<line x1="797.8" x2="797.8" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="797.8" y="307" text-anchor="middle">10</text>
+<line x1="874.7" x2="874.7" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="874.7" y="307" text-anchor="middle">11</text>
+<line x1="525" x2="881" y1="144.7" y2="144.7" stroke="#2e9a5a" stroke-dasharray="5 3"/>
+<text x="877" y="159.7" text-anchor="end" fill="#2e9a5a">same answer below</text>
+<text x="703" y="327" text-anchor="middle">wall time (s)</text>
+<text x="469" y="181" text-anchor="middle" transform="rotate(-90 469 181)">deviation from the reference</text>
+<polyline points="544.1,214.4 594.4,214.4 594.4,272.3 597.6,272.3 597.6,273.1 717.9,273.1 717.9,290.0" fill="none" stroke="#2f6fd0" stroke-width="1.6"/>
+<circle cx="701.3" cy="209.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="751.8" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="613.7" cy="209.7" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="550.9" cy="214.3" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="715.3" cy="209.6" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="735.3" cy="209.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="771.2" cy="209.6" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="722.8" cy="209.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="764.8" cy="209.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="788.5" cy="209.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="549.1" cy="214.3" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="638.5" cy="214.3" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="661.2" cy="209.7" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="720.9" cy="273.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="806.1" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="719.7" cy="273.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="817.2" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="733.3" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="861.9" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="837.5" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="694.1" cy="209.7" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="730.7" cy="273.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="629.4" cy="214.3" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="717.9" cy="290.0" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="677.9" cy="209.7" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="626.1" cy="209.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="652.7" cy="271.7" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="544.1" cy="214.4" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="627.3" cy="209.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="594.4" cy="272.3" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="597.6" cy="273.1" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<rect x="696.3" y="204.5" width="10" height="10" fill="#d0582f" stroke="#fff"/>
+<polygon points="544.1,207.4 550.6,219.4 537.6,219.4" fill="#2e9a5a" stroke="#fff"/>
+<text x="680" y="42" text-anchor="middle" fill="#555">31 candidates</text>
+<text x="680" y="59" text-anchor="middle" fill="#555">recommended: 23 % less, not confirmed on the finer mesh</text>
+<text x="680" y="360" text-anchor="middle" font-size="14">one setting changed alone: change of the cost</text>
+<line x1="789.0" x2="789.0" y1="370" y2="525.0" stroke="#444"/>
+<text x="699" y="385.0" text-anchor="end" font-size="12">correctors = 3</text>
+<rect x="789.0" y="374.0" width="14.1" height="13.0" fill="#d0582f"/>
+<text x="806.1" y="385.0" text-anchor="start" font-size="12">+8 %</text>
+<text x="699" y="402.0" text-anchor="end" font-size="12">pressure.tolerance = 0.0001</text>
+<rect x="764.5" y="391.0" width="24.5" height="13.0" fill="#2e9a5a"/>
+<text x="761.5" y="402.0" text-anchor="end" font-size="12">-13 %</text>
+<text x="699" y="419.0" text-anchor="end" font-size="12">momentum.tolerance = 0.0001</text>
+<rect x="747.0" y="408.0" width="42.0" height="13.0" fill="#2e9a5a"/>
+<text x="744.0" y="419.0" text-anchor="end" font-size="12">-22 %</text>
+<text x="699" y="436.0" text-anchor="end" font-size="12">amg_rebuild = 5</text>
+<rect x="789.0" y="425.0" width="3.9" height="13.0" fill="#d0582f"/>
+<text x="795.9" y="436.0" text-anchor="start" font-size="12">+2 %</text>
+<text x="699" y="453.0" text-anchor="end" font-size="12">amg_rebuild = 50</text>
+<rect x="789.0" y="442.0" width="9.5" height="13.0" fill="#d0582f"/>
+<text x="801.5" y="453.0" text-anchor="start" font-size="12">+5 %</text>
+<text x="699" y="470.0" text-anchor="end" font-size="12">pressure.tolerance = 1e-6</text>
+<rect x="789.0" y="459.0" width="19.5" height="13.0" fill="#d0582f"/>
+<text x="811.5" y="470.0" text-anchor="start" font-size="12">+10 %</text>
+<text x="699" y="487.0" text-anchor="end" font-size="12">momentum.tolerance = 1e-6</text>
+<rect x="789.0" y="476.0" width="6.0" height="13.0" fill="#d0582f"/>
+<text x="798.0" y="487.0" text-anchor="start" font-size="12">+3 %</text>
+<text x="699" y="504.0" text-anchor="end" font-size="12">pressure.tolerance = 1e-8</text>
+<rect x="789.0" y="493.0" width="17.7" height="13.0" fill="#d0582f"/>
+<text x="809.7" y="504.0" text-anchor="start" font-size="12">+9 %</text>
+<text x="699" y="521.0" text-anchor="end" font-size="12">momentum.tolerance = 1e-8</text>
+<rect x="789.0" y="510.0" width="24.4" height="13.0" fill="#d0582f"/>
+<text x="816.4" y="521.0" text-anchor="start" font-size="12">+13 %</text>
+<text x="1130" y="23" text-anchor="middle" font-size="16.5">Coupled backward-facing step</text>
+<rect x="975" y="144.7" width="356" height="145.3" fill="#e9f4ec"/>
+<rect x="975" y="72" width="356" height="218" fill="none" stroke="#444"/>
+<line x1="975" x2="1331" y1="290.0" y2="290.0" stroke="#e6e6e6"/>
+<text x="969" y="294.0" text-anchor="end">≤ 1e-5</text>
+<line x1="975" x2="1331" y1="217.3" y2="217.3" stroke="#e6e6e6"/>
+<text x="969" y="221.3" text-anchor="end">1e-4</text>
+<line x1="975" x2="1331" y1="144.7" y2="144.7" stroke="#e6e6e6"/>
+<text x="969" y="148.7" text-anchor="end">1e-3</text>
+<line x1="975" x2="1331" y1="72.0" y2="72.0" stroke="#e6e6e6"/>
+<text x="969" y="76.0" text-anchor="end">1e-2</text>
+<line x1="996.9" x2="996.9" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="996.9" y="307" text-anchor="middle">10</text>
+<line x1="1107.9" x2="1107.9" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="1107.9" y="307" text-anchor="middle">15</text>
+<line x1="1218.8" x2="1218.8" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="1218.8" y="307" text-anchor="middle">20</text>
+<line x1="1329.7" x2="1329.7" y1="72" y2="290" stroke="#e6e6e6"/>
+<text x="1329.7" y="307" text-anchor="middle">25</text>
+<line x1="975" x2="1331" y1="144.7" y2="144.7" stroke="#2e9a5a" stroke-dasharray="5 3"/>
+<text x="1327" y="159.7" text-anchor="end" fill="#2e9a5a">same answer below</text>
+<text x="1153" y="327" text-anchor="middle">wall time (s)</text>
+<text x="919" y="181" text-anchor="middle" transform="rotate(-90 919 181)">deviation from the reference</text>
+<polyline points="994.1,100.3 1066.3,100.3 1066.3,137.9 1066.7,137.9 1066.7,192.5 1097.1,192.5 1097.1,290.0" fill="none" stroke="#2f6fd0" stroke-width="1.6"/>
+<circle cx="1149.8" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1106.5" cy="290.0" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="1205.4" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1118.1" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1224.7" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1174.8" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1210.5" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1146.3" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1138.6" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1145.4" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1139.4" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1173.0" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1016.9" cy="85.2" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="1246.0" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1157.2" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1174.6" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1067.3" cy="192.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1220.8" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1148.4" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1169.3" cy="268.3" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1290.6" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1253.0" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1066.3" cy="137.9" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="1133.1" cy="260.7" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1127.7" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1311.9" cy="290.0" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1066.7" cy="192.5" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="994.1" cy="100.3" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="1143.5" cy="267.8" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<circle cx="1097.1" cy="290.0" r="4" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.3"/>
+<circle cx="1116.8" cy="245.5" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<rect x="1144.8" y="285.0" width="10" height="10" fill="#d0582f" stroke="#fff"/>
+<polygon points="1066.7,185.5 1073.2,197.5 1060.2,197.5" fill="#2e9a5a" stroke="#fff"/>
+<text x="1130" y="42" text-anchor="middle" fill="#555">41 candidates (5 capped, 5 not-converged)</text>
+<text x="1130" y="59" text-anchor="middle" fill="#555">recommended: 22 % less, not confirmed on the finer mesh</text>
+<text x="1130" y="360" text-anchor="middle" font-size="14">one setting changed alone: change of the cost</text>
+<line x1="1239.0" x2="1239.0" y1="370" y2="695.0" stroke="#444"/>
+<text x="1149" y="385.0" text-anchor="end" font-size="12">tolerance = 0.00001</text>
+<rect x="1225.3" y="374.0" width="13.7" height="13.0" fill="#2e9a5a"/>
+<text x="1222.3" y="385.0" text-anchor="end" font-size="12">-12 %</text>
+<text x="1149" y="402.0" text-anchor="end" font-size="12">pseudo_time.factor = 0.5</text>
+<text x="1243.0" y="402.0" font-size="12" fill="#b3261e">not-converged</text>
+<text x="1149" y="419.0" text-anchor="end" font-size="12">pseudo_time.factor = 2.0</text>
+<rect x="1239.0" y="408.0" width="17.5" height="13.0" fill="#d0582f"/>
+<text x="1259.5" y="419.0" text-anchor="start" font-size="12">+15 %</text>
+<text x="1149" y="436.0" text-anchor="end" font-size="12">coupled.tolerance = 0.03</text>
+<text x="1243.0" y="436.0" font-size="12" fill="#b3261e">capped</text>
+<text x="1149" y="453.0" text-anchor="end" font-size="12">coupled.tolerance = 0.3</text>
+<rect x="1229.0" y="442.0" width="10.0" height="13.0" fill="#2e9a5a"/>
+<text x="1226.0" y="453.0" text-anchor="end" font-size="12">-8 %</text>
+<text x="1149" y="470.0" text-anchor="end" font-size="12">coupled.pressure_tolerance = 0.1</text>
+<rect x="1239.0" y="459.0" width="23.7" height="13.0" fill="#d0582f"/>
+<text x="1265.7" y="470.0" text-anchor="start" font-size="12">+20 %</text>
+<text x="1149" y="487.0" text-anchor="end" font-size="12">coupled.pressure_tolerance = 0.5</text>
+<rect x="1239.0" y="476.0" width="7.9" height="13.0" fill="#d0582f"/>
+<text x="1249.9" y="487.0" text-anchor="start" font-size="12">+7 %</text>
+<text x="1149" y="504.0" text-anchor="end" font-size="12">coupled.momentum_reuse = 0.0</text>
+<rect x="1239.0" y="493.0" width="19.1" height="13.0" fill="#d0582f"/>
+<text x="1261.1" y="504.0" text-anchor="start" font-size="12">+16 %</text>
+<text x="1149" y="521.0" text-anchor="end" font-size="12">coupled.momentum_reuse = 0.1</text>
+<rect x="1237.9" y="510.0" width="1.1" height="13.0" fill="#2e9a5a"/>
+<text x="1234.9" y="521.0" text-anchor="end" font-size="12">-1 %</text>
+<text x="1149" y="538.0" text-anchor="end" font-size="12">coupled.pressure_reuse = 0.02</text>
+<rect x="1235.5" y="527.0" width="3.5" height="13.0" fill="#2e9a5a"/>
+<text x="1232.5" y="538.0" text-anchor="end" font-size="12">-3 %</text>
+<text x="1149" y="555.0" text-anchor="end" font-size="12">coupled.pressure_reuse = 0.2</text>
+<rect x="1237.6" y="544.0" width="1.4" height="13.0" fill="#2e9a5a"/>
+<text x="1234.6" y="555.0" text-anchor="end" font-size="12">-1 %</text>
+<text x="1149" y="572.0" text-anchor="end" font-size="12">pseudo_time.turbulence = 0.25</text>
+<text x="1243.0" y="572.0" font-size="12" fill="#b3261e">not-converged</text>
+<text x="1149" y="589.0" text-anchor="end" font-size="12">amg_rebuild = 5</text>
+<rect x="1235.7" y="578.0" width="3.3" height="13.0" fill="#2e9a5a"/>
+<text x="1232.7" y="589.0" text-anchor="end" font-size="12">-3 %</text>
+<text x="1149" y="606.0" text-anchor="end" font-size="12">amg_rebuild = 20</text>
+<rect x="1239.0" y="595.0" width="7.3" height="13.0" fill="#d0582f"/>
+<text x="1249.3" y="606.0" text-anchor="start" font-size="12">+6 %</text>
+<text x="1149" y="623.0" text-anchor="end" font-size="12">tolerance = 0.0001</text>
+<rect x="1197.0" y="612.0" width="42.0" height="13.0" fill="#9a9a9a"/>
+<text x="1194.0" y="623.0" text-anchor="end" font-size="12">-35 %</text>
+<text x="1149" y="640.0" text-anchor="end" font-size="12">pseudo_time.factor = 4.0</text>
+<rect x="1239.0" y="629.0" width="30.4" height="13.0" fill="#d0582f"/>
+<text x="1272.4" y="640.0" text-anchor="start" font-size="12">+26 %</text>
+<text x="1149" y="657.0" text-anchor="end" font-size="12">pseudo_time.turbulence = 0.5</text>
+<rect x="1239.0" y="646.0" width="2.3" height="13.0" fill="#d0582f"/>
+<text x="1244.3" y="657.0" text-anchor="start" font-size="12">+2 %</text>
+<text x="1149" y="674.0" text-anchor="end" font-size="12">amg_rebuild = 50</text>
+<rect x="1239.0" y="663.0" width="7.8" height="13.0" fill="#d0582f"/>
+<text x="1249.8" y="674.0" text-anchor="start" font-size="12">+7 %</text>
+<text x="1149" y="691.0" text-anchor="end" font-size="12">pseudo_time.turbulence = 1.0</text>
+<text x="1243.0" y="691.0" font-size="12" fill="#b3261e">not-converged</text>
+<rect x="20" y="718" width="10" height="10" fill="#d0582f"/>
+<text x="36" y="727">the case as it is</text>
+<circle cx="182.8" cy="723" r="4" fill="#2f6fd0"/>
+<text x="193.8" y="727">on the Pareto front</text>
+<circle cx="355.4" cy="723" r="3" fill="none" stroke="#9a9a9a" stroke-width="1.3"/>
+<text x="366.4" y="727">other candidates</text>
+<polygon points="505.79999999999995,716 512.3,728 499.29999999999995,728" fill="#2e9a5a"/>
+<text x="516.8" y="727">recommended</text>
+<rect x="614.1999999999999" y="718" width="10" height="10" fill="#2e9a5a"/>
+<text x="630.1999999999999" y="727">one setting: cheaper, same answer</text>
+<rect x="890.4" y="718" width="10" height="10" fill="#9a9a9a"/>
+<text x="906.4" y="727">one setting: answer changed</text>
+</svg>
