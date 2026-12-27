@@ -195,9 +195,8 @@ numbers).
 - Mass and total energy close to round-off in every step. The first-law
   summary gets its missing row, the work on moving walls; this closes the
   open item "piston work" of the energy ledger.
-- For the engine track (not built: a motion bundle of several epochs is
-  refused with the all-speed form, CMP001): an epoch event transfers ρ,
-  ρu and ρE, so mass, momentum and total energy pass exactly; each closed
+- For the engine track (built 2026-12-26 for one ideal gas: step 32,
+  section 4e): an epoch event transfers ρ, ρu and ρE, so mass, momentum and total energy pass exactly; each closed
   or open region has its own pressure field by itself, so "p₀ per closed
   region" is not needed in the all-speed form.
 
@@ -1007,8 +1006,8 @@ hybrid flux that stall for 200 iterations (the hold below).
 ### 9.7 Stage AS4 as built (2026-12-05)
 
 The all-speed form runs on a deforming mesh (`[mesh_motion]` of stage
-MS0: a displacement as expressions of x, y, z, t, or a motion bundle of
-one epoch), and the first-law table of every all-speed case is now that
+MS0: a displacement as expressions of x, y, z, t, or a motion bundle; one
+of several epochs since 2026-12-26, step 32, section 4e), and the first-law table of every all-speed case is now that
 of the conserved total energy, with the work on moving walls as a row and
 its check in every time step. On a mesh at rest the fields of every case
 of the earlier stages are what they were.
@@ -1128,11 +1127,8 @@ of the earlier stages are what they were.
   the vessel V8 to a stage of their own, AS4c: none of them needs the
   moving mesh, and the stage with the moving mesh and its ledger is
   complete without them. The refusals (CMP001) name the stage.
-- **Open.** A motion bundle of several epochs is refused with the
-  all-speed form (CMP001): the hand-over at an event carries the density
-  levels of the low-Mach form, not the pressure and the kinetic energy of
-  the old level (the engine track); a bundle of one epoch goes through the
-  same code as a displacement but has no case of its own. No case has a
+- **Open.** (A motion bundle of several epochs was refused here; it runs
+  since 2026-12-26, step 32, section 4e.) No case has a
   boundary with through-flow that moves (an inlet on a moving face), a
   moving wall with heat transfer, or friction at a moving wall as a
   number (the viscous work is checked on the lid cavity of AS2 only). The
@@ -1432,8 +1428,8 @@ moving mesh, the steady nozzle).
   calls of the communicator). The built-in rank check refuses a
   deforming mesh, as for every form: the moving-mesh cases were checked
   by runs with `--ranks`. Time steps started from a steady file were
-  checked on one rank only (9.8). A motion bundle of several epochs is
-  still refused (9.7). A GPU run is one rank (section 9.11).
+  checked on one rank only (9.8). A motion bundle of several epochs was
+  still refused (9.7; it runs since step 32, section 4e). A GPU run is one rank (section 9.11).
 
 ### 9.10 Stage AS4b as built (2026-12-05)
 

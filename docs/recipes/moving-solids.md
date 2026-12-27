@@ -10,6 +10,8 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
 | 593 | [Close and open a valve during a run](#engine-valve-closure) |
 | 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
+| 610 | [Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes](#engine-blowdown) |
+| 606 | [Run, estimate and report an engine in degrees of crank angle](#engine-crank-angle) |
 | 417 | [Put a body on a spring law and run it under a load, without flow](#relief-valve-body) |
 | 419 | [Let the flow move a body on its spring: morphing, seal and the plate's force](#relief-valve-flow) |
 | 421 | [Burn hydrogen in a vented container: the flame-speed deflagration and a plate with its spring's mass](#relief-valve-deflagration) |
@@ -415,7 +417,8 @@ foehn flow examples/cases/flow/engine_valve_channel.toml
 pressures of its two sides within the event. Open the valve where they are
 close: `pressure_jump` says how close they were. An exhaust valve that
 opens at several bar is a compressible flow with a choked gap; the run
-stops with MOV016 instead of guessing it.
+stops with MOV016 instead of guessing it. Compute it with the all-speed
+form ([recipe 610](#engine-blowdown)).
 
 **With a constant density** a valve can close a channel or a port. A closed
 region whose volume changes has no solution and is refused (MOV004).
@@ -529,6 +532,85 @@ python3 tools/check/engine_crank_angle.py
 ```
 
 Gallery: [606](../gallery/moving-solids.md#engine-crank-angle).
+
+---
+
+<a id="engine-blowdown"></a>
+## 610. Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes
+
+**When.** The pressure differs by more than a few percent across a valve
+that opens, or the gas moves faster than about Mach 0.3. Then the
+low-Mach form (`density = "variable"`) does not fit, and the all-speed form
+([step 33](../requirements/step33-all-speed-compressible.md)) takes its place. It
+passes layer events and valves that close or open.
+
+**What to change in the case** of [recipe 593](#engine-valve-closure):
+
+```toml
+[energy]
+initial = 300.0
+density = "compressible"      # no thermodynamic_pressure, no max_pressure_jump
+
+[compressible]
+flux = "hybrid"               # the jets from the gap are supersonic
+limiter = "venkatakrishnan"
+
+[boundary.manifold]
+type = "static-pressure-outlet"   # gas may also come back in
+pressure = 101325.0
+non_reflecting = true
+
+[solver]
+outer_iterations = 40         # a step at the opening needs more than the usual 20
+
+[solver.momentum]
+relaxation = 0.7
+```
+
+**Start in the middle of a cycle.** `start_angle` takes the epoch of that
+angle. The initial pressure and temperature may be expressions, so the
+closed cylinder can start at its own state; the example starts 10° before
+the opening with 5 bar and 900 K below the seal and the ambient above it.
+Put the boundary of the two states on the seal, else the run starts with a
+shock tube inside the cylinder.
+
+```sh
+foehn flow examples/cases/flow/engine_valve_blowdown.toml                 # about two minutes
+foehn flow examples/cases/flow/engine_valve_blowdown.toml --set engine.fields_angles=[545,560,580,600] --out output/blowdown
+```
+
+**Read the result.**
+
+| Where | What |
+|---|---|
+| `events.csv`, `total_energy_before`, `total_energy_after` | the total energy of the gas at the event, equal to round-off |
+| `engine.csv` | pressure, mass and temperature of the cylinder over the crank angle |
+| `monitors.csv` | the flow through the manifold; waves run up and down the port, so it is not the flow through the valve at the same moment |
+| field files, `mach`, `entropy` | where the jet is supersonic and where it loses total pressure |
+
+**Check a blow-down.** The gas that stays in the cylinder expands without
+heat, so p/ρ^γ of the cylinder is constant. The slope of the mass over the
+ideal choked flow p √(γ/(R T)) (2/(γ+1))^((γ+1)/(2(γ−1))) A through the open
+gap A is a discharge coefficient below one.
+
+**Choose the time step** by the jet: 0.1° of crank angle at 1200 rev/min
+here. When BAL001 warns about the mass of a step, allow more outer
+iterations or take a smaller step.
+
+**What stops a run.**
+
+| Code | Meaning |
+|---|---|
+| MOV007 | the end of the run lies behind an event and the case has something the hand-over does not carry: with the all-speed form also species, a real gas (cubic equation of state) or the explicit method |
+| MOV015 | seals on more than one rank (layer events run on ranks) |
+
+**Check the whole feature with one command:**
+
+```sh
+python3 tools/check/engine_blowdown.py
+```
+
+Gallery: [610](../gallery/moving-solids.md#engine-blowdown).
 
 ---
 

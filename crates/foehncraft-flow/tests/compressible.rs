@@ -3503,26 +3503,6 @@ fn pulled_piston_leaves_the_simple_wave() {
     assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
 }
 
-/// A motion bundle of several epochs is refused with the all-speed form
-/// (CMP001; one epoch runs), and the low-Mach form takes any.
-#[test]
-fn bundle_of_several_epochs_is_refused() {
-    use foehncraft_flow::compressible::validate_bundle;
-    let t = text("compressible_piston_adiabatic.toml");
-    let case = parse(&t);
-    validate_bundle(&case, 1).unwrap();
-    let e = validate_bundle(&case, 3).unwrap_err();
-    let d = diag::of_error(&e);
-    assert_eq!(d.code, diag::CMP_UNSUPPORTED, "{e:#}");
-    assert!(format!("{e:#}").contains("3 epochs"), "{e:#}");
-    let low = parse(&with(
-        &with(&t, "density = \"compressible\"", "density = \"variable\""),
-        "[energy]\n",
-        "[energy]\nthermodynamic_pressure = \"closed-volume\"\n",
-    ));
-    validate_bundle(&low, 3).unwrap();
-}
-
 /// Runs the case `text` with a restart file written at step or iteration
 /// `at`, then the same case from that file; returns the output folders
 /// of the two runs (the caller removes them) and the report of the

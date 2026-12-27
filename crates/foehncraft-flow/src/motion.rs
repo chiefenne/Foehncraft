@@ -732,9 +732,6 @@ pub fn bundle_epoch(
     if verify {
         bundle.verify_files()?;
     }
-    // the all-speed form (step 33, stage AS4): one epoch mesh; the
-    // hand-over at an event does not carry its time levels yet
-    crate::compressible::validate_bundle(case, bundle.index.epochs.len())?;
     crate::seals::validate(case, &bundle)?;
     let theta = engine.theta(case.time.map_or(0.0, |t| t.start_time));
     let epoch = match epoch {

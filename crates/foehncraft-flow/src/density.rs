@@ -1260,6 +1260,8 @@ fn closed_parts(
 ) -> Result<Vec<ClosedPart>> {
     if v.others.is_empty() || crate::phase::any(case) {
         return Ok(match crate::seals::bundle(case)? {
+            // (the all-speed form solves the pressure of every cell)
+            _ if v.compressible => Vec::new(),
             Some(b) => closed_regions(&crate::seals::regions(Some(case), &b, mesh)?, v),
             None => Vec::new(),
         });
@@ -1479,7 +1481,7 @@ pub fn setup(
                 .collect();
             v.parts = parts;
         }
-        if let Some(b) = &bundle {
+        if let Some(b) = bundle.as_ref().filter(|_| !v.compressible) {
             let r = crate::seals::regions(Some(case), b, mesh)?;
             v.named_regions = (r.named.iter())
                 .map(|(n, k)| {

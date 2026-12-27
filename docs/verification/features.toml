@@ -2080,7 +2080,7 @@ evidence = [
 gaps = [
   "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
   "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-  "laminar: turbulence, gravity, regions, sprays, the fog handover to parcels, immersed bodies, radiation and motion bundles of several epochs are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species), the fog since stage C10 (fog.compressible)",
+  "laminar: turbulence, gravity, regions, sprays, the fog handover to parcels, immersed bodies, and radiation are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species), the fog since stage C10 (fog.compressible)",
   "stage AS5: on a GPU (cuda, hip) on one rank only, with the compressible terms assembled on the host (a download and an upload per pressure matrix): small cases are slower than on the CPU (on a Colab L4 the vessel of 180 cells 720 s against 66 s, the Sod tube 110 s against 29 s); the wedge on 86 400 cells is 3 to 5 times faster (35 s against 106 s, and 47 s against 249 s on another Colab machine)",
   "stage AS5: where the switch of the shock flux flips in some cells, CPU and GPU differ as much as two CPU runs whose inputs differ in the last bit, and such runs are judged by their exact solutions only (tools/check/gpu_same.py counts the cells): the pushed piston 10⁻² of the range in about 10 of 400 cells; the steady wedge, whose blending is held, up to 0.26 of the range in 1000 of 5400 cells near the shock, with p₂/p₁ 1.7066 or 1.7070 and Mach 1.6399 or 1.6394 against the exact 1.7065 and 1.6406: the field of a steady run with a held blending depends on its path",
   "stage AS5: the GPU check ran on Colab, not on the T4: the first run, on an L4 (sm_89), passed 14 of 16 steps, the two others (wedge, piston) failed on the band of the field comparison and on a step mass account at the warning level, both fixed in the check and the case; the second Colab run (2026-12-06) passed all 16 steps (switch flipped in 545 cells of the wedge and 12 of the piston, both in the bands of their exact solutions)",
@@ -2312,12 +2312,10 @@ evidence = [
   { kind = "exact", case = "compressible_piston_expansion", what = "a piston pulled away at 150 m/s, reached smoothly in 0.4 ms, leaves a simple wave (check V7d, 400 cells stretched by 27 %): after 2 ms the mean differences from the exact wave are 1.3·10⁻⁴ of the start pressure, 0.04 m/s and 0.014 K (largest 2.8·10⁻³, 0.7 m/s, 0.24 K at the head of the wave), 53 830.9 Pa at the piston against 53 830.8 Pa, the entropy within −0.4 and +0.9 J/(kg K); the gas does 0.09282 J on the piston, the fall of its total energy to 2·10⁻⁹ J", doc = "docs/gallery/energy.md#all-speed-moving-mesh" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::pulled_piston_leaves_the_simple_wave", what = "the mean and the largest differences of pressure, velocity and temperature, the pressure at the piston to 10⁻⁴, the entropy within 2 J/(kg K), the first law of the run to 10⁻⁷; no warning" },
   { kind = "consistency", test = "crates/foehncraft-flow/src/first_law.rs::total_energy_lists_the_work_on_the_moving_wall", what = "the first-law table of the total energy from the parts of its source: the work of a wall is the change of enthalpy + kinetic energy − pV; a closed tube with a shock is measured against its largest storage row, a weak sound pulse against what its cells exchange" },
-  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::bundle_of_several_epochs_is_refused", what = "a motion bundle of several epochs is refused with the all-speed form (CMP001); one epoch and the low-Mach form are not" },
 ]
 gaps = [
   "the mass flow of the opening valve of check V9 is 29 to 43 % above the measured one: the run is quasi-steady, the bench was not; the measured coefficient depends on the filling pressure and moves away from the fixed valve's at slower opening, which a choked gap does not explain, so these data cannot validate the run",
   "a piston whose velocity jumps at the start leaves the cells next to it wrong for the rest of the run: the first three cells of the piston pushed in at 200 m/s stay 13, 11 and 9 K too warm and the first is 8 m/s slower than the piston; a piston pulled away at once leaves its first cell 8 K too warm and 35 m/s too slow (wall heating; the pressure is right). Start a piston smoothly",
-  "a motion bundle of several epochs is refused (CMP001): the hand-over at an event does not carry the pressure and the kinetic energy of the old time level; a bundle of one epoch goes through the same code as a displacement but has no case",
   "no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number",
   "the gas itself stays below Mach 0.52 in the checks (the shock runs at Mach 1.40, and faces move at up to Mach 1.1 through the gas of the swinging mesh): a supersonic stream on a deforming mesh and a stronger shock driven by a piston have no case",
   "one mesh and one time step for the shock and for the simple wave: the observed order in space is not measured",
@@ -5008,11 +5006,32 @@ evidence = [
 ]
 gaps = [
   "one rank only: the pressure of each closed region is not solved across ranks (MOV015)",
-  "low-Mach form only: an opening valve equalises the pressures within the event; the all-speed form runs on bundles of one epoch, so a blow-down through an opening valve cannot be computed",
+  "low-Mach form only: an opening valve equalises the pressures within the event; a blow-down needs the all-speed form (engine.all-speed-events)",
   "the gap at the smallest lift stays in the mesh and in the volume of the domain; a bundle that takes the gap cells out has not been run",
   "the step after an event with a seal is of first order in time",
   "the committed bundles are fixtures of foehn motion example (flat, hexahedra); the mesher's round valve in a pipe has been run by hand only; no measured valve or engine yet",
   "forces.csv has no columns for the two sides of a seal; no GPU run",
+]
+
+[[feature]]
+id = "engine.all-speed-events"
+area = "Moving meshes and solids"
+title = "Events of a motion bundle in the all-speed form: layer events and the blow-down through an opening valve"
+switch = "[energy] density = \"compressible\" with [mesh_motion] bundle of several epochs; events.csv total_energy_before, total_energy_after"
+decisions = ["D404", "D407"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/handover.rs::the_total_energy_of_a_gas_is_conserved", what = "a level of a gas with a specific heat that depends on the temperature, with random pressures, temperatures and velocities, goes over to coarser cells: mass, momentum and total energy are kept to round-off; with a constant specific heat a uniform pressure stays uniform, with a variable one it changes by no more than the mixing of the temperatures gives" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/engine_bundle.rs::a_uniform_stream_of_gas_passes_layer_events_unchanged", what = "check V1 for a gas: a uniform stream through two layer events stays uniform (measured 1e-11 Pa)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/engine_bundle.rs::a_closed_gas_of_the_all_speed_form_passes_layer_events", what = "check V3 for a gas: a closed cylinder compressed by ten and expanded again through five layer events: mass and total energy of every event to 1e-13 (measured 9e-16), the pressure within 5e-3 of the isentrope (measured 5e-4); two ranks give the bits of one; a restart between two events gives the run without a stop to round-off", doc = "docs/gallery/moving-solids.md#engine-blowdown" },
+  { kind = "exact", case = "engine_valve_blowdown", test = "crates/foehncraft-flow/tests/engine_bundle.rs::a_cylinder_at_five_bar_blows_down_through_the_opening_valve", what = "a cylinder at 5 bar and 900 K empties through the opening gap at 1200 rev/min: the event keeps mass and total energy to 1e-13, the gas left stays within 6e-3 of its isentrope (measured 3.2e-3) from 4.96 to 1.63 bar, the flow is 0.72 to 0.83 of the ideal choked one through the open gap", doc = "docs/gallery/moving-solids.md#engine-blowdown" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/engine_bundle.rs::the_all_speed_form_says_what_it_does_not_hand_over", what = "MOV007 before the run for species, a real gas and the explicit method when the end of the run lies behind an event" },
+]
+gaps = [
+  "one ideal gas: species, a cubic equation of state and the explicit method are refused across an event (MOV007)",
+  "a bundle with seals runs on one rank only (MOV015); layer events run on ranks",
+  "the step after the opening of a valve is of first order in time",
+  "the discharge of the gap is held against the ideal choked flow only; no measured blow-down has been run on a motion bundle (the measured valve of check V9 runs on one mesh)",
+  "laminar and plane; no turbulence, no heat transfer and no GPU run across an event",
 ]
 
 [[feature]]
