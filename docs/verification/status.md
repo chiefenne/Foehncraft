@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**325 features: 51 verified, 273 partial, 1 unverified.**
+**326 features: 51 verified, 274 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -287,6 +287,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4 and S7)](#sph-liquid) | partial |
 | Particles without a mesh | [Several fluids as particles, air among them (L56, step 40 stage S8)](#sph-fluids) | partial |
 | Particles without a mesh | [Surface tension and contact angle of particles (L56, step 40 stage S9)](#sph-tension) | partial |
+| Particles without a mesh | [The particle solver with the same results in less time: the search for the neighbour lists, the loads on the walls with the forces, the seconds of the passes (L56, step 40 stage S10)](#sph-speed) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
@@ -5413,6 +5414,27 @@ Gaps:
 - the load on a wall under a drop holds the pull of the surface at the edge only within 0.3 of that pull (1.0 to 1.25 times the exact pull in 2D, 1.04 to 1.3 in 3D), which is as much as the weight of a drop of 1 mm
 - one fluid only: the surface tension between two fluids as particles is in the kernels but refused (a drop of water in air as particles has 82 to 106 Pa where 72 are exact); not for particles inside a finite-volume flow
 - no GPU has run the surface tension yet (the kernels are the same and agree on the CPU threads); with particles of several sizes it is not checked
+
+<a id="sph-speed"></a>
+
+### The particle solver with the same results in less time: the search for the neighbour lists, the loads on the walls with the forces, the seconds of the passes (L56, step 40 stage S10)
+
+**partial** (gaps written) · id `sph.speed` · switch `sph.run` · decisions D518
+
+- exact: [`the_lists_are_those_of_a_plain_search`](../../crates/foehncraft-sph/src/solve/tests.rs): the neighbour lists of the thread solver against a search that tests every particle against every other: the same neighbours, liquid and walls, for particles of two to four sizes per search cell in 2D and 3D and for one size, at the start and after 8 and 16 steps with particles split and merged, in both precisions
+- exact: [`the_loads_come_with_the_accelerations`](../../crates/foehncraft-sph/src/solve/tests.rs): the accelerations and the loads on the walls from one pass against the two passes: the same bits (turning bars, a disc in its housing with the wall function, a drop on a wall with surface tension)
+- consistency: [`the_device_lists_are_those_of_the_threads`](../../crates/foehncraft-sph/src/device/tests.rs): the lists of the GPU kernels on the CPU threads against those of the thread solver, entry by entry in the same order, for the cases with two to four sizes per search cell, in both precisions
+- consistency: [`the_loads_come_with_the_accelerations`](../../crates/foehncraft-sph/src/device/tests.rs): the GPU kernels on the CPU threads: forces and loads from one kernel against the two kernels after six steps, the same bits
+- consistency: [`a_restart_keeps_the_bits`](../../crates/foehncraft-sph/tests/checks.rs): a run that goes on from a restart file has the bits of an uninterrupted run, on the CPU and with the GPU kernels, with a full container too: the GPU kernels now take the mean density from the block sums of the device before the first step (the sum of the host gave the same bits with this code, so the test did not fail before)
+- consistency: recorded run (python3 tools/check/sph_speed.py --before 842b1fc --backend cpu (cloud, 4 cores, 2026-12-26): ALL 9 STEPS PASSED): the first 355 steps of the gear in its oil bath with 1 mm at the teeth (190,130 particles of oil, 237,678 of the walls, particles split and merged) with the solver of the commit before and with this one, on the CPU threads of one machine: the 21 rows of the monitor file and the restart file are the same byte by byte; the steps take 115.9 s instead of 156.1 s (1.35 times as fast, asked more than 1.15), the neighbour lists 18.2 s instead of 55.1 s ([results](../gallery/particles.md#sph-speed))
+
+Gaps:
+
+- no GPU has run the check yet: the kernels are the same code and give the same lists and loads on the CPU threads, but the seconds on a GPU are not measured; there the seconds of the passes are estimates from one step of 16
+- the lists gain only where a search cell is cut into bins, with particles of several sizes that differ by more than 2.2 times: with 2 mm at the teeth of the gear and 4 mm far from them the run gains the pass of the loads alone
+- a time step of its own for every size, as the stage was planned, is not built: on the gear 62 to 69 % of the particles are of the finest size (80 % with 0.5 mm, an estimate), so it could save a quarter of the work at best, and its results are not those of one time step
+- the start of a run with its packing of the particles is not faster and is repeated when a run goes on from a restart file (4.5 minutes with 1 mm at the teeth on four cores)
+- the seconds are those of one cloud machine with four cores, whose speed wanders by a tenth between two runs; the check asks for 1.15 times on the CPU threads and for any gain on a GPU
 
 <a id="sph-coupled"></a>
 
