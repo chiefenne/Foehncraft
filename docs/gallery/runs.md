@@ -1103,6 +1103,10 @@ target/release/foehn flow $C --set mesh.renumber=rcm --set solver.amg_rebuild=5 
 python3 -m tools.plot.run_timing_chart docs/figures/gallery/run_timing_duct.svg \
     "output/duct_run_timing=random order" "output/duct_run_timing_rcm=renumbered" \
     "output/duct_run_timing_fast=and fewer rebuilds"
+```
+
+[↑ back to top](#run-control-health-and-adjoint-readiness)
+
 ---
 
 <a id="settings-search"></a>

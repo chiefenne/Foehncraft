@@ -243,7 +243,7 @@ text of the plan for A0b, kept for the record:
 
 Make the flow solver (not only the kernels) generic over `Real` so a whole
 run can be complex-stepped; details and risks in
-[section 9.1](#91-consequence-of-q7-a0b-a-solver-generic-over-real). The
+[section 9.1](#91-consequence-of-q7-a0b-a-solver-generic-over-real-dropped-2026-12-25). The
 `f64` path stays the production path, bitwise unchanged on the catalogue.
 **Not sized yet**; first slice measured in A0.
 

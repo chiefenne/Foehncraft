@@ -142,8 +142,11 @@ its CI again:
 - **Topic pages** of the gallery and recipes merge with git's `union`
   driver (`.gitattributes`): when two pull requests append to the same
   page, a local `git merge origin/main` keeps both entries without a
-  conflict. Read the merged page once; GitHub itself ignores the driver
-  and still reports the conflict until main is merged locally.
+  conflict. Read the merged page once, because the driver can drop a line
+  that both sides have, such as the ``` that closes a code block, and
+  then the next entry disappears into the code block; `python3 -m
+  tools.docs.links` finds that, and CI runs it. GitHub itself ignores the
+  driver and still reports the conflict until main is merged locally.
 - **Do not merge main into a pull request whose CI is green**: merge the
   pull request. Merge main only for a real conflict.
 - **The lock file of the Python crate** (`crates/foehncraft-py/Cargo.lock`)

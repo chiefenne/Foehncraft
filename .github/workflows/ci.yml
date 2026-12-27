@@ -88,8 +88,9 @@ jobs:
       # number used twice, every topic page listed) and the changelog
       # fragments are well named, and the verification status page matches
       # its feature table (D199)
-      - name: Docs indexes, image sizes, changelog fragments, verification status
+      - name: Docs links, indexes, image sizes, changelog fragments, verification status
         run: |
+          python3 -m tools.docs.links
           python3 -m tools.docs.indexes
           python3 -m tools.release.verification_status --check
           python3 -m tools.docs.images --check

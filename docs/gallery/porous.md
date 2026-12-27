@@ -244,8 +244,7 @@ air at about 20 % relative humidity and only 0.005 % moisture; behind the
 cooling front the sugar is at 20 °C and takes water back up to the
 equilibrium with the inlet air, 0.014 % (0.6/0.85 of the critical
 moisture). In a real silo the conditioning takes days because of the
-water bound in amorphous sugar; the baseline has no such layer (variant A
-of the [drying assessment](../assessments/sugar-drying-granular-assessment.md)).
+water bound in amorphous sugar; the baseline has no such layer.
 
 <img src="../figures/gallery/porous_sugar_batch_bed.png" alt="Three plots of a batch of wet sugar 0.2 m deep dried by air at 80 °C. Left: the mean moisture falls in a straight line from 1 % to nearly zero in about 90 s, with a band from the lowest to the highest moisture that shows the front passing. Middle: the drying rate against the mean moisture, constant at 0.11 g per kg of sugar and second over most of the range, falling to zero below about 0.2 %. Right: the moisture along the layer at 20, 45 and 70 s: a sharp front that runs from the bottom to the top." width="800" height="283">
 
