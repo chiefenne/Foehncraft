@@ -1,0 +1,15 @@
+- **A run starts from rest at a high Reynolds number.** The first cells
+  behind an inlet took in its momentum before any outflow was counted, and
+  their velocity came out up to a hundred thousand times too large: SIMPLE and
+  SIMPLEC diverged within five iterations, and the first PISO step gave
+  speeds that make no sense. The net inflow of a cell is now balanced in its
+  momentum equation. Runs whose fluxes are balanced give the same digits as
+  before.
+- **The multigrid of the pressure follows a sudden change.** When a pressure
+  solve runs into its iteration limit on a hierarchy of an earlier iteration,
+  the next solve sets up a new one instead of waiting for
+  `solver.amg_rebuild`.
+- **A diverged run keeps its good restart file.** The state just before the
+  failure now goes to `last_valid_restart.h5`. Before, it replaced
+  `restart.h5`, although such a state is often already useless.
+  `--restart latest` never takes the new file.
