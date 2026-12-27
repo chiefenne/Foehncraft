@@ -1,0 +1,1 @@
+- **Sliding mesh: a time step no longer holds two solvers.** The solver of the old rotor angle (or of the old shape of a deforming mesh without fluid-structure coupling) is freed before the next one is built, on the CPU. On an imprinted 3D annulus the memory peak of a step fell from 1.8 to 1.1 times the level while it solves; results are unchanged.

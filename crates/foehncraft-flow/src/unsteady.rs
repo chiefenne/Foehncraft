@@ -1148,7 +1148,16 @@ fn rebuild_flow(
     tr: &Transient,
     wall_distance: Option<Vec<f64>>,
     sealed: &[usize],
+    release: bool,
 ) -> Result<(Flow, Transient)> {
+    let state = fl.state()?;
+    let old = tr.old_levels(fl)?;
+    let mut vof = crate::vof::restart_part(fl)?;
+    if release {
+        // the old solver goes before the new one is built, else a step
+        // needs the memory of two solvers
+        fl.release();
+    }
     let (mut nfl, mut ntr, rho) = new_flow(
         case,
         tv,
@@ -1161,14 +1170,11 @@ fn rebuild_flow(
         wall_distance,
         sealed,
     )?;
-    let state = fl.state()?;
-    let old = tr.old_levels(fl)?;
     let (state, old) = match map {
         Some(map) => crate::sliding::carry(state, old, map, &nfl.disc, rho, nfl.phys.mu),
         None => (state, old),
     };
     let mut state = state;
-    let mut vof = crate::vof::restart_part(fl)?;
     if let (Some(map), Some(v)) = (map, vof.as_mut()) {
         crate::vof::carry(v, &mut state, map, &nfl.disc, rho, fl.vof.as_deref())?;
     }
@@ -1368,6 +1374,7 @@ fn couple_step(
                     tr,
                     None,
                     &[],
+                    false,
                 )?;
                 Ok((nfl, ntr, grid, closure))
             });
@@ -3609,6 +3616,8 @@ fn run_one<F: FnMut(&str)>(
             let next = imp.working(mesh0, geo0, t0 + h)?;
             let prev = work.as_ref().context("the mesh of the rotor angle")?;
             let map = crate::sliding::face_map(prev, &next);
+            // the mesh of the old angle has done its part
+            drop(work.take());
             let d = turning_distance.as_mut().map(|(twd, _)| {
                 twd.at_angles(&next.angles, &next.geo.cell_centroid[..next.mesh.n_cells])
             });
@@ -3625,6 +3634,7 @@ fn run_one<F: FnMut(&str)>(
                     &tr,
                     d,
                     &[],
+                    true,
                 )?,
                 Some(o) => {
                     let (no, nfl, ntr) = rebuild_on_ranks(
@@ -3734,6 +3744,7 @@ fn run_one<F: FnMut(&str)>(
                         &tr,
                         None,
                         &sealed,
+                        true,
                     )?;
                     (nfl, ntr, grid)
                 }

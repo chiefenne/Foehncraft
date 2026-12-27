@@ -34,6 +34,8 @@ pub trait Exec {
     fn device(&self) -> String;
     /// A new buffer of `n` zeros.
     fn alloc(&mut self, n: usize) -> Result<Buf>;
+    /// [`FlowDevice::release`].
+    fn release(&mut self) {}
     /// A new buffer of `n` zeros that is neither a cell nor a face field
     /// (on ranks every entry is the rank's own).
     fn alloc_plain(&mut self, n: usize) -> Result<Buf> {
@@ -1048,6 +1050,10 @@ struct BoilSlots {
 }
 
 impl<E: Exec> FlowDevice for KernelFlow<E> {
+    fn release(&mut self) {
+        self.x.release();
+    }
+
     fn name(&self) -> String {
         self.x.name()
     }

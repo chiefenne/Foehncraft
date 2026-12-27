@@ -4601,6 +4601,21 @@ impl Flow {
     /// hierarchies so far, on both devices as [`Flow::multigrid_seconds`].
     /// Moves the host transfers booked by the flow device (and the energy
     /// device of a conjugate case) into the timings (GPU plan G0).
+    /// Frees the large arrays of a solver that is about to be replaced: the
+    /// device buffers, the linear solvers, the discretisation and the
+    /// boundary arrays. The settings, the VOF, density, compressible and
+    /// turbulence states that the hand-over reads stay; the fields must
+    /// have been read before, and nothing may be solved afterwards.
+    pub(crate) fn release(&mut self) {
+        self.book_transfers();
+        self.dev.release();
+        self.disc = Discretisation::default();
+        self.bc = BoundaryArrays::default();
+        self.amg_matrix = None;
+        self.amg_kept = (None, false);
+        self.valid = None;
+    }
+
     pub(crate) fn book_transfers(&mut self) {
         book_transfers(
             self.dev.as_mut(),
