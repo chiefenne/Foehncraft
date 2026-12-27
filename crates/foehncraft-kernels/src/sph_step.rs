@@ -438,13 +438,18 @@ pub struct Packed<R> {
     pub c2: f64,
     /// ρ₀.
     pub rho0: f64,
+    /// The density under the largest tension.
+    pub least: f64,
     /// Mass of a particle.
     pub mass: f64,
     /// Smoothing lengths, or empty.
     pub h: Raw<R>,
 }
 
-/// Writes the offset and pressure of particle `i`.
+/// Writes the offset and pressure of particle `i`. The pressure is never under
+/// the largest tension, also with the densities half a step on, which the
+/// pair sums read: a particle that pulls away would else be pushed on by a
+/// tension of its own that grows without end.
 ///
 /// # Safety
 /// As [`Entry::run`].
@@ -452,6 +457,7 @@ pub struct Packed<R> {
 unsafe fn pack_x<R: PairReal>(p: &Packed<R>, grid: &Cube, i: usize, cell: u32, x: V3, rho: f64) {
     let c = grid.centre(cell / grid.per);
     let r = R::from_f64;
+    let rho = if rho < p.least { p.least } else { rho };
     // SAFETY: guaranteed by the caller.
     unsafe {
         *p.x.out().add(i) = [
@@ -1126,7 +1132,7 @@ entry2!(
         let r = <R as Real>::from_f64;
         let (riemann, shift) = (p.riemann != 0, a.gain != 0.0);
         let sums = sph::continuity::<R, false>(riemann, shift, i, &p.params, &view, r(rho));
-        let rate = sums.rate.to_f64();
+        let mut rate = sums.rate.to_f64();
         let surface = sums.div_r < p.params.surface;
         let alone = sums.div_r < r(0.25 * a.dim);
         let mut drift = [0.0; 3];
@@ -1148,6 +1154,12 @@ entry2!(
         rho += a.half * rate + a.lift;
         if rho < a.least {
             rho = a.least;
+        }
+        // caught by walls (see `DensitySums::escape`)
+        let escape = sums.escape.map(Real::to_f64);
+        if dot(escape, escape) > 0.0 && rho > a.rho0 * sph::WALL_MOST {
+            (rho, rate) = (a.rho0 * sph::WALL_MOST, 0.0);
+            drift = escape.map(|v| a.cap * v);
         }
         if alone || (surface && rho < a.rho0) {
             rho = a.rho0;

@@ -1,4 +1,4 @@
-# Step 40: smoothed particle hydrodynamics (L56, D500 to D511)
+# Step 40: smoothed particle hydrodynamics (L56, D500 to D512)
 
 Status: maintainer go of 2026-12-22 ("add an SPH module with the current
 best models but extendable"; "a full SPH and one coupled to finite
@@ -122,6 +122,20 @@ acceleration and one for the density rate in each step.
   2018) and carries the mean of the pressures of the two sides. The volume
   of the liquid is held exactly. Particles on the CPU, `bdf1`, one mesh, no
   restart, no ranks (`SPH007`).
+- **D512** The gear in the measured rig, stages S6 to S10 (maintainer's
+  choices of 2026-12-24). The case is the rig of Changenet & Velex 2008
+  itself, so the fit of the measured torques holds for it without a
+  conversion. The check passes when the torque at 1000 and at 3000 rpm lies
+  within 15 % of the fit and the runs with 1 mm and with 0.5 mm at the teeth
+  differ by less than 10 %; the band is not widened afterwards. First come
+  finer particles at the teeth and runs of about a second (S6), then the
+  friction at the walls (S7), then several fluids with air as particles (S8:
+  every particle carries its fluid, with one speed of sound for all of them,
+  after Rezavand, Zhang & Hu 2020), surface tension and wetting (S9), and a
+  time step of its own for every size (S10). The long runs go to a GPU, with
+  one check command that goes on from the restart file of a run. A second
+  measured gear (the rig of Mauz 1988) joins when the width of its gear is
+  known; the open sources do not give it.
 
 ## Stages
 
@@ -132,6 +146,11 @@ acceleration and one for the density rate in each step.
 | S3 | corrected gradients for wall torque and viscous stress, restart | rotating cylinders within 2 %, a wall jet | Opus |
 | S4 | adaptive spacing and a wall model | a gear in an oil bath against measured torque | Opus |
 | S5 | two-way coupling with the finite volumes | a drop through the interface, sloshing with air | Opus, highest effort |
+| S6 | the gear in the measured rig, 1 mm and 0.5 mm at the teeth, runs of about a second on a GPU | torque within 15 % of the fit at 1000 and 3000 rpm, 1 mm against 0.5 mm within 10 % | Fable |
+| S7 | friction at the walls | a disc in a housing within 10 % at two speeds, a laminar disc against the exact solution | Fable or Opus |
+| S8 | several fluids, air as particles, CPU and GPU | two layers at rest, sloshing with air against the exact period and against S5, the gear with air | Fable or Opus, highest effort |
+| S9 | surface tension and wetting | an oscillating drop, a contact angle | Opus |
+| S10 | a time step of its own for every size | the same results in less time | Opus |
 
 
 ## Findings of S1
@@ -323,6 +342,21 @@ What stays open:
   a little faster than the wall, with the liquid's rate.
 - From rest the oil of the housing takes about 40 turns to its balance
   (8 s of the flow for a rate of 10 rad/s); the check starts near it.
+
+## Findings of S6
+
+- **The check is not met.** With 1 mm at the teeth, on a GPU, the gear has
+  0.125 N m at 1000 rpm against 0.282 of the fit (−56 %) and 0.406 N m at
+  3000 rpm against 0.741 (−45 %); the band of D512 is 15 % and stays. The
+  runs have settled (9 and 4 % between the last two quarters) and lose no
+  particle. The maintainer chose on 2026-12-27 to merge the stage with the
+  check stated as not met and to look for the cause next.
+- 1 mm is no nearer to the fit than 2 mm (0.15 N m in the second turn at
+  1000 rpm, still falling), so three or six particles over a tooth is not
+  what is missing. 0.5 mm was not run (more than a day).
+- Two faults stopped the first runs with 1 mm: a particle inside a tooth
+  whose density could only rise, and forces that read a tension without its
+  limit ([pitfalls](../pitfalls.md#sph-inside-walls)).
 
 ## Findings of S5
 

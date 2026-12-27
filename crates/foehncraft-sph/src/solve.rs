@@ -26,6 +26,7 @@ use foehncraft_kernels::sph_step::{ALONE, SURFACE};
 use foehncraft_kernels::turb::sgs;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 /// Skin of the neighbour list over the smoothing length.
@@ -585,6 +586,9 @@ pub struct Solver<R> {
     pub(crate) lift: f64,
     /// Density under the largest tension.
     pub(crate) least: f64,
+    /// The way out from the walls beside each particle (of the last density
+    /// pass, in its order; see `DensitySums::escape`).
+    pub(crate) escape: Vec<[f64; 3]>,
     /// The loads on the walls.
     pub(crate) loads: MeanLoads,
     /// What is around the liquid of a coupled run.
@@ -963,6 +967,7 @@ impl<R: PairReal> Solver<R> {
             level: (c.fluid.pressure > 0.0).then_some(level),
             lift: 0.0,
             least: c.fluid.tension.map_or(0.0, |t| rho0 - t / (c0 * c0)),
+            escape: Vec::new(),
             loads: MeanLoads::default(),
             outside: None,
         };
@@ -1443,10 +1448,13 @@ impl<R: PairReal> Solver<R> {
         self.pack.strain = out;
     }
 
-    /// The offsets and pressures of the liquid.
+    /// The offsets and pressures of the liquid. The pressure is never under
+    /// the largest tension (`tension`), also with the densities half a step
+    /// on, which the pair sums read: a particle that pulls away would else be
+    /// pushed on by a tension of its own that grows without end.
     fn offsets(&mut self) {
         let l = &self.liquid;
-        let (c2, rho0) = (self.c0 * self.c0, self.rho0);
+        let (c2, rho0, least) = (self.c0 * self.c0, self.rho0, self.least);
         let r = R::from_f64;
         (0..l.x.len())
             .into_par_iter()
@@ -1457,7 +1465,7 @@ impl<R: PairReal> Solver<R> {
                     r(x[0] - c[0]),
                     r(x[1] - c[1]),
                     r(x[2] - c[2]),
-                    r(c2 * (l.rho[i] - rho0)),
+                    r(c2 * (l.rho[i].max(least) - rho0)),
                 ]
             })
             .collect_into_vec(&mut self.pack.x);
@@ -1515,6 +1523,9 @@ impl<R: PairReal> Solver<R> {
                 sph::continuity::<R, true>(self.riemann, shifting, i, p, &view, rho)
             })
             .collect();
+        self.escape.clear();
+        self.escape
+            .extend(sums.iter().map(|s| s.escape.map(Real::to_f64)));
         let edge = p.surface;
         let bulk = R::from_f64(0.93 * self.dim as f64);
         let l = &mut self.liquid;
@@ -1651,20 +1662,35 @@ impl<R: PairReal> Solver<R> {
         // pressure: what they kept of the liquid they left would burst when
         // they fall back
         let (rho0, lift, least) = (self.rho0, self.lift, self.least);
+        let escape = &self.escape;
+        let cap = self.limits.shifting().1;
+        let caught = AtomicBool::new(false);
         l.rho
             .par_iter_mut()
-            .zip(&l.rate)
+            .zip(&mut l.rate)
+            .zip(&mut l.drift)
             .zip(&l.surface)
             .zip(&l.alone)
+            .enumerate()
             .with_min_len(GRAIN)
-            .for_each(|(((rho, rate), surface), alone)| {
-                *rho = (*rho + half * rate + lift).max(least);
+            .for_each(|(i, ((((rho, rate), drift), surface), alone))| {
+                *rho = (*rho + half * *rate + lift).max(least);
+                // caught by walls (see `DensitySums::escape`)
+                if escape[i] != [0.0; 3] && *rho > rho0 * sph::WALL_MOST {
+                    (*rho, *rate) = (rho0 * sph::WALL_MOST, 0.0);
+                    *drift = escape[i].map(|v| cap * v);
+                    caught.store(true, Ordering::Relaxed);
+                }
                 if *alone {
                     *rho = rho0;
                 } else if *surface {
                     *rho = rho.max(rho0);
                 }
             });
+        // (their way counts for the next lists)
+        if caught.into_inner() {
+            self.limits.max_drift = self.limits.max_drift.max(cap);
+        }
         self.level_out();
         if let Some(a) = around {
             self.hold(a, &accel);
@@ -2084,3 +2110,6 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         particle_steps_per_second: (step - first_step) as f64 / work.max(1e-300),
     })
 }
+
+#[cfg(test)]
+mod inside;
