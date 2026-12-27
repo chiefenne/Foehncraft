@@ -293,8 +293,9 @@ mod tests {
     /// The first-cell distance on a cylinder cut out of a box mesh (L13
     /// stage 2c): with the exact distance every wall face of a cut or
     /// merged cell takes the distance of the cell centroid to the circle,
-    /// |r_P − R| to round-off; the distance to the plane of each facet
-    /// differs from it, by the most on merged cells.
+    /// |r_P − R| to round-off; the distance to the plane of its facets
+    /// differs from it, by the most on merged cells. The facets of one cell
+    /// have one distance in both (`JoinedBoundary::distance`).
     #[test]
     fn cut_walls_take_the_exact_first_cell_distance() {
         let (r, c) = (0.1234, [0.5, 0.5]);
@@ -369,12 +370,11 @@ type = "wall"
         }
         // the facets put the wall a few per cent off the true distance
         assert!(worst > 1e-3 && (change - worst).abs() < 0.5 * worst + 1e-9);
-        assert!(spread > 1e-3, "{spread}");
+        assert!(per_cell.values().any(|faces| faces.len() > 1));
+        assert!(spread < 1e-12, "{spread}");
         eprintln!(
-            "cut cylinder 40²: {n} wall faces, facet distance up to {:.2} % off, \
-             spread within a cell up to {:.2} %",
-            100.0 * worst,
-            100.0 * spread
+            "cut cylinder 40²: {n} wall faces, facet distance up to {:.2} % off",
+            100.0 * worst
         );
     }
 }
