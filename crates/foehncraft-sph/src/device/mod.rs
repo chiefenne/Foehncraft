@@ -553,6 +553,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             v: self.pv.raw(self.n),
             c2: self.c0 * self.c0,
             rho0: self.rho0,
+            least: self.least,
             mass: self.mass,
             h: self.sized(self.ph, self.n),
             fluid: self.fluid(),
