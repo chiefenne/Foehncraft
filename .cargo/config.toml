@@ -1,3 +1,9 @@
 [alias]
 # Repository tasks in Rust (D203): `cargo xtask layering`.
 xtask = "run --locked --quiet --package xtask --"
+
+[env]
+# Unoptimised builds (`cargo test` without a profile) keep every temporary of
+# the large case and solver structs on the stack, more than the 2 MiB Rust
+# gives a test thread.
+RUST_MIN_STACK = "16777216"

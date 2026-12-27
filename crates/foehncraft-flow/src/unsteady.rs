@@ -5749,12 +5749,18 @@ fn run_one<F: FnMut(&str)>(
                 .map(|f| sol.mass_flux[f] / r.1[f])
                 .collect();
             let scale = boundaries.iter().map(|p| umax * p.area).fold(0.0, f64::max);
+            // liquids at rest in a closed cavity leave a velocity of rounding
+            // size only, no scale for the rounding of the account: a flow
+            // that moves less than the rounding of the domain volume in a
+            // step counts as none
+            let rest = f64::EPSILON * total_volume(geo, nc) / tr.clock.dt_prev;
             let big = q
                 .iter()
                 .map(|x| x.abs())
                 .exact_sum()
                 .max(made.abs())
-                .max(scale);
+                .max(scale)
+                .max(if rest.is_finite() { rest } else { 0.0 });
             if big > 0.0 {
                 (q.iter().copied().exact_sum() - made) / big
             } else {
