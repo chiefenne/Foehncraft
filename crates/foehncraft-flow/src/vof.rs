@@ -185,6 +185,10 @@ pub struct PhaseSection {
     /// rubber, a casting resin; step 41, P7; [`crate::cure`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cure: Option<crate::cure::CureSection>,
+    /// The gas dissolved in this phase that makes it foam (step 41, P8;
+    /// [`crate::foam`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foam: Option<crate::foam::FoamSection>,
     /// Specific heat c_p (J/(kg K)); needed with `[energy]` (MP2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specific_heat: Option<f64>,
@@ -354,6 +358,17 @@ pub struct VofSection {
     /// (the vents and gaps of a mould; step 41, P2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub venting: Option<VentingSection>,
+    /// The whole viscous stress μ(∇u + ∇uᵀ) of the two phases (step 41,
+    /// P8). Without it the part μ∇uᵀ is left out, which is right only where
+    /// the viscosity is uniform: beside a free surface of a thick melt it
+    /// is as large as the rest. Needs a phase with a `rheology` and several
+    /// `outer_iterations`. Default false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub full_stress: bool,
+    /// Dry fibres that fill the whole mesh and that the phases flow through
+    /// (resin infusion; step 41, P8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preform: Option<crate::infusion::PreformSection>,
 }
 
 /// `[vof.venting]`: walls that let the lighter phase out (step 41, P2). A
@@ -510,6 +525,18 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 "[vof] needs exactly two [[vof.phase]] tables, not {}",
                 v.phase.len()
             ),
+        ));
+    }
+    if let Some(p) = &v.preform {
+        crate::infusion::validate(case, p)?;
+    }
+    if v.full_stress && !v.phase.iter().any(|p| p.rheology.is_some()) {
+        return Err(bad(
+            "vof.full_stress",
+            "[vof] full_stress is for a thick melt: give that phase a [vof.phase.rheology] \
+             (power_law with index = 1.0 is a constant viscosity). It chooses the solver \
+             settings without which the run diverges"
+                .to_string(),
         ));
     }
     for (i, p) in v.phase.iter().enumerate() {
@@ -804,6 +831,8 @@ struct Fill {
 pub struct Vof {
     /// The settings.
     pub section: VofSection,
+    /// The dry fibres that the phases flow through (step 41, P8).
+    pub(crate) preform: Option<crate::infusion::Preform>,
     pub(crate) rho: [f64; 2],
     mu: [f64; 2],
     /// α per cell.
@@ -839,6 +868,8 @@ pub struct Vof {
     /// A phase whose volume follows the pressure and the temperature
     /// (`[vof.phase.pvt]`; step 41, P3).
     squeeze: Option<Squeeze>,
+    /// A phase that foams (step 41, P8).
+    pub(crate) foam: Option<crate::foam::Foam>,
     /// Scratch of [`Vof::wall_mobility`] on the device: the cell volumes,
     /// the mobility and the diagonal of its rows.
     mobility: Option<(Buf, Buf, Buf)>,
@@ -1086,6 +1117,7 @@ fn region_parts(
                 fraction: r.fraction.clone(),
                 file: None,
                 scale: None,
+                resolution: None,
                 invert: None,
                 omega: None,
                 patches: None,
@@ -1187,6 +1219,7 @@ impl Vof {
             thick: false,
             thick_phase: 0,
             squeeze: None,
+            foam: None,
             mobility: None,
             inside: (None, true),
             rates_newer: false,
@@ -1204,6 +1237,7 @@ impl Vof {
             rho_cell: Vec::new(),
             rho_face: Vec::new(),
             alpha_host: alpha.to_vec(),
+            preform: None,
             alpha_face: Vec::new(),
             old: None,
             saved: None,
@@ -1338,6 +1372,11 @@ impl Vof {
         self.inside.1 = true;
     }
 
+    /// The drag of the preform per cell (kg/s) at the α of the last mix.
+    pub(crate) fn preform_drag(&self) -> Option<Vec<f64>> {
+        Some(self.preform.as_ref()?.drag(&self.alpha_host, self.mu))
+    }
+
     /// μ per face of the last mix.
     pub fn mu_face(&self, dev: &dyn FlowDevice, af: &[f64]) -> Vec<f64> {
         let [m1, m2] = self.mu;
@@ -1457,7 +1496,7 @@ impl Vof {
                 *o -= r * dt;
             }
         }
-        if self.melt.is_some() || self.vent.is_some() || self.squeeze.is_some() {
+        if self.melt.is_some() || self.vents() {
             let mut s = vec![0.0; self.volume.len()];
             if let Some(x) = self.melt.as_ref().filter(|x| x.phase == 0) {
                 for (s, r) in s.iter_mut().zip(&x.rate) {
@@ -1467,6 +1506,11 @@ impl Vof {
             if let Some(q) = self.squeeze.as_ref().filter(|q| q.phase == 0) {
                 for (s, r) in s.iter_mut().zip(&q.rate) {
                     *s += r;
+                }
+            }
+            if let Some(f) = self.foam.as_ref().filter(|f| f.phase == 0) {
+                for (s, r) in s.iter_mut().zip(&f.gained) {
+                    *s -= r;
                 }
             }
             // the gas that left through venting walls (step 41, P2): out
@@ -1541,11 +1585,8 @@ impl Vof {
                     flux: Some(self.flux),
                     alpha_f: Some(self.alpha_f),
                     alpha: Some(self.alpha),
-                    kappa: (self.pc.is_some()
-                        || self.melt.is_some()
-                        || self.vent.is_some()
-                        || self.squeeze.is_some())
-                    .then_some(self.sink),
+                    kappa: (self.pc.is_some() || self.melt.is_some() || self.vents())
+                        .then_some(self.sink),
                     gnorm: self.volume_old,
                     beta: i as f64 / n as f64,
                     s: (i + 1) as f64 / n as f64,
@@ -2283,9 +2324,10 @@ impl Vof {
         });
     }
 
-    /// True with venting walls.
+    /// True with venting walls, or with a phase whose volume changes with
+    /// the pressure.
     pub(crate) fn vents(&self) -> bool {
-        self.vent.is_some() || self.squeeze.is_some()
+        self.vent.is_some() || self.squeeze.is_some() || self.foam.is_some()
     }
 
     /// After the advance of a step `dt`: the rate at which the gas of the
@@ -2412,6 +2454,7 @@ impl Vof {
     pub(crate) fn vent_open(&self) -> bool {
         self.vent.as_ref().is_some_and(|x| x.open && x.dt > 0.0)
             || self.squeeze.as_ref().is_some_and(|q| q.dt > 0.0)
+            || self.foam.as_ref().is_some_and(|f| f.dt > 0.0)
     }
 
     /// Open venting walls, before a pressure solve, in its matrix `val` and
@@ -2442,7 +2485,11 @@ impl Vof {
             t: t.filter(|_| self.squeeze_thermal()),
             rows: Some(rows),
             b: self.volume_bufs(),
-        })
+        })?;
+        match &self.foam {
+            Some(f) => f.rows(dev, self.alpha, p, rows),
+            None => Ok(()),
+        }
     }
 
     /// Open venting walls, after a pressure solve: the rates with the
@@ -2456,7 +2503,11 @@ impl Vof {
             t: None,
             rows: None,
             b: self.volume_bufs(),
-        })
+        })?;
+        match &self.foam {
+            Some(f) => f.correct(dev, self.alpha, pc),
+            None => Ok(()),
+        }
     }
 
     /// The host copies of the rates at the end of a time step, which the
@@ -2481,6 +2532,9 @@ impl Vof {
             q.rate = dev.download(rate)?;
             q.inflow = dev.download(inflow)?;
         }
+        if let Some(f) = &mut self.foam {
+            f.sync(dev, &self.alpha_host)?;
+        }
         Ok(true)
     }
 
@@ -2496,7 +2550,13 @@ impl Vof {
                     .map(|((r, i), v)| (r - i) * v),
             )
         });
-        squeezed
+        let grown = self.foam.as_ref().map_or(0.0, |f| {
+            sum_over(
+                &self.comm,
+                f.gained.iter().zip(&self.volume).map(|(g, v)| g * v),
+            )
+        });
+        squeezed - grown
             + (self.vent.as_ref().filter(|x| x.open)).map_or(0.0, |x| {
                 sum_over(
                     &self.comm,
@@ -2676,9 +2736,9 @@ impl Vof {
         Some((density, shrinkage))
     }
 
-    /// True when a phase has a `pvt` table (step 41, P3).
+    /// True when a phase has a `pvt` table (step 41, P3) or foams (P8).
     pub fn squeezes(&self) -> bool {
-        self.squeeze.is_some()
+        self.squeeze.is_some() || self.foam.is_some()
     }
 
     /// The mobility of the corrector inside a thick melt as the answer of
@@ -3090,6 +3150,9 @@ impl Vof {
             cells.push(named("pvt_pressure", &q.p_seen));
             cells.push(named("pvt_temperature", &q.seen));
         }
+        if let Some(f) = self.foam.as_ref().filter(|f| f.dt > 0.0) {
+            cells.push(named("foam_rate", &f.gained));
+        }
         let names = |l: &[(String, Vec<f64>)]| l.iter().map(|(n, _)| n.clone()).collect();
         let state = SavedState {
             phases: self.section.phase.iter().map(|p| p.name.clone()).collect(),
@@ -3189,6 +3252,11 @@ impl Vof {
             q.rate = get(&r.cells, "pvt_rate", nc)?;
             q.p_seen = get(&r.cells, "pvt_pressure", nc)?;
             q.seen = get(&r.cells, "pvt_temperature", nc)?;
+        }
+        if let Some(f) = self.foam.as_mut()
+            && r.cells.iter().any(|(n, _)| n == "foam_rate")
+        {
+            f.gained = get(&r.cells, "foam_rate", nc)?;
         }
         // (a file of a run without the subgrid flux: none in the last step)
         if let Some(sg) = &self.subgrid
@@ -3314,6 +3382,10 @@ pub fn attach(
     attach_with(fl, case, mesh, &alpha)?;
     let v = fl.vof.as_deref_mut().expect("just attached");
     v.gauges = gauges(case, mesh, geo, v.volume.len());
+    if let Some(p) = &case.vof.preform {
+        let p = crate::infusion::Preform::new(case, p, geo, v.volume.len())?;
+        v.preform = Some(p);
+    }
     Ok(())
 }
 
@@ -3435,6 +3507,9 @@ fn attach_with(
         fl.vof.as_deref_mut(),
     ) {
         v.mu[i] = mu;
+        if let Some(mu) = crate::rheology::second_viscosity(case)? {
+            v.mu[1 - i] = mu;
+        }
         v.thick = true;
         v.thick_phase = i;
         if let Some((phase, law)) = crate::pvt::phase(case)? {
@@ -3455,6 +3530,10 @@ fn attach_with(
             });
             // (the compressibility fixes the level of the pressure, also
             // in a cavity that no boundary opens)
+            pinned = false;
+        }
+        if let Some(f) = crate::foam::Foam::of(case, v.volume.len())? {
+            v.foam = Some(f);
             pinned = false;
         }
         if v.adjacent.ptr.is_empty() {

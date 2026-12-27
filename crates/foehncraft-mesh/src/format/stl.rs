@@ -40,17 +40,15 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Triangle>, String> {
 
 /// Reads the triangles of an STL file's bytes with their tags.
 pub fn parse_tagged(bytes: &[u8]) -> Result<Tagged, String> {
-    if bytes.len() >= 84 {
-        let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
-        let size = n.checked_mul(50).and_then(|x| x.checked_add(84));
-        if size == Some(bytes.len()) {
-            return binary(bytes, n);
-        }
+    let stl = mesh_query::stl::read(bytes).map_err(|e| e.to_string())?;
+    if stl.triangles.is_empty() {
+        return Err("STL: the file holds no triangle".into());
     }
-    let text = std::str::from_utf8(bytes).map_err(|_| {
-        "STL: neither a binary file of the declared size nor ASCII text".to_string()
-    })?;
-    ascii(text)
+    Ok(Tagged {
+        triangles: stl.triangles,
+        tags: stl.tags,
+        solids: stl.solids,
+    })
 }
 
 /// Reads an STL file.
@@ -62,161 +60,6 @@ pub fn read(path: &std::path::Path) -> Result<Vec<Triangle>, String> {
 pub fn read_tagged(path: &std::path::Path) -> Result<Tagged, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     parse_tagged(&bytes).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn binary(bytes: &[u8], n: usize) -> Result<Tagged, String> {
-    let n = super::declared(n, bytes.len(), "STL triangles")?;
-    if n == 0 {
-        return Err("STL: the file holds no triangle".into());
-    }
-    let mut out = Vec::with_capacity(n);
-    let mut tags = Vec::with_capacity(n);
-    for i in 0..n {
-        let rec = 84 + 50 * i;
-        let f = |k: usize| -> Result<f64, String> {
-            let o = rec + 12 + 4 * k;
-            let b = bytes
-                .get(o..o + 4)
-                .ok_or_else(|| format!("STL: triangle {i} is cut off"))?;
-            let v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64;
-            if v.is_finite() {
-                Ok(v)
-            } else {
-                Err(format!(
-                    "STL: triangle {i} has a coordinate that is not finite"
-                ))
-            }
-        };
-        let mut t = [[0.0; 3]; 3];
-        for (c, corner) in t.iter_mut().enumerate() {
-            for (k, x) in corner.iter_mut().enumerate() {
-                *x = f(3 * c + k)?;
-            }
-        }
-        out.push(t);
-        let a = bytes
-            .get(rec + 48..rec + 50)
-            .ok_or_else(|| format!("STL: triangle {i} is cut off"))?;
-        tags.push(u16::from_le_bytes([a[0], a[1]]) as u32);
-    }
-    Ok(Tagged {
-        triangles: out,
-        tags,
-        solids: Vec::new(),
-    })
-}
-
-/// The name of a solid: the words after `solid` up to its first facet (or
-/// its end).
-fn solid_name<'a>(words: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>) -> String {
-    let mut name: Vec<&str> = Vec::new();
-    while let Some(w) = words.peek() {
-        if w.eq_ignore_ascii_case("facet") || w.eq_ignore_ascii_case("endsolid") {
-            break;
-        }
-        name.push(w);
-        words.next();
-    }
-    name.join(" ")
-}
-
-fn ascii(text: &str) -> Result<Tagged, String> {
-    let mut words = text.split_ascii_whitespace().peekable();
-    match words.next() {
-        Some(w) if w.eq_ignore_ascii_case("solid") => {}
-        _ => return Err("STL: an ASCII file must begin with `solid`".into()),
-    }
-    let mut solids = vec![solid_name(&mut words)];
-    let mut out = Vec::new();
-    let mut tags = Vec::new();
-    let mut corners: Vec<[f64; 3]> = Vec::with_capacity(3);
-    let mut in_loop = false;
-    let mut ended = false;
-    while let Some(w) = words.next() {
-        match w.to_ascii_lowercase().as_str() {
-            "facet" | "normal" => {}
-            "endsolid" => {
-                if in_loop {
-                    return Err("STL: `endsolid` inside a loop".into());
-                }
-                ended = true;
-                // the name after endsolid, up to a further solid
-                while let Some(n) = words.peek() {
-                    if n.eq_ignore_ascii_case("solid") {
-                        break;
-                    }
-                    words.next();
-                }
-            }
-            "solid" if ended && !in_loop => {
-                ended = false;
-                solids.push(solid_name(&mut words));
-            }
-            "outer" => {
-                if words.next().map(|x| x.to_ascii_lowercase()) != Some("loop".into()) {
-                    return Err("STL: `outer` without `loop`".into());
-                }
-                if in_loop {
-                    return Err("STL: a loop inside a loop".into());
-                }
-                in_loop = true;
-                corners.clear();
-            }
-            "vertex" => {
-                if !in_loop {
-                    return Err("STL: a vertex outside a loop".into());
-                }
-                let mut v = [0.0; 3];
-                for x in &mut v {
-                    let s = words
-                        .next()
-                        .ok_or_else(|| "STL: a vertex with fewer than three numbers".to_string())?;
-                    *x = s
-                        .parse::<f64>()
-                        .ok()
-                        .filter(|y| y.is_finite())
-                        .ok_or_else(|| format!("STL: `{s}` is not a finite number"))?;
-                }
-                if corners.len() == 3 {
-                    return Err("STL: a facet with more than three vertices".into());
-                }
-                corners.push(v);
-            }
-            "endloop" => {
-                if !in_loop || corners.len() != 3 {
-                    return Err("STL: a loop without exactly three vertices".into());
-                }
-                in_loop = false;
-                out.push([corners[0], corners[1], corners[2]]);
-                tags.push((solids.len() - 1) as u32);
-            }
-            "endfacet" => {
-                if in_loop {
-                    return Err("STL: `endfacet` inside a loop".into());
-                }
-            }
-            _ => {
-                // the numbers of `facet normal` and the names of solids
-                if !(w.parse::<f64>().is_ok() || !in_loop) {
-                    return Err(format!("STL: unexpected `{w}`"));
-                }
-            }
-        }
-    }
-    if in_loop {
-        return Err("STL: the file ends inside a loop".into());
-    }
-    if !ended {
-        return Err("STL: the file ends without `endsolid`".into());
-    }
-    if out.is_empty() {
-        return Err("STL: the file holds no triangle".into());
-    }
-    Ok(Tagged {
-        triangles: out,
-        tags,
-        solids,
-    })
 }
 
 /// The ASCII STL text of `tris` (for tests and examples).

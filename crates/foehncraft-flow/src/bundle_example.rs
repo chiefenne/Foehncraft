@@ -127,6 +127,24 @@ pub struct ExampleSpec {
     /// stream (the plug-flow check of the hand-over).
     #[serde(default, skip_serializing_if = "is_false")]
     pub ramp: bool,
+    /// A flat chamber with one plate valve that closes (engine stage EN2,
+    /// [`crate::valve_example`]): two epochs with a seal; `bore`, `stroke`
+    /// and `rod` hold, `compression_ratio` and `cells` are not used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valve: Option<crate::valve_example::ValveSpec>,
+    /// A square chamber filled through a flat channel with a gate (engine
+    /// stage EN4, [`crate::gate_example`]): `bore`, `stroke`, `rod`,
+    /// `compression_ratio`, `layers`, `keep` and `overlap` hold, and
+    /// `cells[0]` without `layers`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<crate::gate_example::GateSpec>,
+    /// A round cylinder with a fixed open valve (engine stage EN4,
+    /// [`crate::fixed_valve_example`]): `bore`, `stroke`, `rod`,
+    /// `compression_ratio` (the largest by the smallest distance of the
+    /// piston from the head), `period`, `layers`, `keep`, `overlap` and,
+    /// without `layers`, `cells[0]` hold for it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_valve: Option<crate::fixed_valve_example::FixedValveSpec>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -152,13 +170,21 @@ impl Default for ExampleSpec {
             keep: 0,
             overlap: None,
             ramp: false,
+            valve: None,
+            gate: None,
+            fixed_valve: None,
         }
     }
 }
 
+/// The format version of the fixtures without seals: the oldest one that
+/// holds all they need.
+#[cfg(feature = "hdf5")]
+const VERSION: &str = "0.2";
+
 /// Step of the certificate rows (degrees).
 #[cfg(feature = "hdf5")]
-const CERTIFICATE_STEP: f64 = 15.0;
+pub(crate) const CERTIFICATE_STEP: f64 = 15.0;
 
 /// Writes the example bundle of `spec` into the directory `dir` (made if
 /// missing) and returns the files.
@@ -166,7 +192,7 @@ const CERTIFICATE_STEP: f64 = 15.0;
 pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
     use crate::bundle::{
         Body, Certificate, Epoch, EpochCertificate, Expected, ExpectedSeries, FORMAT, FileEntry,
-        INDEX, Index, Law, LawCheck, Limits, MAJOR, MINORS, Motion, Parameter,
+        INDEX, Index, Law, LawCheck, Limits, Motion, Parameter,
     };
     use crate::motion_device::{self, Layout, Setup};
     use anyhow::Context as _;
@@ -211,6 +237,21 @@ pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
             tdc: 0.0,
         }
     };
+    let chambers = [s.valve.is_some(), s.gate.is_some(), s.fixed_valve.is_some()];
+    if chambers.iter().filter(|c| **c).count() > 1 {
+        return Err(fail(
+            "`valve`, `gate` and `fixed_valve` are different chambers: give one of them".into(),
+        ));
+    }
+    if let Some(v) = &s.valve {
+        return crate::valve_example::write(dir, s, v, law);
+    }
+    if let Some(g) = &s.gate {
+        return crate::gate_example::write(dir, s, g, law);
+    }
+    if let Some(v) = &s.fixed_valve {
+        return crate::fixed_valve_example::write(dir, s, v, law);
+    }
     let motion = Motion::new(&law, s.period, "piston")?;
     if !s.layers.is_empty() {
         return layers::write(dir, s, law, &motion);
@@ -246,7 +287,7 @@ pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
     }
 
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let version = format!("{MAJOR}.{}", MINORS[MINORS.len() - 1]);
+    let version = VERSION.to_string();
     let mesh_name = "epoch_000.vtkhdf";
     let mesh_path = dir.join(mesh_name);
     write_blocks_with_nodes(
@@ -370,6 +411,8 @@ pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
             .map(|p| p.to_string())
             .collect(),
         fixed_patches: vec!["head".into()],
+        seals: Vec::new(),
+        regions: Vec::new(),
         epochs: vec![Epoch {
             index: 0,
             mesh: mesh_name.into(),
@@ -381,6 +424,7 @@ pub fn write(dir: &Path, spec: &ExampleSpec) -> Result<Vec<PathBuf>> {
             cells: Some(read.n_cells as u64),
             points: Some(read.n_points() as u64),
             weights: BTreeMap::from([("piston".to_string(), "weight_piston".to_string())]),
+            closed_seals: Vec::new(),
             extra: BTreeMap::new(),
         }],
         events: Vec::new(),
@@ -437,11 +481,10 @@ pub fn write(_: &Path, _: &ExampleSpec) -> Result<Vec<PathBuf>> {
 /// (engine stage EN1; see the module documentation).
 #[cfg(feature = "hdf5")]
 pub(crate) mod layers {
-    use super::{CERTIFICATE_STEP, ExampleSpec};
+    use super::{CERTIFICATE_STEP, ExampleSpec, VERSION};
     use crate::bundle::{
         Body, Certificate, Epoch, EpochCertificate, Event, Expected, ExpectedSeries, FORMAT,
-        FileEntry, INDEX, Index, Law, LawCheck, Limits, MAJOR, MINORS, Motion, Parameter,
-        TRANSFER_FORMAT,
+        FileEntry, INDEX, Index, Law, LawCheck, Limits, Motion, Parameter, TRANSFER_FORMAT,
     };
     use crate::motion_device::{self, Layout, Setup};
     use anyhow::{Context as _, Result};
@@ -492,52 +535,35 @@ pub(crate) mod layers {
         (0.5e3 * (lo + hi)).round() / 1e3
     }
 
-    pub(super) fn write(
-        dir: &Path,
-        s: &ExampleSpec,
-        law: Law,
+    /// The angles between the bands of `layers`, from the top dead centre:
+    /// the chamber has the height `clearance` there, and `kept` of it does
+    /// not move.
+    pub(crate) fn band_edges(
         motion: &Motion,
-    ) -> Result<Vec<PathBuf>> {
-        let bands = s.layers.len();
-        if s.kind != Kind::Hex || s.perturb != 0.0 {
-            return Err(fail(
-                "`layers` needs kind = \"hex\" without perturbation: the overlaps of the layers \
-                 of two epochs are written in closed form"
-                    .into(),
-            ));
-        }
-        if bands < 2 || s.layers.contains(&0) || s.layers.windows(2).any(|w| w[0] >= w[1]) {
+        clearance: f64,
+        kept: f64,
+        layers: &[usize],
+        overlap: f64,
+    ) -> Result<Vec<f64>> {
+        let bands = layers.len();
+        if bands < 2 || layers.contains(&0) || layers.windows(2).any(|w| w[0] >= w[1]) {
             return Err(fail(format!(
-                "layers = {:?}: at least two numbers of layers, each above the one before (from \
-                 the top dead centre to the bottom one)",
-                s.layers
+                "layers = {layers:?}: at least two numbers of layers, each above the one before \
+                 (from the top dead centre to the bottom one)"
             )));
         }
-        let overlap = s.overlap.unwrap_or(2.0);
-        let revolutions = (s.period / 360.0).round() as usize;
-        if (s.period - 360.0 * revolutions as f64).abs() > 1e-9 || revolutions == 0 {
-            return Err(fail(format!(
-                "period = {}: `layers` needs whole revolutions (360 or 720 degrees)",
-                s.period
-            )));
-        }
-        let clearance = s.stroke / (s.compression_ratio - 1.0);
-        let height = |theta: f64| clearance - motion.s(theta);
-        let kept = if s.keep > 0 { 0.5 * clearance } else { 0.0 };
-        // the angles between the bands, from the top dead centre
-        let bottom = height(180.0);
-        let thickness = (bottom - kept) / s.layers[bands - 1] as f64;
+        let bottom = clearance - motion.s(180.0);
+        let thickness = (bottom - kept) / layers[bands - 1] as f64;
         let mut edges = Vec::new();
-        for w in s.layers.windows(2) {
+        for w in layers.windows(2) {
             let h = kept + thickness * ((w[0] * w[1]) as f64).sqrt();
             let a = angle_of(motion, clearance, h);
             let last = edges.last().copied().unwrap_or(0.0);
             if !(a > last + 2.0 * overlap && a < 180.0 - 2.0 * overlap) {
                 return Err(fail(format!(
-                    "layers = {:?}: the band of {} layers would end at {a} degrees, less than \
-                     {} degrees from the band before or from the bottom dead centre; choose \
+                    "layers = {layers:?}: the band of {} layers would end at {a} degrees, less \
+                     than {} degrees from the band before or from the bottom dead centre; choose \
                      numbers of layers further apart",
-                    s.layers,
                     w[0],
                     2.0 * overlap
                 )));
@@ -551,6 +577,34 @@ pub(crate) mod layers {
                 edges[0]
             )));
         }
+        Ok(edges)
+    }
+
+    pub(super) fn write(
+        dir: &Path,
+        s: &ExampleSpec,
+        law: Law,
+        motion: &Motion,
+    ) -> Result<Vec<PathBuf>> {
+        if s.kind != Kind::Hex || s.perturb != 0.0 {
+            return Err(fail(
+                "`layers` needs kind = \"hex\" without perturbation: the overlaps of the layers \
+                 of two epochs are written in closed form"
+                    .into(),
+            ));
+        }
+        let overlap = s.overlap.unwrap_or(2.0);
+        let revolutions = (s.period / 360.0).round() as usize;
+        if (s.period - 360.0 * revolutions as f64).abs() > 1e-9 || revolutions == 0 {
+            return Err(fail(format!(
+                "period = {}: `layers` needs whole revolutions (360 or 720 degrees)",
+                s.period
+            )));
+        }
+        let clearance = s.stroke / (s.compression_ratio - 1.0);
+        let height = |theta: f64| clearance - motion.s(theta);
+        let kept = if s.keep > 0 { 0.5 * clearance } else { 0.0 };
+        let edges = band_edges(motion, clearance, kept, &s.layers, overlap)?;
         // the epochs of the cycle: up the bands to the bottom dead centre
         // and down again, once per revolution; the band around a top dead
         // centre inside the cycle is one epoch
@@ -580,7 +634,7 @@ pub(crate) mod layers {
         let axis = [-1.0, 0.0, 0.0];
         let (ny, nz) = (s.cells[1], s.cells[2]);
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        let version = format!("{MAJOR}.{}", MINORS[MINORS.len() - 1]);
+        let version = VERSION.to_string();
 
         // the mesh files
         let mut stored = Vec::new();
@@ -870,6 +924,8 @@ pub(crate) mod layers {
                 .map(|p| p.to_string())
                 .collect(),
             fixed_patches: vec!["head".into()],
+            seals: Vec::new(),
+            regions: Vec::new(),
             epochs: parts
                 .iter()
                 .zip(&stored)
@@ -885,6 +941,7 @@ pub(crate) mod layers {
                     cells: Some(st.mesh.n_cells as u64),
                     points: Some(st.mesh.n_points() as u64),
                     weights: BTreeMap::from([("piston".to_string(), "weight_piston".to_string())]),
+                    closed_seals: Vec::new(),
                     extra: BTreeMap::new(),
                 })
                 .collect(),

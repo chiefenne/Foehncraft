@@ -679,6 +679,27 @@ LOOK = {
 }
 
 
+def use_gpu(scene):
+    """Render on the NVIDIA GPUs that are visible (CUDA_VISIBLE_DEVICES
+    picks them), with OptiX and else CUDA; an error when there is none."""
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    for kind in ("OPTIX", "CUDA"):
+        try:
+            prefs.compute_device_type = kind
+        except TypeError:           # a build of Blender without it
+            continue
+        prefs.refresh_devices()
+        chosen = [d for d in prefs.devices if d.type == kind]
+        if chosen:
+            for d in prefs.devices:
+                d.use = d.type == kind
+            scene.cycles.device = "GPU"
+            scene.cycles.denoising_use_gpu = True
+            print(f"DEVICE {kind} " + ", ".join(d.name for d in chosen), flush=True)
+            return
+    raise RuntimeError("no NVIDIA GPU for Cycles")
+
+
 def build(args):
     global COLLECTION
     scene = bpy.context.scene
@@ -739,6 +760,8 @@ def build(args):
 
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
+    if args.get("device") == "gpu":
+        use_gpu(scene)
     scene.cycles.use_denoising = True
     try:
         scene.cycles.denoiser = "OPENIMAGEDENOISE"

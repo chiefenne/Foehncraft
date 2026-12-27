@@ -798,3 +798,98 @@ fn nozzle_file_reader_survives_the_corpus() {
         "{refused} refused, {accepted} accepted: is the damage seen?"
     );
 }
+
+/// The table of the cylinder of an engine run (`engine.csv`, step 32 stage
+/// EN3): a damaged copy ends `engine.report` in ENG003, or is a table with
+/// other numbers.
+#[test]
+fn engine_table_reader_survives_the_corpus() {
+    use foehncraft_flow::engine_report::{Options, run};
+    let dir = scratch("engine-table");
+    let mut text = String::from(
+        "# format = \"foehncraft-engine\"\n# case = \"corpus\"\n# engine_speed = 1200.0\n\
+         # start_angle = 180.0\n# cycle_angle = 720.0\n\
+         step,time,crank_angle,volume,pressure,mass,temperature,kinetic_energy,\
+         turbulent_energy,swirl_ratio,tumble_ratio,cross_tumble_ratio,closed\n",
+    );
+    for i in 0..=24 {
+        let a = 180.0 + 60.0 * f64::from(i);
+        let v = 3.0 - 2.0 * f64::to_radians(a).cos();
+        text += &format!(
+            "{i},{:e},{a},{v},1e5,1,300,1,0,0.1,0.2,0,{}\n",
+            (a - 180.0) / 7200.0,
+            u8::from(i % 12 < 6)
+        );
+    }
+    let read = |label: &str, bytes: &[u8]| {
+        std::fs::write(dir.join("engine.csv"), bytes).unwrap();
+        let d = dir.clone();
+        guarded(label, move || {
+            run(&Options {
+                run: d.clone(),
+                from_cycle: 1,
+                fields: true,
+                out: Some(d.join("report")),
+            })
+            .map(|_| ())
+        })
+    };
+    assert_eq!(read("engine table, as written", text.as_bytes()), None);
+    let lines: Vec<&str> = text.lines().collect();
+    let mut damaged: Vec<(String, Vec<u8>)> = vec![
+        ("empty".into(), Vec::new()),
+        ("invalid UTF-8".into(), {
+            let mut v = text.as_bytes().to_vec();
+            v.splice(0..0, [0xff, 0xfe, 0x00]);
+            v
+        }),
+    ];
+    let bad = [
+        "", "x", "-1", "0", "nan", "inf", "1e999", "-1e308", "1e308", "1e-300",
+    ];
+    for (i, l) in lines.iter().enumerate() {
+        let mut with = |what: String, line: Option<String>, twice: bool| {
+            let mut v: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+            match line {
+                Some(l) => v[i] = l,
+                None if twice => v.insert(i, l.to_string()),
+                None => {
+                    v.remove(i);
+                }
+            }
+            damaged.push((format!("line {i} {what}"), v.join("\n").into_bytes()));
+        };
+        with("dropped".into(), None, false);
+        with("twice".into(), None, true);
+        with("cut".into(), Some(l[..l.len() / 2].into()), false);
+        if let Some((key, _)) = l.split_once(" = ") {
+            for b in bad {
+                with(format!("= {b}"), Some(format!("{key} = {b}")), false);
+            }
+        } else if [5, 6, 18, lines.len() - 1].contains(&i) {
+            let cells: Vec<&str> = l.split(',').collect();
+            for k in 0..cells.len() {
+                for b in bad {
+                    let mut c = cells.clone();
+                    c[k] = b;
+                    with(format!("column {k} {b}"), Some(c.join(",")), false);
+                }
+            }
+        }
+    }
+    let (mut refused, mut accepted) = (0, 0);
+    for (what, m) in damaged {
+        match read(&format!("engine table, {what}"), &m) {
+            Some(code) => {
+                assert_eq!(code, "ENG003", "{what}");
+                refused += 1;
+            }
+            None => accepted += 1,
+        }
+    }
+    assert!(
+        refused > 150,
+        "{refused} refused, {accepted} accepted: is the damage seen?"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
