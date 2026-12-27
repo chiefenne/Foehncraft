@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**312 features: 51 verified, 260 partial, 1 unverified.**
+**313 features: 51 verified, 261 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -110,6 +110,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [Melting and solidification with latent heat (step 41, stages C1 to C4 and I1)](#energy-melting) | partial |
 | Energy | [Castings: freezing paths of alloys, the gap to the mould, solidification times and feeding (step 41, stage M1)](#energy-casting) | partial |
 | Energy | [Segregation: the solute that the melt of a freezing alloy carries (step 41, stage M2)](#energy-segregation) | partial |
+| Energy | [The structure of a casting: dendrite arm spacing, grain size, hot tear index (step 41, stage M3)](#energy-microstructure) | partial |
 | Energy | [Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)](#energy-volume_sources) | partial |
 | Energy | [Water and steam of IAPWS-IF97: states, saturation, transport properties and the if97 material form (SF7a)](#materials-if97-water-steam) | partial |
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
@@ -1686,6 +1687,23 @@ Gaps:
 - the grains do not move, so their settling is missing; one solute
 - the measured ingot is computed as a plane one, without the friction of its front and back wall
 - the solute runs on the host, no GPU kernel yet; laminar, one rank, not below a free surface
+
+<a id="energy-microstructure"></a>
+
+### The structure of a casting: dendrite arm spacing, grain size, hot tear index (step 41, stage M3)
+
+**partial** (gaps written) · id `energy.microstructure` · switch `[energy.melting.casting] dendrite_arm_spacing, grain_size, hot_tear_index` · decisions D594
+
+- exact: [`casting_hot_tear_index`](../../examples/cases/flow/casting_hot_tear_index.toml), [`a_cell_keeps_the_structure_of_its_cooling`](../../crates/foehncraft-flow/tests/casting.rs): one cell at a constant heat loss: the hot tear index of four copper contents within 2 % of its closed form, the arms within 1 %, the grains to 1e-6 ([results](../gallery/melting.md#microstructure))
+- reference-data: [`casting_directional_al_cu`](../../examples/cases/flow/casting_directional_al_cu.toml): arms of aluminium with 4.5 % copper by the law of Bower, Brody & Flemings (1966) and the time of the run against the law that Quaresma, Santos & Garcia (2000) measured over the front speed: 8 to 24 % smaller between 10 and 70 mm (band 25 %, set beforehand) (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#microstructure))
+- exact: [`a_cell_gets_its_arms_its_grains_and_its_hot_tear_index`](../../crates/foehncraft-flow/src/casting.rs): the three numbers of a cell by hand, melting again
+- contract (diagnostics): [`casting_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/casting.rs): a grain size without its restriction and a spacing without a coefficient end in MEL001
+
+Gaps:
+
+- the grain size has no measured case
+- the hot tear index knows no strain; no criterion of the pull on the mush
+- no columnar or equiaxed zones, no phases, no strength
 
 <a id="energy-volume_sources"></a>
 
