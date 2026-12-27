@@ -24,7 +24,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
 | [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526, 558, 554, 551, 561 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
-| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 521 |
+| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 521 |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
@@ -358,6 +358,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="sph-refine"></a>497 | [Put fine particles where they are needed](recipes/particles.md#sph-refine) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-gear"></a>499a | [Get the churning torque of a gear](recipes/particles.md#sph-gear) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-in-a-flow"></a>499b | [Put particles into a finite-volume flow](recipes/particles.md#sph-in-a-flow) | [Particles without a mesh](recipes/particles.md) |
+| <a id="sph-gear-check"></a>501 | [Check the torque of a gear against a measured one, on a GPU](recipes/particles.md#sph-gear-check) | [Particles without a mesh](recipes/particles.md) |
 | <a id="injector-nozzle-handover"></a>502 | [From the hole of an injector to its spray](recipes/multiphase.md#injector-nozzle-handover) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="fog-drift"></a>504 | [Let fog droplets merge, settle and deposit on the walls](recipes/fog.md#fog-drift) | [Fog in the gas](recipes/fog.md) |
 | <a id="les-vof"></a>507 | [Run a large-eddy simulation of two fluids](recipes/les.md#les-vof) | [Large-eddy simulation](recipes/les.md) |
