@@ -51,7 +51,10 @@ fn a_particle_inside_a_wall_comes_out() {
 #[test]
 fn the_forces_see_no_more_tension_than_the_limit() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/sph");
-    let text = std::fs::read_to_string(dir.join("drum_with_bars.toml")).unwrap();
+    // (a checkout on Windows ends its lines with CR LF)
+    let text = std::fs::read_to_string(dir.join("drum_with_bars.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let text = text.replacen(
         "viscosity = 0.03\n",
         "viscosity = 0.03\ntension = 1000.0\n",
