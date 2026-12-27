@@ -14,6 +14,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 594 | [Get arm spacing, grain size and the risk of hot tears](#microstructure) |
 | 597 | [Size the melt pool of a laser track](#melt-pool) |
 | 598 | [Draw a strand: continuous casting](#continuous-casting) |
+| 605 | [Get the stress of a cast strand](#casting-stress) |
 
 ---
 
@@ -493,3 +494,46 @@ ambient_temperature = "if(y > -0.1, 373.15, 298.15)"
   coefficient is high; the conductivity of the solid decides it most.
 - **Not together with** `[vof]`, `front = "sharp"`, `[energy.melting.casting]`,
   `[energy.melting.pool]` or a solute.
+
+<a id="casting-stress"></a>
+## 605. Get the stress of a cast strand
+
+First the temperatures, a steady [continuous casting](#continuous-casting).
+Then a slice of the strand that travels through them:
+
+```toml
+[solidification]
+series = "../../../output/dc_cast_billet/fields.vtkhdf"   # one file, the end of the run
+cool_to = 293.15                    # K, after the slice has left the mesh
+cool_time = 3600.0                  # s
+cool_steps = 60
+flat = [{ part = "billet", surface = "zmax", along = "z" }]   # a slice of a long strand
+
+[solidification.strand]
+velocity = [0.0011, 0.0, 0.0]       # m/s in the flow mesh
+time = 700.0                        # s
+steps = 1400
+axis = "z"                          # only for a round strand on a wedge mesh
+
+[materials.aa6063.ludwik]           # K (Pa), n and m over T (K)
+consistency = [[293.0, 160e6], [673.0, 50e6], [903.0, 2e6]]
+hardening = [[293.0, 0.34], [673.0, 0.0]]
+rate = [[373.0, 0.0], [903.0, 0.31]]
+```
+
+- **Which law.** `ludwik` when tests with several rates are at hand: it needs
+  no yield stress. `creep` (Norton or Garofalo) for data of creep tests, with
+  `yield_stress` beside it if the cold metal yields.
+- **Solidus.** Set `solidus` of the structure to the temperature at which the
+  crystals begin to hang together (80 to 90 % solid), not to the last drop.
+  Above it a point carries nothing.
+- **Steps.** One step should not move the slice by more than half a cell of
+  the flow mesh.
+- **A slice or a length.** A slice with `flat` cuts is right far from the
+  ends. For the shape of the faces take a length of at least three times the
+  thickness and hold it with `fix` across its long side.
+- **What came in.** The result field `displacement_since_set` is how far a
+  point moved since it set: the change of shape of the casting. The plain
+  displacement counts from the start of the run.
+- **Travel time** times speed may be more than the mesh is long: a slice that
+  has left has the temperature of the last cells.

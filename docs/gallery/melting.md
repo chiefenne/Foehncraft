@@ -14,6 +14,7 @@ Part of the [Example gallery](../gallery.md): materials that change between soli
 | 594 | [How fine is the metal, and where does it tear?](#microstructure) | M3 | `dendrite_arm_spacing`, `grain_size`, `hot_tear_index` |
 | 597 | [How big is the melt pool below a laser?](#melt-pool) | M4 | `[energy.melting.pool]`: beam, losses, flow by surface tension |
 | 598 | [How deep is the melt in a strand?](#continuous-casting) | M5 | `[energy.melting] strand_velocity` |
+| 605 | [What stress does a casting keep?](#casting-stress) | R3 | `[solidification.strand]`, `ludwik`, `creep` |
 
 ---
 
@@ -659,3 +660,76 @@ $F/dc_cast_ingot.toml --out output/ingot
 
 One command checks all of it and draws the picture:
 `python3 tools/check/continuous_casting.py`.
+
+<a id="casting-stress"></a>
+## 605. What stress does a casting keep?
+
+<img src="../figures/gallery/casting_stress.png" alt="Left: the stress along a cold aluminium billet over its round section, 70 MPa of pull in the middle and 42 MPa of pressure at the surface. Middle: the three stresses over the radius as lines beside the measured dots. Right: how far each face of a sheet ingot comes in at two casting speeds beside the measured distance" width="800" height="309">
+
+**Cold outside, hot inside.** The skin of a billet freezes and shrinks first,
+the middle last. When the middle wants to shrink, the cold skin holds it: the
+finished billet is pulled in the middle and pressed at the surface. Sawn
+apart, such a billet can break. A hot metal cannot carry much of this stress
+at once: it creeps. How much it creeps decides what is left.
+
+The stress march of a solidifying part has two new laws for that and a new
+way to get the temperatures:
+
+- `[materials.x.ludwik]`: the stress is K(T) εⁿ⁽ᵀ⁾ ε̇ᵐ⁽ᵀ⁾, hardening when cold
+  and flow by the rate when hot in one law;
+- `[materials.x.creep]`: the rate follows from the stress by the power law of
+  Norton or the hyperbolic sine of Garofalo, with an activation energy;
+- `[solidification.strand]`: a slice travels with the metal through one
+  steady temperature field, that of a
+  [continuous casting](#continuous-casting);
+- `expansion_curve` and `hardening_curve` over the temperature.
+
+**A round billet, measured with neutrons.** AA6063, 320 mm across, cast at
+66 mm/min. Drezet & Phillion (2010) measured the strain of the crystals over
+the radius. The law of the metal is the one of their paper, nothing is
+fitted.
+
+| Stress | In the middle | At the surface | Mean distance from the measured points | Limit |
+|---|---|---|---|---|
+| across (radial) | 39 MPa | 0 | 14 MPa | 15 MPa |
+| around (hoop) | 39 MPa | −39 MPa | 24 MPa | 30 MPa |
+| along (axial) | 70 MPa | −42 MPa | 21 MPa | 30 MPa |
+
+The stress around the billet changes its sign at 75 mm from the middle
+(measured 60 mm), the one along it at 100 mm (measured 85 mm; limit 20 mm for
+both). The computed stress is lower than the measured one near the surface: 39
+in place of 68 MPa around the billet. Half as many steps give the same
+numbers.
+
+**An ingot that gets thinner.** A sheet ingot does not keep the shape of its
+mould. Under the mould the shell is cold outside and hot inside and bends
+inwards while the middle is still liquid. What freezes next freezes onto a
+shell that leans. Drezet & Rappaz (1996) measured by how much each rolling
+face comes in; shrinkage alone gives 5.5 mm.
+
+| Casting speed | Each face comes in by | Measured | Off | Limit |
+|---|---|---|---|---|
+| 60 mm/min | 17.1 mm | 19.2 mm | 11 % | 15 % |
+| 80 mm/min | 22.7 mm | 23.5 mm | 3 % | 15 % |
+
+The first half metre of the ingot comes in by less, because no shell below it
+leans yet. The small teeth on the curves are one element high. With elements a third
+smaller the faces come in by 16.9 mm at 60 mm/min.
+
+All limits were set before the first run: 15 MPa across and 30 MPa around and
+along the billet, 20 mm for the places without stress, 15 % for the ingot.
+
+**What it does not do.** The stress does not act back on the flow or on the
+heat: where the shell leaves the mould is part of the given cooling. The
+melt has no weight in the ingot. No cracks, only the stress that opens them.
+Quenching of a finished part is not covered.
+
+```
+cargo build --release -p foehncraft-cli
+F=target/release/foehn
+$F flow examples/cases/flow/dc_cast_billet.toml
+$F call structure.run --input '{ "case": "examples/cases/structure/billet_residual_stress.toml" }'
+```
+
+One command checks all of it and draws the picture:
+`python3 tools/check/casting_stress.py`.

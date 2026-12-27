@@ -4235,6 +4235,20 @@
    "range": {}
   },
   {
+   "id": "structure.casting_stress",
+   "title": "The stress and the change of shape of a cast strand: a slice that travels through a steady continuous casting, with creep or a law of strain and rate (step 41, stage R3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the stress does not act back on the cooling: where the shell leaves the mould is given",
+    "near the surface of the billet the stress is 20 to 30 MPa below the measured one",
+    "no weight of the melt, no cracks, no quenching of finished parts"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.moulding_stress",
    "title": "The stress, the shrinkage and the small warpage of a moulded part: the stress march with the melt pressure, the frozen-in pressure of every layer, a mould that holds and lets go, a relaxation time (step 41, stage R2)",
    "grade": "partial",
