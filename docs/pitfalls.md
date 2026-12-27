@@ -3736,8 +3736,8 @@ than sound. One particle of oil had got into a tooth.
 - **Inside a solid the density can only rise.** Only the motion along the
   normal of a wall particle compresses, and liquid that leaves a wall opens a
   gap. With wall particles on all sides every motion comes nearer to one of
-  them and nothing opens. A particle that lies under every surface around it
-  now stops at 10 % compression and is moved out the shortest way.
+  them and nothing opens. A particle beside a wall now stops at 10 %
+  compression and is moved away from the nearest wall particle.
 - **Do not take the pressure away to cure it.** The first guard gave such a
   particle no pressure at all: on the gear more particles got into the teeth,
   because the pressure is also what keeps them out.
@@ -3746,6 +3746,14 @@ than sound. One particle of oil had got into a tooth.
   particle of a run was one born of a split. That one was harmless. The one
   that stopped the run had no liquid neighbour: a test of the point against
   the surface of the gear found it inside.
+- **A limit must hold in every pass that reads the value.** With that cured
+  the run at 3000 rpm still stopped after 0.27 s, 6 mm away from the gear.
+  The density was held at the largest tension (`tension`, 90 kPa) at the end
+  of a step, but the forces read the density half a step on, without the
+  limit: a particle that pulled away had -6.8 MPa. The pairs inside the
+  liquid turn a tension into a push, against clumping, so it pulled away
+  faster still. The output files showed -90 kPa; printing each force of the
+  fastest particle inside the step found it.
 
 <a id="real-gas-and-dense-sprays"></a>
 ## Supercritical jets and dense sprays
