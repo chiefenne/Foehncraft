@@ -1082,6 +1082,21 @@ fn over_liquid<
     out
 }
 
+/// How fast a wall particle passes, 0 (at rest) to 1, from the velocity `dv`
+/// of the liquid against it: half at a hundredth of the speed of sound, a
+/// tenth of the largest speed of the case, and steep, so that a drop that
+/// creeps along a wall stays near 0. A wall at rest damps what comes nearer
+/// and does not pull at what leaves. A passing wall must take back what it
+/// gives: the teeth of a gear pass the liquid outside them hundreds of times
+/// in a second, and if only their approach counted, every tooth would drive
+/// the liquid farther out of their reach.
+#[inline(always)]
+fn passing<R: Real>(p: &Params<R>, dv: [R; 3]) -> R {
+    let slow = p.c0 * R::from_f64(0.01);
+    let q = dot(dv, dv) / (slow * slow);
+    q * q / (R::ONE + q * q)
+}
+
 /// The walls beside a liquid particle.
 struct Beside<R> {
     /// Takes the directions out of a vector in which the walls go on.
@@ -1333,14 +1348,17 @@ pub fn momentum<
         } else {
             half * (p.alpha * scale) * p.c0 * p.rho0 * ir * u.max_of(R::ZERO)
         };
+        let pass = passing(p, dv);
+        let q = q * (R::ONE - pass);
         // under tension the difference, as for the liquid pairs: the sum form
         // on one side only would pull the particle into the wall
         let mut ps = half * (own.pair_p + pw) + q;
-        // a wall does not pull at drops and at the edge of the liquid
+        // a wall does not pull at drops and at the edge of the liquid, but
+        // for one that passes
         let mut even = own.pair_p + q;
         if surface {
-            ps = ps.max_of(R::ZERO);
-            even = even.max_of(R::ZERO);
+            ps = ps.max_of(ps * pass);
+            even = even.max_of(even * pass);
         }
         let press = own.k * gw;
         // (but the change of the pressure along it does push)
@@ -1670,7 +1688,10 @@ pub fn density<
         let away = dot(dv, nn);
         let part = -two * gw * away * dot(nn, d);
         if away > R::ZERO {
-            open += part;
+            // (a passing wall takes back what its approach gave)
+            let back = part * passing(p, dv);
+            open += part - back;
+            div += back;
         } else {
             div += part;
         }
@@ -3674,5 +3695,77 @@ mod tests {
         }
         // a wetting floor pulls the edge out, one that is not wetted holds it
         assert!(outward[0] > outward[1], "{outward:?}");
+    }
+
+    #[test]
+    fn a_passing_wall_takes_back_what_it_gives() {
+        let h = 1.3;
+        let grad = 35.0 / (4.0 * core::f64::consts::PI * h * h * h * h);
+        let p = Params {
+            inv_support: 0.5 / h,
+            support2: 4.0 * h * h,
+            grad,
+            rho0: 1.0,
+            c0: 10.0,
+            shear: 0.0,
+            g: [0.0; 3],
+            limiter: 3.0,
+            delta: 0.1,
+            alpha: 0.02,
+            half_spacing: 0.5,
+            surface: 1.5,
+            inv_w_spacing: 1.0,
+            no_slip: 0,
+            viscosity2: 0.0,
+            flat: 1.0,
+            grad_unit: grad * (2.0 * h).powi(4),
+            wall_law: 0.0,
+            eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
+        };
+        // the flank of a tooth, below a particle and at `at` beside it, that
+        // moves to the right: the rate of the density and the acceleration
+        let flank = |at: f64, speed: f64| {
+            let (x, v) = ([[0.0; 4]], [[0.0, 0.0, 0.0, 1.0]]);
+            let wx: [[f64; 4]; 3] = core::array::from_fn(|k| [at, -0.5 - k as f64, 0.0, 1.0]);
+            let list = [pack(0, 13), pack(1, 13), pack(2, 13)];
+            let view = View {
+                x: &x,
+                v: &v,
+                wx: &wx,
+                wv: &[[speed, 0.0, 0.0, 0.0]; 3],
+                wn: &[[1.0, 0.0, 0.0, 0.0]; 3],
+                wa: &[[0.0; 4]; 3],
+                ws: &[],
+                strain: &[],
+                ptr: &[0, 0, 3],
+                list: &list,
+                h: &[],
+                wh: &[],
+                fluid: &[],
+                shift: &[[0.0; 4]; 27],
+                size: 0.0,
+                stride: 0,
+            };
+            let rate = continuity::<f64, false>(true, false, 0, &p, &view, 1.0).rate;
+            let a =
+                acceleration::<f64, false>(true, 0, &p, &view, 1.0, true, [0.0; 3], 0.0, |_, _| {});
+            (rate, dot(a, a).sqrt())
+        };
+        // it comes nearer, is past, and goes away: at a fifth of the speed of
+        // sound the particle is as dense as before and was not pushed off
+        let (near, push) = flank(-1.0, 2.0);
+        let (far, _) = flank(1.0, 2.0);
+        assert!(
+            near > 0.0 && (near + far).abs() < 1e-3 * near,
+            "{near} {far}"
+        );
+        // a slow one damps the approach, and leaves without a pull
+        let (slow, damped) = flank(-1.0, 0.01);
+        let (left, _) = flank(1.0, 0.01);
+        assert!(slow > 0.0 && left.abs() < 1e-3 * slow, "{slow} {left}");
+        assert!(damped > 0.0 && push < 1e-3 * damped * (2.0f64 / 0.01).powi(2));
     }
 }

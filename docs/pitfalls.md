@@ -3800,6 +3800,16 @@ than sound. One particle of oil had got into a tooth.
   liquid turn a tension into a push, against clumping, so it pulled away
   faster still. The output files showed -90 kPa; printing each force of the
   fastest particle inside the step found it.
+- **A one-sided wall force is a pump beside passing teeth.** With the runs
+  stable the gear had half the measured torque: no oil got between the teeth.
+  The wall damped an approach and did not pull at what left. Each is right
+  for a floor, but a tooth that passes comes nearer and leaves 880 times a
+  second, and the pushes added up: the oil stayed two spacings away at every
+  size of the particles.
+- **Two sizes that agree can both be wrong.** 1 and 2 mm gave nearly the same
+  torque, and that was taken for "fine enough". A simpler case that must lie
+  below, a smooth wheel of the same radius, had more torque than the gear and
+  showed the fault in minutes.
 
 <a id="real-gas-and-dense-sprays"></a>
 ## Supercritical jets and dense sprays
