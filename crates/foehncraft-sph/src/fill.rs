@@ -383,9 +383,17 @@ pub fn start(c: &Case) -> Result<Start, Error> {
         match side {
             Side::Liquid => {
                 out.x.push(*x);
-                out.v.push(c.fill[sh.filled(*x).1].start(*x));
+                // with several fluids the velocity is that of the fill that
+                // gives the particle its fluid: the later one, not the one
+                // the point lies deepest in (a drop inside its gas)
+                let k = if c.fluids.is_empty() {
+                    sh.filled(*x).1
+                } else {
+                    sh.holds(*x)
+                };
+                out.v.push(c.fill[k].start(*x));
                 if !c.fluids.is_empty() {
-                    out.fluid.push(c.fluid_of(&c.fill[sh.holds(*x)]));
+                    out.fluid.push(c.fluid_of(&c.fill[k]));
                 }
                 if let Some(v) = volumes.get(i) {
                     out.volumes.push(*v);

@@ -1821,7 +1821,7 @@ impl<R: PairReal> Solver<R> {
                 .enumerate()
                 .with_min_len(GRAIN)
                 .for_each(|(i, k)| {
-                    *k = sph::film_bend::<R>(i, p, &view, &out);
+                    *k = sph::film_bend::<R>(i, p, &view, &out, &tension);
                 });
         }
         self.pack.film = out;
