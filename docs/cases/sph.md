@@ -9,7 +9,7 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `rotating_cylinders.toml` | oil between a standing and a turning cylinder (2D), exact velocity and torque | 5 884 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `drum_with_bars.toml` | three bars turn in a drum half full of oil (2D) | 4 738 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `drum_with_fine_bars.toml` | the same drum with fine particles that move with the bars | 3 189 | [gallery 497](../gallery/particles.md#sph-fine-zones) |
-| `gear_in_oil.toml` | a spur gear turns in an oil bath (3D), churning torque | 42 533 | [gallery 499](../gallery/particles.md#sph-gear) |
+| `gear_in_oil.toml` | a spur gear turns in an oil bath (3D), churning torque | 71 929 | [gallery 499](../gallery/particles.md#sph-gear) |
 | `disc_in_housing.toml` | a disc turns under water in a closed housing (3D), boundary layers thinner than the particles, measured torque | 3 248 | [gallery 521](../gallery/particles.md#sph-disc) |
 | `two_layers.toml` | water under air at rest in a closed tank (2D): two fluids as particles, each with its hydrostatic pressure | 2 500 | [gallery 556](../gallery/particles.md#sph-two-fluids) |
 | `sloshing_two_fluids.toml` | water sloshes under air in a closed tank (2D), both as particles; the period of the linear theory of two fluids | 10 000 | [gallery 556](../gallery/particles.md#sph-two-fluids) |
