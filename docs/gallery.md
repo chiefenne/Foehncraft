@@ -29,7 +29,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Plastics: melts and moulding](gallery/plastics.md) | melts whose viscosity follows the shear rate, the temperature and the pressure: a slit die, exact power-law profiles | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590 |
 | [Structures](gallery/structure.md) | the linear structural solver for reeds and other parts the flow moves: beams, MITC shells and quadratic solids, clamp springs and their fit to a measured frequency, contact with a seat and a stop, static, modal and transient analyses, thermal loads, temperatures mapped from a flow case (MS5, MS6) | 295, 297, 299, 300, 302, 308, 515, 532 |
 | [Immersed bodies](gallery/immersed.md) | bodies in the flow without a body-fitted mesh: Brinkman penalisation of primitive bodies (L13 stage 1) | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
-| [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307, 593, 606, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
+| [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307, 593, 606, 610, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
 | [Large-eddy simulation](gallery/les.md) | the numerics of scale-resolving simulation: kinetic-energy-preserving convection, the transient Rhie–Chow form, the ledger as the measure of numerical dissipation | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p, 507, 522 |
 | [Species and reacting flows](gallery/species.md) | species transport of ideal-gas mixtures on the variable density: mixture properties from kinetic theory, the closure species, the element ledger (steam furnace path, SF1) | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406t, 406u, 540, 538 |
 | [Fog in the gas](gallery/fog.md) | water droplets that nucleate and grow in a supersaturated gas, carried by the moments of their sizes (QMOM): fog where warm humid gas mixes with cold air | 390d, 407x, 407y, 407z, 450, 504, 523, 569 |
@@ -411,6 +411,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="engine-valve-closure"></a>593 | [A valve closes, the cylinder is compressed on its own, the valve opens again](gallery/moving-solids.md#engine-valve-closure) | [Moving meshes and solids](gallery/moving-solids.md) |
 | <a id="sharp-edged-orifice"></a>601 | [A sharp-edged orifice: the narrowed jet against an exact solution and against measurements](gallery/energy.md#sharp-edged-orifice) | [Energy equation and heat transfer](gallery/energy.md) |
 | <a id="engine-crank-angle"></a>606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](gallery/moving-solids.md#engine-crank-angle) | [Moving meshes and solids](gallery/moving-solids.md) |
+| <a id="engine-blowdown"></a>610 | [A cylinder at 5 bar blows down through its opening valve](gallery/moving-solids.md#engine-blowdown) | [Moving meshes and solids](gallery/moving-solids.md) |
 
 ## Adding a feature
 
