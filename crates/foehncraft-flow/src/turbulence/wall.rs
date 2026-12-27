@@ -20,7 +20,9 @@ pub(crate) struct Walls {
     pub stat: WallStatic,
     /// Outward unit normal per wall face.
     pub normal: [Vec<f64>; 3],
-    /// First-cell distance y_P = |(x_f − x_P)·n̂| per wall face, at least
+    /// First-cell distance y_P = |(x_f − x_P)·n̂| per wall face (of the
+    /// joined face for a piece of a bent wall face, as in the wall
+    /// coefficients of the discretisation, `JoinedBoundary::distance`), at least
     /// 10⁻³ of the cell's thickness V_P/A_f normal to the face (not of
     /// V_P^⅓, which on thin wall cells of a unit-depth 2D mesh exceeds y_P
     /// itself and lowers ω_P by an order of magnitude).
@@ -67,6 +69,7 @@ impl Walls {
             mask_b: vec![0.0; nb],
             ..Default::default()
         };
+        let joined = foehncraft_mesh::quality::JoinedBoundary::of(mesh, geo);
         for (bi, p) in mesh.boundaries.iter().enumerate() {
             let Some(bc @ BoundaryCondition::Wall { .. }) = bcs.get(&p.name) else {
                 continue;
@@ -83,7 +86,9 @@ impl Walls {
                 let c = mesh.owner[f] as usize;
                 let xf = geo.face_centroid[f];
                 let xc = geo.cell_centroid[c];
-                let d = (0..3).map(|i| (xf[i] - xc[i]) * n[i]).sum::<f64>().abs();
+                let d = joined
+                    .distance(f - ni)
+                    .unwrap_or_else(|| (0..3).map(|i| (xf[i] - xc[i]) * n[i]).sum::<f64>().abs());
                 let floor = 1e-3 * geo.cell_volume[c] / a;
                 w.stat.faces.push(f as u32);
                 for (i, ni_) in n.iter().enumerate() {
@@ -288,8 +293,9 @@ mod tests {
     /// The first-cell distance on a cylinder cut out of a box mesh (L13
     /// stage 2c): with the exact distance every wall face of a cut or
     /// merged cell takes the distance of the cell centroid to the circle,
-    /// |r_P − R| to round-off; the distance to the plane of each facet
-    /// differs from it, by the most on merged cells.
+    /// |r_P − R| to round-off; the distance to the plane of its facets
+    /// differs from it, by the most on merged cells. The facets of one cell
+    /// have one distance in both (`JoinedBoundary::distance`).
     #[test]
     fn cut_walls_take_the_exact_first_cell_distance() {
         let (r, c) = (0.1234, [0.5, 0.5]);
@@ -364,12 +370,11 @@ type = "wall"
         }
         // the facets put the wall a few per cent off the true distance
         assert!(worst > 1e-3 && (change - worst).abs() < 0.5 * worst + 1e-9);
-        assert!(spread > 1e-3, "{spread}");
+        assert!(per_cell.values().any(|faces| faces.len() > 1));
+        assert!(spread < 1e-12, "{spread}");
         eprintln!(
-            "cut cylinder 40²: {n} wall faces, facet distance up to {:.2} % off, \
-             spread within a cell up to {:.2} %",
-            100.0 * worst,
-            100.0 * spread
+            "cut cylinder 40²: {n} wall faces, facet distance up to {:.2} % off",
+            100.0 * worst
         );
     }
 }

@@ -260,6 +260,16 @@ pub struct MeltingSettings {
     /// of melt of a casting ([`crate::casting`]; stage M1).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub casting: Option<crate::casting::CastingSection>,
+    /// A melt pool on a flat surface: a moving laser beam, the losses of the
+    /// surface and the flow by its surface tension ([`crate::melt_pool`];
+    /// stage M4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pool: Option<crate::melt_pool::PoolSection>,
+    /// The velocity of the solid (m/s): the strand of a continuous casting
+    /// that is drawn away while it freezes ([`crate::strand`]; stage M5).
+    /// Default: it stands still.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strand_velocity: Option<[f64; 3]>,
 }
 
 impl Default for MeltingSettings {
@@ -270,6 +280,8 @@ impl Default for MeltingSettings {
             initial_liquid_fraction: 1.0,
             front: FrontMethod::default(),
             casting: None,
+            pool: None,
+            strand_velocity: None,
         }
     }
 }
@@ -711,6 +723,10 @@ pub struct Melt {
     front: Option<Box<Front>>,
     /// What `[energy.melting.casting]` keeps.
     pub casting: Option<Box<crate::casting::Casting>>,
+    /// The surface of `[energy.melting.pool]`.
+    pub pool: Option<Box<crate::melt_pool::Pool>>,
+    /// The solid that is drawn away (`strand_velocity`).
+    pub strand: Option<Box<crate::strand::Strand>>,
     /// The solute of an alloy (stage M2).
     pub solute: Option<Box<crate::segregation::Solute>>,
     /// Energy solves of the last call, and the last change of f.
@@ -779,6 +795,8 @@ impl Melt {
             free: None,
             front: None,
             casting: None,
+            pool: None,
+            strand: None,
             solute: None,
             passes: 0,
             change: 0.0,
@@ -939,6 +957,10 @@ impl Melt {
             }
             let store = i.rho[j] * i.volume[j] * m.latent / i.dt;
             let q = -store * (a0 * f + a1 * self.old[0][j] + a2 * self.old[1][j]);
+            // (the solid of a strand that leaves the cell takes its missing
+            // latent heat along: one more part that follows f)
+            let away = (self.strand.as_deref()).map_or(0.0, |s| s.out[j] * i.dt / i.volume[j]);
+            let a0 = a0 + away;
             let (ts, g) = if self.changing[j] {
                 let stiff = STIFF * (a0 * i.cap[j] * i.volume[j] / i.dt + (i.k)(j) * self.shape[j]);
                 let (ts, slope) = self.range(j, m).state(f);
@@ -1283,8 +1305,30 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         crate::need!(
             s.casting.as_ref().is_none_or(|c| c.fits()),
             MELTING,
-            "[energy.melting.casting] needs 0 < niyama_at ≤ 0.5 and 0 ≤ feeding_limit < 1"
+            "[energy.melting.casting] needs 0 < niyama_at ≤ 0.5, 0 ≤ feeding_limit < 1, a \
+             dendrite_arm_spacing with coefficient > 0 and 0 < exponent ≤ 1, and a grain_size with \
+             smallest ≥ 0, growth ≥ 0 and restriction > 0"
         );
+        let binary = |n: &String| {
+            crate::materials::lookup(n, &case.materials)
+                .ok()
+                .and_then(|m| m.melting.clone())
+                .is_none_or(|m| matches!(m.path, PathKind::Lever | PathKind::Scheil))
+        };
+        crate::need!(
+            !s.casting.as_ref().is_some_and(|c| c.needs_path())
+                || std::iter::once(&case.fluid.material)
+                    .chain(case.regions.values().map(|r| &r.material))
+                    .flatten()
+                    .all(binary),
+            MELTING,
+            "[energy.melting.casting] grain_size needs its `restriction` (K), or an alloy with \
+             path = \"lever\" or \"scheil\" that gives it"
+        );
+        if let Some(p) = &s.pool {
+            crate::melt_pool::validate(case, p)?;
+        }
+        crate::strand::validate(case, s)?;
         crate::need!(
             s.casting.is_none() || case.vof.is_empty(),
             MELTING_UNSUPPORTED,

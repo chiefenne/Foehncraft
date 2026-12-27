@@ -1938,6 +1938,8 @@ that of the reactions (from the fuel and CO left). 76 % of the fuel's heat is re
 pipe; 21 % of the fuel leaves unburnt in the rich streaks, and 7 % of its
 carbon as CO. On 9 265, 18 770 and 36 162 cells the thrust is 88.6, 88.9
 and 89.1 kN, the temperature 2007, 1973 and 1955 K, the released share 76 %.
+The plume never comes fully to rest: 630 iterations past the
+stopping point the thrust is the same within 0.1 %, the exit temperature 1977 to 1984 K.
 
 **What it is not.** No validation: no public measurement has this
 geometry, and the efficiency depends on the mixing model. The walls

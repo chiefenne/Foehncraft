@@ -1,0 +1,90 @@
+# How fast does a bubble grow in polystyrene? (step 41, stage P8, D604)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/foam_bubble.toml
+#
+# Han & Yoo (Polymer Engineering and Science 21 (1981) 518) filmed single
+# bubbles in a mould that polystyrene with 0.1 % of sodium bicarbonate had
+# filled to four fifths at 200 C. Injected at 2.1 MPa, a bubble had a radius
+# of 75 um after 1.7 s, 120 after 4.6 s and 184 after 9.5 s (their figure 5).
+# The material numbers are those of the paper. The bubbles stand far apart,
+# 10^9 per m^3, so that each one grows as if it were alone. The melt lies in
+# an open cup at the pressure of the air; what a bubble measures follows from
+# the field `foam`, R = (3 foam/(4 pi N))^(1/3).
+#
+# Not in the model: the melt is viscous, not elastic, and the stress left from
+# the injection is not known. At 6.3 MPa it held the bubble back for 2 s.
+#
+# The density of the phase is raised as in foam_rise.toml.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.008, 0.0004, 0.0004]
+cells = [80, 4, 1]
+
+[fluid]
+density = 4.0e7
+viscosity = 4000.0
+temperature = 473.15
+operating_pressure = 101325.0
+
+[vof]
+scheme = "thinc"
+[[vof.phase]]
+name = "melt"
+density = 4.0e7
+[vof.phase.rheology]
+model = "power_law"
+consistency = 4000.0                 # Pa s
+index = 1.0
+[vof.phase.foam]
+gas_content = 0.002                  # kg of gas per kg of melt
+solubility = 4.26e-9                 # kg/(kg Pa)
+diffusivity = 5.5e-10                # m2/s
+molar_mass = 0.04401                 # carbon dioxide
+bubble_density = 1.0e9               # per m3 of melt
+bubble_radius = 1.0e-6
+surface_tension = 0.028
+melt_density = 880.0
+source = "Han & Yoo, Polymer Engineering and Science 21 (1981) 518, figure 14"
+[[vof.phase]]
+name = "air"
+density = 4.0e4
+viscosity = 4.0
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [0.002, 1.0, 1.0]
+
+[boundary.xmin]
+type = "slip-wall"
+[boundary.xmax]                      # open
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 0.01
+steps = 950
+
+[solver]
+algorithm = "piso"
+outer_iterations = 4
+log_every = 100
+
+[output]
+fields_every = 10
+wall_csv = false
+
+[verification]
+require_convergence = false
