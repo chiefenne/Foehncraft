@@ -429,6 +429,8 @@ pub struct Packed<R> {
     pub c2: f64,
     /// ρ₀.
     pub rho0: f64,
+    /// The density under the largest tension.
+    pub least: f64,
     /// Mass of a particle.
     pub mass: f64,
     /// Smoothing lengths, or empty.
@@ -459,7 +461,10 @@ pub fn kind_of(flags: u32) -> usize {
     (flags >> KIND_SHIFT) as usize & (KINDS - 1)
 }
 
-/// Writes the offset and pressure of particle `i` with the flags `flags`.
+/// Writes the offset and pressure of particle `i` with the flags `flags`. The
+/// pressure is never under the largest tension, also with the densities half
+/// a step on, which the pair sums read: a particle that pulls away would else
+/// be pushed on by a tension of its own that grows without end.
 ///
 /// # Safety
 /// As [`Entry::run`].
@@ -477,11 +482,13 @@ unsafe fn pack_x<R: PairReal>(
     let r = R::from_f64;
     // SAFETY: guaranteed by the caller.
     unsafe {
-        let rho0 = if p.fluid.get().is_empty() {
-            p.rho0
+        let (rho0, least) = if p.fluid.get().is_empty() {
+            (p.rho0, p.least)
         } else {
-            p.kinds.rho0[kind_of(flags)]
+            let k = kind_of(flags);
+            (p.kinds.rho0[k], p.kinds.least[k])
         };
+        let rho = if rho < least { least } else { rho };
         *p.x.out().add(i) = [
             r(x[0] - c[0]),
             r(x[1] - c[1]),
