@@ -195,9 +195,8 @@ numbers).
 - Mass and total energy close to round-off in every step. The first-law
   summary gets its missing row, the work on moving walls; this closes the
   open item "piston work" of the energy ledger.
-- For the engine track (not built: a motion bundle of several epochs is
-  refused with the all-speed form, CMP001): an epoch event transfers ρ,
-  ρu and ρE, so mass, momentum and total energy pass exactly; each closed
+- For the engine track (built 2026-12-26 for one ideal gas: step 32,
+  section 4e): an epoch event transfers ρ, ρu and ρE, so mass, momentum and total energy pass exactly; each closed
   or open region has its own pressure field by itself, so "p₀ per closed
   region" is not needed in the all-speed form.
 
@@ -1007,8 +1006,8 @@ hybrid flux that stall for 200 iterations (the hold below).
 ### 9.7 Stage AS4 as built (2026-12-05)
 
 The all-speed form runs on a deforming mesh (`[mesh_motion]` of stage
-MS0: a displacement as expressions of x, y, z, t, or a motion bundle of
-one epoch), and the first-law table of every all-speed case is now that
+MS0: a displacement as expressions of x, y, z, t, or a motion bundle; one
+of several epochs since 2026-12-26, step 32, section 4e), and the first-law table of every all-speed case is now that
 of the conserved total energy, with the work on moving walls as a row and
 its check in every time step. On a mesh at rest the fields of every case
 of the earlier stages are what they were.
@@ -1128,11 +1127,8 @@ of the earlier stages are what they were.
   the vessel V8 to a stage of their own, AS4c: none of them needs the
   moving mesh, and the stage with the moving mesh and its ledger is
   complete without them. The refusals (CMP001) name the stage.
-- **Open.** A motion bundle of several epochs is refused with the
-  all-speed form (CMP001): the hand-over at an event carries the density
-  levels of the low-Mach form, not the pressure and the kinetic energy of
-  the old level (the engine track); a bundle of one epoch goes through the
-  same code as a displacement but has no case of its own. No case has a
+- **Open.** (A motion bundle of several epochs was refused here; it runs
+  since 2026-12-26, step 32, section 4e.) No case has a
   boundary with through-flow that moves (an inlet on a moving face), a
   moving wall with heat transfer, or friction at a moving wall as a
   number (the viscous work is checked on the lid cavity of AS2 only). The
@@ -1432,8 +1428,8 @@ moving mesh, the steady nozzle).
   calls of the communicator). The built-in rank check refuses a
   deforming mesh, as for every form: the moving-mesh cases were checked
   by runs with `--ranks`. Time steps started from a steady file were
-  checked on one rank only (9.8). A motion bundle of several epochs is
-  still refused (9.7). A GPU run is one rank (section 9.11).
+  checked on one rank only (9.8). A motion bundle of several epochs was
+  still refused (9.7; it runs since step 32, section 4e). A GPU run is one rank (section 9.11).
 
 ### 9.10 Stage AS4b as built (2026-12-05)
 
@@ -2129,7 +2125,13 @@ AS9 with the items of the gap list that a start from rest needs.
   the entering air, `blending_threshold = 0.001` and the default
   relaxation it converges to 10⁻⁷ in 1226 outer iterations: limits in
   64 of them, peak Mach 2.89, lowest pressure 44.9 kPa, hottest cell
-  1704.9 K, net mass flow 4·10⁻¹¹.
+  1704.9 K, net mass flow 4·10⁻¹¹. **Changed again (2026-12-26):** the
+  eddy viscosity of the plume sat on its cap of 10⁵ ν in 14 % of the
+  cells (TURB008, a warning since #569). With `max_viscosity_ratio =
+  1e7` it reaches 2.1·10⁵ ν: 1224 outer iterations, peak Mach 2.92, lowest pressure
+  43.1 kPa, first law closed to 3·10⁻⁵; the shear layer 1.5 m
+  downstream has up to 1.5 times the eddy viscosity, and the largest speeds at x = 0.5 to
+  1.9 m change by less than 0.5 %.
 - **The steady all-speed cases again (D452).** The coupled cases changed:
   the gas film 36, 98 and 315 outer iterations on its three meshes (27, 74
   and 247 with the global step; the same mass flows), the TMR plate at
@@ -2916,8 +2918,25 @@ seat at an edge, and nothing had tested that by itself.
   (slot) and 6 % (hole) of its largest term after 1000 iterations (BAL004): the
   relaxation holds back the total energy of the slow gas round the jet. After 4000 iterations 0.4 %
   were left, with a relaxation of 1.0 0.1 % and less after 1000 (hole 2·10⁻⁴). The bench valve of section 9.25 closes to 10⁻⁵ with
-  1.0, with the same discharge coefficient. The other jets into still
-  air keep the default and the warning; to be changed with their next run.
+  1.0, with the same discharge coefficient.
+- **The older jets hold (checked 2026-12-26).** They run until
+  converged, not for a set number of iterations, and close the first law with the default too:
+
+  | Case | Relaxation 0.9 | 1.0 |
+  |---|---|---|
+  | round jet (V10): Mach disk, first law | 2.681 D, 5·10⁻⁸ | 2.681 D |
+  | jet start (9.15, with the old cap of ν_t): largest Mach number, first law | 2.893, 2·10⁻⁵ | 2.897, 9·10⁻⁶ |
+  | afterburner, unlit: thrust, first law | 60.26 kN, 5·10⁻⁴ | 60.28 kN, 2·10⁻⁵ |
+  | afterburner, lit: thrust, first law | 88.92 kN, 7·10⁻⁵ | diverges from the cold start in iteration 86 (RUN014) |
+
+  They keep the default. So 1.0 is for a subsonic jet that settles
+  slowly, not for the start of a flame.
+- **The lit afterburner is not at rest at its stopping point.** Run on
+  past 10⁻⁶ its residuals go back to 5·10⁻⁴ every 600 iterations and fall again, with
+  either relaxation. After 1700 iterations: 88.95 kN and 1977 K with 0.9, 88.91 kN and
+  1984 K with 1.0, first law open by 0.5 and 0.8 %. The thrust is good to
+  0.1 %, the exit temperature to about 10 K. The round jet likewise: at 1.0 it was at 10⁻⁸
+  after 2600 iterations and back at 10⁻³ after 3000, with the disk in place.
 - **A slot without viscosity has no steady flow.** With k-ω SST and the viscosity
   of air the slot stood at +1.0 % for some 700 iterations, on eddy viscosity left over from
   the start, and then moved to +2.3 % (N = 24) or wandered between +0.2 and +4 % (36).

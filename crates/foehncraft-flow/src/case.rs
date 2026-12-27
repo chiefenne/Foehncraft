@@ -1462,6 +1462,7 @@ impl FlowCase {
         // which pressure values the file gives (D239: a value left out sits
         // at the operating pressure)
         let given = crate::pressure_values::Given::of(&v);
+        let timed = crate::crank::Given::of(&v);
         // the per-physics sub-tables of the boundaries (D116)
         let boundary_scalar = crate::scalar::extract_boundary_tables(&mut v)?;
         let boundary_energy = crate::energy::extract_boundary_tables(&mut v)?;
@@ -1577,6 +1578,8 @@ impl FlowCase {
         {
             e.frozen_flow = None;
         }
+        // the run of an engine in degrees of crank angle (engine stage EN3)
+        crate::crank::resolve(&mut c, timed)?;
         c.validate()?;
         // absolute pressure values become the gauge values of the solver,
         // relative to the operating pressure of each fluid part (D239)
@@ -2135,6 +2138,7 @@ impl FlowCase {
                 .flat_map(|e| [e.rotor_interface.clone(), e.stator_interface.clone()])
                 .flatten()
                 .collect(),
+            sometimes: crate::seals::patches(self),
             // (in time steps of the all-speed form the start fields may
             // drive waves)
             volume_source: !self.vof.is_empty()
@@ -2929,6 +2933,7 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
     {
         crate::motion::validate(case)?;
         if let Some(b) = crate::motion::bundle_start(case, true)? {
+            crate::seals::preflight(case, &b.bundle)?;
             let e = &b.bundle.index.epochs[b.epoch];
             let desc = format!(
                 "motion bundle {} ({}), epoch {} of {} for the crank angle {:.6} degrees ({}): {} \
@@ -6756,6 +6761,9 @@ pub(crate) fn write_fields(
         Some((n, Some(t))) => {
             attrs.push(("step", Attr::U64(n as u64)));
             attrs.push(("time", Attr::F64(t)));
+            if let Some(a) = crate::crank::Axis::of(case) {
+                attrs.push(("crank_angle", Attr::F64(a.angle(t))));
+            }
         }
         Some((n, None)) => attrs.push(("iteration", Attr::U64(n as u64))),
         None => {}
