@@ -1,0 +1,30 @@
+# The injector of spray_a.toml: ECN nozzle 210677 (one hydro-ground hole of
+# 83.7 µm, C_d = 0.89, C_a = 0.98; ecn.sandia.gov, Injector
+# Characterization), the nozzle of the measured vapour penetration, liquid
+# length (Mie) and mixture fraction; n-dodecane at 363 K from the liquid
+# library. The rate is the shape the ECN recommends for this nozzle: 2.28 g/s
+# after a ramp of 20 µs, 2.45 g/s at 0.7 ms, 2.29 g/s at 1.45 ms (read from
+# its figure, "Spray A: Recommended rate of injection"). A quarter of it
+# enters the quarter domain. Without `speed` and `diameter` the parcels
+# leave as blobs of √C_a d_hole at ṁ/(ρ_l C_a A_hole) (D306), 610 to
+# 650 m/s.
+
+[liquid]
+library = "n-dodecane"
+temperature = 363.0
+vapour = "NC12H26"
+
+[[injector]]
+name = "spray-a"
+position = [0.0002, 1e-6, 1e-6]
+direction = [1.0, 0.0, 0.0]
+half_angle = 10.0
+hole_diameter = 8.37e-5
+area_contraction = 0.98
+flow_share = 0.25
+hole_length = 1.03e-3
+discharge_coefficient = 0.89
+inlet_loss = 0.05
+rate = [[0.0, 0.0], [2e-5, 2.28e-3], [7e-4, 2.45e-3], [1.45e-3, 2.29e-3], [1.5e-3, 0.0]]
+parcels_per_second = 1e7
+temperature = 363.0

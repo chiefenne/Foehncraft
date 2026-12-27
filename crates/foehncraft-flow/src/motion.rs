@@ -142,25 +142,41 @@ pub struct MeshMotionSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub displacement: Option<Vector>,
     /// Directory of a motion bundle (format `koflcraft.motion-bundle`
-    /// 0.2, written by the mesher's `motion.build`), relative to the case
-    /// file. The mesh of the case is then the epoch mesh of the bundle
+    /// 0.2 to 0.4, written by the mesher's `motion.build`), relative to the
+    /// case file. The mesh of the case is then the epoch mesh of the bundle
     /// (give no `[mesh]` source), the nodes follow the moving bodies by
     /// their weights, and `[engine]` turns time into the crank angle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle: Option<PathBuf>,
+    /// The `[[structures]]` entry whose surface the mesh follows (stage MS6,
+    /// `docs/cases/structures.md`): an elastic structure that the flow
+    /// deforms, coupled inside every time step. `morphing`, `rigid` and
+    /// `pin` act for it as for `body`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structure: Option<String>,
     /// The `[[bodies]]` entry whose motion the mesh follows (relief valve
     /// stage RV2, `docs/cases/bodies.md`): the body is moved by the flow, and
     /// the nodes follow it by morphing with a rigid zone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
     /// With `body`: how the nodes between the body and the fixed
-    /// boundaries follow it (`harmonic`, default; `distance`; `idw`).
+    /// boundaries follow it (`harmonic`, default; `distance`; `idw`; `column`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morphing: Option<crate::valve::Morphing>,
     /// With `body`: nodes closer than this to the body's faces (and closer
     /// to it than to a fixed boundary) move rigidly with it (m, default 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rigid: Option<f64>,
+    /// With `structure` and `harmonic`: how much stiffer the mesh is near the
+    /// structure. The stiffness of an edge is 1/length times (d + d₀)^−n
+    /// with this exponent n, d₀ the size of the cells at the structure and d
+    /// the width of the room at the edge: its distance from the structure
+    /// plus that from the nearest boundary that stays (default 3; 0: the
+    /// same stiffness everywhere). The cells at a tip move with it, the large
+    /// cells further away deform, and the layers of a closing gap share the
+    /// squeeze evenly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stiffness: Option<f64>,
     /// With `body`: the interior faces that are walls while the body rests
     /// on its seat (stage MS3), by boxes in the coordinates of the mesh
     /// file (`[[mesh_motion.seal]]`).
@@ -189,8 +205,9 @@ pub struct MeshMotionSection {
 
 /// `[engine]`: the speed of the engine whose cycle a motion bundle holds
 /// (engine stage EN0, L55). The cycle parameter of the bundle is the crank
-/// angle θ = `start_angle` + 6 · `speed` · t in degrees.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+/// angle θ = `start_angle` + 6 · `speed` · t in degrees. The keys in
+/// degrees (stage EN3) stand for those of `[time]` and `[output]`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EngineSection {
     /// Engine speed (revolutions per minute), positive.
@@ -198,6 +215,51 @@ pub struct EngineSection {
     /// Crank angle at t = 0 (degrees).
     #[serde(default)]
     pub start_angle: f64,
+    /// The largest relative pressure difference between two regions that an
+    /// opening valve joins (engine stage EN2; default 0.1): the low-Mach form
+    /// equalises it within the event; above it the run stops (MOV016).
+    #[serde(
+        default = "max_pressure_jump",
+        skip_serializing_if = "is_max_pressure_jump"
+    )]
+    pub max_pressure_jump: f64,
+    /// Length of the cycle (degrees; default 720, a four-stroke engine) that
+    /// `cycles` and `fields_angles` count with; it must be that of the
+    /// bundle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle: Option<f64>,
+    /// End of the run after this many cycles from `start_angle`, whole or
+    /// not (instead of `[time] end_time`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycles: Option<f64>,
+    /// End of the run at this crank angle (degrees, counted on through the
+    /// cycles; instead of `cycles`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_angle: Option<f64>,
+    /// Time step in degrees of crank angle (instead of `[time] time_step`;
+    /// with `adaptive` the first step).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_angle: Option<f64>,
+    /// Field files at the multiples of this crank angle (degrees).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields_angle_interval: Option<f64>,
+    /// Field files at these crank angles of every cycle (degrees):
+    /// `engine.report` averages them over the cycles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields_angles: Vec<f64>,
+    /// The cylinder: with it the run writes `engine.csv` (volume, pressure,
+    /// trapped mass, swirl and tumble over the crank angle).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cylinder: Option<crate::crank::CylinderSection>,
+}
+
+/// The default of `[engine] max_pressure_jump`.
+fn max_pressure_jump() -> f64 {
+    0.1
+}
+
+fn is_max_pressure_jump(x: &f64) -> bool {
+    *x == max_pressure_jump()
 }
 
 impl EngineSection {
@@ -209,6 +271,20 @@ impl EngineSection {
     /// dθ/dt (degrees per second).
     pub fn rate(&self) -> f64 {
         6.0 * self.speed
+    }
+
+    /// Length of the cycle (degrees) that the keys of the case count with.
+    pub fn cycle_length(&self) -> f64 {
+        self.cycle.unwrap_or(crate::crank::FOUR_STROKE)
+    }
+
+    /// Some key gives the run or its field files in degrees.
+    pub(crate) fn has_angles(&self) -> bool {
+        self.cycles.is_some()
+            || self.end_angle.is_some()
+            || self.step_angle.is_some()
+            || self.fields_angle_interval.is_some()
+            || !self.fields_angles.is_empty()
     }
 }
 
@@ -251,6 +327,10 @@ pub struct MotionSummary {
     /// force, events and ledger at the end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<crate::valve::DrivenSummary>,
+    /// With an elastic structure in the flow (stage MS6): its displacements,
+    /// force, energies and the passes of the coupling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structure: Option<crate::fsi::StructureSummary>,
 }
 
 /// The time-step coefficients and the swept volumes of the step that a
@@ -371,11 +451,17 @@ impl Grid {
     /// V dp/dt − d(pV)/dt that face f gives
     /// ([`crate::scalar::CompressionWork`]). With a constant p it is
     /// −p Ḟ_f.
-    pub fn pressure_work(&self, a: [f64; 3], dt: f64, p_old: [f64; 2]) -> Vec<f64> {
+    pub fn pressure_work(
+        &self,
+        a: [f64; 3],
+        dt: f64,
+        p_old: impl Fn(usize) -> [f64; 2],
+    ) -> Vec<f64> {
         let two = a[2] != 0.0 && !self.swept[1].is_empty();
-        let now = a[1] * p_old[0] + a[2] * p_old[1];
         (0..self.swept[0].len())
             .map(|f| {
+                let p_old = p_old(f);
+                let now = a[1] * p_old[0] + a[2] * p_old[1];
                 let mut w = now * self.swept[0][f];
                 if two {
                     w += a[2] * p_old[1] * self.swept[1][f];
@@ -517,14 +603,27 @@ pub struct Deforming {
     /// Faces of the walls, and of the other boundaries with their names.
     walls: Vec<usize>,
     fixed: Vec<(usize, String)>,
-    /// A domain without a pressure boundary and with a constant density: its
-    /// volume must not change (MOV004).
-    closed_constant: bool,
+    /// With a constant density, the cells of every connected part of the
+    /// mesh without a pressure boundary: its volume must not change
+    /// (MOV004).
+    closed_constant: Vec<Vec<u32>>,
     /// The time of the current level.
     pub time: f64,
     /// The smallest ratio of a cell volume to its volume in the mesh file
     /// so far, and the largest.
     pub volume_ratio: (f64, f64),
+}
+
+/// A time level of a deforming mesh ([`Deforming::mark`]).
+pub struct Mark {
+    /// The nodes.
+    pub points: Vec<[f64; 3]>,
+    /// The geometry.
+    pub geo: Geometry,
+    vol_prev: Vec<f64>,
+    swept_prev: Vec<f64>,
+    volume_ratio: (f64, f64),
+    time: f64,
 }
 
 /// Where the node positions of a deforming mesh come from.
@@ -536,6 +635,9 @@ enum Source {
     /// A body moved by the flow (`[mesh_motion] body`, relief valve stage
     /// RV2).
     Body(Box<crate::valve::Driven>),
+    /// An elastic structure deformed by the flow (`[mesh_motion]
+    /// structure`, stage MS6).
+    Structure(Box<crate::fsi::Fsi>),
 }
 
 /// The motion bundle of a run: its epoch on the motion device.
@@ -575,13 +677,19 @@ fn engine_error(msg: String) -> anyhow::Error {
 /// The engine table of a case with a bundle (ENG001 without one, or with
 /// a speed that is no positive number).
 fn engine_of(case: &FlowCase) -> Result<EngineSection> {
-    let Some(e) = case.engine else {
+    let Some(e) = case.engine.clone() else {
         return Err(engine_error(
             "[mesh_motion] bundle needs an [engine] table: `speed` (rev/min) turns the time of \
              the run into the crank angle of the bundle"
                 .into(),
         ));
     };
+    if e.max_pressure_jump.is_nan() || e.max_pressure_jump < 0.0 {
+        return Err(engine_error(format!(
+            "[engine] max_pressure_jump = {}: a relative pressure difference, 0 or more",
+            e.max_pressure_jump
+        )));
+    }
     if !(e.speed.is_finite() && e.speed > 0.0) || !e.start_angle.is_finite() {
         return Err(engine_error(format!(
             "[engine] speed = {} rev/min, start_angle = {} degrees: the speed must be a \
@@ -589,6 +697,7 @@ fn engine_of(case: &FlowCase) -> Result<EngineSection> {
             e.speed, e.start_angle
         )));
     }
+    crate::crank::check_keys(&e)?;
     Ok(e)
 }
 
@@ -619,12 +728,11 @@ pub fn bundle_epoch(
     };
     let engine = engine_of(case)?;
     let bundle = Bundle::open(dir)?;
+    crate::crank::check_bundle(&engine, &bundle)?;
     if verify {
         bundle.verify_files()?;
     }
-    // the all-speed form (step 33, stage AS4): one epoch mesh; the
-    // hand-over at an event does not carry its time levels yet
-    crate::compressible::validate_bundle(case, bundle.index.epochs.len())?;
+    crate::seals::validate(case, &bundle)?;
     let theta = engine.theta(case.time.map_or(0.0, |t| t.start_time));
     let epoch = match epoch {
         Some(e) if e < bundle.index.epochs.len() => e,
@@ -661,7 +769,9 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         ));
     }
     let Some(m) = &case.mesh_motion else {
-        // [[bodies]] in a flow case need [mesh_motion] body
+        // [[bodies]] in a flow case need [mesh_motion] body, [[structures]]
+        // [mesh_motion] structure
+        crate::fsi::validate(case)?;
         return crate::valve::validate(case);
     };
     let fail = |msg: String| -> Result<()> { Err(config_error(msg, "mesh_motion")) };
@@ -669,21 +779,24 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         m.displacement.is_some(),
         m.bundle.is_some(),
         m.body.is_some(),
+        m.structure.is_some(),
     ]
     .iter()
     .filter(|&&g| g)
     .count();
     if given > 1 {
         return fail(
-            "[mesh_motion] has more than one of `displacement`, `bundle` and `body`: the nodes \
-             move by expressions, by a motion bundle or with a body, one of them"
+            "[mesh_motion] has more than one of `displacement`, `bundle`, `body` and `structure`: \
+             the nodes move by expressions, by a motion bundle, with a body or with an elastic \
+             structure, one of them"
                 .into(),
         );
     }
     if given == 0 {
         return fail(
             "[mesh_motion] needs `displacement` (expressions of x, y, z, t), `bundle` (the \
-             directory of a motion bundle) or `body` (a [[bodies]] entry moved by the flow)"
+             directory of a motion bundle), `body` (a [[bodies]] entry moved by the flow) or \
+             `structure` (a [[structures]] entry deformed by the flow)"
                 .into(),
         );
     }
@@ -726,6 +839,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         vector_value(d, &env, Vars::ALL, "mesh_motion.displacement")?;
     }
     crate::valve::validate(case)?;
+    crate::fsi::validate(case)?;
     if m.bundle.is_some() {
         engine_of(case)?;
         let mesh = &case.mesh;
@@ -752,6 +866,28 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The cells of every connected part of `mesh` that no pressure boundary of
+/// `case` touches.
+fn closed_parts(case: &FlowCase, mesh: &Mesh) -> Vec<Vec<u32>> {
+    let p = crate::fluids::parts(mesh);
+    let mut open = vec![false; p.n];
+    for b in &mesh.boundaries {
+        if (case.boundary.get(&b.name)).is_some_and(crate::bc::BoundaryCondition::is_pressure) {
+            for f in b.range() {
+                open[p.part[mesh.owner[f] as usize] as usize] = true;
+            }
+        }
+    }
+    let mut cells = vec![Vec::new(); p.n];
+    for (c, &k) in p.part.iter().enumerate() {
+        if !open[k as usize] {
+            cells[k as usize].push(c as u32);
+        }
+    }
+    cells.retain(|c| !c.is_empty());
+    cells
 }
 
 impl Deforming {
@@ -806,16 +942,19 @@ impl Deforming {
                 let geo = Geometry::compute(mesh);
                 Source::Body(Box::new(crate::valve::Driven::build(case, mesh, &geo, t0)?))
             }
+            (None, None) if m.structure.is_some() => {
+                let geo = Geometry::compute(mesh);
+                Source::Structure(Box::new(crate::fsi::Fsi::build(case, mesh, &geo, t0)?))
+            }
             (None, None) => {
                 Source::Bundle(Box::new(BundleSource::new(case, mesh, &walls, epoch, t0)?))
             }
         };
-        let open = mesh.boundaries.iter().any(|p| {
-            case.boundary
-                .get(&p.name)
-                .is_some_and(crate::bc::BoundaryCondition::is_pressure)
-        });
-        let closed_constant = !open && !crate::density::wanted(case);
+        let closed_constant = if crate::density::wanted(case) {
+            Vec::new()
+        } else {
+            closed_parts(case, mesh)
+        };
         let geo = Geometry::compute(mesh);
         let mut d = Self {
             source,
@@ -844,8 +983,8 @@ impl Deforming {
             b.follow()?;
         }
         match &mut self.source {
-            Source::Expression(_) | Source::Body(_) => {
-                let new: Vec<[f64; 3]> = match &self.source {
+            Source::Expression(_) | Source::Body(_) | Source::Structure(_) => {
+                let new: Vec<[f64; 3]> = match &mut self.source {
                     Source::Expression(d) => self
                         .base
                         .iter()
@@ -860,6 +999,8 @@ impl Deforming {
                     // the body is at the time `t` already (Deforming::drive);
                     // its block grid followed it above
                     Source::Body(b) => b.points(&self.base),
+                    // the walls are where the coupling put them (Fsi::put)
+                    Source::Structure(s) => s.points(&self.base)?,
                     Source::Bundle(_) => unreachable!("matched above"),
                 };
                 let old = std::mem::take(&mut self.mesh.points);
@@ -891,6 +1032,7 @@ impl Deforming {
     pub fn describe(&self) -> String {
         match &self.source {
             Source::Expression(_) => "the nodes move by [mesh_motion] displacement".to_string(),
+            Source::Structure(s) => s.describe(),
             Source::Body(b) => match &b.block {
                 Some(g) => format!(
                     "the nodes follow the body `{}` moved by the flow: {}; {} seal faces; added \
@@ -942,7 +1084,7 @@ impl Deforming {
     /// (degrees) and the name of the motion device.
     pub fn crank(&self) -> Option<(f64, String)> {
         match &self.source {
-            Source::Expression(_) | Source::Body(_) => None,
+            Source::Expression(_) | Source::Body(_) | Source::Structure(_) => None,
             Source::Bundle(b) => Some((b.engine.theta(self.time), b.device.name().to_string())),
         }
     }
@@ -950,7 +1092,7 @@ impl Deforming {
     /// With a motion bundle: the epoch whose mesh this is.
     pub fn epoch(&self) -> Option<usize> {
         match &self.source {
-            Source::Expression(_) | Source::Body(_) => None,
+            Source::Expression(_) | Source::Body(_) | Source::Structure(_) => None,
             Source::Bundle(b) => Some(b.epoch),
         }
     }
@@ -958,7 +1100,7 @@ impl Deforming {
     /// With a motion bundle: the bundle.
     pub fn bundle(&self) -> Option<&Bundle> {
         match &self.source {
-            Source::Expression(_) | Source::Body(_) => None,
+            Source::Expression(_) | Source::Body(_) | Source::Structure(_) => None,
             Source::Bundle(b) => Some(&b.bundle),
         }
     }
@@ -989,7 +1131,7 @@ impl Deforming {
     /// epoch mesh (engine stage EN1).
     pub fn event_time(&self) -> Option<f64> {
         match &self.source {
-            Source::Expression(_) | Source::Body(_) => None,
+            Source::Expression(_) | Source::Body(_) | Source::Structure(_) => None,
             Source::Bundle(b) => b
                 .limit
                 .map(|l| (l - b.engine.start_angle) / b.engine.rate()),
@@ -1003,7 +1145,7 @@ impl Deforming {
     /// `dt` without a bundle).
     pub fn step_back(&self, t: f64, dt: f64) -> f64 {
         match &self.source {
-            Source::Expression(_) | Source::Body(_) => dt,
+            Source::Expression(_) | Source::Body(_) | Source::Structure(_) => dt,
             Source::Bundle(b) => {
                 let e = &b.bundle.index.epochs[b.epoch];
                 let theta = b.engine.theta(t);
@@ -1055,6 +1197,16 @@ impl Deforming {
                         b.method.name()
                     ),
                     "mesh_motion.body",
+                ),
+                Source::Structure(s) => (
+                    format!(
+                        "the structure `{}` folds the mesh there with {} morphing: refine or \
+                         widen the mesh around it, take another method or a shorter time step; \
+                         a contact of the structural case must leave a gap in the mesh",
+                        s.name,
+                        s.follower.method().name()
+                    ),
+                    "mesh_motion.structure",
                 ),
                 Source::Bundle(b) => (
                     format!(
@@ -1153,6 +1305,13 @@ impl Deforming {
                     })
                     .collect()
             }
+            Source::Structure(s) => walls
+                .iter()
+                .map(|&(f, n, _)| {
+                    let a = s.acceleration(f);
+                    a[0] * n[0] + a[1] * n[1] + a[2] * n[2]
+                })
+                .collect(),
             Source::Bundle(b) => {
                 let at = |t: f64| b.bundle.displacements(b.epoch, b.engine.theta(t));
                 let (d0, d1, d2) = (at(t1 - h), at(t1), at(t1 + h));
@@ -1208,9 +1367,9 @@ impl Deforming {
                 ));
             }
         }
-        if self.closed_constant {
-            let v0: f64 = vol_now.iter().copied().exact_sum();
-            let v1 = self.volume();
+        for cells in &self.closed_constant {
+            let sum = |v: &[f64]| cells.iter().map(|&c| v[c as usize]).exact_sum();
+            let (v0, v1) = (sum(&vol_now), sum(&self.geo.cell_volume));
             if (v1 - v0).abs() > 1e-9 * v0 {
                 return Err(diag::err(
                     Diagnostic::new(
@@ -1246,6 +1405,8 @@ impl Deforming {
                     .map(|&(f, ..)| if body.contains(&f) { v } else { [0.0; 3] })
                     .collect()
             }
+            // the surface of a structure with its nodes
+            Source::Structure(s) => walls.iter().map(|&(f, ..)| s.velocity(f)).collect(),
             Source::Bundle(b) => {
                 let v = b.velocities(b.engine.theta(t1));
                 b.wall_body
@@ -1300,6 +1461,7 @@ impl Deforming {
             epoch: self.epoch().map(|e| e as u64),
             body: match &self.source {
                 Source::Body(b) => Some(b.restart_bytes()),
+                Source::Structure(s) => Some(s.restart_bytes()),
                 _ => None,
             },
         }
@@ -1339,6 +1501,18 @@ impl Deforming {
                     return Err(fail(
                         "the restart file holds no state of the body that moves the mesh \
                          ([mesh_motion] body): it was not written by a run with that body"
+                            .into(),
+                    ));
+                }
+            }
+        }
+        if let Source::Structure(s) = &mut self.source {
+            match r.geometry.as_ref().and_then(|g| g.body.as_deref()) {
+                Some(bytes) => s.restore(bytes)?,
+                None => {
+                    return Err(fail(
+                        "the restart file holds no state of the structure that moves the mesh \
+                         ([mesh_motion] structure): it was not written by a run with it"
                             .into(),
                     ));
                 }
@@ -1389,7 +1563,10 @@ impl Deforming {
         }
         // expressions: the nodes of the file, bit for bit; a bundle keeps
         // the nodes of its device, from which the next step sweeps
-        if matches!(self.source, Source::Expression(_) | Source::Body(_)) {
+        if matches!(
+            self.source,
+            Source::Expression(_) | Source::Body(_) | Source::Structure(_)
+        ) {
             self.mesh.points = points;
             self.geo = Geometry::compute(&self.mesh);
         }
@@ -1404,12 +1581,77 @@ impl Deforming {
         Ok(None)
     }
 
+    /// Puts the mesh at the nodes `points` of the time `t` with the state
+    /// `body` of the body that moves it: the restart of the explicit path,
+    /// which needs no earlier level.
+    pub(crate) fn put(&mut self, t: f64, points: Vec<[f64; 3]>, body: Option<&[u8]>) -> Result<()> {
+        anyhow::ensure!(
+            points.len() == self.mesh.points.len(),
+            "the restart file holds {} nodes, the mesh has {}",
+            points.len(),
+            self.mesh.points.len()
+        );
+        if let (Source::Body(b), Some(bytes)) = (&mut self.source, body) {
+            b.restore(bytes)?;
+        }
+        self.place(t, false)?;
+        self.mesh.points = points;
+        self.geo = Geometry::compute(&self.mesh);
+        self.vol_prev.clear();
+        self.swept_prev.clear();
+        self.time = t;
+        self.check_volumes(t)
+    }
+
     /// The body that moves the mesh (relief valve stage RV2), if any.
     pub fn driven(&self) -> Option<&crate::valve::Driven> {
         match &self.source {
             Source::Body(b) => Some(b),
             _ => None,
         }
+    }
+
+    /// The elastic structure that moves the mesh (stage MS6), if any.
+    pub fn structure(&self) -> Option<&crate::fsi::Fsi> {
+        match &self.source {
+            Source::Structure(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// As [`structure`](Self::structure), to couple it.
+    pub fn structure_mut(&mut self) -> Option<&mut crate::fsi::Fsi> {
+        match &mut self.source {
+            Source::Structure(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The nodes of the mesh file.
+    pub fn base(&self) -> &[[f64; 3]] {
+        &self.base
+    }
+
+    /// What the next step changes, to repeat it ([`rewind`](Self::rewind)).
+    pub fn mark(&self) -> Mark {
+        Mark {
+            points: self.mesh.points.clone(),
+            geo: self.geo.clone(),
+            vol_prev: self.vol_prev.clone(),
+            swept_prev: self.swept_prev.clone(),
+            volume_ratio: self.volume_ratio,
+            time: self.time,
+        }
+    }
+
+    /// Takes the mesh back to the level of `mark`.
+    pub fn rewind(&mut self, mark: &Mark) {
+        self.mesh.points.clone_from(&mark.points);
+        self.geo.clone_from(&mark.geo);
+        self.vol_prev.clone_from(&mark.vol_prev);
+        self.swept_prev.clone_from(&mark.swept_prev);
+        self.volume_ratio = mark.volume_ratio;
+        self.time = mark.time;
     }
 
     /// Advances the body that moves the mesh to `t1` under the flow force

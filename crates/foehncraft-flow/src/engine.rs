@@ -54,6 +54,17 @@ pub const MEASURED_FILES: &[&str] = &[
     "result.json",
 ];
 
+/// Whether an output file records wall-clock times: one of
+/// [`MEASURED_FILES`], or a table or analysis of the run time (`timing.csv`,
+/// `timing.json`, with a suffix on each mesh of a sweep).
+fn measured(name: &str) -> bool {
+    MEASURED_FILES.contains(&name)
+        || name.strip_prefix("timing").is_some_and(|r| {
+            (r.starts_with('.') || r.starts_with('_'))
+                && (r.ends_with(".csv") || r.ends_with(".json"))
+        })
+}
+
 // ---------------------------------------------------------------------------
 // interrupts and stops (D64, D83)
 
@@ -837,7 +848,7 @@ pub fn file_hashes(dir: &Path) -> Result<Vec<FileHash>> {
         // (L19) and hold a token: never part of the result
         if name.starts_with('.')
             || name.ends_with(".tmp")
-            || MEASURED_FILES.contains(&name.as_str())
+            || measured(&name)
             || name == crate::live::CONTROL_FILE
             || name == crate::live::TOKEN_FILE
         {
@@ -1024,6 +1035,9 @@ pub fn check_paths(case: &FlowCase, roots: &Roots) -> Result<()> {
     if let Some(f) = &case.mesh.file {
         roots.check_read(f, "the mesh file")?;
     }
+    if let Some(r) = &case.mesh.refine {
+        roots.check_read(&r.result, "the result that steers the refinement")?;
+    }
     if let Some(f) = &case.corrections.file {
         roots.check_read(f, "the file of the correction fields")?;
     }
@@ -1185,6 +1199,14 @@ const BENCHMARKS: &[(&str, &str, bool, f64)] = &[
     ("Tesla T4", "cuda", true, 1049.0),
 ];
 
+/// Host memory of a run on `mesh` (bytes).
+pub(crate) fn host_memory(mesh: &Mesh) -> f64 {
+    let ni = mesh.n_interior_faces() as f64;
+    HOST_BYTES_BASE
+        + HOST_BYTES_PER_INTERIOR_FACE * ni
+        + HOST_BYTES_PER_BOUNDARY_FACE * (mesh.n_faces() as f64 - ni)
+}
+
 /// Output files of a case on `mesh` and their sizes, for `steps`
 /// iterations or steps.
 pub(crate) fn outputs(case: &FlowCase, mesh: &Mesh, steps: usize) -> Vec<OutputEstimate> {
@@ -1207,6 +1229,9 @@ pub(crate) fn outputs(case: &FlowCase, mesh: &Mesh, steps: usize) -> Vec<OutputE
     if transient {
         add("history.csv", 1, rows as f64 * 120.0);
         add("balance.csv", 1, rows as f64 * 240.0);
+        if case.engine.as_ref().is_some_and(|e| e.cylinder.is_some()) {
+            add("engine.csv", 1, rows as f64 * 230.0);
+        }
     } else {
         add("residuals.csv", 1, rows as f64 * 90.0);
         let brows = steps.checked_div(case.balance.every).unwrap_or(0) + 1;
