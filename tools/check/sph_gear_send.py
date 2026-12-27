@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import lzma
+import os
 import subprocess
 import sys
 import time
@@ -20,6 +21,12 @@ BRANCH = "sph-gear-blowup-data"
 OUT = ROOT / "target/sph-gear-send"
 # GitHub refuses larger files
 MOST = 95e6
+# who signs the commit where git has no name set (a generic one)
+SIGNED = {
+    f"GIT_{role}_{key}": value
+    for role in ("AUTHOR", "COMMITTER")
+    for key, value in (("NAME", "gear data"), ("EMAIL", "gear-data@invalid"))
+}
 
 results: list[bool] = []
 
@@ -40,7 +47,13 @@ def step(name: str, work) -> object:
 
 
 def git(*args: str, data: bytes | None = None) -> str:
-    r = subprocess.run(["git", *args], cwd=ROOT, input=data, capture_output=True)
+    r = subprocess.run(
+        ["git", *args],
+        cwd=ROOT,
+        input=data,
+        capture_output=True,
+        env={**os.environ, **SIGNED},
+    )
     if r.returncode != 0:
         raise OSError(r.stderr.decode("utf-8", "replace").strip()[-400:])
     return r.stdout.decode().strip()
