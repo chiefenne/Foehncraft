@@ -24,7 +24,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
 | [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526, 558, 554, 551, 561 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
-| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 521, 556, 571, 576, 580 |
+| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 521, 556, 571, 576, 580, 596 |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
@@ -425,6 +425,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="engine-valve-closure"></a>593 | [Close and open a valve during a run](recipes/moving-solids.md#engine-valve-closure) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="microstructure"></a>594 | [Get arm spacing, grain size and the risk of hot tears](recipes/melting.md#microstructure) | [Melting and solidification](recipes/melting.md) |
 | <a id="step-body"></a>595 | [Put a STEP part or a MurmelCraft surface file into the flow](recipes/immersed.md#step-body) | [Immersed bodies](recipes/immersed.md) |
+| <a id="sph-gas-surface"></a>596 | [Give a liquid its surface tension against a gas](recipes/particles.md#sph-gas-surface) | [Particles without a mesh](recipes/particles.md) |
 | <a id="melt-pool"></a>597 | [Size the melt pool of a laser track](recipes/melting.md#melt-pool) | [Melting and solidification](recipes/melting.md) |
 | <a id="continuous-casting"></a>598 | [Draw a strand: continuous casting](recipes/melting.md#continuous-casting) | [Melting and solidification](recipes/melting.md) |
 | <a id="gas-assist"></a>599 | [Blow gas into a melt and read the skin](recipes/plastics.md#gas-assist) | [Plastics: melts and moulding](recipes/plastics.md) |
