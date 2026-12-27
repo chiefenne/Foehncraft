@@ -62,14 +62,22 @@ fn a_surface_file_of_a_step_file_is_in_metres() {
     let step = read(&data("sphere.step"), None, Resolution::Coarse).unwrap();
     let file = read(&data("sphere_of_step.vtkhdf"), None, Resolution::Fine).unwrap();
     assert_eq!((file.source, file.scale), (Source::SurfaceFile, 1.0));
-    // the triangles of the shared crate, one by one; the file was written on
-    // Linux, and the sine of Windows differs in the last digit
-    assert_eq!(step.tagged.triangles.len(), file.tagged.triangles.len());
-    for (a, b) in step.tagged.triangles.iter().zip(&file.tagged.triangles) {
-        for (p, q) in a.iter().flatten().zip(b.iter().flatten()) {
-            assert!((p - q).abs() < 1e-15, "{p} {q}");
+    // the same points and the same volume, not the same triangles: the file
+    // was written on Linux, and on Windows the last digit of a sine splits
+    // one flat quad along its other diagonal
+    let (a, b) = (&step.tagged.triangles, &file.tagged.triangles);
+    assert_eq!(a.len(), b.len());
+    let far = |p: &[f64; 3], q: &[f64; 3]| (0..3).any(|k| (p[k] - q[k]).abs() > 1e-15);
+    for (from, to) in [(a, b), (b, a)] {
+        for p in from.iter().flatten() {
+            assert!(!to.iter().flatten().all(|q| far(p, q)), "{p:?} is missing");
         }
     }
+    let volume = [step, file].map(|f| check(&f.into_surface()).volume);
+    assert!(
+        (volume[0] / volume[1] - 1.0).abs() < 1e-12,
+        "volumes {volume:?}"
+    );
 }
 
 /// The unit that a surface file states (`length_unit`, chosen in MurmelCraft)
