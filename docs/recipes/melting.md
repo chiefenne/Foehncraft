@@ -12,6 +12,7 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 584 | [Freeze a casting: alloy, mould gap, hot spots](#casting) |
 | 592 | [Let the melt carry the solute: segregation](#segregation) |
 | 594 | [Get arm spacing, grain size and the risk of hot tears](#microstructure) |
+| 597 | [Size the melt pool of a laser track](#melt-pool) |
 
 ---
 
@@ -410,3 +411,41 @@ hot_tear_index = true
   casting is held by the mould: a tear needs a pull too.
 
 A field is −1 where the metal has not frozen, and where its key is missing.
+
+---
+
+<a id="melt-pool"></a>
+## 597. Size the melt pool of a laser track
+
+Start from `examples/cases/flow/melt_pool_in625.toml`:
+
+```toml
+[energy.melting.pool]
+surface = "zmax"                     # a slip-wall or symmetry, without its own heat
+emissivity = 0.4
+surface_tension_slope = 5.0e-5       # N/(m K), see below
+laser = { power = 179.2, absorptivity = 0.285, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
+evaporation = { boiling_temperature = 3190.0, latent_heat = 6.3e6, molar_mass = 0.0587 }
+```
+
+- **Mesh.** Half the plate is enough. Cells of a twentieth of the beam along
+  and across the track, thinner ones below the surface, coarser ones away from
+  the pool. Leave room of about a pool width to the sides and below.
+- **Time step.** The beam moves a fifth of a cell per step. The pool has its
+  full length once the beam has gone about two pool lengths.
+- **Absorbed share.** Fit `absorptivity` on the width of one track that you
+  cut and measured, and `surface_tension_slope` on its depth, then keep both
+  for the other powers and speeds. For this
+  plate others fitted 0.38 (arXiv:1903.09076) and 0.43 in another machine
+  with a narrower beam.
+- **Beam.** `diameter` is D4σ, the 1/e² diameter of a Gaussian beam. From a
+  full width at half maximum multiply by 1.70.
+- **Surface tension.** A clean metal has a slope of −1 to −4 · 10⁻⁴ N/(m K):
+  the pool gets wide and flat. Some hundredths of a percent of sulphur or
+  oxygen weaken the slope or turn it and make the pool narrow and deep. A
+  value from a handbook is for clean metal; say when you fitted yours.
+- **Is it a keyhole?** If the hottest cells come near `boiling_temperature`
+  and the measured pool is deeper than half its width, this model does not
+  hold.
+- **The heat it takes up** stands in `heat.csv` under `source`, less the
+  losses.

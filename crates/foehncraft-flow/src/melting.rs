@@ -260,6 +260,11 @@ pub struct MeltingSettings {
     /// of melt of a casting ([`crate::casting`]; stage M1).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub casting: Option<crate::casting::CastingSection>,
+    /// A melt pool on a flat surface: a moving laser beam, the losses of the
+    /// surface and the flow by its surface tension ([`crate::melt_pool`];
+    /// stage M4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pool: Option<crate::melt_pool::PoolSection>,
 }
 
 impl Default for MeltingSettings {
@@ -270,6 +275,7 @@ impl Default for MeltingSettings {
             initial_liquid_fraction: 1.0,
             front: FrontMethod::default(),
             casting: None,
+            pool: None,
         }
     }
 }
@@ -711,6 +717,8 @@ pub struct Melt {
     front: Option<Box<Front>>,
     /// What `[energy.melting.casting]` keeps.
     pub casting: Option<Box<crate::casting::Casting>>,
+    /// The surface of `[energy.melting.pool]`.
+    pub pool: Option<Box<crate::melt_pool::Pool>>,
     /// The solute of an alloy (stage M2).
     pub solute: Option<Box<crate::segregation::Solute>>,
     /// Energy solves of the last call, and the last change of f.
@@ -779,6 +787,7 @@ impl Melt {
             free: None,
             front: None,
             casting: None,
+            pool: None,
             solute: None,
             passes: 0,
             change: 0.0,
@@ -1303,6 +1312,9 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             "[energy.melting.casting] grain_size needs its `restriction` (K), or an alloy with \
              path = \"lever\" or \"scheil\" that gives it"
         );
+        if let Some(p) = &s.pool {
+            crate::melt_pool::validate(case, p)?;
+        }
         crate::need!(
             s.casting.is_none() || case.vof.is_empty(),
             MELTING_UNSUPPORTED,

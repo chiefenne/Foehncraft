@@ -279,6 +279,9 @@ FLOW = {
         "casting_eutectic_front", "casting_boss_mould",
         "segregation_feeding", "segregation_lead_tin",
         "casting_directional_al_cu", "casting_hot_tear_index",
+        "melt_pool_conduction", "melt_pool_layer",
+        # (the first 40 µs of the track, ARGS)
+        "melt_pool_in625",
         # viscosity laws of melts (step 41, P1)
         "power_law_slit", "power_law_slit_heating", "melt_slit_die",
         # mould filling (step 41, P2): the pin on a quarter of its steps (ARGS)
@@ -458,6 +461,7 @@ ARGS = {
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
     F + "spray_a.toml": ["--set", "time.end_time=1e-5"],
+    F + "melt_pool_in625.toml": ["--set", "time.end_time=4e-5"],
     F + "fuel_jet_supercritical.toml": ["--set", "solver.max_iterations=100"],
     # the dense beds: 200 of 800 steps, and 100 of the 6000 of the dryer-cooler
     F + "spray_fluidisation.toml": ["--set", "time.end_time=0.2"],

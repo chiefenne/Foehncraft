@@ -52,7 +52,7 @@ spacing, no resolved grains.
 | M2 | the solute that the melt carries: segregation | implemented (#592, [gallery 592](../gallery/melting.md#segregation)) |
 | M3 | grain size, dendrite spacing, hot-tear risk | implemented (#594, [gallery 594](../gallery/melting.md#microstructure)) |
 | R3 | creep and hardening by temperature | go given |
-| M4 | melt pools of welding and additive manufacturing | go given |
+| M4 | melt pools of welding and additive manufacturing | implemented for a flat surface (#597, [gallery 597](../gallery/melting.md#melt-pool)); keyholes open |
 | M5 | continuous casting | go given |
 
 What M1 does:
@@ -152,6 +152,10 @@ the user's: the material database has no polymer grades yet.
   their ripening time, grains by growth restriction and cooling rate, hot
   tears by the ratio of times of Clyne and Davies. The numbers of the alloy
   are given by the user; the index knows no strain.
+- **D597** A melt pool lies below a flat boundary: a moving Gaussian beam and
+  the losses as linear sources of the surface cells, the pull of the surface
+  tension as a force on their melt. No recoil pressure, no keyhole, and no
+  control of a machine from the result.
 - **D549** The residual stress is computed after the flow, on the mesh of the
   structure: a march through the field files of the run. A point carries no
   stress above the solidus and starts with its shape of the moment it falls
