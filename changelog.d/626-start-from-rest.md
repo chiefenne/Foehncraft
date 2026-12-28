@@ -13,3 +13,7 @@
   failure now goes to `last_valid_restart.h5`. Before, it replaced
   `restart.h5`, although such a state is often already useless.
   `--restart latest` never takes the new file.
+- **A sliding mesh by imprinting continues from its restart files.** Such a run
+  wrote none before, so a stop after days meant a new start. A continued run
+  gives the same digits as one in a single piece: one or several rotors,
+  laminar or turbulent, one fluid or two, on one rank or more.
