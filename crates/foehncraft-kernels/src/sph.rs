@@ -1082,6 +1082,20 @@ fn over_liquid<
     out
 }
 
+/// How fast a wall particle passes, 0 (at rest) to 1, from the velocity `dv`
+/// of the liquid against it: half at a hundredth of the speed of sound, a
+/// tenth of the largest speed of the case, and steep, so that a drop that
+/// creeps along a wall stays near 0. A wall damps what comes nearer, not what
+/// leaves, and that is a push that nothing takes back: the teeth of a gear
+/// pass the liquid outside them hundreds of times in a second, and every tooth
+/// would drive it farther out of their reach. A wall that passes has none.
+#[inline(always)]
+fn passing<R: Real>(p: &Params<R>, dv: [R; 3]) -> R {
+    let slow = p.c0 * R::from_f64(0.01);
+    let q = dot(dv, dv) / (slow * slow);
+    q * q / (R::ONE + q * q)
+}
+
 /// The walls beside a liquid particle.
 struct Beside<R> {
     /// Takes the directions out of a vector in which the walls go on.
@@ -1333,6 +1347,8 @@ pub fn momentum<
         } else {
             half * (p.alpha * scale) * p.c0 * p.rho0 * ir * u.max_of(R::ZERO)
         };
+        // (no damping by a wall that passes)
+        let q = q * (R::ONE - passing(p, dv));
         // under tension the difference, as for the liquid pairs: the sum form
         // on one side only would pull the particle into the wall
         let mut ps = half * (own.pair_p + pw) + q;
@@ -3674,5 +3690,69 @@ mod tests {
         }
         // a wetting floor pulls the edge out, one that is not wetted holds it
         assert!(outward[0] > outward[1], "{outward:?}");
+    }
+
+    #[test]
+    fn a_passing_wall_does_not_damp() {
+        let h = 1.3;
+        let grad = 35.0 / (4.0 * core::f64::consts::PI * h * h * h * h);
+        let p = Params {
+            inv_support: 0.5 / h,
+            support2: 4.0 * h * h,
+            grad,
+            rho0: 1.0,
+            c0: 10.0,
+            shear: 0.0,
+            g: [0.0; 3],
+            limiter: 3.0,
+            delta: 0.1,
+            alpha: 0.02,
+            half_spacing: 0.5,
+            surface: 1.5,
+            inv_w_spacing: 1.0,
+            no_slip: 0,
+            viscosity2: 0.0,
+            flat: 1.0,
+            grad_unit: grad * (2.0 * h).powi(4),
+            wall_law: 0.0,
+            eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
+        };
+        // the flank of a tooth, below a particle and at `at` beside it, that
+        // moves to the right: the acceleration
+        let flank = |at: f64, speed: f64| {
+            let (x, v) = ([[0.0; 4]], [[0.0, 0.0, 0.0, 1.0]]);
+            let wx: [[f64; 4]; 3] = core::array::from_fn(|k| [at, -0.5 - k as f64, 0.0, 1.0]);
+            let list = [pack(0, 13), pack(1, 13), pack(2, 13)];
+            let view = View {
+                x: &x,
+                v: &v,
+                wx: &wx,
+                wv: &[[speed, 0.0, 0.0, 0.0]; 3],
+                wn: &[[1.0, 0.0, 0.0, 0.0]; 3],
+                wa: &[[0.0; 4]; 3],
+                ws: &[],
+                strain: &[],
+                ptr: &[0, 0, 3],
+                list: &list,
+                h: &[],
+                wh: &[],
+                fluid: &[],
+                shift: &[[0.0; 4]; 27],
+                size: 0.0,
+                stride: 0,
+            };
+            let a =
+                acceleration::<f64, false>(true, 0, &p, &view, 1.0, true, [0.0; 3], 0.0, |_, _| {});
+            dot(a, a).sqrt()
+        };
+        // one that comes nearer slowly damps; two hundred times as fast the
+        // damping would be 40,000 times as strong, and is less than the slow
+        // one. What leaves is not pulled at
+        let (slow, fast) = (flank(-1.0, 0.01), flank(-1.0, 2.0));
+        assert!(slow > 0.0 && fast < slow, "{slow} {fast}");
+        assert!(flank(1.0, 0.01) < 1e-9 && flank(1.0, 2.0) < 1e-9);
     }
 }

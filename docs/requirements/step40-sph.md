@@ -94,6 +94,12 @@ acceleration and one for the density rate in each step.
   `sph.csv` are means between its rows, `[fluid] tension` is the largest
   tension that the liquid bears before it cavitates, and `[fluid] pressure` is the
   start pressure of a container that is full.
+- **D606** A wall that passes fast does not damp (stage S6, maintainer's go
+  of 2026-12-27): the damping of what comes nearer fades once the liquid
+  passes a wall particle at more than about a hundredth of the speed of
+  sound. The pressure acts as before, and a wall still does not pull at a
+  free surface. No key: it is part of the wall treatment
+  ([findings of S6](#findings-of-s6)).
 - **D514** Wall function on turning walls (stage S7, maintainer's go of
   2026-12-25). On a wall that turns, and under a liquid that turns, the
   boundary layer stays thinner than the turning lets it grow: about 1 % of
@@ -537,11 +543,42 @@ What stays open:
   The torque of the teeth grows with every step and has not settled at
   0.25 mm. A gear with less torque than a smooth wheel cannot be right: the
   oil touches the smooth wheel, but stays about two particle spacings away
-  from turning teeth, at every size. That the passing teeth push it off
-  (their pressure reaches as far as the kernel, and a free surface does not
-  pull back) is the likely mechanism, not yet shown. 1 and 2 mm therefore
-  agree with each other because both miss the gaps, not because the size is
-  fine enough. These were scratch runs, not a check of the repository.
+  from turning teeth, at every size. 1 and 2 mm therefore agree with each
+  other because both miss the gaps, not because the size is fine enough.
+  These were scratch runs, not a check of the repository.
+- **The passing teeth pushed it off, and no longer do.** A wall damps what
+  comes nearer and not what leaves, which is right for a drop on a floor.
+  The kernel of a particle outside the tips reaches the flanks of the teeth
+  that pass below it: each gave a push as it came nearer, and nothing took
+  it back as it left. Now a wall particle that passes fast does not damp
+  (`passing` in `foehncraft_kernels::sph`; its share is v⁴/(v⁴ + (0.01 c₀)⁴)
+  with the velocity v between the liquid and the wall particle). Flat gear
+  over three turns, mean from 45 to 180 ms, ± the scatter of the mean over
+  pieces of 15 ms:
+
+  | Particles at the teeth | Before | Now |
+  |---:|---:|---:|
+  | 2 mm | 0.015 ± 0.008 N m | 0.035 ± 0.013 N m |
+  | 1 mm | 0.030 ± 0.009 N m | 0.057 ± 0.008 N m |
+  | 0.5 mm | 0.038 ± 0.005 N m | 0.057 ± 0.002 N m |
+  | 0.25 mm | 0.057 ± 0.006 N m |  |
+
+  1 and 0.5 mm agree, at the torque that took 0.25 mm before; 2 mm, two
+  particles between two teeth, stays too coarse.
+- **A cure for a flat gear can be wrong for a gear.** The first form also
+  let a passing wall pull: in the density, so that a tooth that leaves takes
+  back all that it gave, and at a free surface. The flat gear looked well
+  with it (0.096 and 0.087 N m), but the gear in 3D with 2 mm had 1.4 N m,
+  five times the measured torque: the teeth held on to oil that comes in
+  from their ends. Without the pull at the free surface it was still
+  1.3 N m, so the density was the cause.
+- **The gear in 3D with 2 mm gains little** (CPU, two turns, 1000 rpm): 0.15 N m
+  over the last half turn, about 0.13 before, 0.28 measured. The gaps stay
+  empty at this size, as in the flat gear. The oil also leaves the ends of
+  the gear: the first 2 mm beside them are a fifth full, and the ends give
+  0.04 N m of the torque.
+- The check of S6 has not been run with it yet. It stays not met until a GPU
+  run with 1 mm says otherwise.
 - Two faults stopped the first runs with 1 mm: a particle inside a tooth
   whose density could only rise, and forces that read a tension without its
   limit ([pitfalls](../pitfalls.md#sph-inside-walls)).
