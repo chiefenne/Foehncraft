@@ -4162,7 +4162,8 @@ Contracts: `schema`, `equivalence`, `bitwise`.
 - consistency: [`duct_run_timing`](../../examples/cases/flow/duct_run_timing.toml): a duct with its cells in random order is told so, with the setting that helps (passes in CI (set linux), not yet in the manual) ([results](../gallery/runs.md#run-timing))
 - contract (diagnostics): [`each_cause_is_named`](../../crates/foehncraft-flow/src/run_timing.rs): every finding for a history made for it, none for a healthy one
 - contract (diagnostics): [`a_slow_iteration_names_its_phase`](../../crates/foehncraft-flow/src/run_timing.rs): RUN029 names the phase and the pressure iterations of a slow iteration
-- contract (diagnostics): [`the_clock_of_a_run_and_the_simplec_cause`](../../crates/foehncraft-flow/tests/health.rs): one row per iteration whose phases add up to the wall time, also after a divergence; DIV007 for SIMPLEC with the pressure solver at its limit
+- contract (diagnostics): [`the_clock_of_a_run`](../../crates/foehncraft-flow/tests/health.rs): one row per iteration whose phases add up to the wall time, also after a divergence
+- contract (diagnostics): [`the_simplec_cause`](../../crates/foehncraft-flow/src/divergence.rs): DIV007 for steady SIMPLEC with the pressure solver at its limit, not for SIMPLE or below the limit
 
 Gaps:
 
@@ -4514,12 +4515,13 @@ Contracts: `bitwise`.
 - contract (bitwise): [`ranks_run_sliding_couette`](../../examples/cases/flow/ranks_run_sliding_couette.toml): spin-up with a dye blob, rotor of 128 sectors, one turn on 5 ranks; every output file compared with --ranks 1 when the case was made
 - contract (bitwise): [`sliding_mesh_by_imprinting_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): a sliding rotor by imprinting (rotor of 32 sectors, stator of 48, the mesh built again every step) with a passive scalar on 2 and 3 ranks: history, ledger, probes, boundaries, forces, wall and field files byte for byte one rank
 - contract (bitwise): [`turbulent_sliding_mesh_by_imprinting_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): the same with k-omega SST (the carried k, omega and wall distance of the turning rotor) on 4 ranks
+- contract (bitwise): [`a_sliding_mesh_by_imprinting_continues_from_its_restart_file`](../../crates/foehncraft-flow/tests/sliding.rs): 12 + 8 steps against 20 in one run, one rank and two: every dataset of the restart file
 - contract (bitwise): [`ranks_run_imprint_couette`](../../examples/cases/flow/ranks_run_imprint_couette.toml): spin-up with a dye blob through a non-matching interface (32 against 48 sectors) on 5 ranks; every output file compared with --ranks 1 when the case was made
 
 Gaps:
 
 - the [run] ranks check refuses any sliding mesh (compare --ranks N with --ranks 1 instead)
-- imprinting on ranks: every rank imprints the whole mesh and builds its part again every step, and the state is gathered and handed back every step (memory and time of the whole mesh per rank); a moving mesh writes no restart file yet, on one rank or on ranks
+- imprinting on ranks: every rank imprints the whole mesh and builds its part again every step, and the state is gathered and handed back every step (memory and time of the whole mesh per rank)
 - conformal stepping gathers the whole old levels on every rank every step (memory and time of the whole field per rank); only the rotor cells at the cuts would need to move
 - the five-blade stirred vessel of gallery 301 (16 848 cells, SST, coupled solver) was compared with --ranks 1 by hand, not in CI (its mesh needs Gmsh)
 - the reference cell's value is handed to all ranks with one all-gather per pressure solve
