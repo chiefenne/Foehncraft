@@ -569,9 +569,14 @@ What stays open:
   let a passing wall pull: in the density, so that a tooth that leaves takes
   back all that it gave, and at a free surface. The flat gear looked well
   with it (0.096 and 0.087 N m), but the gear in 3D with 2 mm had 1.4 N m,
-  five times the measured torque: oil that comes in from the ends of the
-  teeth was held behind them, where air must get in. Without the pull at the
-  free surface it was still 1.3 N m, so the density was the cause.
+  five times the measured torque: the teeth held on to oil that comes in
+  from their ends. Without the pull at the free surface it was still
+  1.3 N m, so the density was the cause.
+- **The gear in 3D with 2 mm gains little** (CPU, two turns, 1000 rpm): 0.15 N m
+  over the last half turn, about 0.13 before, 0.28 measured. The gaps stay
+  empty at this size, as in the flat gear. The oil also leaves the ends of
+  the gear: the first 2 mm beside them are a fifth full, and the ends give
+  0.04 N m of the torque.
 - The check of S6 has not been run with it yet. It stays not met until a GPU
   run with 1 mm says otherwise.
 - Two faults stopped the first runs with 1 mm: a particle inside a tooth
