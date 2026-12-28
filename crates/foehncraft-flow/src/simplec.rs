@@ -1562,6 +1562,10 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// A velocity component (m/s) that no flow has, the speed of light: above it
+/// a run has diverged, also when all its values are still finite.
+const RUNAWAY_SPEED: f64 = 299_792_458.0;
+
 impl Residuals {
     /// Every residual is finite (a NaN does not hide behind
     /// [`max`](Self::max), which skips it).
@@ -1833,6 +1837,15 @@ pub struct Flow {
     /// Net fluxes below this (kg/s) count as rest in a fluid that melts (0
     /// in any other case; [`Self::refresh_melt_drag`]).
     pub(crate) melt_rest: f64,
+    /// The last pressure solve ran into its iteration limit on a hierarchy
+    /// of an iteration before: the next one gets a new hierarchy. (At a
+    /// start from rest the coefficients change by orders of magnitude from
+    /// the first iteration to the second.) Not when a solve on a new
+    /// hierarchy ran into the limit as well: a setup per iteration would
+    /// then cost much and help nothing.
+    hierarchy_behind: bool,
+    /// The last solve on a new hierarchy stayed below its limit.
+    hierarchy_helps: bool,
     /// The pressure matrix of the last multigrid setup on the host, once
     /// [`Flow::setup_matrix`] has fetched it.
     pub(crate) amg_matrix: Option<Vec<f64>>,
@@ -2650,6 +2663,8 @@ impl Flow {
             timings: Timings::default(),
             amg_setups: 0,
             melt_rest: 0.0,
+            hierarchy_behind: false,
+            hierarchy_helps: false,
             amg_matrix: None,
             amg_kept: (None, false),
             dev,
@@ -4135,9 +4150,11 @@ impl Flow {
 
     /// Step 6: the pressure correction of the fluxes `m` into `w.pc`
     /// (shifted to zero in the reference cell); `rebuild` sets the
-    /// multigrid up first. Returns the CG iterations.
+    /// multigrid up first, as does a solve before that ran into its limit
+    /// on an old hierarchy. Returns the CG iterations.
     pub(crate) fn pressure_correction(&mut self, m: Buf, rebuild: bool) -> Result<usize> {
         let t = Instant::now();
+        let rebuild = rebuild || self.hierarchy_behind;
         let w = self.w;
         self.dev.pressure_faces(w.dc, w.cf)?;
         // the all-speed form (step 33, stage AS3): no coefficient on the
@@ -4220,6 +4237,10 @@ impl Flow {
             self.timings.pressure_solve += t.elapsed().as_secs_f64() - setup;
             it
         };
+        if rebuild {
+            self.hierarchy_helps = it < limit;
+        }
+        self.hierarchy_behind = !rebuild && it >= limit && self.hierarchy_helps;
         let t = Instant::now();
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;
@@ -4441,6 +4462,7 @@ impl Flow {
         self.corrections(self.w.m, s.alpha_p(false))?;
         self.dev.sync()?;
         self.timings.pressure_assembly += t.elapsed().as_secs_f64();
+        self.stop_a_runaway(&res)?;
         if !res.finite() {
             self.diverged = Some(res.clone());
             return Err(crate::diag::err(crate::diag::Diagnostic::new(
@@ -4460,6 +4482,34 @@ impl Flow {
         self.compressible_residual(res.max(), self.iteration);
         self.local_step_finish(res.max());
         Ok(res)
+    }
+
+    /// Stops a run whose velocity is still finite but above
+    /// [`RUNAWAY_SPEED`]: the bounded momentum diagonal keeps a flow that has
+    /// blown up finite, so that its residuals alone never show the
+    /// divergence (D63).
+    pub(crate) fn stop_a_runaway(&mut self, res: &Residuals) -> Result<()> {
+        if !res.finite() {
+            // the caller reports the residuals
+            return Ok(());
+        }
+        let mut top = 0.0f64;
+        for u in self.f.u.all() {
+            let (lo, hi) = self.dev.min_max(u)?;
+            top = top.max(hi).max(-lo);
+        }
+        if top <= RUNAWAY_SPEED {
+            return Ok(());
+        }
+        self.diverged = Some(res.clone());
+        Err(crate::diag::err(crate::diag::Diagnostic::new(
+            crate::diag::RUN_DIVERGED,
+            format!(
+                "the solution diverged in outer iteration {}: a velocity of {top:.3e} m/s, \
+                 faster than light",
+                self.iteration
+            ),
+        )))
     }
 
     /// Adds the turbulence model (stage 6): its start viscosity enters the

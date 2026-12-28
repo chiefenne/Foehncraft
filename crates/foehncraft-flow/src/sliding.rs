@@ -59,7 +59,9 @@
 //! with the interpolated flux. The scheme is fully implicit in the step (the
 //! extrapolation of the explicit terms off, several outer iterations), since
 //! an explicit term made of the vectors of the previous angle would be
-//! stale on the turned mesh (the lesson of variant A). This costs a rebuild
+//! stale on the turned mesh (the lesson of variant A). A restart file holds
+//! the fields on the mesh of its rotor angle; a continued run makes that
+//! mesh again from the time of the file. This costs a rebuild
 //! of the discretisation and the multigrid hierarchy per step; the
 //! variant is for the geometry and the accuracy, not yet for the speed.
 //!
@@ -339,11 +341,6 @@ fn validate_entry(case: &FlowCase, i: usize, s: &SlidingSection, several: bool) 
              since an explicit term made of the vectors of the previous rotor angle would be \
              stale on the turned mesh"
                 .into(),
-        )?;
-        need(
-            case.run.restart.is_none(),
-            diag::SLIDING_INTERFACE,
-            "[[sliding]]: a restart of the sliding mesh by imprinting is not available yet".into(),
         )?;
     }
     Ok(())

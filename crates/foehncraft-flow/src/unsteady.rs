@@ -1632,7 +1632,30 @@ fn run_one<F: FnMut(&str)>(
     let mut setups_past = acc.as_ref().map_or((0usize, 0usize), |a| a.setups_past);
     let mut work: Option<crate::sliding::Working> = match &imprint {
         Some((imp, notes)) => {
-            let w = imp.working(mesh0, geo0, time0.start_time)?;
+            // a continued run starts on the mesh of the rotor angle at the
+            // time of its restart file, which is the mesh of that file
+            let at = match case.run.restart.as_ref().filter(|_| single) {
+                Some(path) if restart::AVAILABLE => {
+                    let r = restart::read(path)?;
+                    let Some((_, clock, ..)) = r.transient else {
+                        return Err(crate::diag::err(
+                            crate::diag::Diagnostic::new(
+                                crate::diag::SLIDING_INTERFACE,
+                                format!(
+                                    "[[sliding]]: {} is the restart file of a steady run; a \
+                                     sliding mesh by imprinting continues only from a file of a \
+                                     run with the same sliding mesh",
+                                    path.display()
+                                ),
+                            )
+                            .key("run.restart"),
+                        ));
+                    };
+                    clock.time
+                }
+                _ => time0.start_time,
+            };
+            let w = imp.working(mesh0, geo0, at)?;
             for l in &notes.lines {
                 lg.line(l);
             }
@@ -3934,9 +3957,9 @@ fn run_one<F: FnMut(&str)>(
                             .as_ref()
                             .map(crate::motion::Deforming::restart_geometry);
                         if lead {
-                            restart::write(&out.join("restart.h5"), &rs)?;
+                            restart::write(&out.join(crate::divergence::RESTART), &rs)?;
                         }
-                        files.push("restart.h5");
+                        files.push(crate::divergence::RESTART);
                     }
                     Ok((failed, files))
                 })();
@@ -3970,7 +3993,7 @@ fn run_one<F: FnMut(&str)>(
                         )
                     }
                 };
-                let e = crate::divergence::keep_code(&first_error, e);
+                let e = crate::divergence::keep_code(&first_error, e, &fl.unfinished_solves());
                 clock.flush()?;
                 history.flush()?;
                 balance_csv.flush()?;
@@ -5165,7 +5188,7 @@ fn run_one<F: FnMut(&str)>(
                 dt = dt.min(m);
             }
         }
-        if restart_now && restart::AVAILABLE && imprint.is_none() {
+        if restart_now && restart::AVAILABLE {
             let mut rs = restart_of(
                 &mut fl,
                 &tr,
@@ -5483,7 +5506,7 @@ fn run_one<F: FnMut(&str)>(
         }
         lg.frame(&f);
     }
-    if last && (case.run.restart_final || stopped) && restart::AVAILABLE && imprint.is_none() {
+    if last && (case.run.restart_final || stopped) && restart::AVAILABLE {
         let (smesh, _) = match &on {
             Some(o) => (&o.local.mesh, &o.geo),
             None => (mesh, geo),

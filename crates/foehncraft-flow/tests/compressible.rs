@@ -2955,18 +2955,23 @@ fn supersonic_inflow_without_its_pressure_is_listed() {
         .unwrap();
     assert_eq!(c.pressure_solves_at_limit, 3);
     assert!(c.pressure_solves_continued >= 3);
-    // a run that diverges (from a uniform start in place of the potential
-    // flow, in its second iteration) names the solves that had not
-    // converged in the error, and leaves the report of D63 (stage AS9a; with
-    // the step per cell the same start runs)
+    // a run that diverges (SIMPLE with next to no relaxation, from a uniform
+    // start in place of the potential flow and without the limits of the
+    // pressure and the temperature) names the solves that had not converged
+    // in the error, and leaves the report of D63 (stage AS9a). The uniform
+    // start alone runs since the diagonal of the momentum equations carries
+    // the inflow of a start from rest
     let one = with(
         &t,
         "[solver.pressure]\n",
-        "[solver.pseudo_time]\ncourant = 0.0\n\n[solver.pressure]\nmax_iter = 1\n",
+        "[solver.pseudo_time]\ncourant = 0.0\n\n[solver.limits]\npositivity_rate = 0.0\n\n\
+         [solver.momentum]\nrelaxation = 0.99\n\n[solver.pressure]\nmax_iter = 1\n",
     );
+    let one = with(&one, "[solver]\n", "[solver]\nalgorithm = \"simple\"\n");
+    let one = with(&one, "relaxation = 0.3\n", "relaxation = 1.0\n");
     let uniform = with(&one, "potential_flow = true", "potential_flow = false");
     let (code, msg) = refused(&uniform);
-    assert_eq!(code, diag::CMP_NOT_POSITIVE, "{msg}");
+    assert_eq!(code, diag::RUN_DIVERGED, "{msg}");
     assert!(
         msg.contains("had not converged after 10 iterations") && msg.contains("raise max_iter"),
         "{msg}"

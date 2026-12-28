@@ -843,7 +843,7 @@ outer_iterations = 2
 - **Sliding mesh:** the faces of the interface are made anew in every step. α, the densities of the old time levels and the mass fluxes go over to the new faces, and the volume of each fluid stays. Take this for a stirrer that splashes or mixes.
 - **Rotating frame:** `[[mrf]]` keeps the mesh still. α moves with the flux relative to the frame, so the interface in the rotor zone is seen as if the rotor stood. Take this for a quick first answer.
 - A sliding mesh with two fluids needs `rotor_interface` and `stator_interface`. Conformal stepping and `[flow] frame_rotation` are refused (VOF002).
-- A sliding mesh by imprinting writes no restart file, with one fluid or two.
+- A sliding mesh by imprinting continues from its restart files with the same digits, with one fluid or two.
 
 ```sh
 pip install gmsh

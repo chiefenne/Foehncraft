@@ -96,7 +96,8 @@ The limits may change during a run (a re-read of the case file, D40).
 | `case.read_toml_N.toml` | TOML | The settings in force after a re-read (D40). |
 | `divergence.md`, `divergence.json` | `foehncraft.divergence` | After a divergence (D63, below): the report for people and for programs. |
 | `divergence.vtkhdf` | VTKHDF 2.x | The failing cells and three layers of neighbours as a mesh of their own, with the failed fields, the last valid fields, `divergence_layer` (0 failing, 1–3 neighbours) and the global `cell_id`. |
-| `fields_last_valid.vtkhdf` | VTKHDF 2.x | After a divergence: the fields of the last valid iteration or step (`restart.h5` holds the same state). |
+| `fields_last_valid.vtkhdf` | VTKHDF 2.x | After a divergence: the fields of the last valid iteration or step (`last_valid_restart.h5` holds the same state). |
+| `last_valid_restart.h5` | Foehncraft restart | After a divergence: the restart file of the last valid iteration or step. That state is finite, but it can already be far off, so `restart.h5` and `restart_<N>.h5` of the run stay as they are and `--restart latest` takes one of those, never this file; name it to continue from it. |
 
 ### Rows of `run.jsonl`
 
@@ -334,7 +335,8 @@ one rank).
 When a residual of an outer iteration or corrector is not finite, or a
 linear solver breaks down, the run puts the state of the last valid
 iteration or step back (kept as a device copy of u, p and ṁ before every
-iteration or step) and writes `fields_last_valid.vtkhdf`, `restart.h5` of
+iteration or step) and writes `fields_last_valid.vtkhdf`,
+`last_valid_restart.h5` of
 that state (a transient restart continues, not bit-identically: the old
 gradients of the deferred corrections are those of the last valid level),
 `divergence.vtkhdf`, `divergence.md` and `divergence.json`, then ends with
@@ -653,7 +655,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `SLD002` | error | A `[[sliding]]` table with no or two angular velocities (`omega`, `rpm`), a zero speed or axis, a `shift` of 0 or of a whole turn, a cell zone the mesh does not have (with the nearest name as a hint), or a second table (one rotor per case so far); with the interface imprinted: `rotor_interface` without `stator_interface`, no `zone`, or a `shift` (the time step is free). |
 | `SLD003` | error | The time stepping does not fit the sliding mesh: the time step is not `shift` × 2π/(sectors × Ω) (the right value is given), the step is adaptive or error controlled, `end_time` is not a whole number of steps, or `[verification]` asks for a sweep over levels or time steps; with the interface imprinted the scheme must be fully implicit (`extrapolation = false`, at least 2 `outer_iterations`). |
 | `SLD004` | error | The rotor cannot be moved by whole sectors: its cells have no image when it is turned by one sector (it is not a ring of identical sectors about the axis), or a boundary of the rotor is not a wall, slip wall, symmetry plane or wedge. |
-| `SLD005` | error | The interface of a sliding mesh by imprinting cannot be imprinted: a boundary or cell zone of `[[sliding]]` is missing or wrong, the two interface boundaries are not on one circular cylinder about the axis or do not cover the same surface, rotor and stator cells share a face or a node, a `[boundary]` table names an interface boundary, or a restart is asked for (not yet available). |
+| `SLD005` | error | The interface of a sliding mesh by imprinting cannot be imprinted: a boundary or cell zone of `[[sliding]]` is missing or wrong, the two interface boundaries are not on one circular cylinder about the axis or do not cover the same surface, rotor and stator cells share a face or a node, a `[boundary]` table names an interface boundary, or `run.restart` names the file of a steady run (a sliding mesh continues from a file of its own run). |
 | `SLD006` | warning | The cells next to the imprinted interface of a sliding mesh do not close (|Σ S|/Σ |S| above 1e-8): the faces of the interface are not those of a mesh extruded along the axis, and the mesh flux of the rigid turn leaves a small mass source. |
 | `MOV001` | error | A `[mesh_motion]` table that cannot be used: a steady case (the mesh moves in time), a displacement expression that does not compile, both or none of `displacement` and `bundle`, or a case with what the deforming mesh of stage MS0 does not work with yet (turning zones, regions, sprays, immersed bodies, periodic boundaries, the check of `[run] ranks`, an error-controlled time step, a sweep over levels), or a restart file whose nodes the displacement does not put there or whose node, cell or face order is another. |
 | `MOV002` | error | The prescribed displacement of `[mesh_motion]` turns a cell inside out (its volume is no longer positive); the message gives the time, the cell and its place; with `[mesh_motion] grid = "block"` the block grid of a body that folds even after the variational smoother. |
@@ -713,7 +715,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `RUN011` | error | `--restart latest` found no restart file in the output directory. |
 | `RUN012` | note | No benchmark of this hardware: the estimate has no wall time. |
 | `RUN013` | error | An output file could not be written. |
-| `RUN014` | error | The solution diverged (a value that is not finite); see `divergence.md` (D63). |
+| `RUN014` | error | The solution diverged (a value that is not finite, or a velocity above the speed of light); see `divergence.md` (D63). |
 | `RUN015` | note | A setting changed by an entry of `[[schedule]]` (D128): key, old and new value. |
 | `RUN016` | note | The diagnosis of a steady run at `[run.limits] diagnose_at` (default 2000 iterations): the trend of each residual, the verdict and advice (D198). |
 | `RUN017` | warning | Stopped by the diagnosis: the steady run is not on its way to the tolerance within its iteration budget (`[run.limits] diagnosis = "stop"`). |
