@@ -27,7 +27,7 @@ members = [
 exclude = ["gpu/ptx-kernels", "crates/foehncraft-py"]
 
 [workspace.package]
-version = "2.4.1"
+version = "2.4.2"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -35,23 +35,23 @@ repository = "https://github.com/chiefenne/Foehncraft"
 authors = ["Andreas Ennemoser"]
 
 [workspace.dependencies]
-foehncraft-core = { path = "crates/foehncraft-core", version = "2.4.1" }
-foehncraft-kernels = { path = "crates/foehncraft-kernels", version = "2.4.1" }
-foehncraft-parallel = { path = "crates/foehncraft-parallel", version = "2.4.1" }
-foehncraft-mesh = { path = "crates/foehncraft-mesh", version = "2.4.1", default-features = false }
-foehncraft-radiation = { path = "crates/foehncraft-radiation", version = "2.4.1", default-features = false }
-foehncraft-structure = { path = "crates/foehncraft-structure", version = "2.4.1", default-features = false }
-foehncraft-circuits = { path = "crates/foehncraft-circuits", version = "2.4.1" }
-foehncraft-adjoint = { path = "crates/foehncraft-adjoint", version = "2.4.1" }
-foehncraft-opt = { path = "crates/foehncraft-opt", version = "2.4.1" }
-foehncraft-sph = { path = "crates/foehncraft-sph", version = "2.4.1", default-features = false }
-foehncraft-fv = { path = "crates/foehncraft-fv", version = "2.4.1", default-features = false }
-foehncraft-particles = { path = "crates/foehncraft-particles", version = "2.4.1", default-features = false }
-foehncraft-flow = { path = "crates/foehncraft-flow", version = "2.4.1", default-features = false }
-foehncraft-bench = { path = "crates/foehncraft-bench", version = "2.4.1" }
-foehncraft-cuda = { path = "crates/foehncraft-cuda", version = "2.4.1" }
-foehncraft-hip = { path = "crates/foehncraft-hip", version = "2.4.1" }
-foehncraft-tools = { path = "crates/foehncraft-tools", version = "2.4.1", default-features = false }
+foehncraft-core = { path = "crates/foehncraft-core", version = "2.4.2" }
+foehncraft-kernels = { path = "crates/foehncraft-kernels", version = "2.4.2" }
+foehncraft-parallel = { path = "crates/foehncraft-parallel", version = "2.4.2" }
+foehncraft-mesh = { path = "crates/foehncraft-mesh", version = "2.4.2", default-features = false }
+foehncraft-radiation = { path = "crates/foehncraft-radiation", version = "2.4.2", default-features = false }
+foehncraft-structure = { path = "crates/foehncraft-structure", version = "2.4.2", default-features = false }
+foehncraft-circuits = { path = "crates/foehncraft-circuits", version = "2.4.2" }
+foehncraft-adjoint = { path = "crates/foehncraft-adjoint", version = "2.4.2" }
+foehncraft-opt = { path = "crates/foehncraft-opt", version = "2.4.2" }
+foehncraft-sph = { path = "crates/foehncraft-sph", version = "2.4.2", default-features = false }
+foehncraft-fv = { path = "crates/foehncraft-fv", version = "2.4.2", default-features = false }
+foehncraft-particles = { path = "crates/foehncraft-particles", version = "2.4.2", default-features = false }
+foehncraft-flow = { path = "crates/foehncraft-flow", version = "2.4.2", default-features = false }
+foehncraft-bench = { path = "crates/foehncraft-bench", version = "2.4.2" }
+foehncraft-cuda = { path = "crates/foehncraft-cuda", version = "2.4.2" }
+foehncraft-hip = { path = "crates/foehncraft-hip", version = "2.4.2" }
+foehncraft-tools = { path = "crates/foehncraft-tools", version = "2.4.2", default-features = false }
 # The geometry queries on triangle surfaces (exact orientation, search trees,
 # rays, winding number, signed distance, STL) and the checks and repairs of
 # broken surfaces: the crates KoflCraft and MurmelCraft use too, so all three

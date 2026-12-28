@@ -8,6 +8,7 @@ Nothing yet.
 
 | Version | Stage | Highlights |
 |---|---|---|
+| 2.4.2 (2026-12-28) | fixes for large runs | A run starts from rest at a high Reynolds number with SIMPLE, SIMPLEC and PISO; a diverged run keeps its good restart file and stops when speeds become absurd; a sliding mesh by imprinting continues from its restart files bit for bit; the pressure multigrid follows a sudden change |
 | 2.4.1 (2026-12-27) | fixes for 2.4.0 | Heat and scalars pass correctly between two fluids on cells of unequal size; two fluids at rest no longer fail the mass balance check; eleven hidden entries of the gallery and the recipes show again; broken links and old statements repaired, with a docs check in CI; subreleases from a release branch |
 | 2.4.0 (2026-12-27) | 8 (part), melting, metals, plastics, engines, adjoint | Released with KoflCraft 1.1.0 and MurmelCraft 1.1.0. Melting and freezing, castings, weld pools and continuous casting; plastics moulding from filling to warpage, with five special processes; engine cylinders with closing valves over the crank angle; the first adjoint solver and a settings search; two-way coupled structures; detonations on an explicit path; far field, reacting afterburner, water hammer; Spray A validated, dense and real-gas sprays, fluid beds; LES with two fluids, rotating zones, propeller, nuclei and erosion in the two-fluid model; bodies from STEP, healing, STL in millimetres (case format 0.8); faster on many cores. Gallery and recipes 502 to 611 |
 | 2.3.0 (2026-12-24) | 8 (part), particle liquids, volume of fluid, GPU, security | HDF5 security fix (RUSTSEC-2026-0719); liquids as particles (SPH) on CPU and GPU and inside a finite-volume flow; volume of fluid with restart, ranks, moving and rotating meshes, turbulence and contact angles; all-speed, chemistry, moving mesh, radiation, LES and spray parts on the GPU; relief valve on spring laws; compressible fog and wet steam, droplet merging and deposition; cavitation in liquid hydrogen; bills of materials with every release. Gallery and recipes 415 to 504 |
@@ -129,6 +130,26 @@ CPU: i9-9900K, 2026-11-14, both PASS; O13 closed). The Cargo version of the
 crates stays 0.0.0; the release is the Git tag `v0.0` (D46).
 
 ---
+
+## 2.4.2 (2026-12-28) – large runs start, stop and continue safely
+
+**In one paragraph.** Foehncraft 2.4.2 holds fixes only, for large
+industrial runs. A flow that starts from rest at a high Reynolds number no
+longer blows up behind its inlet in the first iterations. When a run does
+diverge, the last good `restart.h5` stays, and the state before the failure
+goes to a file of its own. A sliding mesh by imprinting can be continued
+from its restart files and gives the same digits as a run in one piece. The
+cause was found and the cure checked on small cases (plain boxes up to
+38,400 cells with a rotating zone); it has not yet been run on a mesh of
+millions of cells. A sliding run still cannot start from a steady run with a
+rotating frame. Case files are unchanged.
+
+- **A run starts from rest at a high Reynolds number.** The first cells behind an inlet took in its momentum before any outflow was counted, and their velocity came out up to a hundred thousand times too large: SIMPLE and SIMPLEC diverged within five iterations, and the first PISO step gave speeds that make no sense. The net inflow of a cell is now balanced in its momentum equation. Runs whose fluxes are balanced give the same digits as before.
+- **The multigrid of the pressure follows a sudden change.** When a pressure solve runs into its iteration limit on a hierarchy of an earlier iteration, the next solve sets up a new one instead of waiting for `solver.amg_rebuild`.
+- **A diverged run keeps its good restart file.** The state just before the failure now goes to `last_valid_restart.h5`. Before, it replaced `restart.h5`, although such a state is often already useless. `--restart latest` never takes the new file.
+- **A sliding mesh by imprinting continues from its restart files.** Such a run wrote none before, so a stop after days meant a new start. A continued run gives the same digits as one in a single piece: one or several rotors, laminar or turbulent, one fluid or two, on one rank or more.
+- **A run whose speeds have become absurd stops.** A velocity above the speed of light now ends a run as diverged (`RUN014`) with its report, also when all values are still finite.
+- **The round under-expanded jet settles better.** Whether this example passed its mass balance was chance. It now takes smaller steps and a more sensitive shock sensor. Its residuals can still jump back once in a run, which stays open.
 
 ## 2.4.1 (2026-12-27) – two fixes for two fluids, docs repaired
 
