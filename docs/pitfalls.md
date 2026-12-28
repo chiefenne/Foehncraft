@@ -3802,10 +3802,13 @@ than sound. One particle of oil had got into a tooth.
   fastest particle inside the step found it.
 - **A one-sided wall force is a pump beside passing teeth.** With the runs
   stable the gear had half the measured torque: no oil got between the teeth.
-  The wall damped an approach and did not pull at what left. Each is right
+  The wall damped an approach and not what left. That is right
   for a floor, but a tooth that passes comes nearer and leaves 880 times a
   second, and the pushes added up: the oil stayed two spacings away at every
   size of the particles.
+- **Try a cure on the real geometry too.** The first one passed every test
+  and gave a flat gear the same torque at two sizes; the gear in 3D then had
+  five times the measured torque.
 - **Two sizes that agree can both be wrong.** 1 and 2 mm gave nearly the same
   torque, and that was taken for "fine enough". A simpler case that must lie
   below, a smooth wheel of the same radius, had more torque than the gear and
