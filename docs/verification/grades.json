@@ -3622,7 +3622,7 @@
    ],
    "gaps": [
     "the [run] ranks check refuses any sliding mesh (compare --ranks N with --ranks 1 instead)",
-    "imprinting on ranks: every rank imprints the whole mesh and builds its part again every step, and the state is gathered and handed back every step (memory and time of the whole mesh per rank); a moving mesh writes no restart file yet, on one rank or on ranks",
+    "imprinting on ranks: every rank imprints the whole mesh and builds its part again every step, and the state is gathered and handed back every step (memory and time of the whole mesh per rank)",
     "conformal stepping gathers the whole old levels on every rank every step (memory and time of the whole field per rank); only the rotor cells at the cuts would need to move",
     "the five-blade stirred vessel of gallery 301 (16 848 cells, SST, coupled solver) was compared with --ranks 1 by hand, not in CI (its mesh needs Gmsh)",
     "the reference cell's value is handed to all ranks with one all-gather per pressure solve"

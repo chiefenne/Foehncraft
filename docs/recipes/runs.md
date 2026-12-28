@@ -205,7 +205,7 @@ python3 -m tools.plot.energy_budget_chart output/energy_budget.svg
 ```
 
 **A divergence** (D63) ends the run with exit code 1 and `RUN014`, after
-it wrote the last valid state (`fields_last_valid.vtkhdf`, `restart.h5`),
+it wrote the last valid state (`fields_last_valid.vtkhdf`, `last_valid_restart.h5`),
 the failing cells with three layers of neighbours (`divergence.vtkhdf`,
 threshold on `divergence_layer` in ParaView) and the report
 `divergence.md` / `divergence.json` with the likely causes ranked and what

@@ -3409,7 +3409,13 @@ which have no shear, and the axis broke down; the still air needs its own
 turbulence values where the jet draws it in, or its eddy viscosity feeds
 itself and moves the disk 10 to 19 % downstream; and ω stuck at its lower
 limit in the cells where that air enters. With them the residuals of
-the two jets fall to 10⁻⁸ (ratio 15) and 10⁻⁵ (ratio 10). More in [recipe 524](../recipes/energy.md#mach-disk).
+the two jets fell to 10⁻⁸ (ratio 15) and 10⁻⁵ (ratio 10). They do not
+always stay there: a few cells on the axis ahead of the disk can disturb a
+settled run. The case therefore takes smaller steps for the sound
+(`courant_acoustic = 5`) and a more sensitive shock sensor (0.0003) than
+the runs of the table; the disk stands at the same place (2.681), and three
+of five runs with tiny changes of the reservoir still jumped back once, to
+some 10⁻⁴. That is open too. More in [recipe 524](../recipes/energy.md#mach-disk).
 
 ```
 cargo build --release -p foehncraft-cli

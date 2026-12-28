@@ -4203,9 +4203,9 @@ pub fn run_steered(
                         if single && restart::AVAILABLE {
                             let rs = restart_of(&mut fl, smesh, name, on.as_ref())?;
                             if lead {
-                                restart::write(&out.join("restart.h5"), &rs)?;
+                                restart::write(&out.join(divergence::RESTART), &rs)?;
                             }
-                            files.push("restart.h5");
+                            files.push(divergence::RESTART);
                         }
                         Ok((failed, files))
                     })();
@@ -4239,7 +4239,7 @@ pub fn run_steered(
                             )
                         }
                     };
-                    let e = divergence::keep_code(&first_error, e);
+                    let e = divergence::keep_code(&first_error, e, &fl.unfinished_solves());
                     // the rows since the last one of the log
                     csv.flush()?;
                     clock.flush()?;

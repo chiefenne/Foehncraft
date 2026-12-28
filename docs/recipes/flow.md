@@ -1105,7 +1105,12 @@ algorithm = "coupled"            # steady and from rest at a high Reynolds numbe
   otherwise): in the buffer layer the k of the first cell of the automatic
   treatment depends on the mesh along the wall, also without a frame
   (verification page, section on turbulence on the frame).
-- Limits: no restart of a sliding run by imprinting (`SLD005`); several
+- A sliding run by imprinting writes and continues restart files like any
+  other run (`run.restart_every`, `--restart latest`), with the same digits as
+  a run in one piece. The start fields cannot come from a steady `[[mrf]]` run
+  (`SLD005`), and a sliding run that diverges writes no
+  `last_valid_restart.h5`: set `run.restart_every`.
+- Limits: several
   sliding rotors need the interface by imprinting (recipe 102); torque and
   power: recipe 101.
 
