@@ -2986,7 +2986,7 @@ density = "compressible"
 
 [compressible]
 flux = "hybrid"
-blending_threshold = 0.001             # the default 0.005 lets the gas ahead of a strong disk ripple
+blending_threshold = 0.0003            # the default 0.005 lets the gas ahead of a strong disk ripple
 
 [turbulence]
 model = "k-omega-sst"                  # a laminar jet of this size has no steady state
@@ -3000,6 +3000,9 @@ omega = 1e4                            # nu_t = k/omega = 1e-4 m2/s
 
 [solver]
 algorithm = "coupled"                  # with the step per cell of recipe 403d
+
+[solver.pseudo_time]
+courant_acoustic = 5.0                 # default 20: smaller steps in the supersonic part
 ```
 
 Mind:
@@ -3018,7 +3021,9 @@ Mind:
 - **Iterations.** The starting jet crosses the box in about 500 outer
   iterations (CMP013 lists limited cells meanwhile); 2000 to 3000 bring
   the residuals to 10⁻⁷. Do not read the disk before they have fallen
-  below about 10⁻⁵: it still moves by several per cent.
+  below about 10⁻⁵: it still moves by several per cent. A settled run can
+  jump back to some 10⁻⁴ (cells on the axis ahead of the disk, open); the
+  disk stays in its place.
 
 **Check it.** `python3 -m tools.plot.round_jet --disk output/jet_15`
 prints the place of the disk and the measured one;

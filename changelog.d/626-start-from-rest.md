@@ -20,3 +20,7 @@
 - **A run whose speeds have become absurd stops.** A velocity above the speed
   of light now ends a run as diverged (`RUN014`) with its report, also when
   all values are still finite.
+- **The round under-expanded jet settles better.** Whether this example passed
+  its mass balance was chance. It now takes smaller steps and a more sensitive
+  shock sensor. Its residuals can still jump back once in a run, which stays
+  open.
