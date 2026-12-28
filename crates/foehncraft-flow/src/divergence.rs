@@ -398,10 +398,16 @@ pub(crate) fn is_divergence(e: &anyhow::Error, fl: &mut Flow) -> bool {
 /// The error of a failed run after its divergence report: a state of the
 /// all-speed form out of range keeps its own code (CMP003) and message,
 /// with the report's line after it; any other failure is the report's
-/// `RUN014`.
-pub(crate) fn keep_code(first: &Diagnostic, report: anyhow::Error) -> anyhow::Error {
+/// `RUN014`, with `hint` on the pressure solves that had not converged after
+/// it (CMP003 has it already).
+pub(crate) fn keep_code(first: &Diagnostic, report: anyhow::Error, hint: &str) -> anyhow::Error {
     if first.code != diag::CMP_NOT_POSITIVE {
-        return report;
+        if hint.is_empty() {
+            return report;
+        }
+        let mut d = diag::of_error(&report);
+        d.message += hint;
+        return diag::err(d);
     }
     let mut d = first.clone();
     d.message = format!("{}; {}", d.message, diag::of_error(&report).message);
@@ -732,7 +738,13 @@ pub fn analyse(
             causes.push(Cause {
                 code: diag::DIV_BOUNDARY,
                 cause: "boundary condition",
-                score: if back { 0.8 } else { 0.4 },
+                // on skewed cells without the remediation the flow back in
+                // through an outlet is a symptom of the run-away
+                score: if back {
+                    behind_untreated_cells(&causes, 0.8)
+                } else {
+                    0.4
+                },
                 evidence: format!("failing cells at the boundaries {}", names.join(", ")),
                 advice: if back {
                     "Flow enters through an outflow boundary: move it further downstream or \
@@ -849,6 +861,19 @@ pub fn analyse(
     )
 }
 
+/// `score`, but below that of the skewed cells (DIV003) when the remediation
+/// that treats them is off: what such cells do to the flow is their symptom.
+fn behind_untreated_cells(causes: &[Cause], score: f64) -> f64 {
+    causes
+        .iter()
+        .filter(|c| {
+            c.code == diag::DIV_CELL_QUALITY
+                && c.fix.iter().any(|f| f.starts_with("solver.remediation="))
+        })
+        .map(|c| 0.95 * c.score)
+        .fold(score, f64::min)
+}
+
 /// DIV007: SIMPLEC divides by a_P/α less the neighbour coefficients, which is
 /// small in cells with little storage: on meshes with very flat or skewed
 /// cells its pressure equation can be so badly conditioned that no iteration
@@ -867,14 +892,7 @@ fn simplec_cause(ctx: &Context, causes: &[Cause]) -> Option<Cause> {
     // skewed faces without the remediation break the pressure equation of
     // either algorithm: the capped solve is then their symptom, and
     // DIV003 stays in front
-    let score = causes
-        .iter()
-        .filter(|c| {
-            c.code == diag::DIV_CELL_QUALITY
-                && c.fix.iter().any(|f| f.starts_with("solver.remediation="))
-        })
-        .map(|c| 0.95 * c.score)
-        .fold(0.85, f64::min);
+    let score = behind_untreated_cells(causes, 0.85);
     Some(Cause {
         code: diag::DIV_SIMPLEC,
         cause: "SIMPLEC pressure equation",

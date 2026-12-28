@@ -124,6 +124,14 @@ instead.
   far from balanced, and time steps of Courant number 1000 wobbled. The first
   small case to try when a large run fails at the start: a plain box of 40 x 40
   cells at the same Reynolds number.
+  With a variable density the net inflow is no error by itself: the cell gains
+  the mass. What counts is Σ ±ṁ_f + ∂(ρV)/∂t; with the net inflow alone a
+  water drop fell through air too slowly.
+- **A diagonal that bounds the velocity hides a divergence.** Before, a run
+  that blew up reached values that are not finite within a few iterations. Now
+  the raw Gmsh pipe without its remediation went on at 10¹⁴ m/s with residuals
+  of 0.2. A velocity above the speed of light therefore ends the run
+  (`stop_a_runaway`).
 
 <a id="periodic-unit-bodies"></a>
 ## Bodies in a periodic unit: the drive, the start and the average

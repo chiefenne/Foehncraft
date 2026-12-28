@@ -17,3 +17,6 @@
   wrote none before, so a stop after days meant a new start. A continued run
   gives the same digits as one in a single piece: one or several rotors,
   laminar or turbulent, one fluid or two, on one rank or more.
+- **A run whose speeds have become absurd stops.** A velocity above the speed
+  of light now ends a run as diverged (`RUN014`) with its report, also when
+  all values are still finite.

@@ -4239,7 +4239,7 @@ pub fn run_steered(
                             )
                         }
                     };
-                    let e = divergence::keep_code(&first_error, e);
+                    let e = divergence::keep_code(&first_error, e, &fl.unfinished_solves());
                     // the rows since the last one of the log
                     csv.flush()?;
                     clock.flush()?;

@@ -376,7 +376,7 @@ codes! {
     RUN_NO_BENCHMARK = "RUN012", Note, "No benchmark of this hardware: the estimate has no wall time.";
     RUN_IO = "RUN013", Error, "An output file could not be written.";
     RUN_SCHEDULED = "RUN015", Note, "A setting changed by an entry of `[[schedule]]` (D128): key, old and new value.";
-    RUN_DIVERGED = "RUN014", Error, "The solution diverged (a value that is not finite); see `divergence.md` (D63).";
+    RUN_DIVERGED = "RUN014", Error, "The solution diverged (a value that is not finite, or a velocity above the speed of light); see `divergence.md` (D63).";
     // iteration and study budgets (D198 (c), (d))
     RUN_DIAGNOSIS = "RUN016", Note, "The diagnosis of a steady run at `[run.limits] diagnose_at` (default 2000 iterations): the trend of each residual, the verdict and advice (D198).";
     RUN_DIAGNOSIS_STOP = "RUN017", Warning, "Stopped by the diagnosis: the steady run is not on its way to the tolerance within its iteration budget (`[run.limits] diagnosis = \"stop\"`).";

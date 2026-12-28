@@ -1562,6 +1562,10 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// A velocity component (m/s) that no flow has, the speed of light: above it
+/// a run has diverged, also when all its values are still finite.
+const RUNAWAY_SPEED: f64 = 299_792_458.0;
+
 impl Residuals {
     /// Every residual is finite (a NaN does not hide behind
     /// [`max`](Self::max), which skips it).
@@ -4458,6 +4462,7 @@ impl Flow {
         self.corrections(self.w.m, s.alpha_p(false))?;
         self.dev.sync()?;
         self.timings.pressure_assembly += t.elapsed().as_secs_f64();
+        self.stop_a_runaway(&res)?;
         if !res.finite() {
             self.diverged = Some(res.clone());
             return Err(crate::diag::err(crate::diag::Diagnostic::new(
@@ -4477,6 +4482,34 @@ impl Flow {
         self.compressible_residual(res.max(), self.iteration);
         self.local_step_finish(res.max());
         Ok(res)
+    }
+
+    /// Stops a run whose velocity is still finite but above
+    /// [`RUNAWAY_SPEED`]: the bounded momentum diagonal keeps a flow that has
+    /// blown up finite, so that its residuals alone never show the
+    /// divergence (D63).
+    pub(crate) fn stop_a_runaway(&mut self, res: &Residuals) -> Result<()> {
+        if !res.finite() {
+            // the caller reports the residuals
+            return Ok(());
+        }
+        let mut top = 0.0f64;
+        for u in self.f.u.all() {
+            let (lo, hi) = self.dev.min_max(u)?;
+            top = top.max(hi).max(-lo);
+        }
+        if top <= RUNAWAY_SPEED {
+            return Ok(());
+        }
+        self.diverged = Some(res.clone());
+        Err(crate::diag::err(crate::diag::Diagnostic::new(
+            crate::diag::RUN_DIVERGED,
+            format!(
+                "the solution diverged in outer iteration {}: a velocity of {top:.3e} m/s, \
+                 faster than light",
+                self.iteration
+            ),
+        )))
     }
 
     /// Adds the turbulence model (stage 6): its start viscosity enters the

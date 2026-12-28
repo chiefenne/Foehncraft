@@ -3993,7 +3993,7 @@ fn run_one<F: FnMut(&str)>(
                         )
                     }
                 };
-                let e = crate::divergence::keep_code(&first_error, e);
+                let e = crate::divergence::keep_code(&first_error, e, &fl.unfinished_solves());
                 clock.flush()?;
                 history.flush()?;
                 balance_csv.flush()?;

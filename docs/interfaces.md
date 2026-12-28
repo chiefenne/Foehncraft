@@ -715,7 +715,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `RUN011` | error | `--restart latest` found no restart file in the output directory. |
 | `RUN012` | note | No benchmark of this hardware: the estimate has no wall time. |
 | `RUN013` | error | An output file could not be written. |
-| `RUN014` | error | The solution diverged (a value that is not finite); see `divergence.md` (D63). |
+| `RUN014` | error | The solution diverged (a value that is not finite, or a velocity above the speed of light); see `divergence.md` (D63). |
 | `RUN015` | note | A setting changed by an entry of `[[schedule]]` (D128): key, old and new value. |
 | `RUN016` | note | The diagnosis of a steady run at `[run.limits] diagnose_at` (default 2000 iterations): the trend of each residual, the verdict and advice (D198). |
 | `RUN017` | warning | Stopped by the diagnosis: the steady run is not on its way to the tolerance within its iteration budget (`[run.limits] diagnosis = "stop"`). |

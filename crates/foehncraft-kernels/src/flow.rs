@@ -668,7 +668,9 @@ pub struct MomentumRowInputs<'a, T> {
 /// therefore goes to both sides, e_P u_P = e_P u_P^prev (the bounded form of
 /// the scalars, only as far as it is needed): u* stays within about twice the
 /// inflow speed. The denominator of D^C_P is likewise at least half of its
-/// value without the net outflow. Both vanish, bit for bit, as soon as the
+/// value without the net outflow. In a time step with a variable density
+/// (two fluids, a gas) the mass that the cell gains belongs to the balance,
+/// so that Σ ±ṁ_f + ∂(ρV)/∂t takes the place of Σ ±ṁ_f. Both vanish, bit for bit, as soon as the
 /// inflow of a cell is nearly balanced.
 ///
 /// D_P then contains τ_P; D^s_P = V_P / (θ a_P/α) does not. With θ = 1 and
@@ -697,7 +699,8 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
         let mut diag_face = T::ZERO;
         let mut sym = [T::ZERO; 3];
         let mut off = T::ZERO;
-        // the net outflow Σ ±ṁ_f (c_P + c_N is the flux of a face)
+        // the net outflow Σ ±ṁ_f (c_P + c_N is the flux of a face), later
+        // the error of the continuity
         let mut net = T::ZERO;
         let mut j = 1;
         let mut k = lo;
@@ -761,6 +764,26 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
         } else {
             ld(inp.rho, c) * inp.time_a[0] * ld(inp.inv_dt, c) * vol
         };
+        // the mass a cell with a variable density gains in the step is no
+        // error of the continuity: what is left over of the balance counts
+        if inp.transient && !inp.rho_old.is_empty() {
+            let rate = |rho: &[T], a: T| {
+                if a == T::ZERO {
+                    T::ZERO
+                } else if inp.inv_dt.is_empty() {
+                    ld(rho, c) * a / inp.dt * vol
+                } else {
+                    ld(rho, c) * a * ld(inp.inv_dt, c) * vol
+                }
+            };
+            let older = if inp.rho_old2.is_empty() {
+                inp.rho_old
+            } else {
+                inp.rho_old2
+            };
+            let gain = tau - rate(inp.rho_old, inp.time_a[1]) - rate(older, inp.time_a[2]);
+            net += inp.theta * gain;
+        }
         // more inflow than the diagonal can carry (see above)
         let excess = (-net - (diag + tau)).max_of(T::ZERO);
         diag += excess;

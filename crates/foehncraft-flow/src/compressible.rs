@@ -1846,6 +1846,28 @@ fn slope(d: &Discretisation, grad: &[[f64; 3]], c: usize, f: usize) -> f64 {
 }
 
 impl Flow {
+    /// The hint of a run that fails after pressure solves of the all-speed
+    /// form which had not converged at their cap; empty without them.
+    pub(crate) fn unfinished_solves(&self) -> String {
+        let limit = self.settings.pressure.max_iter;
+        let stopped = self
+            .compressible
+            .as_deref()
+            .map_or(0, |st| st.solves_at_limit);
+        if stopped > 0 {
+            format!(
+                ". {stopped} pressure solve{} of the run had not converged after {} \
+                 iterations ({SOLVE_ROUNDS} times [solver.pressure] max_iter = {limit}): \
+                 where the flow is supersonic a solve needs about as many iterations as \
+                 there are cells along the flow; raise max_iter",
+                if stopped == 1 { "" } else { "s" },
+                SOLVE_ROUNDS * limit.max(1),
+            )
+        } else {
+            String::new()
+        }
+    }
+
     /// The factor (p_op + p)/p_op of the all-speed form per cell (with the
     /// halo) and per boundary face, from the current pressure (`None` in
     /// the incompressible and low-Mach forms). A pressure that is not
@@ -1908,23 +1930,7 @@ impl Flow {
         }
         // pressure solves that had not converged at their cap are a
         // likelier cause than the settings the message names otherwise
-        let limit = self.settings.pressure.max_iter;
-        let stopped = self
-            .compressible
-            .as_deref()
-            .map_or(0, |st| st.solves_at_limit);
-        let solve = if stopped > 0 {
-            format!(
-                ". {stopped} pressure solve{} of the run had not converged after {} \
-                 iterations ({SOLVE_ROUNDS} times [solver.pressure] max_iter = {limit}): \
-                 where the flow is supersonic a solve needs about as many iterations as \
-                 there are cells along the flow; raise max_iter",
-                if stopped == 1 { "" } else { "s" },
-                SOLVE_ROUNDS * limit.max(1),
-            )
-        } else {
-            String::new()
-        };
+        let solve = self.unfinished_solves();
         if bad.is_none()
             && let Some((c, v)) = t_bad
         {
