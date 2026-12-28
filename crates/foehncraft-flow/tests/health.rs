@@ -254,10 +254,9 @@ fn steady_divergence_gives_the_report() {
 
 /// Every iteration has a row in `timing.csv` whose phases add up to its
 /// wall time, `timing.json` holds the analysis, and a diverged run keeps
-/// its rows. SIMPLEC with a pressure solver at its limit is named as the
-/// cause, with SIMPLE as the fix.
+/// its rows.
 #[test]
-fn the_clock_of_a_run_and_the_simplec_cause() {
+fn the_clock_of_a_run() {
     let rows = |d: &std::path::Path, file: &str| -> Vec<Vec<String>> {
         std::fs::read_to_string(d.join(file))
             .unwrap()
@@ -289,19 +288,11 @@ fn the_clock_of_a_run_and_the_simplec_cause() {
     let d = out("clock_diverge");
     let mut c = cavity(
         32,
-        "[solver]\nmax_iterations = 200\nlog_every = 100\n[solver.momentum]\nrelaxation = 0.99\n[solver.pressure]\nrelaxation = 1.0\nmax_iter = 2\ntolerance = 1e-10",
+        "[solver]\nalgorithm = \"simple\"\nmax_iterations = 200\nlog_every = 100\n[solver.momentum]\nrelaxation = 0.99\n[solver.pressure]\nrelaxation = 1.0",
     );
-    c.fluid.viscosity = Some(0.0001.into());
+    c.fluid.viscosity = Some(0.001.into());
     let e = run(&c, "cavity", &d, |_| {}).unwrap_err();
     assert_eq!(diag::of_error(&e).code, diag::RUN_DIVERGED, "{e:#}");
-    let j: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(d.join("divergence.json")).unwrap()).unwrap();
-    let causes = j["causes"].as_array().unwrap();
-    let c = causes
-        .iter()
-        .find(|c| c["code"] == diag::DIV_SIMPLEC)
-        .unwrap_or_else(|| panic!("{causes:?}"));
-    assert_eq!(c["fix"][0], "solver.algorithm=simple");
     // the residuals up to the last whole iteration are on the disk
     let n = rows(&d, "residuals.csv").len();
     assert!(n > 1);

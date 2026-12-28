@@ -1836,8 +1836,12 @@ pub struct Flow {
     /// The last pressure solve ran into its iteration limit on a hierarchy
     /// of an iteration before: the next one gets a new hierarchy. (At a
     /// start from rest the coefficients change by orders of magnitude from
-    /// the first iteration to the second.)
+    /// the first iteration to the second.) Not when a solve on a new
+    /// hierarchy ran into the limit as well: a setup per iteration would
+    /// then cost much and help nothing.
     hierarchy_behind: bool,
+    /// The last solve on a new hierarchy stayed below its limit.
+    hierarchy_helps: bool,
     /// The pressure matrix of the last multigrid setup on the host, once
     /// [`Flow::setup_matrix`] has fetched it.
     pub(crate) amg_matrix: Option<Vec<f64>>,
@@ -2656,6 +2660,7 @@ impl Flow {
             amg_setups: 0,
             melt_rest: 0.0,
             hierarchy_behind: false,
+            hierarchy_helps: false,
             amg_matrix: None,
             amg_kept: (None, false),
             dev,
@@ -4228,7 +4233,10 @@ impl Flow {
             self.timings.pressure_solve += t.elapsed().as_secs_f64() - setup;
             it
         };
-        self.hierarchy_behind = !rebuild && it >= limit;
+        if rebuild {
+            self.hierarchy_helps = it < limit;
+        }
+        self.hierarchy_behind = !rebuild && it >= limit && self.hierarchy_helps;
         let t = Instant::now();
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;

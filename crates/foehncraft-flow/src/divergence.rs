@@ -823,47 +823,7 @@ pub fn analyse(
             });
         }
     }
-    // DIV007: SIMPLEC divides by a_P/α less the neighbour coefficients,
-    // which is small in cells with little storage: on meshes with very flat
-    // or skewed cells its pressure equation can be so badly conditioned
-    // that no iteration limit helps
-    if !transient
-        && s.algorithm(false) == crate::simplec::Algorithm::Simplec
-        && let Some(n) = [Some(&ctx.residuals), ctx.last_residuals.as_ref()]
-            .into_iter()
-            .flatten()
-            .map(|r| r.pressure_iterations)
-            .max()
-            .filter(|&n| n >= s.pressure.max_iter)
-    {
-        // skewed faces without the remediation break the pressure equation of
-        // either algorithm: the capped solve is then their symptom, and
-        // DIV003 stays in front
-        let score = causes
-            .iter()
-            .filter(|c| {
-                c.code == diag::DIV_CELL_QUALITY
-                    && c.fix.iter().any(|f| f.starts_with("solver.remediation="))
-            })
-            .map(|c| 0.95 * c.score)
-            .fold(0.85, f64::min);
-        causes.push(Cause {
-            code: diag::DIV_SIMPLEC,
-            cause: "SIMPLEC pressure equation",
-            score,
-            evidence: format!(
-                "steady SIMPLEC, and the pressure solver stopped at its limit of {n} iterations"
-            ),
-            advice: "Use SIMPLE, whose pressure equation is better conditioned, with its \
-                     lower relaxation factors."
-                .into(),
-            fix: vec![
-                "solver.algorithm=simple".into(),
-                "solver.momentum.relaxation=0.7".into(),
-                "solver.pressure.relaxation=0.3".into(),
-            ],
-        });
-    }
+    causes.extend(simplec_cause(ctx, &causes));
     causes.sort_by(|a, b| b.score.total_cmp(&a.score));
     (
         Report {
@@ -887,6 +847,50 @@ pub fn analyse(
         },
         layer,
     )
+}
+
+/// DIV007: SIMPLEC divides by a_P/α less the neighbour coefficients, which is
+/// small in cells with little storage: on meshes with very flat or skewed
+/// cells its pressure equation can be so badly conditioned that no iteration
+/// limit helps. `causes`: those found before.
+fn simplec_cause(ctx: &Context, causes: &[Cause]) -> Option<Cause> {
+    let s = &ctx.case.solver;
+    if ctx.case.time.is_some() || s.algorithm(false) != crate::simplec::Algorithm::Simplec {
+        return None;
+    }
+    let n = [Some(&ctx.residuals), ctx.last_residuals.as_ref()]
+        .into_iter()
+        .flatten()
+        .map(|r| r.pressure_iterations)
+        .max()
+        .filter(|&n| n >= s.pressure.max_iter)?;
+    // skewed faces without the remediation break the pressure equation of
+    // either algorithm: the capped solve is then their symptom, and
+    // DIV003 stays in front
+    let score = causes
+        .iter()
+        .filter(|c| {
+            c.code == diag::DIV_CELL_QUALITY
+                && c.fix.iter().any(|f| f.starts_with("solver.remediation="))
+        })
+        .map(|c| 0.95 * c.score)
+        .fold(0.85, f64::min);
+    Some(Cause {
+        code: diag::DIV_SIMPLEC,
+        cause: "SIMPLEC pressure equation",
+        score,
+        evidence: format!(
+            "steady SIMPLEC, and the pressure solver stopped at its limit of {n} iterations"
+        ),
+        advice: "Use SIMPLE, whose pressure equation is better conditioned, with its \
+                 lower relaxation factors."
+            .into(),
+        fix: vec![
+            "solver.algorithm=simple".into(),
+            "solver.momentum.relaxation=0.7".into(),
+            "solver.pressure.relaxation=0.3".into(),
+        ],
+    })
 }
 
 fn round2(x: f64) -> f64 {
@@ -1134,6 +1138,45 @@ mod tests {
     fn rounding_of_the_fixes() {
         assert_eq!(round2(0.7 * 0.7), 0.49);
         assert_eq!(sig3(0.000123456), "1.23e-4");
+    }
+
+    /// A steady SIMPLEC run with a pressure solver at its limit: SIMPLE is the
+    /// fix. Not for SIMPLE itself, and not below the limit.
+    #[test]
+    fn the_simplec_cause() {
+        let case = |algorithm: &str| {
+            FlowCase::from_toml(
+                &format!(
+                    "[mesh.generate]\ntype = \"hex\"\ndimension = 2\ncells = [4, 4, 1]\n\
+                     [fluid]\nviscosity = 0.01\n\
+                     [solver]\nalgorithm = \"{algorithm}\"\n[solver.pressure]\nmax_iter = 7\n"
+                ),
+                Path::new("."),
+            )
+            .unwrap()
+        };
+        let cause = |case: &FlowCase, last: usize| {
+            let ctx = Context {
+                name: "cavity",
+                case,
+                at: 5,
+                done: 4,
+                time: None,
+                dt: None,
+                residuals: Residuals::default(),
+                last_residuals: Some(Residuals {
+                    pressure_iterations: last,
+                    ..Default::default()
+                }),
+                first_courant: None,
+            };
+            simplec_cause(&ctx, &[])
+        };
+        let c = cause(&case("simplec"), 7).unwrap();
+        assert_eq!((c.code, c.score), (diag::DIV_SIMPLEC, 0.85));
+        assert_eq!(c.fix[0], "solver.algorithm=simple");
+        assert!(cause(&case("simplec"), 6).is_none());
+        assert!(cause(&case("simple"), 7).is_none());
     }
 
     #[test]
