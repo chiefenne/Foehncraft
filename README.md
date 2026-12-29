@@ -8,6 +8,17 @@
   An open-source, industry-strength, general purpose CFD solver, written in Rust and built for modern GPUs.
 </p>
 
+<table>
+  <tr>
+    <td width="46%"><a href="docs/quickstart.md"><img src="docs/figures/quickstart/mixing.jpg" alt="Streamlines of the hot water, coloured by temperature: they enter through the branch, bend into the pipe and mix" width="400" height="241"></a></td>
+    <td>
+      <h3>New here? Start with the quick start</h3>
+      <p>Hot water mixes into cold water in a pipe junction. You compute the flow and the temperature, look at the numbers and repeat it on a finer mesh. The run takes about 40 seconds on a normal computer. By hand, or with an AI assistant.</p>
+      <p><b><a href="docs/quickstart.md">▶ Open the quick start</a></b></p>
+    </td>
+  </tr>
+</table>
+
 ---
 
 > **Status: release 2.4.2.** Incompressible, low-Mach and all-speed compressible flow, laminar,
@@ -27,13 +38,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 <p align="center">
+  <b><a href="docs/quickstart.md">Quick start</a></b> ·
   <b><a href="#install">Install</a></b> ·
   <b><a href="docs/features.md">What works today</a></b> ·
   <b><a href="docs/gallery.md">Example gallery</a></b> ·
   <b><a href="docs/applications.md">Engineering gallery</a></b> ·
   <b><a href="#connect-an-ai-assistant-claude-chatgpt-others">Connect an assistant</a></b> ·
-  <b><a href="docs/quickstart.md">Quick start</a></b> ·
-  <b><a href="docs/tutorial.md">Tutorial</a></b> ·
   <b><a href="#documentation">Documentation</a></b>
 </p>
 
@@ -424,8 +434,7 @@ do not show up, see [troubleshooting](docs/troubleshooting.md#the-mcp-server).
 
 | Kind | What it is for | Where |
 |---|---|---|
-| Quick start | from an STL to a mesh, a flow and a picture with KoflCraft and MurmelCraft: hot water mixes into cold water, by hand and with an AI assistant | [docs/quickstart.md](docs/quickstart.md) |
-| Tutorial | a first mesh, end to end, in about ten minutes | [docs/tutorial.md](docs/tutorial.md) |
+| **Quick start** | start here: from an STL to a mesh, a flow and a picture with KoflCraft and MurmelCraft: hot water mixes into cold water, by hand and with an AI assistant | [docs/quickstart.md](docs/quickstart.md) |
 | Guides | install and update, connect an assistant to `foehn mcp` with safety advice, troubleshooting | [docs/install.md](docs/install.md), [docs/agents.md](docs/agents.md), [docs/troubleshooting.md](docs/troubleshooting.md) |
 | How-to | steps for one task: build, run, check, partition, rerun G1, order of accuracy, pressure solver and hypre, GPU runs, flow cases and boundary conditions, transient runs, turbulence models and wall treatments, scalars and heat transfer, the coupled algorithm, rotating machinery, derived fields, restart and control files, scripts and agents, balances and divergence reports | [docs/recipes.md](docs/recipes.md) (index of topic pages) |
 | Reference | every case file, its keys and defaults; the machine interfaces (JSON formats, exit codes, signals, diagnostic codes, balance and divergence files) | [docs/cases.md](docs/cases.md) (index of topic pages), [docs/keys.md](docs/keys.md), [docs/interfaces.md](docs/interfaces.md) |
