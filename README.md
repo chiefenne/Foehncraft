@@ -8,16 +8,9 @@
   An open-source, industry-strength, general purpose CFD solver, written in Rust and built for modern GPUs.
 </p>
 
-<table>
-  <tr>
-    <td width="46%"><a href="docs/quickstart.md"><img src="docs/figures/quickstart/mixing.jpg" alt="Streamlines of the hot water, coloured by temperature: they enter through the branch, bend into the pipe and mix" width="400" height="241"></a></td>
-    <td>
-      <h3>New here? Start with the quick start</h3>
-      <p>Hot water mixes into cold water in a pipe junction. You compute the flow and the temperature, look at the numbers and repeat it on a finer mesh. The run takes about 40 seconds on a normal computer. By hand, or with an AI assistant.</p>
-      <p><b><a href="docs/quickstart.md">▶ Open the quick start</a></b></p>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  New here? Take the <b><a href="docs/quickstart.md">quick start</a></b>: hot water mixes into cold water in a pipe junction, computed in about 40 seconds.
+</p>
 
 ---
 
