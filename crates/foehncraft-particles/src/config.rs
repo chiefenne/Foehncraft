@@ -1143,7 +1143,9 @@ pub struct SpraySection {
     /// state is taken at the start of the sub-step; default 0.5).
     pub max_courant: f64,
     /// Largest number of sub-steps of one parcel in one time step (default
-    /// 100000); a parcel that needs more is counted as lost.
+    /// 100000); a parcel that needs more is counted as lost. When 100 of
+    /// them (more with a smaller limit) do in one two-way pass, gas and
+    /// drops have diverged and the run stops with `RUN014`.
     pub max_substeps: usize,
     /// Who follows the parcels: `host` (default) or `kernel`, the kernel on
     /// the flow device for the sprays it covers (the same numbers; slower

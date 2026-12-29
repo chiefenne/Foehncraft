@@ -2369,7 +2369,7 @@ and 25 % too short in the hotter gas, with the constant fitted at 900 K.
 nozzle) and one run, no ensemble. The gas is an ideal gas; the real-gas
 mixture of [540](species.md#real-gas-mixture) moved the gas temperature in a
 short run (0.06 ms) by 3 to 5 K and no penetration. With much smaller drops
-(`c_rt = 0.3`) the coupling within a step diverges and the run gets stuck.
+(`c_rt = 0.3`) the coupling within a step can diverge; the run then stops with `RUN014`.
 
 **What is measured, and where it comes from.** The vapour by schlieren
 images and the liquid by Mie scattering (Pickett et al., SAE 2010-01-2106
