@@ -1,0 +1,1 @@
+- **A spray that diverges stops with a message.** When gas and drops drove each other to absurd speeds within a time step, every parcel spent its 100,000 sub-steps first and the run seemed to hang. A two-way pass now gives up once 100 parcels have used up `[spray] max_substeps`, and the run ends with `RUN014`, the report `divergence.md` and the last valid state.
