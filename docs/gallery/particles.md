@@ -159,7 +159,7 @@ gear then has twice the torque with 1 mm, and 1 and 0.5 mm agree
 ([findings of S6](../requirements/step40-sph.md#findings-of-s6)). The gear
 in the rig gained a third at 1000 rpm; the run at 3000 rpm has not been
 repeated. The rest was missing at the flat ends of the gear, which lost the
-oil beside them. Since #NNN a wall that slides fast holds the liquid: with
+oil beside them. Since #638 a wall that slides fast holds the liquid: with
 2 mm the torque after two turns is 0.23 N m instead of 0.15, of which the
 ends give 0.11 (boundary layer theory: 0.12 to 0.16). The run with 1 mm on a
 GPU is to be repeated with it. The runs have no air, which adds 12 % ([gallery 556](#sph-two-fluids)). The wall
