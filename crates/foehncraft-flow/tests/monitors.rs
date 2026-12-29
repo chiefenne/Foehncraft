@@ -495,9 +495,134 @@ fn wrong_monitors_name_their_code() {
         code("[[monitor]]\nname = \"a\"\nquantity = \"heat_flow\"\nboundaries = [\"ymax\"]"),
         "MON007"
     );
+    let average = "[[monitor]]\nname = \"a\"\nquantity = \"volume_average\"\nfield = \"speed\"\n";
+    assert_eq!(code(&format!("{average}phase = \"water\"")), "MON003");
+    assert_eq!(
+        code(&format!("{average}zone = \"a\"\nregion = \"b\"")),
+        "MON004"
+    );
+    assert_eq!(code(&format!("{force}phase = \"water\"")), "MON004");
     // a log column of a monitor that is not there
     assert_eq!(
         code(&format!("{force}[log]\ncolumns = [\"monitor.b\"]")),
         diag::CASE_BAD_VALUE
     );
+}
+
+/// Water at rest below air, the left half of the box dyed: the volume of
+/// the water, and mean, standard deviation and extremes of the dye over the
+/// water alone have exact values; over the whole box the standard deviation
+/// is another one.
+#[test]
+fn a_dye_in_one_phase_has_its_exact_mean_and_standard_deviation() {
+    let d = out("deviation");
+    let c = case(
+        r#"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 1.0, 0.1]
+cells = [8, 10, 1]
+[fluid]
+density = 1.0
+viscosity = 1.0e-5
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.0e-3
+[[vof.phase]]
+name = "air"
+density = 1.0
+viscosity = 1.0e-5
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [2.0, 0.4, 1.0]
+[vof.scalar_diffusivity]
+dye = [0.0, 0.0]
+[scalars.dye]
+diffusivity = 1.0e-12
+initial = "if(y < 0.4, if(x < 0.25, 1, 0), 3)"
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+algorithm = "piso"
+[time]
+scheme = "bdf1"
+time_step = 1.0e-4
+steps = 2
+[verification]
+require_convergence = false
+[[monitor]]
+name = "water_volume"
+quantity = "volume_integral"
+phase = "water"
+[[monitor]]
+name = "mean"
+quantity = "volume_average"
+field = "dye"
+phase = "water"
+[[monitor]]
+name = "deviation"
+quantity = "volume_deviation"
+field = "dye"
+phase = "water"
+[[monitor]]
+name = "lowest"
+quantity = "volume_min"
+field = "dye"
+phase = "water"
+[[monitor]]
+name = "highest"
+quantity = "volume_max"
+field = "dye"
+phase = "water"
+[[monitor]]
+name = "air_mean"
+quantity = "volume_average"
+field = "dye"
+phase = "air"
+[[monitor]]
+name = "box_deviation"
+quantity = "volume_deviation"
+field = "dye"
+[[monitor]]
+name = "unmixed_percent"
+expression = "100 * deviation / mean"
+"#,
+    );
+    run(&c, "deviation", &d, |_| {}).unwrap();
+    let t = table(&d.join("monitors.csv"));
+    let near = |name: &str, exact: f64| {
+        let v = last(&t, name);
+        assert!(
+            (v - exact).abs() < 1e-6 * exact.abs().max(1.0),
+            "{name} {v}, exact {exact}"
+        );
+    };
+    near("water_volume", 0.04);
+    near("mean", 0.25);
+    // a share s of ones: sqrt(s (1 - s))
+    near("deviation", (0.25_f64 * 0.75).sqrt());
+    near("lowest", 0.0);
+    near("highest", 1.0);
+    near("air_mean", 3.0);
+    // 60 % threes, 10 % ones, 30 % zeros
+    let (m, m2) = (1.9_f64, 0.6 * 9.0 + 0.1);
+    near("box_deviation", (m2 - m * m).sqrt());
+    near("unmixed_percent", 100.0 * 3.0_f64.sqrt());
+    let _ = std::fs::remove_dir_all(&d);
 }
