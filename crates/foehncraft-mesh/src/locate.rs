@@ -39,7 +39,7 @@ use crate::geometry::{Geometry, add, node_average, norm, scale, sub};
 use crate::mesh::Mesh;
 use crate::query::CellTree;
 pub use foehncraft_kernels::walk::{Walk, WalkEnd, WalkMesh};
-use foehncraft_kernels::walk::{inner, sides, walk};
+use foehncraft_kernels::walk::{inner, shares_plane, sides, walk};
 use std::sync::OnceLock;
 
 /// A step limit for walks on a mesh of `n_cells` cells: 64 + 16 tetrahedra
@@ -436,7 +436,8 @@ impl Bins {
 /// fan point) and the convex flag of every local cell (RA0): 1 where all
 /// faces are planar and every node and the apex of the cell lie inside the
 /// planes of all its faces, to a relative tolerance of 1e-9 of the cell's
-/// size; the cells with 0 are walked by their tetrahedra.
+/// size, 2 where in addition faces share a plane (a side cut up between
+/// several neighbours); the cells with 0 are walked by their tetrahedra.
 fn planes(mesh: &Mesh, fan: &[[f64; 3]], apex: &[[f64; 3]]) -> (Vec<[f64; 4]>, Vec<u8>) {
     let n_faces = mesh.n_faces();
     let mut plane = Vec::with_capacity(n_faces);
@@ -502,7 +503,15 @@ fn planes(mesh: &Mesh, fan: &[[f64; 3]], apex: &[[f64; 3]]) -> (Vec<[f64; 4]>, V
                     }
                 }
             }
-            1
+            let normal = |f: usize, nb: bool| {
+                let sg = if nb { -1.0 } else { 1.0 };
+                [plane[f][0] * sg, plane[f][1] * sg, plane[f][2] * sg]
+            };
+            let shared = mesh.cell_face_iter(c).any(|(f, nf)| {
+                mesh.cell_face_iter(c)
+                    .any(|(g, ng)| g != f && shares_plane(normal(f, nf), normal(g, ng)))
+            });
+            if shared { 2 } else { 1 }
         })
         .collect();
     (plane, convex)
