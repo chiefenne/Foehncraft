@@ -591,8 +591,8 @@ const RIGHT_ANGLED: f64 = 0.99;
 
 /// The balanced pressure force of cell `c` for two fluids. A cell whose
 /// interior faces all stand square to the line between the centres (a
-/// box grid, stretched or not) takes [`reconstruct_normal`], every other
-/// cell [`reconstruct_lsq`]: the slope across a face, jump/(d·n̂), has no
+/// box grid, stretched or not) takes `reconstruct_normal`, every other
+/// cell `reconstruct_lsq`: the slope across a face, jump/(d·n̂), has no
 /// bound where the face stands almost edge-on to the line d, and in flat
 /// cells the slopes of the small side faces and of the large ones do not
 /// fit together; the velocity then grows from step to step. The least-squares
