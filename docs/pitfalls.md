@@ -247,6 +247,22 @@ maintainer before starting more.
 - **A home-made mini mixer with thin baffles** had more than 300 faces
   above 70 degrees non-orthogonality and diverged for another reason; it is
   not a representative test.
+- **Keep the weight of a face in [0, 1].** A bent cell (joined pieces round a
+  corner) can have its centre beyond the plane of its own face. The ratio of
+  the two distances along the normal is then outside [0, 1] and one side
+  gets a negative weight. On a box of 108 such cells and a liquid of 88 Pa s
+  the speed grew fourfold per step, or the pressure matrix was refused.
+  Solver tolerances, outer iterations, limiters and the non-orthogonal
+  correction only change the rate.
+- **Cut the spot out and calculate one step a second time.** A few hundred
+  cells around the fault, closed with walls, show the same growth in a
+  second. A small dense model of one step, compared with `restart.h5` term
+  by term (gradients, momentum, pressure), points at the number that
+  differs. Switching settings on and off does not.
+- **A least-squares stencil can be flat.** Where all neighbours of a cell lie
+  in one plane through its centre, the gradient across it is undefined. The
+  weights damp that direction (D24); do not refuse the mesh, and do not
+  invert the matrix as it is.
 
 <a id="observers"></a>
 ### Wall faces written in pieces
