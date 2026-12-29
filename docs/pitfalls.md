@@ -3586,6 +3586,13 @@ held at the temperature of the change.
   transposed part of the viscous stress is explicit within an outer
   iteration, and a short periodic box diverged with one of them. Three are
   stable.
+- **A slope across a face, Δp/(d·n̂), has no bound on a slanted face.** The
+  pressure force of a cell in `[vof]` came from such slopes. On faces that
+  stand almost edge-on to the line between the centres, and in flat layer
+  cells, the velocity then grew from step to step although the same mesh ran
+  with one fluid. The fix is the least-squares weights of the pressure
+  gradient, which one fluid uses as well. Test for it with two fluids of the
+  same properties: they must flow as one.
 - **Take the growth rate of an interface wave from the full viscous
   dispersion relation** (Chandrasekhar 1961, eq. X(113)). A common
   approximation was 7 % off at the viscosity of the test, which looked like
