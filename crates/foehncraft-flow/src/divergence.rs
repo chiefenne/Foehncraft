@@ -374,13 +374,22 @@ fn layers(mesh: &Mesh, failing: &[usize]) -> Vec<i32> {
     layer
 }
 
+/// The spray's part in a divergence: its parcels used up their sub-steps.
+pub(crate) fn spray_runaway(e: &anyhow::Error) -> Option<&foehncraft_particles::Runaway> {
+    e.downcast_ref()
+}
+
 /// Whether the error `e` of an iteration or step is a divergence: the
-/// check of the residuals (`RUN014`), a state of the all-speed form out of
+/// check of the residuals (`RUN014`), a spray whose parcels use up their
+/// sub-steps, a state of the all-speed form out of
 /// range (`CMP003`), a breakdown of a linear solver, or
 /// another error without a code of its own while the fields hold values
 /// that are not finite. Downloads the fields only for the
 /// second kind.
 pub(crate) fn is_divergence(e: &anyhow::Error, fl: &mut Flow) -> bool {
+    if spray_runaway(e).is_some() {
+        return true;
+    }
     match diag::of_error(e).code {
         diag::RUN_DIVERGED => true,
         // the all-speed form: a pressure or temperature out of the range of

@@ -3899,6 +3899,7 @@ fn run_one<F: FnMut(&str)>(
                 // D63: the last valid state, the snapshot and the report
                 lg.line(&crate::console::tagged("error", &format!("{e:#}")));
                 let first_error = crate::diag::of_error(&e);
+                let spray_runaway = crate::divergence::spray_runaway(&e).copied();
                 let ctx = crate::divergence::Context {
                     name,
                     case: &case,
@@ -3993,7 +3994,11 @@ fn run_one<F: FnMut(&str)>(
                         )
                     }
                 };
-                let e = crate::divergence::keep_code(&first_error, e, &fl.unfinished_solves());
+                let mut hint = fl.unfinished_solves();
+                if let Some(r) = spray_runaway {
+                    hint = format!("; {r}{hint}");
+                }
+                let e = crate::divergence::keep_code(&first_error, e, &hint);
                 clock.flush()?;
                 history.flush()?;
                 balance_csv.flush()?;
