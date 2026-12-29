@@ -10,6 +10,7 @@
 
 use foehncraft_flow::case::{FlowCase, run};
 use foehncraft_flow::diag;
+#[cfg(feature = "hdf5")]
 use foehncraft_mesh::builder::MeshBuilder;
 use std::path::{Path, PathBuf};
 
@@ -675,6 +676,7 @@ fn the_lagged_gauss_gradient_settles_once_strong_wall_feedback_takes_the_cell_va
 
 /// One layer of 6 × 6 blocks of 3 mm × 3 mm × 1 mm, each a bent cell (an L
 /// with legs of 0.4 mm) round two prisms.
+#[cfg(feature = "hdf5")]
 fn bent_cells(path: &Path) {
     let n = 6u32;
     let m = 2 * n + 1;
@@ -742,6 +744,7 @@ fn bent_cells(path: &Path) {
 /// rest within a few steps. With a face weight outside [0, 1] the pressure
 /// matrix got negative coefficients (the run stopped in step 1), and with one
 /// correction per step the speed grew fourfold in every step.
+#[cfg(feature = "hdf5")]
 #[test]
 fn a_thick_liquid_comes_to_rest_on_bent_cells() {
     let d = out("bent");
