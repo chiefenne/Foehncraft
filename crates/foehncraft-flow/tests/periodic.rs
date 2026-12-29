@@ -490,6 +490,29 @@ fn taylor_couette_sector_with_a_turned_pair_is_second_order() {
     assert!(order > 1.8, "order {order}");
 }
 
+/// The kinetic energy balance of a 45° sector whose sides are a turned
+/// pair: the viscous dissipation at the pair is that of the turned
+/// velocity, so what the convection scheme adds or removes stays small.
+/// (With the neighbour's velocity as it stands, the jump across the pair
+/// counted as dissipation: a third of the viscous one on this mesh.)
+#[test]
+fn the_energy_balance_of_a_turned_pair_turns_the_velocity() {
+    let t = text("taylor_couette_sector.toml").replace("levels = [0, 1, 2]", "levels = [0]");
+    let r = run_case(&parse(&t), "sector_energy");
+    let k = r.solves[0]
+        .balance
+        .as_ref()
+        .unwrap()
+        .last
+        .kinetic_energy
+        .clone();
+    // 2e-4 of the viscous dissipation
+    assert!(
+        k.scheme_dissipation.abs() < 1e-2 * k.viscous_dissipation,
+        "{k:?}"
+    );
+}
+
 /// A sector that reaches its axis (D29): the solid-body rotation in a
 /// turning drum converges to the exact solution at second order, with the
 /// turn across the pair taken implicitly (taken explicitly, the iteration

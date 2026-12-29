@@ -62,7 +62,9 @@ use crate::diag::{self, Diagnostic};
 use crate::hostloop;
 use crate::simplec::Solution;
 use foehncraft_core::exact::exact_sum;
+use foehncraft_fv::disc::Discretisation;
 use foehncraft_kernels::flow::{MOM_FIXED, MOM_SYMMETRY};
+use foehncraft_kernels::fv::{turn_tensor, turn_vector};
 use foehncraft_mesh::geometry::{dot, norm};
 use foehncraft_mesh::{Geometry, Mesh};
 use serde::{Deserialize, Serialize};
@@ -237,6 +239,23 @@ impl ShaftTerms {
     }
 }
 
+/// The velocity `u` and its gradient `g` (`g[i]` = ∇u_i) of the cell across
+/// face `fc` in the frame of the face: turned at a turned periodic pair
+/// (the sides of a sector, D29), as they are at every other face.
+fn across(
+    d: &Discretisation,
+    fc: usize,
+    u: [f64; 3],
+    g: [[f64; 3]; 3],
+) -> ([f64; 3], [[f64; 3]; 3]) {
+    if d.turn.is_empty() || fc < d.periodic || fc >= d.n_interior {
+        return (u, g);
+    }
+    let o = 9 * (fc - d.periodic);
+    let r = [0, 3, 6].map(|k| [d.turn[o + k], d.turn[o + k + 1], d.turn[o + k + 2]]);
+    (turn_vector(&r, u), turn_tensor(&r, g))
+}
+
 /// The terms of a state on the host. `volume` holds the cell volumes of
 /// the time level of the state (D91); `nonorth` is the non-orthogonal
 /// correction of the solver, which the viscous boundary flux follows.
@@ -308,7 +327,8 @@ pub fn rates(
             return 0.0;
         }
         let (p, n) = (d.owner[fc] as usize, d.neighbour[fc] as usize);
-        let (up, un) = (sol.u.get(p), sol.u.get(n));
+        let up = sol.u.get(p);
+        let (un, gu) = across(d, fc, sol.u.get(n), [0, 1, 2].map(|i| sol.grad_u[i].get(n)));
         let w = d.weight[fc];
         let xf = d.face_centroid.get(fc);
         let (xp, xn) = (d.cell_centroid.get(p), d.neighbour_centroid(fc));
@@ -323,7 +343,7 @@ pub fn rates(
         let dd = mu * d.dgeo[fc];
         let mut e = 0.0;
         for i in 0..3 {
-            let (gp, gn) = (sol.grad_u[i].get(p), sol.grad_u[i].get(n));
+            let (gp, gn) = (sol.grad_u[i].get(p), gu[i]);
             let gf = [
                 w * gp[0] + (1.0 - w) * gn[0],
                 w * gp[1] + (1.0 - w) * gn[1],
