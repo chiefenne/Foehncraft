@@ -496,6 +496,73 @@ struct Outcome {
 /// the order √k. Counted in [`Tally::held_eddies`].
 pub const MAX_EDDIES_PER_STEP: u64 = 32;
 
+/// Sub-steps the parcels of one two-way pass may spend in parcels that use
+/// up `max_substeps`, before the pass gives up ([`Runaway`]).
+const RUNAWAY_SUBSTEPS: usize = 10_000_000;
+
+/// The error of a two-way pass in which many parcels used up
+/// `max_substeps`: gas and drops drive each other to speeds that no sub-step
+/// follows. Without it every parcel spends its sub-steps, and the run seems
+/// to hang.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Runaway {
+    /// Parcels that used up their sub-steps when the pass gave up.
+    pub parcels: usize,
+    /// `[spray] max_substeps`.
+    pub max_substeps: usize,
+}
+
+impl std::fmt::Display for Runaway {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "gas and drops diverge: {} parcels needed more than {} sub-steps ([spray] \
+             max_substeps) in one time step; take a shorter time step, a larger \
+             [spray.coupling] spreading_radius or a breakup that leaves larger drops",
+            self.parcels, self.max_substeps
+        )
+    }
+}
+
+impl std::error::Error for Runaway {}
+
+/// Counts the parcels of a pass that used up their sub-steps.
+struct Exhausted {
+    seen: std::sync::atomic::AtomicUsize,
+    /// Parcels at which the pass gives up; `None`: never (one-way coupling,
+    /// where the parcels do not act on the gas).
+    most: Option<usize>,
+    max_substeps: usize,
+}
+
+impl Exhausted {
+    fn new(cfg: &SpraySection) -> Self {
+        let max_substeps = cfg.max_substeps;
+        Self {
+            seen: std::sync::atomic::AtomicUsize::new(0),
+            most: (cfg.coupling.two_way())
+                .then(|| RUNAWAY_SUBSTEPS.div_ceil(max_substeps.max(1)).max(100)),
+            max_substeps,
+        }
+    }
+
+    /// Passes `o` on, or gives up. Whether a pass gives up does not depend
+    /// on the order of the parcels.
+    fn check(&self, o: Outcome) -> Result<Outcome> {
+        if let Some(most) = self.most
+            && o.fate == Fate::Lost
+            && o.substeps as usize > self.max_substeps
+            && self.seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1 >= most
+        {
+            return Err(anyhow::Error::new(Runaway {
+                parcels: most,
+                max_substeps: self.max_substeps,
+            }));
+        }
+        Ok(o)
+    }
+}
+
 impl Outcome {
     /// The outcome and those of its children, in order.
     fn flatten(mut self, out: &mut Vec<Outcome>) {
@@ -1739,6 +1806,7 @@ impl Spray {
         let kernel = self
             .kernel_tracks()
             .then(|| (self.fast_mesh(env), self.track_config()));
+        let exhausted = Exhausted::new(&self.cfg);
         let tracked: Vec<Outcome> = (0..n_old + fresh.len())
             .into_par_iter()
             .map(|i| {
@@ -1752,11 +1820,11 @@ impl Spray {
                 if let Some((fm, cfg)) = &kernel
                     && let Some(o) = self.track_fast(env, fm, cfg, gas, p, time)
                 {
-                    return o;
+                    return exhausted.check(o);
                 }
-                self.track(env, gas, p, time, t1, TrackOpts::default())
+                exhausted.check(self.track(env, gas, p, time, t1, TrackOpts::default()))
             })
-            .collect();
+            .collect::<Result<_>>()?;
         let local = self
             .cfg
             .dense

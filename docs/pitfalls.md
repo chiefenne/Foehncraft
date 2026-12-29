@@ -996,7 +996,7 @@ Found while adding STL bodies to the cut (L13 stage 2, #322):
   were the first to diverge once the plumes drew gas to the axis (12
   angular cells failed sooner). The parcels in the diverging gas then spent
   `max_substeps` each and their exchange records filled the memory, so the
-  run died without a message. A slip core of 0.3 mm (`ymin` symmetry) with
+  run died without a message (since 2.4.3 it stops with `RUN014`). A slip core of 0.3 mm (`ymin` symmetry) with
   three graded cells next to it has no skewed face and runs clean; the gas
   on the axis of a symmetric injector moves only along it anyway.
 - **Do not blame the breakup before comparing a second model.** G1 ran
