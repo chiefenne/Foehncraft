@@ -5,7 +5,7 @@
 //! kernel is the body a GPU runs with one thread per parcel; here the CPU
 //! threads run it, so a CPU run takes the path of a GPU run.
 
-use super::{Eddy, Env, Fate, Gas, One, Outcome, Pass, Release, Spray, TrackOpts};
+use super::{Eddy, Env, Exhausted, Fate, Gas, One, Outcome, Pass, Release, Spray, TrackOpts};
 use crate::config::{BoundaryMode, DragLaw, Tracker};
 use crate::coupling::Record;
 use crate::spreading::SpreadGas;
@@ -723,6 +723,7 @@ impl Spray {
         };
         let kernel = (out.is_none() && !input.is_empty())
             .then(|| (self.fast_mesh(env), self.track_config()));
+        let exhausted = Exhausted::new(&self.cfg);
         let tracked: Vec<Outcome> = (0..n)
             .into_par_iter()
             .map(|i| {
@@ -730,7 +731,7 @@ impl Spray {
                 if let Some(o) = out
                     && let Some(k) = self.device_outcome(o, i, p)
                 {
-                    return Ok(k);
+                    return exhausted.check(k);
                 }
                 let Some(gas) = gas else {
                     bail!("pass_end: a parcel for the general tracker, but no gas on the host");
@@ -738,9 +739,9 @@ impl Spray {
                 if let Some((fm, cfg)) = &kernel
                     && let Some(o) = self.track_fast(env, fm, cfg, gas, p, time)
                 {
-                    return Ok(o);
+                    return exhausted.check(o);
                 }
-                Ok(self.track(env, gas, p, time, t1, TrackOpts::default()))
+                exhausted.check(self.track(env, gas, p, time, t1, TrackOpts::default()))
             })
             .collect::<Result<_>>()?;
         let local = (self.cfg.dense.is_some())
