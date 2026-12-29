@@ -8,6 +8,10 @@
   An open-source, industry-strength, general purpose CFD solver, written in Rust and built for modern GPUs.
 </p>
 
+<p align="center">
+  New here? Take the <b><a href="docs/quickstart.md">quick start</a></b>: hot water mixes into cold water in a pipe junction, computed in about 40 seconds.
+</p>
+
 ---
 
 > **Status: release 2.4.2.** Incompressible, low-Mach and all-speed compressible flow, laminar,
@@ -27,13 +31,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 <p align="center">
+  <b><a href="docs/quickstart.md">Quick start</a></b> ·
   <b><a href="#install">Install</a></b> ·
   <b><a href="docs/features.md">What works today</a></b> ·
   <b><a href="docs/gallery.md">Example gallery</a></b> ·
   <b><a href="docs/applications.md">Engineering gallery</a></b> ·
   <b><a href="#connect-an-ai-assistant-claude-chatgpt-others">Connect an assistant</a></b> ·
-  <b><a href="docs/quickstart.md">Quick start</a></b> ·
-  <b><a href="docs/tutorial.md">Tutorial</a></b> ·
   <b><a href="#documentation">Documentation</a></b>
 </p>
 
@@ -424,8 +427,7 @@ do not show up, see [troubleshooting](docs/troubleshooting.md#the-mcp-server).
 
 | Kind | What it is for | Where |
 |---|---|---|
-| Quick start | from an STL to a mesh, a flow and a picture with KoflCraft and MurmelCraft: hot water mixes into cold water, by hand and with an AI assistant | [docs/quickstart.md](docs/quickstart.md) |
-| Tutorial | a first mesh, end to end, in about ten minutes | [docs/tutorial.md](docs/tutorial.md) |
+| **Quick start** | start here: from an STL to a mesh, a flow and a picture with KoflCraft and MurmelCraft: hot water mixes into cold water, by hand and with an AI assistant | [docs/quickstart.md](docs/quickstart.md) |
 | Guides | install and update, connect an assistant to `foehn mcp` with safety advice, troubleshooting | [docs/install.md](docs/install.md), [docs/agents.md](docs/agents.md), [docs/troubleshooting.md](docs/troubleshooting.md) |
 | How-to | steps for one task: build, run, check, partition, rerun G1, order of accuracy, pressure solver and hypre, GPU runs, flow cases and boundary conditions, transient runs, turbulence models and wall treatments, scalars and heat transfer, the coupled algorithm, rotating machinery, derived fields, restart and control files, scripts and agents, balances and divergence reports | [docs/recipes.md](docs/recipes.md) (index of topic pages) |
 | Reference | every case file, its keys and defaults; the machine interfaces (JSON formats, exit codes, signals, diagnostic codes, balance and divergence files) | [docs/cases.md](docs/cases.md) (index of topic pages), [docs/keys.md](docs/keys.md), [docs/interfaces.md](docs/interfaces.md) |
