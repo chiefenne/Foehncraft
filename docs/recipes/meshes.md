@@ -28,7 +28,7 @@ Part of the [Recipes](../recipes.md): generate, read (Gmsh, SU2, CGNS, OpenFOAM,
 | 304 | [Run a sliding rotor in conformal stepping on ranks](#run-ranks-sliding) |
 | 305 | [Run a sliding rotor by imprinting on ranks](#run-ranks-imprint) |
 | 557 | [Refine a hexahedral mesh where a finished run asks for it](#refine-by-result) |
-| @N@ | [Build from source, make a small mesh and check it with VTK](#first-mesh) |
+| 636 | [Build from source, make a small mesh and check it with VTK](#first-mesh) |
 
 ---
 
@@ -1020,7 +1020,7 @@ Example: [gallery 557](../gallery/meshes.md#refine-by-result).
 ---
 
 <a id="first-mesh"></a>
-## @N@. Build from source, make a small mesh and check it with VTK
+## 636. Build from source, make a small mesh and check it with VTK
 
 For work on the code itself, or to see whether a build from source is
 sound. It takes about ten minutes. To compute a flow, take the
