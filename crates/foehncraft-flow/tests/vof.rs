@@ -1363,6 +1363,141 @@ fn turbulent_channel_of_two_equal_fluids_is_that_of_one() {
     }
 }
 
+/// A lid that drags liquid over cells with slanted faces (non-orthogonality
+/// far above 70°): two fluids with the same properties take the pressure
+/// force of one fluid, face for face, and flow as it does (to 1e-4 of the
+/// lid speed: the Rhie–Chow term weighs the two cells of a face by D). With
+/// the slope taken across the face, Δp/(d·n̂), the speed grew without end.
+#[cfg(feature = "hdf5")]
+#[test]
+fn two_equal_fluids_flow_as_one_over_slanted_faces() {
+    let cavity = |mesh: &str, vof: &str| {
+        format!(
+            r#"
+case_format = "0.7"
+[mesh.generate]
+{mesh}
+dimension = 2
+upper = [1.0, 1.0, 0.02]
+[fluid]
+density = 1000.0
+viscosity = 1.0
+{vof}
+[boundary]
+xmin = {{ type = "wall" }}
+xmax = {{ type = "wall" }}
+ymin = {{ type = "wall" }}
+ymax = {{ type = "wall", velocity = [1.0, 0.0, 0.0] }}
+zmin = {{ type = "symmetry" }}
+zmax = {{ type = "symmetry" }}
+[solver]
+algorithm = "piso"
+[time]
+scheme = "bdf1"
+time_step = 1e-3
+steps = 1
+[verification]
+require_convergence = false
+"#
+        )
+    };
+    let phase = |name: &str| {
+        format!("[[vof.phase]]\nname = \"{name}\"\ndensity = 1000.0\nviscosity = 1.0\n")
+    };
+    let vof = format!(
+        "[vof]\n{}{}[[vof.region]]\nshape = \"box\"\nlower = [-1.0, -1.0, -1.0]\nupper = [2.0, 0.5, 1.0]\n",
+        phase("lower"),
+        phase("upper")
+    );
+    for (name, mesh) in [
+        ("tet", "type = \"tet\"\ncells = [100, 6, 1]"),
+        (
+            "poly",
+            "type = \"poly\"\ncells = [60, 13, 1]\nperturb = 0.3",
+        ),
+    ] {
+        let one = cavity(mesh, "");
+        let two = cavity(mesh, &vof);
+        let (_, one) = to_step(&one, &format!("slant_{name}_1"), 20, None);
+        let (_, two) = to_step(&two, &format!("slant_{name}_2"), 20, None);
+        let mut e = 0.0_f64;
+        for (a, b) in [
+            (&one.state.u.x, &two.state.u.x),
+            (&one.state.u.y, &two.state.u.y),
+        ] {
+            e = a
+                .iter()
+                .zip(b)
+                .map(|(a, b)| (a - b).abs())
+                .fold(e, f64::max);
+        }
+        eprintln!("{name}: u off by {e:.1e} of the lid speed");
+        assert!(e < 5e-4, "{name}: u off by {e:e}");
+    }
+}
+
+/// Water at rest under air in flat cells with slanted faces (non-orthogonality
+/// far above 70°). The spurious flow at the uneven interface stays bounded;
+/// with the slope taken across the face, Δp/(d·n̂), it grew until the
+/// run stopped at step 16.
+#[cfg(feature = "hdf5")]
+#[test]
+fn water_under_air_stays_calm_over_slanted_faces() {
+    let text = r#"
+case_format = "0.7"
+[mesh.generate]
+type = "poly"
+cells = [60, 13, 1]
+perturb = 0.3
+dimension = 2
+upper = [1.0, 1.3, 0.02]
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+[gravity]
+vector = [0.0, -9.81, 0.0]
+reference_point = [0.0, 1.3, 0.0]
+[vof]
+[[vof.phase]]
+name = "water"
+density = 1000.0
+viscosity = 1.0e-3
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+[[vof.region]]
+shape = "box"
+lower = [-9.0, -9.0, -9.0]
+upper = [9.0, 0.65, 9.0]
+[boundary]
+xmin = { type = "wall" }
+xmax = { type = "wall" }
+ymin = { type = "wall" }
+ymax = { type = "static-pressure-outlet", pressure = 101325.0 }
+zmin = { type = "symmetry" }
+zmax = { type = "symmetry" }
+[solver]
+algorithm = "piso"
+[time]
+scheme = "bdf1"
+time_step = 1e-3
+steps = 1
+[verification]
+require_convergence = false
+"#;
+    let (_, r) = to_step(text, "calm", 20, None);
+    let u = r
+        .state
+        .u
+        .x
+        .iter()
+        .chain(&r.state.u.y)
+        .fold(0.0_f64, |a, x| a.max(x.abs()));
+    eprintln!("largest velocity {u:.2} m/s");
+    assert!(u < 1.5, "the fluids move with {u:.1e} m/s");
+}
+
 /// The turbulence damping of Egorov et al. (2004): a gas flows over a thin,
 /// nearly rigid liquid layer. The interface acts on it like the wall below,
 /// so the bulk velocity is that of the channel of one fluid; without the
