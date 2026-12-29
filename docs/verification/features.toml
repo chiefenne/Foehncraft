@@ -2850,6 +2850,8 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/monitors.rs::transient_forces_match_forces_csv", what = "a transient force monitor equals the forces.csv columns, row by row, to 1e-12" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/monitors.rs::monitors_have_the_same_bits_on_any_thread_count_and_over_a_restart", what = "monitors.csv has the same bytes on 1 and 4 threads and after 20 + 20 iterations with a restart as after 40" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/monitors.rs::wrong_monitors_name_their_code", what = "MON001 to MON007 and a log column of a missing monitor" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/monitors.rs::a_dye_in_one_phase_has_its_exact_mean_and_standard_deviation", what = "water at rest below air, a quarter of it dyed: volume of the water, mean, standard deviation and extremes of the dye over the water alone, and over the whole box, within 1e-6 of the exact values" },
+  { kind = "consistency", case = "cavity_dye_mixing", what = "a dye stirred in a lid-driven cavity: mean constant, standard deviation falling" },
   { kind = "consistency", case = "monitors_taylor_couette", what = "the gallery example: six monitors with two log columns" },
 ]
 gaps = [

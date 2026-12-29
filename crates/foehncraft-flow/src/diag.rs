@@ -199,8 +199,8 @@ codes! {
     // user-defined monitors (D425 part 3)
     MONITOR_NAME = "MON001", Error, "A `[[monitor]]` name that cannot be a column: empty, not lower-case letters, digits and `_` starting with a letter, a name of the expressions, or used twice.";
     MONITOR_QUANTITY = "MON002", Error, "A `[[monitor]]` with an unknown `quantity`, or with both `quantity` and `expression`.";
-    MONITOR_PLACE = "MON003", Error, "A `[[monitor]]` on a boundary, zone or region the case or the mesh does not have, or on a zone without cells of the flow mesh.";
-    MONITOR_KEY = "MON004", Error, "A `[[monitor]]` without a key its quantity needs: `boundaries`, `zone` or `region`, `field`, a non-zero `axis` (torque, power), `of` naming a force or torque monitor, `direction` or `length` (coefficient), `area`.";
+    MONITOR_PLACE = "MON003", Error, "A `[[monitor]]` on a boundary, zone, region or phase the case or the mesh does not have, or on a zone without cells of the flow mesh.";
+    MONITOR_KEY = "MON004", Error, "A `[[monitor]]` without a key its quantity needs: `boundaries`, `field`, a non-zero `axis` (torque, power), `of` naming a force or torque monitor, `direction` or `length` (coefficient), `area`; or with one that does not fit: `zone` together with `region`, `phase` on a quantity that is not taken over a volume.";
     MONITOR_FIELD = "MON005", Error, "A `[[monitor]]` field the run does not have (pressure, velocity_x/y/z, speed, temperature with `[energy]`, or a scalar of the case).";
     MONITOR_EXPRESSION = "MON006", Error, "A `[[monitor]]` expression that uses a name that is no monitor and no constant, or monitors whose expressions refer to each other in a cycle.";
     MONITOR_PHYSICS = "MON007", Error, "A `[[monitor]]` quantity the physics of the case cannot give: heat flow or heat flux without the energy equation or over a boundary that is not a wall, power without `omega` or a turning zone, a coefficient without the reference velocity.";

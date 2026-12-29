@@ -605,8 +605,8 @@ A code keeps its meaning; a retired code stays in the table.
 | `CMP014` | note | The pressure of a `compressible-liquid` in the all-speed form is negative at the end of the run: a real liquid would boil there (cavitation, column separation); the all-speed form has one phase, so the result holds only while the liquid stands the tension. |
 | `MON001` | error | A `[[monitor]]` name that cannot be a column: empty, not lower-case letters, digits and `_` starting with a letter, a name of the expressions, or used twice. |
 | `MON002` | error | A `[[monitor]]` with an unknown `quantity`, or with both `quantity` and `expression`. |
-| `MON003` | error | A `[[monitor]]` on a boundary, zone or region the case or the mesh does not have, or on a zone without cells of the flow mesh. |
-| `MON004` | error | A `[[monitor]]` without a key its quantity needs: `boundaries`, `zone` or `region`, `field`, a non-zero `axis` (torque, power), `of` naming a force or torque monitor, `direction` or `length` (coefficient), `area`. |
+| `MON003` | error | A `[[monitor]]` on a boundary, zone, region or phase the case or the mesh does not have, or on a zone without cells of the flow mesh. |
+| `MON004` | error | A `[[monitor]]` without a key its quantity needs: `boundaries`, `field`, a non-zero `axis` (torque, power), `of` naming a force or torque monitor, `direction` or `length` (coefficient), `area`; or with one that does not fit: `zone` together with `region`, `phase` on a quantity that is not taken over a volume. |
 | `MON005` | error | A `[[monitor]]` field the run does not have (pressure, velocity_x/y/z, speed, temperature with `[energy]`, or a scalar of the case). |
 | `MON006` | error | A `[[monitor]]` expression that uses a name that is no monitor and no constant, or monitors whose expressions refer to each other in a cycle. |
 | `MON007` | error | A `[[monitor]]` quantity the physics of the case cannot give: heat flow or heat flux without the energy equation or over a boundary that is not a wall, power without `omega` or a turning zone, a coefficient without the reference velocity. |
