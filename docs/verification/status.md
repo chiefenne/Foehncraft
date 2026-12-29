@@ -4852,7 +4852,6 @@ Gaps:
 - ECN Spray G (G1) since D348: the spray runs ahead early (liquid +23 %, vapour +19 % at 0.3 ms) and the liquid stays 8 to 10 % ahead from 0.6 ms (vapour on the measurement from 0.8 ms); the early lead is new with the fine children at the nozzle; cause open
 - ECN Spray G (G1): the Sauter mean diameter at 15 mm is 10.8 um with the Post collision outcomes in cubes of 0.6 mm (D378, D379; 13.0 in the flow cells, 14.5 with O'Rourke) against 7 to 10 um measured, 13 um in the plume core where the drops coalesce, 6 to 9 um at the edges; KH-ACT constants untuned
 - spray cases with KH-ACT need small time steps during the injection since D348 (G1 1 us, Spray A 0.5 us; 2 us diverges); G1 steps up to 2 us after the injection by a schedule (#347), not by an adaptive spray-limited step
-- a gas that diverges in some cells leaves its parcels spending max_substeps each, and their exchange records can fill the memory instead of stopping the run with a message (seen on the sector before the slip core, D309)
 - drop sizes not validated: the gallery spray has a Sauter mean diameter near 2 um, small next to measured diesel sprays; no collision or coalescence yet
 - the nozzle turbulence of the Huh-Gosman estimate takes the inlet loss K_c = 0.5 and the area ratio s = 0 as our own choices (the papers give no values)
 - the k-omega SST model does not build up the turbulence of a thin spray jet in a still chamber (the gallery case uses k-eps)
@@ -4972,7 +4971,7 @@ Gaps:
 - with the exchange in the own cell and a variable gas density Spray A diverges at 0.04 ms (0.5 and 0.25 mm meshes, also with eight passes); the cause beyond the high load of the cell is not studied
 - the mesh study of Spray A (two meshes) ends at 0.1 ms; the comparison with the measurements (VA.8) is one mesh and one run
 - the mixture fraction of Spray A on the axis is 15 to 24 % below the Rayleigh measurement from 25 mm on (outside its 95 % interval), and the liquid length changes too much with the gas temperature (18 % too long at 700 K, 25 % too short at 1200 K)
-- with drops far below 0.1 um (kh-rt with c_rt = 0.3 or b1 = 20 in Spray A) gas and drops diverge within one time step; the run then needs up to 100 000 sub-steps per parcel and seems to hang instead of reporting a divergence
+- with drops far below 0.1 um (kh-rt with c_rt = 0.3 or b1 = 20 in Spray A) gas and drops can diverge within one time step; the run then stops with RUN014
 - the parcels feel no pressure-gradient force and the diffusive fluxes of the gas take no share of the liquid
 - the averaged gas is formed on the CPU threads: with either key a GPU run tracks its parcels on the host
 - `spray_a_dense_injectors` has no run in the verification manual or in CI
