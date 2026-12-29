@@ -612,6 +612,9 @@ What stays open:
 
   The third row lies nearer to the fit (0.282), but holds oil behind the
   teeth, where air has to get in; with it the torque was 0.58 N m at 80 ms.
+  The flat gear, which has no ends, has 0.050 ± 0.007 N m with 1 mm and
+  0.064 ± 0.004 N m with 0.5 mm with it (0.057 for both before): no change
+  beyond the scatter of these short runs.
 - Two faults stopped the first runs with 1 mm: a particle inside a tooth
   whose density could only rise, and forces that read a tension without its
   limit ([pitfalls](../pitfalls.md#sph-inside-walls)).
