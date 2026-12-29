@@ -70,8 +70,10 @@ pub struct WalkMesh<'a> {
     /// offset, `n · x = d`; empty switches the plane walk off.
     pub plane: &'a [[f64; 4]],
     /// Per local cell: 1 where the cell is convex with planar faces (a
-    /// walk crosses it by the planes of its faces, with no tetrahedra), 0
-    /// elsewhere; empty switches the plane walk off.
+    /// walk crosses it by the planes of its faces, with no tetrahedra), 2
+    /// where in addition faces share a plane ([`shares_plane`]: a side cut
+    /// up between several neighbours), 0 elsewhere; empty switches the
+    /// plane walk off.
     pub convex: &'a [u8],
 }
 
@@ -211,9 +213,22 @@ pub fn side(t: &[[f64; 3]; 4], j: u32, x: [f64; 3]) -> f64 {
     }
 }
 
+/// True for the outward planes `a` and `b` of two faces of one convex cell
+/// that lie in the same plane (their normals within about 1e-5 rad).
+#[inline(always)]
+pub fn shares_plane(a: [f64; 3], b: [f64; 3]) -> bool {
+    1.0 - dot(a, b) <= 1e-10
+}
+
 /// Edge of the fan triangle of face `g` that contains the point `x` on the
 /// face (the one with the largest smallest barycentric coordinate).
 pub fn fan_edge(m: &WalkMesh<'_>, g: usize, x: [f64; 3]) -> u32 {
+    fan_depth(m, g, x).1
+}
+
+/// The edge of [`fan_edge`] after the smallest barycentric coordinate of
+/// `x` in its triangle, negative when the point lies beside the face.
+fn fan_depth(m: &WalkMesh<'_>, g: usize, x: [f64; 3]) -> (f64, u32) {
     let nodes = m.face(g);
     let k = nodes.len();
     let f = m.fan[g];
@@ -230,7 +245,35 @@ pub fn fan_edge(m: &WalkMesh<'_>, g: usize, x: [f64; 3]) -> u32 {
             best = (w, e);
         }
     }
-    best.1 as u32
+    (best.0, best.1 as u32)
+}
+
+/// The face through which a walk leaves the convex cell `cell` at `x` on the
+/// plane of face `g`: where several faces of the cell share that plane, the
+/// one that holds the point. Their crossing parameters are equal, so the
+/// smallest one does not tell them apart.
+fn face_at(m: &WalkMesh<'_>, cell: usize, g: usize, x: [f64; 3]) -> usize {
+    let outward = |f: usize| {
+        let pl = m.plane[f];
+        let sg = if m.owner[f] as usize == cell {
+            1.0
+        } else {
+            -1.0
+        };
+        [pl[0] * sg, pl[1] * sg, pl[2] * sg]
+    };
+    let n = outward(g);
+    let mut best = (fan_depth(m, g, x).0, g);
+    for &entry in &m.cell_faces[m.cell_ptr[cell] as usize..m.cell_ptr[cell + 1] as usize] {
+        let (f, _) = unpack_face(entry);
+        if f != g && shares_plane(n, outward(f)) {
+            let depth = fan_depth(m, f, x).0;
+            if depth > best.0 {
+                best = (depth, f);
+            }
+        }
+    }
+    best.1
 }
 
 /// Puts the tetrahedron state of `w` on the tetrahedron of its cell that
@@ -388,10 +431,13 @@ pub fn walk<F: FnMut(u32, f64, f64) -> bool>(
                     WalkEnd::Stopped
                 };
             }
-            let g = best.1;
+            let mut g = best.1;
             let rest = 1.0 - w.lambda;
             w.lambda += best.0.clamp(0.0, 1.0) * rest;
             w.x = add(w.origin, scale(d, w.lambda));
+            if m.convex[cell] == 2 {
+                g = face_at(m, cell, g, w.x);
+            }
             if g >= n_interior || g >= m.periodic_start {
                 w.face = g as u32;
                 w.edge = fan_edge(m, g, w.x);
