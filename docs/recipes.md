@@ -39,7 +39,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
 | [Post-processing](recipes/post-processing.md) | derived fields with the output and from restart files (`foehn post derive`) | 30, 108, 110 |
 | [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 203, 396e |
-| [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316, 402, 550, 535 |
+| [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 535 |
 
 ## All recipes by number
 
@@ -438,6 +438,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="engine-crank-angle"></a>606 | [Run, estimate and report an engine in degrees of crank angle](recipes/moving-solids.md#engine-crank-angle) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="engine-blowdown"></a>610 | [Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes](recipes/moving-solids.md#engine-blowdown) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="engine-measurements"></a>611 | [Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve](recipes/moving-solids.md#engine-measurements) | [Moving meshes and solids](recipes/moving-solids.md) |
+| <a id="dye-mixing"></a>633 | [Measure how long it takes to mix something](recipes/runs.md#dye-mixing) | [Run control and health](recipes/runs.md) |
 
 ## Adding a feature
 

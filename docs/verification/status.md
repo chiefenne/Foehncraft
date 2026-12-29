@@ -3966,6 +3966,8 @@ Contracts: `schema`, `round-trip`.
 - consistency: [`transient_forces_match_forces_csv`](../../crates/foehncraft-flow/tests/monitors.rs): a transient force monitor equals the forces.csv columns, row by row, to 1e-12
 - consistency: [`monitors_have_the_same_bits_on_any_thread_count_and_over_a_restart`](../../crates/foehncraft-flow/tests/monitors.rs): monitors.csv has the same bytes on 1 and 4 threads and after 20 + 20 iterations with a restart as after 40
 - consistency: [`wrong_monitors_name_their_code`](../../crates/foehncraft-flow/tests/monitors.rs): MON001 to MON007 and a log column of a missing monitor
+- exact: [`a_dye_in_one_phase_has_its_exact_mean_and_standard_deviation`](../../crates/foehncraft-flow/tests/monitors.rs): water at rest below air, a quarter of it dyed: volume of the water, mean, standard deviation and extremes of the dye over the water alone, and over the whole box, within 1e-6 of the exact values
+- consistency: [`cavity_dye_mixing`](../../examples/cases/flow/cavity_dye_mixing.toml): a dye stirred in a lid-driven cavity: mean constant, standard deviation falling (passes in CI (set linux), not yet in the manual)
 - consistency: [`monitors_taylor_couette`](../../examples/cases/flow/monitors_taylor_couette.toml): the gallery example: six monitors with two log columns (passes in CI (set linux), not yet in the manual)
 
 Gaps:

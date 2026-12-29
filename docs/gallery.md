@@ -39,7 +39,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Adjoint](gallery/adjoint.md) | derivatives of a result by the numbers of its case, and maps of what a force, an obstacle or a wall flow at each point changes: the pressure drop of a laminar bend | 537 |
 | [Verification](gallery/verification.md) | the discretisation uncertainty of mesh sweeps (grid convergence index) and the generated verification manual | 25, 170, 271 |
 | [Post-processing](gallery/post-processing.md) | derived fields: vorticity, Q, λ₂, wall shear stress, y⁺, from the run or a restart file | 22, 108, 110 |
-| [Run control, health and adjoint readiness](gallery/runs.md) | adjoint-ready kernels, runs that a program drives, balances and the divergence report, the log, the table columns, scheduled changes, iteration budgets, the tool registry and journal, the MCP server, the control port and an assistant's study | 17, 18, 19, 27, 28, 29, 166, 171, 172, 175, 177, 181, 316, 402, 550, 535 |
+| [Run control, health and adjoint readiness](gallery/runs.md) | adjoint-ready kernels, runs that a program drives, balances and the divergence report, the log, the table columns, scheduled changes, iteration budgets, the tool registry and journal, the MCP server, the control port and an assistant's study | 17, 18, 19, 27, 28, 29, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 535 |
 
 ## All examples by number
 
@@ -429,6 +429,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="engine-crank-angle"></a>606 | [Five cycles of an engine, planned, run and compared in degrees of crank angle](gallery/moving-solids.md#engine-crank-angle) | [Moving meshes and solids](gallery/moving-solids.md) |
 | <a id="engine-blowdown"></a>610 | [A cylinder at 5 bar blows down through its opening valve](gallery/moving-solids.md#engine-blowdown) | [Moving meshes and solids](gallery/moving-solids.md) |
 | <a id="engine-measurements"></a>611 | [Two engine flows against measurements: a tumbling vortex and the jet around a valve](gallery/moving-solids.md#engine-measurements) | [Moving meshes and solids](gallery/moving-solids.md) |
+| <a id="dye-mixing"></a>633 | [How long until a dye is mixed: the standard deviation of a scalar](gallery/runs.md#dye-mixing) | [Run control, health and adjoint readiness](gallery/runs.md) |
 
 ## Adding a feature
 
