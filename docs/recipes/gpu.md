@@ -426,8 +426,9 @@ bit larger), and every field is held against its own noise.
 CUDA_VISIBLE_DEVICES=GPU-... python3 tools/check/gpu_sweep.py --first-runs
 ```
 
-On an RTX 2080 (2026-12-30, under 20 minutes) CPU and GPU agree in all of
-them to rounding. The cases are small, most below 5,000 cells, and there
+On an RTX 2080 (2026-12-30, under 20 minutes) CPU and GPU agree to rounding
+in 54 of them; the start of a jet with a local time step is printed only (it
+differs more than two CPU runs one bit apart). The cases are small, most below 5,000 cells, and there
 the GPU is slower than the CPU; above it gains: 1.9 times as fast on 8,000
 cells of melting octadecane, 3.4 on 12,120 cells of wax between fins, 3.7
 on 19,200 cells of film boiling, 3.2 on 27,600 cells of a mould that

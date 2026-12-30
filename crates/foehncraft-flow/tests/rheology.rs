@@ -365,7 +365,8 @@ cells = [21, 11, 1]
         assert_eq!(trap[c] == 1.0, met, "cell at {p:?}");
     }
     // head-on between two columns: both fill last, at one time up to the
-    // rounding of a run, and both are marked
+    // rounding of a run, and both are marked (the angle of
+    // two opposite directions is only as exact as an arc cosine at -1)
     for noise in [0.0, 1e-14, -1e-14] {
         let t: Vec<f64> = (x.iter())
             .map(|c| {
@@ -377,7 +378,7 @@ cells = [21, 11, 1]
         for (c, p) in x.iter().enumerate() {
             let met = on(p[0], 1.05) || on(p[0], 1.15);
             let want = if met { 0.0 } else { 180.0 };
-            assert!((weld[c] - want).abs() < 1e-6, "cell at {p:?}: {}", weld[c]);
+            assert!((weld[c] - want).abs() < 1e-4, "cell at {p:?}: {}", weld[c]);
             assert_eq!(trap[c] == 1.0, met, "cell at {p:?}");
         }
     }
