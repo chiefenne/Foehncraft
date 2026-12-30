@@ -917,7 +917,7 @@ Pr = 1 entering at 300 K, adiabatic channel walls. The cut keeps 332 solid
 cells (12 small ones merged); the interface area is 0.012 % below the
 circumference, the solid volume 0.047 % below πR². The flow converges in
 1 627 iterations, the heat made in the pin leaves with the flow to
-8.6·10⁻¹² W (5·10⁻¹³ of the flow). The drag of the pin, now an interface
+1.3·10⁻¹¹ W (8·10⁻¹³ of the flow). The drag of the pin, now an interface
 wall, is C_D = 5.588 (reference range 5.57–5.59), C_L = 0.0103 (0.0104–0.0110),
 as for the cut cylinder of gallery 313. The pin is at 438 to 440 K.
 

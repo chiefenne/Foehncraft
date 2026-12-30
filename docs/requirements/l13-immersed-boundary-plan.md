@@ -496,6 +496,31 @@ run through a good conductor.
 Open: more of the stack on tetrahedra, gaps narrower than about
 four cells, a faster mesh builder for large 3D bodies.
 
+**Patent search (2026-12-30, after the rule of #648; the stage was built
+before it).** A search, not a legal clearance. Asked: Google web search and
+Google Patents in English and Chinese for layers between a wall and a
+background mesh that ends at a distance from it, for layers on cut cells, for
+layers on both sides of a solid wall, and for moving mesh points without
+folding. The basic idea is published and older than twenty years: Wang, Chen,
+Hariharan, Przekwas & Grove (AIAA paper 99-3300, 1999) and Wang & Srinivasan
+(Int. J. Numer. Methods Fluids 39, 2002, 703–717) stop a Cartesian mesh short
+of the body, join its front to the closest points of the wall and divide the
+gap into layers. The fold-free move follows a paper (Garanzha et al., ACM
+Trans. Graph. 40(4), 2021, arXiv 2102.03069); no patent on it turned up.
+
+| Patent or application | Holder, status as Google lists it | What its claims describe |
+|---|---|---|
+| CN 116229015 B | Sichuan University, active in China, filed 2023 | body-fitted Cartesian mesh with layers, the closest hit: refinement by a 2ᴺ tree, a search tree of the wall triangles built in a given way, whole cells that touch or lie in the body found by given tests and deleted, the front smoothed and pulled to the wall in steps. The layers here come from a cut at a smooth distance from the wall; no cell is deleted for touching the body and no front is smoothed or pulled |
+| US 2022/0414282 A1 | inventors in Dalian, application | layers that follow a harmonic field on a tetrahedral mesh of the layer space; no such field here |
+| CN 112632869 B | holder not shown, granted in China | the outer surface of the layers interpolated with radial functions between support lines, then divided; no background mesh and no such interpolation here |
+| CN 103559740 B | an aerodynamics laboratory in China, granted | layers steered by control lines that the user draws round the body; none here |
+| US 12,094,059 B1 | Ansys, active (read the same day for the layers of KoflCraft) | splits cells of existing layers during a run; nothing here splits layer cells |
+| US 8,473,261 B2 | Airbus, expired | joins and divides blocks of a structured mesh |
+| EP 2 851 819 A1 | Airbus, withdrawn | walks through the cells next to a wall to read boundary layer values |
+
+Not read: US 2012/0173219 A1, viscous and inviscid flow over an aircraft on
+one mesh (the page did not open).
+
 ## 6. Stage 4 – Automatic hand-off to a body-fitted mesh (D211, D233)
 
 The rule of D211 as a tool, in the study layer (D62), not in the solver.
