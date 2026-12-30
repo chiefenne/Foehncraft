@@ -3893,6 +3893,15 @@ than sound. One particle of oil had got into a tooth.
   for a floor, but a tooth that passes comes nearer and leaves 880 times a
   second, and the pushes added up: the oil stayed two spacings away at every
   size of the particles.
+- **A void one particle thick at a wall is no free surface.** The ends of the
+  same gear lost their oil within two turns: the first row of particles was
+  flung out, the rest of the row counted as free surface, a free surface
+  bears no tension, and nothing drew oil after it. The mean over the whole
+  bath hid it; the fill by distance from the wall showed it, together with
+  the friction that the theory of the boundary layer gives for the ends.
+- **A switch for a test belongs where both solvers read it.** The CPU solver
+  and the GPU step each find the free surface on their own. A trial written
+  into one of them ran for half an hour with the bits of the run before.
 - **Try a cure on the real geometry too.** The first one passed every test
   and gave a flat gear the same torque at two sizes; the gear in 3D then had
   five times the measured torque.

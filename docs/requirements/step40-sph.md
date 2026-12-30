@@ -100,6 +100,12 @@ acceleration and one for the density rate in each step.
   sound. The pressure acts as before, and a wall still does not pull at a
   free surface. No key: it is part of the wall treatment
   ([findings of S6](#findings-of-s6)).
+- **D607** A wall that slides fast holds the liquid (stage S6, maintainer's
+  go of 2026-12-29): liquid beside a flat wall that passes fast and along
+  itself, as the end of a gear, is no free surface while it has half of its
+  neighbours. It then bears tension up to `[fluid] tension`. Not beside a
+  wall that moves along its normal, as the flank of a tooth: air gets in
+  behind it. No key ([findings of S6](#findings-of-s6)).
 - **D514** Wall function on turning walls (stage S7, maintainer's go of
   2026-12-25). On a wall that turns, and under a liquid that turns, the
   boundary layer stays thinner than the turning lets it grow: about 1 % of
@@ -580,8 +586,41 @@ What stays open:
 - **The check of S6 with it is still not met** (RTX 2080, 2026-12-29, 1 mm,
   1000 rpm, 1 s, no particle lost): 0.166 N m, 0.125 before, 0.282 of the
   fit (−41 %, band 15 %). The last two quarters differ by 1 %, so the run has
-  settled. 3000 rpm was not repeated. Where the rest is missing is not
-  shown; the oil that leaves the ends of the gear is the next place to look.
+  settled. 3000 rpm was not repeated.
+- **The rest was missing at the ends of the gear.** At ω R_p b/ν = 4400 the
+  measured torques depend on the viscosity and not on the teeth (Changenet &
+  Velex 2008, below 6000), so most of the torque is friction. A laminar layer
+  that starts where a point of the ends enters the oil gives 0.12 N m for
+  both, the layer of a turning disc 0.16 N m. The run with 2 mm had 0.18 N m
+  there at first and 0.05 N m after two turns: the first 2 mm beside the ends
+  had drained from 95 to 26 %, with the oil beyond still in place, from the
+  side where the teeth enter and from the tips inwards. 89 % of its particles
+  then counted as free surface. Such particles bear no tension, so nothing
+  drew oil after what the ends flung out.
+- **Liquid beside a wetted wall is no free surface.** Zhang et al. (2023,
+  arXiv:2310.11179) keep the liquid at a wetted body inside the liquid, against
+  false voids when it leaves the water. The same rule for a wall that slides
+  fast (`holds` in `foehncraft_kernels::sph`) keeps 0.11 N m at the ends. 3D
+  gear, 2 mm, 1000 rpm, mean from 105 to 135 ms, CPU:
+
+  | Wall treatment | Torque | At the ends |
+  |---|---:|---:|
+  | before | 0.147 N m | 0.046 N m |
+  | flat walls that slide along themselves hold the liquid (taken) | 0.232 N m | 0.112 N m |
+  | all flat walls that pass fast hold it, the flanks of the teeth too | 0.265 N m | 0.110 N m |
+  | the same, and the shifting works there | fell to 0.17 N m by 85 ms, stopped | |
+
+  The third row lies nearer to the fit (0.282), but holds oil behind the
+  teeth, where air has to get in; with it the torque was 0.58 N m at 80 ms.
+  The flat gear, which has no ends, has 0.050 ± 0.007 N m with 1 mm and
+  0.064 ± 0.004 N m with 0.5 mm with it (0.057 for both before): no change
+  beyond the scatter of these short runs.
+- **The check of S6 on the GPU with it** (RTX 2080, 2026-12-30, 1 mm, no
+  particle lost): 0.240 N m at 1000 rpm, −15 % of the fit, just inside the
+  band, the last two quarters 2 % apart: met. 0.532 N m at 3000 rpm, 0.406 in
+  the first runs, −28 %: not met, and not settled (the last two quarters
+  differ by 20 %, asked 15 %). That 1 and 0.5 mm agree within 10 % is not
+  shown: 0.5 mm was not run in 3D.
 - Two faults stopped the first runs with 1 mm: a particle inside a tooth
   whose density could only rise, and forces that read a tension without its
   limit ([pitfalls](../pitfalls.md#sph-inside-walls)).

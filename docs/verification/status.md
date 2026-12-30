@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**328 features: 51 verified, 276 partial, 1 unverified.**
+**329 features: 51 verified, 277 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -282,6 +282,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Immersed bodies | [Conjugate heat transfer through cut cells: a cut body kept as a solid region (L13 stage 2d)](#immersed-cut-cht) | partial |
 | Immersed bodies | [Boundary conditions on cut bodies: named STL patches, turning walls, inverted bodies (L13 stage 2e)](#immersed-cut-boundary-conditions) | partial |
 | Immersed bodies | [Near-body refinement of hexahedra with hanging-node faces (L13 stage 2f)](#immersed-refine) | partial |
+| Immersed bodies | [Boundary-fitted layers on immersed bodies, the cut away from the wall (L13 stage 3)](#immersed-layers) | partial |
 | Immersed bodies | [STL bodies, cut out of the mesh or penalised, with sharp edges and face points (L13 stage 2)](#immersed-stl) | partial |
 | Immersed bodies | [Density-field topology search with the Brinkman penalisation, iso-surface by marching tetrahedra (L13 stage 1)](#immersed-topology) | partial |
 | Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4 and S7)](#sph-liquid) | partial |
@@ -5278,6 +5279,36 @@ Gaps:
 - the lift of the cylinder needs a fine band of about 0.8 D; with 0.2 D it is 5 % below the reference range
 - one rank only, like the cut; the GPU path is not checked on refined meshes
 
+<a id="immersed-layers"></a>
+
+### Boundary-fitted layers on immersed bodies, the cut away from the wall (L13 stage 3)
+
+**partial** (gaps written) · id `immersed.layers` · switch `[immersed] method = "layered", [immersed.layers] first_height, growth, count, total_thickness, core_cells, min_thickness` · decisions D93, D108, D230, D231, D232
+
+- exact: [`cylinder_and_sphere`](../../crates/foehncraft-mesh/tests/layers.rs): a cylinder in a 2D box on 16 and 64 cells across and a sphere in a 3D box: volume and wall area at second order, the full stack on every part of the cylinder and on more than 99 % of the sphere, the height of the first cell within 1 % on average; closed cells, no inverted face
+- exact: [`turned_box_keeps_its_edges`](../../crates/foehncraft-mesh/tests/layers.rs): a turned box on hexahedral, tetrahedral and polyhedral backgrounds: the wall keeps the area and the fluid the volume of the box, the columns fan out at the sharp edges
+- exact: [`inner_corner_is_filled`](../../crates/foehncraft-mesh/tests/layers.rs): an inner corner: volume and wall area exact, the stack thinner towards the corner
+- consistency: [`gap_limits_the_stacks`](../../crates/foehncraft-mesh/tests/layers.rs): two walls with a narrow gap: thinner stacks in the gap, the free core kept, the full stack elsewhere
+- consistency: [`threads_do_not_change_the_mesh`](../../crates/foehncraft-mesh/tests/layers.rs): the same nodes and faces, bit for bit, on different numbers of threads
+- exact: [`immersed_layered_taylor_couette`](../../examples/cases/flow/immersed_layered_taylor_couette.toml), [`layered_taylor_couette_is_closer_than_the_cut`](../../crates/foehncraft-flow/tests/immersed.rs): Taylor-Couette flow, both cylinders in six layers: velocity error 1.95e-3, 5.68e-4, 1.62e-4 (relative L2) on 44, 88, 176 cells across against 1.37e-2, 3.23e-3, 7.17e-4 of the cut, torque on the inner cylinder within 0.05 % on every mesh (cut +5.1, +0.98, +0.23 %); test: error below 0.35 and torque error below 0.4 of the cut on 44 and 88, order above 1.6 ([results](../gallery/immersed.md#immersed-layers))
+- reference-data: [`immersed_layered_sphere_array`](../../examples/cases/flow/immersed_layered_sphere_array.toml), [`layered_sphere_array_comes_closer_to_the_series`](../../crates/foehncraft-flow/tests/immersed.rs): Stokes flow through a cubic array of STL spheres on 16^3 cells with five layers: drag coefficient -1.8 % from the series of Sangani & Acrivos (1982), the cut -9.0 %; -0.9 and -1.9 % on 32^3; test band 3 % ([results](../gallery/immersed.md#immersed-layers))
+- reference-data: [`immersed_layered_cylinder_re20`](../../examples/cases/flow/immersed_layered_cylinder_re20.toml): the Schaefer-Turek cylinder at Re 20 on the D/20 box: C_D 5.573, C_L 0.01069, dp 0.1174 Pa, all in the published range (the case fails beyond 5 % of the range midpoint); penalised C_L 0.0147, cut 0.01024 (passes in CI (set long), not yet in the manual) ([results](../gallery/immersed.md#immersed-layers))
+- reference-data: [`immersed_layered_plate_keps`](../../examples/cases/flow/immersed_layered_plate_keps.toml), [`layered_plate_has_a_smooth_skin_friction`](../../crates/foehncraft-flow/tests/immersed.rs): the turbulent plate tilted by 2 degrees, k-epsilon with wall functions: C_f +0.8 % of White's correlation at 0.8 to 1.0 m with a scatter of 0.2 % over the wall faces (cut: 8 %), y+ 94 to 100 (cut 28 to 128) ([results](../gallery/immersed.md#immersed-layers))
+- consistency: [`immersed_layered_plate_sst`](../../examples/cases/flow/immersed_layered_plate_sst.toml): k-omega SST resolved to the wall (first cell 5 um, y+ 0.5): C_f within 0.3 % of the mesh made for the plate (immersed_layered_plate_sst_fitted) from 0.2 m on (passes in CI (set long), not yet in the manual) ([results](../gallery/immersed.md#immersed-layers))
+- reference-data: [`immersed_layered_plate_sst_fitted`](../../examples/cases/flow/immersed_layered_plate_sst_fitted.toml): the plate in the bottom face of the box, the reference of the row above: C_f 0.934 to 0.948 of White's correlation between 0.2 and 1.15 m (passes in CI (set long), not yet in the manual) ([results](../gallery/immersed.md#immersed-layers))
+- reference-data: [`immersed_layered_airfoil`](../../examples/cases/flow/immersed_layered_airfoil.toml): NACA 0012 at 10 degrees and Re = 6e6, k-omega SST: C_L 1.061, C_D 0.0133 on cells 2 mm long (1.054 and 0.0145 on 4 mm, 1.065 and 0.0130 on 1 mm) against 1.071 to 1.081 and 0.0117 to 0.0120 of Ladson (1988, transition fixed); the pressure on the upper side lies on Gregory & O'Reilly (1970) (passes in CI (set long), not yet in the manual) ([results](../gallery/immersed.md#immersed-layers))
+- consistency: [`immersed_layered_annulus_convection`](../../examples/cases/flow/immersed_layered_annulus_convection.toml): natural convection between two horizontal cylinders at Ra = 1e4: equivalent conductivity 1.982 on 88 cells across against 1.979 of our fitted mesh (Kuehn & Goldstein 1976: 2.005 to 2.010) (passes in CI (set long), not yet in the manual) ([results](../gallery/immersed.md#immersed-layers))
+- contract (diagnostics): [`layer_settings_are_refused`](../../crates/foehncraft-flow/tests/immersed.rs): IMM101 for layer keys out of range or without the method, IMM207 for a body outside the mesh and a field body
+- contract (diagnostics): [`turbulent_layers_take_a_limiter`](../../crates/foehncraft-flow/src/immersed.rs): a turbulent case with layers and no limiter takes the limiter of Venkatakrishnan with a note; laminar, cut, with its own limiter or with the remediation off it stays as written
+
+Gaps:
+
+- the drag of the airfoil stays 9 to 10 % above the measurement as the cells get finer (12 % on the mesh of the case file), cause not found; it was not compared with a mesh fitted to the airfoil yet
+- no layers inside a body kept as a solid region (conjugate heat transfer needs method = "cut"); the first height is given, not found from the y+ of a run (stages 3h, 3g)
+- gaps narrower than about four background cells keep little of the stack; 2 of 184 random scenes, both with a very narrow gap, end in IMM207
+- tetrahedral and polyhedral backgrounds keep less of the stack at corners; no flow case on them yet
+- the body does not move; one rank only, like the cut; the GPU path is not checked on layered meshes
+
 <a id="immersed-stl"></a>
 
 ### STL bodies, cut out of the mesh or penalised, with sharp edges and face points (L13 stage 2)
@@ -5369,7 +5400,7 @@ Gaps:
 - at sharp convex edges in a fast flow single particles carry a pressure far from their neighbours (3D column: 4 to 26 of 82 350 particles, down to -11 000 Pa and up to +29 000 Pa against 5 000 Pa of the water at rest), because the liquid may take any tension there
 - the front of the collapsing column runs 7 to 21 % ahead of the measurement, as without the friction of the dry floor and the removal of the diaphragm
 - particles of several sizes: one time step for all, that of the finest; walls keep their sizes; not run on a GPU yet
-- wall function: the torque of a gear in an oil bath is well below the measured one (`tools/check/sph_gear.py`, the rig of Changenet & Velex 2008, NVIDIA RTX 2080, 1 mm at the teeth): 0.166 N m against 0.282 of their fit at 1000 rpm (-41 %, 2026-12-29) and, before the change below, 0.406 against 0.741 at 3000 rpm (-45 %), band 15 %, not met; the damping of the passing teeth pushed the oil out of their gaps; walls that pass fast no longer damp since 2026-12-28 (flat gear, 1 and 0.5 mm: 0.057 and 0.057 N m, before 0.030 and 0.038; the 3D gear at 1000 rpm before 0.125), and the run at 3000 rpm has not been repeated with it; 0.5 mm not run in 3D
+- wall function: the torque of a gear in an oil bath is too low at high speed (`tools/check/sph_gear.py`, the rig of Changenet & Velex 2008, NVIDIA RTX 2080, 1 mm at the teeth, 2026-12-30, band 15 %): 0.240 N m against 0.282 of their fit at 1000 rpm (-15 %, just met), 0.532 against 0.741 at 3000 rpm (-28 %, not met; the run of 0.5 s has not settled, its last two quarters differ by 20 %); 0.5 mm not run in 3D, so that the size is fine enough is shown on a flat gear alone
 - wall function on turning walls (D514): in a closed housing with laminar layers (Re 1e5) the liquid turns at 0.42 of the disc's rate where about 0.36 is measured, so the torque in balance is 8 % low (5 % with 24 particles on the radius): the layer along the shroud is thinner than a particle; whether a layer is turbulent is not modelled, the larger stress counts, which is up to 1.6 times too much on a disc in a liquid at rest between local Reynolds numbers of 3.5e4 and 2.6e5; a wall slower than 0.23 of the liquid above it takes the layer of a liquid only a little faster than the wall; the flow along the walls that the layers drive is not resolved; not run on a GPU yet
 
 <a id="sph-fluids"></a>
