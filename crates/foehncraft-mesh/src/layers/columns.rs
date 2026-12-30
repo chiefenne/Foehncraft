@@ -1711,15 +1711,17 @@ impl Builder<'_> {
                 // displacement puts them: only where that does not do)
                 let mut plain = points.clone();
                 let first = mend(m, u, &mut plain, faces.clone(), wall.clone());
-                if first.as_ref().is_ok_and(|s| s.refused == 0) {
+                if first.as_ref().is_ok_and(|s| s.refused + s.failed == 0) {
                     points = plain;
                     Some(first?)
                 } else {
                     self.unfold(u, first_wall, pieces, &at, &bottom, &mut points)?;
                     let second = mend(m, u, &mut points, faces, wall);
-                    let refused =
-                        |s: &Result<Mended, Fault>| s.as_ref().map_or(usize::MAX, |s| s.refused);
-                    if refused(&first) < refused(&second) {
+                    let wrong = |s: &Result<Mended, Fault>| {
+                        let of = |s: &Mended| (s.refused, s.failed);
+                        s.as_ref().map_or((usize::MAX, 0), of)
+                    };
+                    if wrong(&first) < wrong(&second) {
                         points = plain;
                         Some(first?)
                     } else {

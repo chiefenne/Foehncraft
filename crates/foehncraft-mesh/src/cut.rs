@@ -1973,7 +1973,8 @@ struct Score {
     pair: f64,
 }
 
-/// The [`Score`] of the union of the cells `un`.
+/// The [`Score`] of the union of the cells `un`; with `stop` only of the
+/// faces up to the first one with d · S ≤ 0.
 #[allow(clippy::too_many_arguments)]
 fn union_score(
     un: &[usize],
@@ -1983,6 +1984,7 @@ fn union_score(
     geo: &Geometry,
     members: &[Vec<usize>],
     uf: &mut Uf,
+    stop: bool,
 ) -> Score {
     let centroid = |cells: &[usize]| -> [f64; 3] {
         let mut v = 0.0;
@@ -1995,30 +1997,6 @@ fn union_score(
     };
     let x = centroid(un);
     let mut worst = f64::INFINITY;
-    // a union whose members touch only along an edge is pinched there: the
-    // edge is used twice in one direction, the cell is not a polyhedron
-    let mut directed: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
-    for &m in un {
-        for &fi in &cell_faces[m] {
-            let f = &faces[fi];
-            let other = if f.a as usize == m { f.b } else { f.a as i64 };
-            if other >= 0 && un.contains(&(other as usize)) {
-                continue;
-            }
-            let k = f.ring.len();
-            for i in 0..k {
-                let (p, q) = (f.ring[i], f.ring[(i + 1) % k]);
-                let e = if f.a as usize == m { (p, q) } else { (q, p) };
-                if !directed.insert(e) {
-                    return Score {
-                        worst: f64::NEG_INFINITY,
-                        skew: f64::INFINITY,
-                        pair: -1.0,
-                    };
-                }
-            }
-        }
-    }
     // the faces to each neighbour group: (group, its centroid, Σ S, the
     // pieces' S and centroids)
     let mut pairs: Vec<NeighbourFaces> = Vec::new();
@@ -2037,15 +2015,18 @@ fn union_score(
                     continue;
                 }
                 let og = uf.find(o);
-                let to = centroid(&members[og]);
                 match pairs.iter_mut().find(|p| p.0 == og) {
                     Some(p) => {
                         p.2 = add(p.2, s);
                         p.3.push((s, c0));
+                        p.1
                     }
-                    None => pairs.push((og, to, s, vec![(s, c0)])),
+                    None => {
+                        let to = centroid(&members[og]);
+                        pairs.push((og, to, s, vec![(s, c0)]));
+                        to
+                    }
                 }
-                to
             } else {
                 c0
             };
@@ -2053,7 +2034,39 @@ fn union_score(
             let den = norm(d) * norm(s);
             let cos = if den > 0.0 { dot(d, s) / den } else { -1.0 };
             worst = worst.min(cos);
+            if stop && worst <= 0.0 {
+                return Score {
+                    worst,
+                    skew: f64::INFINITY,
+                    pair: -1.0,
+                };
+            }
         }
+    }
+    // a union whose members touch only along an edge is pinched there: the
+    // edge is used twice in one direction, the cell is not a polyhedron
+    let mut directed: Vec<(u32, u32)> = Vec::with_capacity(32 * un.len());
+    for &m in un {
+        for &fi in &cell_faces[m] {
+            let f = &faces[fi];
+            let other = if f.a as usize == m { f.b } else { f.a as i64 };
+            if other >= 0 && un.contains(&(other as usize)) {
+                continue;
+            }
+            let k = f.ring.len();
+            for i in 0..k {
+                let (p, q) = (f.ring[i], f.ring[(i + 1) % k]);
+                directed.push(if f.a as usize == m { (p, q) } else { (q, p) });
+            }
+        }
+    }
+    directed.sort_unstable();
+    if directed.windows(2).any(|e| e[0] == e[1]) {
+        return Score {
+            worst: f64::NEG_INFINITY,
+            skew: f64::INFINITY,
+            pair: -1.0,
+        };
     }
     // the solver's skewness of the faces to each neighbour (the flow
     // crate's `face_skewness`, the faces of one pair as one face at the
@@ -2251,10 +2264,10 @@ fn join_flat(
         if a == b {
             continue;
         }
-        let score = |un: &[usize], members: &[Vec<usize>], uf: &mut Uf| {
-            union_score(un, cell_faces, faces, face_geo, geo, members, uf)
+        let score = |un: &[usize], members: &[Vec<usize>], uf: &mut Uf, stop: bool| {
+            union_score(un, cell_faces, faces, face_geo, geo, members, uf, stop)
         };
-        let now = [a, b].map(|g| score(&members[g], members, uf).pair);
+        let now = [a, b].map(|g| score(&members[g], members, uf, false).pair);
         if now[0].min(now[1]) >= flat {
             continue;
         }
@@ -2282,7 +2295,7 @@ fn join_flat(
             for h in to.into_iter().filter(|&h| h != g) {
                 let mut un = members[g].clone();
                 un.extend_from_slice(&members[h]);
-                let s = score(&un, members, uf);
+                let s = score(&un, members, uf, true);
                 if s.worst <= 0.0 || s.pair <= flat.min(now[0].min(now[1]) + 0.05) {
                     continue;
                 }
@@ -2422,16 +2435,8 @@ fn merge_pass(
             un.extend_from_slice(&members[h]);
             let gvm = |x: usize| gv(x, &members);
             let v_un = gvm(g) + gvm(h);
-            let level = folds(
-                points,
-                &un,
-                &cell_faces,
-                out_faces,
-                &mut uf,
-                &[g, h],
-                &gvm,
-                v_un,
-            ) as usize;
+            // (a faulty union of this size is not wanted, whatever its fault)
+            let large = from.flat > 0.0 && v_un > LUMP * from.volume[parent[s] as usize];
             let Score {
                 worst: score, skew, ..
             } = union_score(
@@ -2442,7 +2447,21 @@ fn merge_pass(
                 &geo1,
                 &members,
                 &mut uf,
+                large,
             );
+            if score == f64::NEG_INFINITY {
+                continue;
+            }
+            let level = folds(
+                points,
+                &un,
+                &cell_faces,
+                out_faces,
+                &mut uf,
+                &[g, h],
+                &gvm,
+                v_un,
+            ) as usize;
             if score > 0.0 {
                 let tier = level + if skew <= SKEWED { 0 } else { 3 };
                 if valid[tier].is_none() {
@@ -2451,9 +2470,7 @@ fn merge_pass(
                 if tier == 0 {
                     break;
                 }
-            } else if score > f64::NEG_INFINITY
-                && (from.flat <= 0.0 || v_un <= LUMP * from.volume[parent[s] as usize])
-            {
+            } else if !large {
                 let fb = &mut fallback[usize::from(level == 2)];
                 if fb.as_ref().is_none_or(|f| score > f.0) {
                     *fb = Some((score, vec![g, h]));
@@ -2484,7 +2501,9 @@ fn merge_pass(
         }
         if done {
             *merged += 1;
-        } else {
+        } else if from.flat <= 0.0 || bad1[s] || cand.is_empty() {
+            // (else a small cell of good shape: it stays as it is rather
+            // than start a faulty lump)
             lone.push((s, members[g].len()));
         }
     }

@@ -43,6 +43,10 @@ const FLAT: f64 = 0.2;
 /// that no merge puts right.
 const PASSES: usize = 4;
 
+/// More refused cells than this are not taken apart: that puts single cells
+/// right, where many lie side by side it only makes more of them.
+const FEW: usize = 20;
+
 /// A wall piece whose area is below this part of the square of its longest
 /// edge is a line.
 const LINE: f64 = 1e-9;
@@ -165,7 +169,8 @@ pub(super) struct Mended {
 /// Puts the solid cells together: `faces` are their own (cells numbered as
 /// in `mesh`), `wall` the wall pieces with their solid cell, turned into the
 /// solid. Cells round an inner edge are cut in two (that adds points), small
-/// cells and cells the discretisation refuses are merged.
+/// cells and cells the discretisation refuses are merged, and those that no
+/// merge puts right taken apart if they are [`FEW`].
 pub(super) fn mend(
     mesh: &Mesh,
     under: &Under<'_>,
@@ -243,7 +248,7 @@ pub(super) fn mend(
         if best.as_ref().is_none_or(|b: &(usize, _)| n < b.0) {
             best = Some((n, (f, parent, covers, count[1])));
         }
-        if n == 0 || pass == PASSES {
+        if n == 0 || n > FEW || pass == PASSES {
             break;
         }
         let chosen: Vec<bool> = refused(&from, points, &all, &cells, &names)?
