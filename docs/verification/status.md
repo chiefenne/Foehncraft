@@ -493,13 +493,14 @@ Gaps:
 
 ### Quality report and automatic remediation of skewed cells
 
-**partial** (gaps written) · id `mesh.quality-remediation` · switch `solver.remediation = "auto"` · decisions D50, D478
+**partial** (gaps written) · id `mesh.quality-remediation` · switch `solver.remediation = "auto"` · decisions D50, D478, D609
 
 - exact: [`the_bounded_face_velocity_is_exact_for_a_linear_field_and_bounded_on_skewed_faces`](../../crates/foehncraft-flow/tests/quality.rs): bounded face velocity exact for a linear field
 - exact: [`the_wall_feedback_is_one_half_on_hexahedra_three_quarters_on_tetrahedra_and_one_with_few_inner_faces`](../../crates/foehncraft-flow/tests/quality.rs): feedback of the extrapolated wall pressure on the Gauss gradient: 1/2, 3/4 and 1 as derived (D478)
 - consistency: [`the_lagged_gauss_gradient_settles_once_strong_wall_feedback_takes_the_cell_value`](../../crates/foehncraft-flow/tests/quality.rs): with the wall pressure as the cell value where the feedback is 0.8 or more, the lagged Gauss gradient forgets its start (D478)
 - exact: [`the_gauss_weights_give_the_exact_gradient_of_a_linear_field_without_skewness`](../../crates/foehncraft-flow/tests/quality.rs): Gauss gradient exact for a linear field
 - consistency: [`raw_gmsh_tetrahedra_converge_with_the_remediation`](../../crates/foehncraft-flow/tests/quality.rs): raw Gmsh tetrahedra converge with it and fail without it
+- consistency: [`the_remediation_limits_tetrahedra_and_the_surroundings_of_poor_faces`](../../crates/foehncraft-flow/tests/quality.rs): the limiter acts on all tetrahedra, on hexahedra only beside a poor face and on the neighbours of those cells (D609)
 - exact: [`the_pieces_of_a_wall_face_are_judged_as_one_face`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): a thin cell whose wall face is four triangles round a middle point reads 0 degrees on its wall, not above 80 as each piece alone
 - exact: [`a_steep_joined_face_counts_once`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): a sheared thin cell has four faces at 76 degrees; the wall face in four pieces counts once
 - exact: [`faces_on_two_sides_of_an_edge_of_the_wall_stay_apart`](../../crates/foehncraft-mesh/tests/joined_boundary.rs): two faces of a cell on one boundary that meet at a right angle keep their own angles, bit for bit
@@ -508,6 +509,7 @@ Gaps:
 
 Gaps:
 
+- the effect of the limiter near poor faces only (D609) on polyhedra was measured by hand on the meshes of the quick start junction; the run is not in CI
 - no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)
 - the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet
 - the one wall distance of joined pieces (#616) was held to the exact heat of a ring gap by hand (1.02 of it on both walls, before 4.74 and 0.64); that mesh is not in the repository
@@ -1109,7 +1111,7 @@ Gaps:
 - exact: [`taylor_couette_sector_with_a_turned_pair_is_second_order`](../../crates/foehncraft-flow/tests/periodic.rs): two meshes of the sector, second order
 - consistency: [`pairs_the_sides_of_a_sector`](../../crates/foehncraft-mesh/src/periodic.rs): 45° and 72° sectors, also about a slanted axis through an off-origin point: every face finds its turned partner, the turn takes the partner's area vector to minus the face's, the shifted neighbour is the turned centroid
 - exact: [`rotating_drum_sector`](../../examples/cases/flow/rotating_drum_sector.toml): solid-body rotation in a turning drum as a 45° sector that reaches the axis: velocity order 2.57 and 2.06 (7.7e-4, 1.3e-4, 3.1e-5); with the turn taken explicitly the run diverged near the axis (passes in CI (set linux), not yet in the manual) ([results](../cases/flow.md))
-- exact: [`rotating_drum_sector_reaches_the_axis`](../../crates/foehncraft-flow/tests/periodic.rs): two meshes of the drum sector, second order
+- exact: [`rotating_drum_sector_reaches_the_axis`](../../crates/foehncraft-flow/tests/periodic.rs): two meshes of the drum sector, second order with the limiter in all cells; with the limiter of the remediation at the axis only (D609) the errors are 3.6e-4 and 3.4e-5, smaller on both
 - consistency: [`a_cell_that_is_its_own_turned_neighbour_runs`](../../crates/foehncraft-flow/tests/periodic.rs): one cell across the angle down to the axis: every cell is its own turned neighbour, the run converges
 - consistency: [`a_sector_to_the_axis_pairs_a_cell_with_itself`](../../crates/foehncraft-mesh/src/periodic.rs): a cell touching both sides of a turned pair is paired with itself, its turned image across the face
 - contract (diagnostics): [`turned_pair_keys_are_read_and_matched`](../../crates/foehncraft-flow/tests/periodic.rs): the turn on either side, a wrong sense, a turn on both sides, a turn with a translation, an axis without an angle, a driving and an angle that is no turn are refused with BC030; unsupported models are refused by name
