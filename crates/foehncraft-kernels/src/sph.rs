@@ -1738,6 +1738,7 @@ pub fn density<
     let (mut own, mut acting) = ([R::ZERO; 3], [R::ZERO; 3]);
     let (mut past, mut sum, mut walls) = (false, [R::ZERO; 3], R::ZERO);
     let mut held = false;
+    let mut along = R::ZERO;
     for k in row.liquid..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
@@ -1753,6 +1754,7 @@ pub fn density<
         if r2 < nearest {
             (nearest, own, acting) = (r2, [n[0], n[1], n[2]], nn);
             held = holds(p, dv, nn, beside.flat);
+            along = dot(dv, dv);
         }
         past |= dot(d, [n[0], n[1], n[2]]) > R::ZERO;
         for m in 0..3 {
@@ -1782,7 +1784,9 @@ pub fn density<
     let foam = foam::<R, LANED, ADAPT>(i, p, s, bare);
     // no free surface beside a wall that holds the liquid, down to two thirds
     // of the limit: with less around it the particle is spray
+    let mut thin = false;
     if held && bare > p.surface * R::from_f64(2.0 / 3.0) {
+        thin = bare < p.surface;
         div_r = div_r.max_of(p.surface);
         bare = bare.max_of(p.surface);
     }
@@ -1816,8 +1820,20 @@ pub fn density<
     // behind a thin wall all normals agree and no wall goes on past the
     // particle: the way out is that in which the wall acts, not its normal
     let within = past || dot(sum, sum) < half * half * walls * walls;
+    let mut rate = rest + open - close;
+    if thin {
+        // where such a layer lies thinly, air is near: it gets in once the
+        // liquid is drawn off the wall harder than the wall drags it along
+        let y = beside.gap.max_of(half_spacing::<R, ADAPT>(p, hi));
+        let u = along.sqrt_of();
+        let drag = half * p.viscosity2 * u / y * wall_factor(u * y * p.wall_law);
+        let beyond = (R::ZERO - xi[3] - drag) / (p.rho0 * p.c0) * two * inv;
+        if beyond > R::ZERO {
+            rate = rate.max_of(beyond);
+        }
+    }
     DensitySums {
-        rate: rho * (rest + open - close),
+        rate: rho * rate,
         div_r,
         bare,
         drift,
