@@ -1362,8 +1362,6 @@ pub struct InterfaceWall {
     /// The wall distance y_P of the fluid cell (that of the wall
     /// treatment).
     pub y: Vec<f64>,
-    /// The distance of the two centroids normal to the face.
-    pub dn: Vec<f64>,
     /// y* of the thermal law per face (the fluid view's wall data).
     pub y_star: Vec<f64>,
     /// The laminar viscosity per face (the fluid view's).
@@ -7920,12 +7918,13 @@ fn refresh_energy(
                         muc / kf,
                         e.prt_cell.as_ref().map_or(e.iface_law.1, |p| p[cf]),
                     );
-                    let g = gw / iw.y[i] * iw.dn[i];
-                    iface_g[i] = g;
+                    // (with the distance `dn` of the matrix: along the
+                    // normal of one piece of a bent wall it can be negative)
+                    iface_g[i] = gw / iw.y[i] * dn;
                     if iw.fluid_owner[i] {
-                        r_p = dn / g;
+                        r_p = iw.y[i] / gw;
                     } else {
-                        r_n = dn / g;
+                        r_n = iw.y[i] / gw;
                     }
                 }
             }

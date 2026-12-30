@@ -1335,3 +1335,104 @@ fn layered_plate_has_a_smooth_skin_friction() {
     // (the correlation itself falls by 7 % over the length looked at)
     assert!(sd < 0.03, "{sd}");
 }
+
+/// A ball of metal, four coarse cells across, in a turbulent flow: one piece
+/// of its wall is so turned that the centres of its two cells lie the wrong
+/// way round along the normal of this piece (not along that of the whole
+/// wall between them). The resistance of the fluid side was negative there,
+/// and the run stopped with MAT005.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn turbulent_heat_through_a_bent_wall_face() {
+    let case = parse(
+        r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+cells = [6, 6, 6]
+[fluid]
+density = 1.0
+viscosity = 1e-4
+specific_heat = 1000.0
+conductivity = 0.14
+pressure_values = "gauge"
+[materials.metal]
+kind = "solid"
+density = 1000.0
+specific_heat = 500.0
+conductivity = 10.0
+[regions.ball]
+kind = "solid"
+zones = ["ball"]
+material = "metal"
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+[immersed]
+method = "layered"
+[immersed.layers]
+first_height = 0.04
+growth = 1.3
+count = 3
+[[immersed.body]]
+name = "ball"
+shape = "sphere"
+centre = [-0.08, -0.09, -0.1]
+radius = 0.55
+[energy]
+initial = 300.0
+[[energy.sources]]
+region = "ball"
+power = 100.0
+[initial]
+velocity = [1.0, 0.0, 0.0]
+k = 0.0015
+omega = 10.0
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+k = 0.0015
+omega = 10.0
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+max_iterations = 100
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-8
+max_iter = 300
+[verification]
+require_convergence = false
+"#,
+    );
+    let dir = out("bent_wall");
+    let rep = run(&case, "bent_wall", &dir, |_| {}).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let t = &rep.solves[0].scalars[0];
+    let wall = t
+        .boundaries
+        .iter()
+        .find(|b| b.boundary == "interface-ball")
+        .unwrap();
+    let heat = wall.heat_flow.unwrap();
+    eprintln!(
+        "ball: {} W, wall at {} K, {} to {} K",
+        heat, wall.mean, t.min, t.max
+    );
+    // what the source puts in goes through the wall (the inflow has 300 K)
+    assert!((heat - 100.0).abs() < 0.1, "{heat}");
+    assert!(t.min > 299.0 && wall.mean > 302.0 && t.max < 306.0);
+}
