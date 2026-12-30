@@ -976,42 +976,31 @@ rank as on ranks). The five-blade stirred vessel of gallery 305 is
 ---
 
 <a id="refine-by-result"></a>
-## 557. Refine a hexahedral mesh where a finished run asks for it
+## 557. Refine where a finished run asks for it: make a new mesh
 
-Run the case once, then add this table and run it again into a new folder:
+Run the case once on a coarse KoflCraft mesh. Then let the result choose where
+the cells of the next mesh are small:
 
-```toml
-[mesh.refine]
-result = "output/first/fields.vtkhdf"  # the finished run
-by = ["grad(pressure)", "k"]           # fields, or the size of their gradients
-share = 0.06                           # of the volume, for all quantities together
-levels = 2                             # the better half of it is split twice
-keep_height = ["walls"]                # split these cells along the wall only
-
-[mesh.refine.keep]                     # leave whole what is closer than this (m)
-inlet = 0.025
-outlet = 0.025
+```sh
+python3 refine.py run_coarse mesh_coarse.json mesh_p.json --by pressure-gradient
+kofl mesh t_junction.stl mesh_p --patches patches_ready.json --settings mesh_p.json
+foehn flow t_junction.toml --set 'mesh.file="mesh_p/foehncraft.vtkhdf"' --set solver.algorithm=coupled --out run_p
 ```
 
-`foehn mesh CASE` with the same `[mesh]` tables writes the refined mesh and
-its quality report without a run.
+`refine.py` is in `examples/quickstart/`. It writes boxes with a cell size into
+the settings of KoflCraft (`size.sources`), and KoflCraft makes the whole mesh
+anew. No cell of the old mesh is split.
 
-- **Only hexahedra are split.** Other cells are kept; a mesh without any
-  hexahedron is refused (`MESH007`). The mesh stays closed: a face between a
-  split and a whole cell becomes four faces.
-- **How many cells.** Every split makes 8 cells of one, a second one 64. On
-  the block mesh of the T-junction 6 % of the volume with two levels turned
-  22 672 cells into 83 714.
-- **Which quantity.** The gradient of the pressure finds edges where the flow
-  turns or leaves the wall, `k` finds the mixing layers. A wrong field name
-  is answered with the list of the fields in the file.
-- **Wall functions.** Name the walls in `keep_height`. Without it y⁺ of the
-  split wall cells halves, and 30 becomes 15, between the two wall laws. With
-  a mesh that resolves the wall it does no harm to leave it out.
-- **Another round.** Give the second run as `result` and keep `mesh.file`: the
-  marks may come from any mesh of the same body. Raise `levels` to go deeper.
+- **Which quantity.** The pressure gradient finds edges where the flow turns or
+  leaves the wall, `turbulence-intensity` finds the mixing layers.
+- **Another round.** Give the second run as input and a smaller `--size`.
 - **It ranks, it does not estimate an error.** Compare two rounds, or a mesh
   that is finer everywhere, before you trust the answer.
+- **Box meshes.** For a mesh of `[mesh.generate]` put the small cells where they
+  are needed with `[mesh.generate.segments]`
+  ([recipe 361](immersed.md#refine)).
+
+`[mesh.refine]`, which split hexahedra, was removed in 2.4.4.
 
 Example: [gallery 557](../gallery/meshes.md#refine-by-result).
 

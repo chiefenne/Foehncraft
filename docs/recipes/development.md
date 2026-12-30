@@ -197,6 +197,48 @@ badge still shows the old version, run that purge by hand:
 curl -s https://github.com/chiefenne/Foehncraft | grep -oE 'https://camo\.githubusercontent\.com/[0-9a-f]+/[0-9a-f]+' | sort -u | xargs -n1 curl -s -X PURGE
 ```
 
+<a id="withdraw-release"></a>
+### Withdraw a release
+
+For something that must not have been published: a method we may not use, a
+file with a restrictive licence, private data. Each step from 3 on needs the
+maintainer's go, because it changes what others see.
+
+0. **A password or key?** Replace it first, within minutes. Everything below
+   comes after; deleting it does not make it safe again.
+1. **Stop.** Remove it from main and hold every other release until step 3 is
+   done. Find the affected versions:
+   `for t in $(git tag -l 'v2.*'); do git grep -q PATTERN $t && echo $t; done`
+2. **Replace.** Make a subrelease from the newest release with only this
+   change, and wait until its program files are up and checked. The install
+   commands and the links in the README take the latest release, so this order
+   leaves no gap. Private data does not wait: do step 3 first.
+3. **Withdraw** every affected release: turn it back into a draft. The
+   downloads disappear for the public, nothing is lost, and
+   `-F draft=false` undoes it.
+
+   ```sh
+   id=$(gh api repos/chiefenne/Foehncraft/releases/tags/v2.4.0 --jq .id)
+   gh api -X PATCH repos/chiefenne/Foehncraft/releases/$id -F draft=true
+   ```
+4. **Remove the tags**, if the source of the version must go from the downloads
+   too: GitHub offers the source of every tag as an archive. Write down the
+   commit of each tag first (`git rev-list -n1 v2.4.0`), then
+   `git push origin --delete v2.4.0`.
+5. **Tell the users** in the notes of the new release and in `CHANGELOG.md`:
+   which versions are withdrawn, what to install instead, what changes for
+   them. Stay neutral about legal reasons and let a lawyer read the text when
+   rights of others are concerned.
+6. **Write it down**: what, since when, which versions, how many downloads, and
+   the check that would have found it. Add that check.
+
+What this cannot do: copies that were downloaded, cloned or forked stay where
+they are, and the old code stays in the history of the repository. Rewriting
+the history changes every later commit, breaks all clones and does not reach
+forks; old commits stay reachable until GitHub Support removes them
+([GitHub Docs](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)).
+Do it only for private data, or when a lawyer asks for it.
+
 ---
 
 <a id="adjoint-ready"></a>

@@ -186,7 +186,7 @@ def main():
         step("heated cylinder", *case("immersed_layered_cylinder_cht", heated_cylinder, "verification.levels=[0,1]"))
         step("hot block in cold water", *case("immersed_layered_contact_transient", contact))
         step("first height from y+", *case(
-            "immersed_layered_airfoil_y_plus", first_height, "immersed.refine.levels=3", "solver.max_iterations=600",
+            "immersed_layered_airfoil_y_plus", first_height, "solver.max_iterations=600",
             "verification.require_convergence=false"))
     failed = [name for name, passed in results if not passed]
     if failed:
