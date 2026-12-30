@@ -28,6 +28,7 @@ Part of the [Recipes](../recipes.md): generate, read (Gmsh, SU2, CGNS, OpenFOAM,
 | 304 | [Run a sliding rotor in conformal stepping on ranks](#run-ranks-sliding) |
 | 305 | [Run a sliding rotor by imprinting on ranks](#run-ranks-imprint) |
 | 557 | [Refine a hexahedral mesh where a finished run asks for it](#refine-by-result) |
+| 636 | [Build from source, make a small mesh and check it with VTK](#first-mesh) |
 
 ---
 
@@ -1013,5 +1014,49 @@ its quality report without a run.
   that is finer everywhere, before you trust the answer.
 
 Example: [gallery 557](../gallery/meshes.md#refine-by-result).
+
+[↑ back to top](#meshes)
+
+---
+
+<a id="first-mesh"></a>
+## 636. Build from source, make a small mesh and check it with VTK
+
+For work on the code itself, or to see whether a build from source is
+sound. It takes about ten minutes. To compute a flow, take the
+[quick start](../quickstart.md); it needs no build.
+
+You need Rust 1.89 or newer, a C compiler and CMake
+([recipe 1](benchmarks.md#g1-cpu)).
+
+```
+git clone https://github.com/chiefenne/Foehncraft.git && cd Foehncraft
+cargo build --release -p foehncraft-cli
+target/release/foehn info
+target/release/foehn mesh examples/cases/mesh/poly_partition.toml
+```
+
+This makes a polyhedral mesh of the unit cube (2 197 cells), splits it into
+four parts with METIS and writes the report to
+`output/poly_partition/mesh_report.md`. The verdict there should say
+**valid**, and the total volume should be 1.
+
+Then read the file with VTK, the library ParaView uses:
+
+```
+pip install vtk numpy
+python3 -m tools.check.vtkhdf output/poly_partition/mesh.vtkhdf
+```
+
+The check compares the cell volumes with those written by Foehncraft. A
+relative difference near 1e-15 means the file is right.
+
+To look at it, open `output/poly_partition/mesh.vtkhdf` in ParaView 5.13 or
+newer. Colour the cells by `rank` to see the four parts, or by `volume`.
+Use the `internal` block for the cells and the boundary blocks for the walls.
+
+Then change the mesh in `examples/cases/mesh/poly_partition.toml`, for
+example `perturb` or `cells`, and run again, or try the other mesh types
+([recipe 7](#mesh-generate)) or a Gmsh file ([recipe 8](#mesh-gmsh)).
 
 [↑ back to top](#meshes)

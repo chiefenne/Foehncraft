@@ -11,7 +11,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 |---|---|---|
 | [Kernel benchmark G1](recipes/benchmarks.md) | build and run gate G1 on a CPU, on Windows and on an NVIDIA GPU, and rerun it on unstructured meshes | 1, 2, 3, 10, 393b |
 | [Development: tests, CI and releases](recipes/development.md) | MPI tests, checking a change the way CI does, releases, derivative checks of the kernels, manufactured solutions of the turbulence models | 4, 5, 6, 25, 184, 350 |
-| [Meshes](recipes/meshes.md) | generate, read, convert and partition meshes, update the mesher's golden values, run flows on poor Gmsh meshes, the operator exactness check, the canonical local mesh and exact reductions | 7, 8, 9, 11, 36, 127, 129, 134, 138, 189, 200, 219, 230, 231, 234, 244, 262, 279, 290, 301, 303, 304, 305, 557 |
+| [Meshes](recipes/meshes.md) | generate, read, convert and partition meshes, update the mesher's golden values, run flows on poor Gmsh meshes, the operator exactness check, the canonical local mesh and exact reductions | 7, 8, 9, 11, 36, 127, 129, 134, 138, 189, 200, 219, 230, 231, 234, 244, 262, 279, 290, 301, 303, 304, 305, 557, 636 |
 | [Scalar transport and the pressure solver](recipes/scalar-pressure.md) | order of accuracy of the scalar operators, convection schemes, pressure-solver studies, hypre | 12, 13, 15, 17 |
 | [GPU runs](recipes/gpu.md) | scalar operators, pressure solver and flow cases on an NVIDIA GPU (also a free Colab T4) | 14, 16, 24, 416, 418, 423, 431, 434, 435, 438, 440, 442, 448, 464, 444, 457, 447, 446, 449, 445, 451, 455, 460, 461 |
 | [Incompressible flow](recipes/flow.md) | Couette, Poiseuille, cavity and cylinder runs, boundary conditions, transient runs, time-step control, the coupled algorithm, heat transfer in turbulent flow, rotating machinery, the T-junction mixing study | 18, 19, 20, 21, 23, 28, 78, 80, 81, 83, 85, 86, 87, 94, 95, 96, 98, 99, 100, 101, 102, 225, 103, 196 |
@@ -28,7 +28,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
-| [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 392a, 392b, 392c |
+| [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 392a, 392b, 392c, 639 |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 593, 606, 610, 611, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
 | [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p, 507, 522 |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u, 540, 538 |
@@ -439,6 +439,8 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="engine-blowdown"></a>610 | [Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes](recipes/moving-solids.md#engine-blowdown) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="engine-measurements"></a>611 | [Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve](recipes/moving-solids.md#engine-measurements) | [Moving meshes and solids](recipes/moving-solids.md) |
 | <a id="dye-mixing"></a>633 | [Measure how long it takes to mix something](recipes/runs.md#dye-mixing) | [Run control and health](recipes/runs.md) |
+| <a id="first-mesh"></a>636 | [Build from source, make a small mesh and check it with VTK](recipes/meshes.md#first-mesh) | [Meshes](recipes/meshes.md) |
+| <a id="immersed-layers"></a>639 | [Grow boundary-fitted layers on a body](recipes/immersed.md#immersed-layers) | [Immersed bodies](recipes/immersed.md) |
 
 ## Adding a feature
 

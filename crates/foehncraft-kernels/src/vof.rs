@@ -585,6 +585,123 @@ pub unsafe fn tension<T: Real>(
     }
 }
 
+/// The cosine between the area vector of a face and the line between its two
+/// centres above which [`reconstruct`] takes the face as right-angled.
+const RIGHT_ANGLED: f64 = 0.99;
+
+/// The balanced pressure force of cell `c` for two fluids. A cell whose
+/// interior faces all stand square to the line between the centres (a
+/// box grid, stretched or not) takes `reconstruct_normal`, every other
+/// cell `reconstruct_lsq`: the slope across a face, jump/(d·n̂), has no
+/// bound where the face stands almost edge-on to the line d, and in flat
+/// cells the slopes of the small side faces and of the large ones do not
+/// fit together; the velocity then grows from step to step. The least-squares
+/// weights are those of the pressure gradient of one fluid, so both solvers
+/// are stable on the same cells.
+///
+/// # Safety
+/// The arrays have the lengths of the mesh (`lsq` one vector per entry of
+/// `cell_faces`; `open`, `value_b` one entry per boundary face; `offset`,
+/// `value_b`, `add` may be empty).
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn reconstruct<T: Real>(
+    c: usize,
+    topo: &Topology<'_>,
+    lsq: &Vec3<'_, T>,
+    weight: &[T],
+    area: &Vec3<'_, T>,
+    face_centroid: &Vec3<'_, T>,
+    cell_centroid: &Vec3<'_, T>,
+    shift: &Vec3<'_, T>,
+    phi: &[T],
+    offset: &[T],
+    rho_f: &[T],
+    rho: &[T],
+    open: &[u32],
+    value_b: &[T],
+    add: &Vec3<'_, T>,
+    cap: T,
+    wall: &[T],
+) -> [T; 3] {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        if right_angled(c, topo, area, cell_centroid, shift) {
+            reconstruct_normal(
+                c,
+                topo,
+                area,
+                face_centroid,
+                cell_centroid,
+                shift,
+                phi,
+                offset,
+                rho_f,
+                rho,
+                open,
+                value_b,
+                add,
+                cap,
+                wall,
+            )
+        } else {
+            reconstruct_lsq(
+                c,
+                topo,
+                lsq,
+                weight,
+                area,
+                face_centroid,
+                cell_centroid,
+                phi,
+                offset,
+                rho_f,
+                rho,
+                open,
+                value_b,
+                add,
+                cap,
+                wall,
+            )
+        }
+    }
+}
+
+/// Whether every interior face of cell `c` stands square to the line between
+/// its two centres ([`RIGHT_ANGLED`]).
+///
+/// # Safety
+/// The arrays have the lengths of the mesh.
+#[inline(always)]
+unsafe fn right_angled<T: Real>(
+    c: usize,
+    topo: &Topology<'_>,
+    area: &Vec3<'_, T>,
+    cell_centroid: &Vec3<'_, T>,
+    shift: &Vec3<'_, T>,
+) -> bool {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let hi = ld(topo.cell_ptr, c + 1) as usize;
+        let mut k = ld(topo.cell_ptr, c) as usize;
+        while k < hi {
+            let (f, _) = unpack_face(ld(topo.cell_faces, k));
+            if f < topo.n_interior {
+                let xp = cell_centroid.at(ld(topo.owner, f) as usize);
+                let q = ld(topo.neighbour, f) as usize;
+                let xq = neighbour_centroid(f, q, topo, cell_centroid, shift);
+                let d = [xq[0] - xp[0], xq[1] - xp[1], xq[2] - xp[2]];
+                let s = area.at(f);
+                if dot(d, s) < T::from_f64(RIGHT_ANGLED) * (dot(d, d) * dot(s, s)).sqrt_of() {
+                    return false;
+                }
+            }
+            k += 1;
+        }
+        true
+    }
+}
+
 /// The balanced reconstruction of a pressure force for two fluids:
 /// ρ_P R_P[g_f/ρ_f] + add_P, with g_f = (φ_N − φ_P − o_f)/(d·n̂) the normal
 /// gradient of face f less its offset (o_f: gravity and surface tension;
@@ -606,7 +723,7 @@ pub unsafe fn tension<T: Real>(
 /// per boundary face; `offset`, `value_b`, `add` may be empty).
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn reconstruct<T: Real>(
+unsafe fn reconstruct_normal<T: Real>(
     c: usize,
     topo: &Topology<'_>,
     area: &Vec3<'_, T>,
@@ -708,6 +825,109 @@ pub unsafe fn reconstruct<T: Real>(
             r * (c01 * b[0] + c11 * b[1] + c12 * b[2]),
             r * (c02 * b[0] + c12 * b[1] + c22 * b[2]),
         ];
+        if !add.x.is_empty() {
+            let a = add.at(c);
+            v[0] += a[0];
+            v[1] += a[1];
+            v[2] += a[2];
+        }
+        v
+    }
+}
+
+/// The balanced pressure force of a cell for two fluids:
+/// ρ_P Σ_k w_k (φ_N − φ_P − o_f)/ρ_f + add_P, with w_k the least-squares
+/// weights of the pressure gradient (`lsq`, one per cell-face entry,
+/// [`crate::fv::lsq_gradient`]). With ρ_f = ρ_P it is the pressure gradient
+/// of one fluid. The boundary faces, `offset`, `cap` and `wall` are those of
+/// [`reconstruct_normal`].
+///
+/// # Safety
+/// The arrays have the lengths of the mesh (`lsq` one vector per entry of
+/// `cell_faces`; `open`, `value_b` one entry per boundary face; `offset`,
+/// `value_b`, `add` may be empty).
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn reconstruct_lsq<T: Real>(
+    c: usize,
+    topo: &Topology<'_>,
+    lsq: &Vec3<'_, T>,
+    weight: &[T],
+    area: &Vec3<'_, T>,
+    face_centroid: &Vec3<'_, T>,
+    cell_centroid: &Vec3<'_, T>,
+    phi: &[T],
+    offset: &[T],
+    rho_f: &[T],
+    rho: &[T],
+    open: &[u32],
+    value_b: &[T],
+    add: &Vec3<'_, T>,
+    cap: T,
+    wall: &[T],
+) -> [T; 3] {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let lo = ld(topo.cell_ptr, c) as usize;
+        let hi = ld(topo.cell_ptr, c + 1) as usize;
+        let (pc, rc) = (ld(phi, c), ld(rho, c));
+        let mut v = [T::ZERO; 3];
+        let mut k = lo;
+        while k < hi {
+            let (f, is_nb) = unpack_face(ld(topo.cell_faces, k));
+            let o = if offset.is_empty() {
+                T::ZERO
+            } else {
+                ld(offset, f)
+            };
+            let is_open = f >= topo.n_interior && ld(open, f - topo.n_interior) != 0;
+            // the jump from the cell across the face
+            let jump = if f < topo.n_interior {
+                if is_nb {
+                    ld(phi, ld(topo.owner, f) as usize) - pc + o
+                } else {
+                    ld(phi, ld(topo.neighbour, f) as usize) - pc - o
+                }
+            } else if is_open {
+                let vb = if value_b.is_empty() {
+                    T::ZERO
+                } else {
+                    ld(value_b, f - topo.n_interior)
+                };
+                vb - pc - o
+            } else if !wall.is_empty() {
+                // a wall that accelerates along its normal (a deforming
+                // mesh): the fluid beside it has its acceleration a_n, so
+                // the normal force per mass is g/ρ = −a_n
+                let (s, xf, xc) = (area.at(f), face_centroid.at(f), cell_centroid.at(c));
+                let r = [xf[0] - xc[0], xf[1] - xc[1], xf[2] - xc[2]];
+                let y = dot(r, s) / dot(s, s).sqrt_of();
+                T::ZERO - ld(wall, f - topo.n_interior) * ld(rho_f, f) * y
+            } else {
+                T::ZERO
+            };
+            // `cap` and open faces: as in `reconstruct_normal`. Between two
+            // cells 1/ρ_f is at most the interpolated 1/ρ of the face flux:
+            // beside a thin cell, or on a face lighter than both of its
+            // cells, the velocity would otherwise answer to the pressure
+            // many times as strongly as the flux and grow from step to step
+            let share = if cap > T::ZERO || is_open {
+                rc / ld(rho_f, f).max_of(rc)
+            } else if f < topo.n_interior {
+                let w = ld(weight, f);
+                let (p, n) = (ld(topo.owner, f) as usize, ld(topo.neighbour, f) as usize);
+                let flux = w / ld(rho, p) + (T::ONE - w) / ld(rho, n);
+                rc * (T::ONE / ld(rho_f, f)).min_of(flux)
+            } else {
+                rc / ld(rho_f, f)
+            };
+            let q = jump * share;
+            let w = lsq.at(k);
+            v[0] += w[0] * q;
+            v[1] += w[1] * q;
+            v[2] += w[2] * q;
+            k += 1;
+        }
         if !add.x.is_empty() {
             let a = add.at(c);
             v[0] += a[0];

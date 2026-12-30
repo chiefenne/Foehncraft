@@ -640,10 +640,15 @@ fn cut_plate(sample: bool) -> (f64, f64) {
             "method = \"cut\"\n",
             &format!("method = \"cut\"\n[immersed.cut]\nwall_sample = {sample}\n"),
         );
-    let case = parse(&text);
-    let name = format!("cutplate{sample}");
-    let dir = out(&name);
-    let rep = run(&case, &name, &dir, |_| {}).unwrap();
+    plate_friction(&text, &format!("cutplate{sample}"))
+}
+
+/// Runs a case of the tilted plate: the mean of C_f/C_f,White − 1 over
+/// 0.8 < s < 1.15 and the relative standard deviation of C_f there.
+fn plate_friction(text: &str, name: &str) -> (f64, f64) {
+    let case = parse(text);
+    let dir = out(name);
+    let rep = run(&case, name, &dir, |_| {}).unwrap();
     // the k residual stalls near 1e-3 at the leading edge (the inlet), the
     // skin friction downstream is settled: judged by C_f, not by residuals
     assert!(
@@ -651,17 +656,23 @@ fn cut_plate(sample: bool) -> (f64, f64) {
         "{:?}",
         rep.failures
     );
-    // LIM011: the y+ range of the cut wall
-    let lim = foehncraft_flow::limitations::of_run(&case, &rep);
-    let y = lim
-        .iter()
-        .find(|l| l.code == diag::LIM_CUT_WALL)
-        .expect("LIM011");
-    assert!(
-        y.message.contains("`plate`") && y.message.contains("y⁺"),
-        "{}",
-        y.message
-    );
+    if case.immersed.is_layered() {
+        // (an ordinary wall: no limitation of the cut)
+        let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+        assert!(lim.iter().all(|l| l.code != diag::LIM_CUT_WALL), "{lim:?}");
+    } else {
+        // LIM011: the y+ range of the cut wall
+        let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+        let y = lim
+            .iter()
+            .find(|l| l.code == diag::LIM_CUT_WALL)
+            .expect("LIM011");
+        assert!(
+            y.message.contains("`plate`") && y.message.contains("y⁺"),
+            "{}",
+            y.message
+        );
+    }
     let csv = std::fs::read_to_string(dir.join("wall_plate.csv")).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let mut lines = csv.lines().filter(|l| !l.starts_with('#'));
@@ -1057,4 +1068,113 @@ fn refine_settings_are_refused() {
     ] {
         assert_eq!(refused(&t.replace(from, to)), "IMM101", "{to}");
     }
+}
+
+/// Taylor–Couette flow with both cylinders in layers of controlled height,
+/// the cut half-way into the gap (L13 stage 3): second order as the cut at
+/// the wall, but several times more accurate on the same background mesh,
+/// in the velocity and in the torque of the inner cylinder.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layered_taylor_couette_is_closer_than_the_cut() {
+    let run = |file: &str, name: &str| {
+        let t = text(file)
+            .replace("levels = [0, 1, 2]", "levels = [0, 1]")
+            .replace("[output]\n", "[output]\nvtkhdf = false\n");
+        let rep = run_case(&parse(&t), name);
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+        let exact = 2.094_395e-6;
+        let torque: Vec<f64> = rep
+            .solves
+            .iter()
+            .map(|s| {
+                let b = s.boundaries.iter().find(|b| b.name == "inner").unwrap();
+                -b.torque.unwrap() / exact - 1.0
+            })
+            .collect();
+        let velocity: Vec<f64> = rep
+            .solves
+            .iter()
+            .map(|s| s.errors.as_ref().unwrap().l2)
+            .collect();
+        eprintln!(
+            "{name}: velocity {velocity:?}, orders {:?}, torque {torque:?}",
+            rep.orders
+        );
+        (velocity, torque, rep.orders)
+    };
+    let (cut, cut_t, _) = run("immersed_cut_taylor_couette.toml", "laycut");
+    let (lay, lay_t, orders) = run("immersed_layered_taylor_couette.toml", "laytc");
+    assert!(orders.iter().all(|o| *o > 1.6), "{orders:?}");
+    for i in 0..2 {
+        assert!(lay[i] < 0.35 * cut[i], "level {i}: {} {}", lay[i], cut[i]);
+        assert!(lay_t[i].abs() < 0.4 * cut_t[i].abs(), "{lay_t:?} {cut_t:?}");
+    }
+}
+
+/// What the layers do not take: their table without the method, a solid
+/// region, a field body, no first height, a body outside the mesh.
+#[test]
+fn layer_settings_are_refused() {
+    let base = text("immersed_layered_taylor_couette.toml");
+    assert_eq!(
+        refused(&base.replace("method = \"layered\"", "method = \"cut\"")),
+        "IMM101"
+    );
+    assert_eq!(
+        refused(&base.replace("first_height = ", "# first_height = ")),
+        "IMM101"
+    );
+    let away = base.replace(
+        "[[immersed.body]]\nname = \"outer\"\nshape = \"cylinder\"\ncentre = [0.0, 0.0, 0.0]\nradius = 0.10\ninvert = true",
+        "[[immersed.body]]\nname = \"outer\"\nshape = \"cylinder\"\ncentre = [5.0, 0.0, 0.0]\nradius = 0.10",
+    );
+    assert_ne!(away, base);
+    assert_eq!(refused(&away), "IMM207");
+    let field = base.replace(
+        "shape = \"cylinder\"\ncentre = [0.0, 0.0, 0.0]\nradius = 0.05\nomega = 10.0",
+        "shape = \"field\"\nfraction = 1.0",
+    );
+    assert_ne!(field, base);
+    assert_eq!(refused(&field), "IMM207");
+}
+
+/// Stokes flow through the array of STL spheres on 16 cells across, with
+/// layers: the drag coefficient lies within 3 % of the series, where the cut
+/// alone is 9 % low.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layered_sphere_array_comes_closer_to_the_series() {
+    let r = run_case(
+        &parse(&text("immersed_layered_sphere_array.toml")),
+        "laysphere",
+    );
+    let k = array_drag(&r) / ARRAY_K - 1.0;
+    eprintln!("layered sphere array 16³: K {:+.2} %", 100.0 * k);
+    assert!(k.abs() < 0.03, "{k}");
+}
+
+/// The tilted turbulent plate of [`cut_plate`] with layers, on the coarse
+/// mesh of that test: every wall cell has the height asked for, so the skin
+/// friction follows White's correlation without the scatter of the cut.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layered_plate_has_a_smooth_skin_friction() {
+    let case = text("immersed_layered_plate_keps.toml")
+        .replace("cells = [150, 130, 1]", "cells = [75, 115, 1]")
+        .replace(
+            "{ to = 1.0, cells = 30, ratio = 142.27 }",
+            "{ to = 1.0, cells = 15, ratio = 302.14 }",
+        )
+        .replace("max_iterations = 2000", "max_iterations = 1500")
+        .replace("vtkhdf = true", "vtkhdf = false");
+    let (mean, sd) = plate_friction(&case, "layplate");
+    eprintln!(
+        "tilted layered plate: C_f {:+.1} %, scatter {:.2} %",
+        100.0 * mean,
+        100.0 * sd
+    );
+    assert!(mean.abs() < 0.03, "{mean}");
+    // (the correlation itself falls by 7 % over the length looked at)
+    assert!(sd < 0.03, "{sd}");
 }

@@ -3017,6 +3017,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             out: o(b.out),
             out2: o(b.out2),
             out3: b.out3.map_or(Raw3::default(), |g| self.r3(g)),
+            lsq: self.lsq_p,
         };
         let need = |x: bool, what: &str| -> Result<()> {
             ensure!(

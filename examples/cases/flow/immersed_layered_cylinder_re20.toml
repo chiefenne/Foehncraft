@@ -1,0 +1,81 @@
+# Flow around a cylinder at Re = 20 in boundary-fitted layers: the benchmark
+# 2D-1 of Schäfer & Turek (1996) on a plain box mesh (L13 stage 3, D230 to
+# D232).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_layered_cylinder_re20.toml
+#
+# Channel, inflow and 440 x 82 box mesh (h = D/20) of
+# immersed_cut_cylinder_re20.toml, but the mesh is cut 10 mm away from the
+# cylinder, and six layers of prisms from 1 mm up lie between that cut and
+# the wall: the cells that see the wall are regular, whatever the box mesh
+# does (36 096 cells).
+#
+# C_D 5.573 and C_L 0.01069, both in the published range (5.57 to 5.59 and 0.0104
+# to 0.0110; the cut: 5.588 and 0.01024). SIMPLEC, 1625 iterations, about
+# two minutes. The run fails if any value lies further from its range than
+# 5 % of the range midpoint. Gallery entry 639 sets
+# it beside the penalised, the cut and the body-fitted cylinder.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.2, 0.41, 0.01]
+cells = [440, 82, 1]
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 1e-3
+pressure_values = "gauge"
+
+[flow]
+convection = true
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 1e-3   # a fifth of a background cell
+
+[[immersed.body]]
+name = "cylinder"
+shape = "cylinder"
+centre = [0.2, 0.2, 0.0]
+radius = 0.05
+
+[boundary.xmin]
+type = "velocity-inlet"
+profile = "parabolic"
+max_velocity = 0.3
+profile_axes = ["y"]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.cylinder]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+max_iterations = 3000
+tolerance = 1e-8
+log_every = 200
+
+[verification]
+benchmark = "schafer-turek-2d1"
+benchmark_tolerance = 0.05
+require_convergence = true
+
+[output]
+derived = ["vorticity"]
+wall_csv = false

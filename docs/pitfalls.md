@@ -43,6 +43,7 @@ instead.
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
 - [Near-body refinement](#refine)
+- [Boundary-fitted layers on immersed bodies](#immersed-layers)
 - [Shocks in the all-speed form](#all-speed-shocks)
 - [Moving meshes with the all-speed form](#all-speed-moving-mesh)
 - [Restart and time steps of the all-speed form](#all-speed-restart)
@@ -247,6 +248,22 @@ maintainer before starting more.
 - **A home-made mini mixer with thin baffles** had more than 300 faces
   above 70 degrees non-orthogonality and diverged for another reason; it is
   not a representative test.
+- **Keep the weight of a face in [0, 1].** A bent cell (joined pieces round a
+  corner) can have its centre beyond the plane of its own face. The ratio of
+  the two distances along the normal is then outside [0, 1] and one side
+  gets a negative weight. On a box of 108 such cells and a liquid of 88 Pa s
+  the speed grew fourfold per step, or the pressure matrix was refused.
+  Solver tolerances, outer iterations, limiters and the non-orthogonal
+  correction only change the rate.
+- **Cut the spot out and calculate one step a second time.** A few hundred
+  cells around the fault, closed with walls, show the same growth in a
+  second. A small dense model of one step, compared with `restart.h5` term
+  by term (gradients, momentum, pressure), points at the number that
+  differs. Switching settings on and off does not.
+- **A least-squares stencil can be flat.** Where all neighbours of a cell lie
+  in one plane through its centre, the gradient across it is undefined. The
+  weights damp that direction (D24); do not refuse the mesh, and do not
+  invert the matrix as it is.
 
 <a id="observers"></a>
 ### Wall faces written in pieces
@@ -1430,6 +1447,48 @@ Found with the circuits behind the walls (SF7c, #356):
   drag reached its range with a fine band of 0.2 D, the lift stayed 5 %
   below it until the band was 0.8 D wide: the lift comes from the whole
   near field, not from the wall cells.
+
+<a id="immersed-layers"></a>
+## Boundary-fitted layers on immersed bodies
+
+Learned while building `[immersed] method = "layered"` (L13 stage 3):
+
+- **Thin wall cells need a gradient limiter.** First cells are hundreds of
+  times wider than high. On an SST plate the unlimited second-order scheme
+  put waves into the skin friction behind the leading edge, and the run
+  stalled at a k residual of 10⁻³. On an airfoil it is worse: where the wall
+  turns by a degree between two cells 4 µm high and 2 mm long, the
+  neighbour's centre lies several cell heights off the plane of the cell, and
+  the run diverged. With the limiter of Venkatakrishnan both converge, and a
+  turbulent case with layers sets it by itself. Laminar runs do not need it:
+  on the coarsest Taylor–Couette mesh it raises the velocity error from
+  1.95·10⁻³ to 2.70·10⁻³.
+- **A box of 20 chords is too small for an airfoil's drag.** At 10° the
+  lift bends the stream at the boundary, and a fixed inflow direction there
+  turns part of the lift into drag. At 200 chords the
+  drag was 11 % lower on the same cells. Compare two box sizes before you
+  blame the wall.
+- **Lift settles last.** In a box of 200 chords the residuals of the airfoil
+  were below 3·10⁻⁵ after 2000 iterations on 1 mm cells, and the lift still
+  rose by 2 % in the next 1500 (1.044 to 1.065) and the drag fell by 5 %. Read
+  against the coarser mesh the first numbers said that a finer mesh is worse.
+  Put lift and drag into the log and stop when they stand still.
+- **Do not end the fine cells right behind the body.** The layers can be
+  perfect while the wake falls into cells a hundred times wider: the wake
+  spreads at once and the pressure behind the body drops. `layers` of
+  `[immersed.refine]` counts the rings of fine cells per level; 16 instead of 6
+  took 3 % off the drag of the airfoil at twice the cells.
+- **Keep a planar mesh thin.** The surfaces of a 2D case are prisms over the
+  depth of the mesh. With a depth of 1 m and cells of 2 mm every rule that
+  compares an area with a length squared goes wrong; a depth near the size of
+  the refined cells is safe. The builder now measures in the plane, but other
+  tools may not.
+- **A narrow strip is not a line.** Slivers of the outer cut were closed when
+  their area was a small share of the faces around them. At a sharp trailing
+  edge the fan has a strip a third of a millimetre wide that belongs there;
+  closing it folded the cells next to it (skewness 93) and the run diverged in
+  its first iteration. Look at the skewness line of the log before you change
+  a scheme.
 
 ## Two-fluid bubbly flow
 
@@ -3586,6 +3645,13 @@ held at the temperature of the change.
   transposed part of the viscous stress is explicit within an outer
   iteration, and a short periodic box diverged with one of them. Three are
   stable.
+- **A slope across a face, Δp/(d·n̂), has no bound on a slanted face.** The
+  pressure force of a cell in `[vof]` came from such slopes. On faces that
+  stand almost edge-on to the line between the centres, and in flat layer
+  cells, the velocity then grew from step to step although the same mesh ran
+  with one fluid. The fix is the least-squares weights of the pressure
+  gradient, which one fluid uses as well. Test for it with two fluids of the
+  same properties: they must flow as one.
 - **Take the growth rate of an interface wave from the full viscous
   dispersion relation** (Chandrasekhar 1961, eq. X(113)). A common
   approximation was 7 % off at the viscosity of the test, which looked like
