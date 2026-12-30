@@ -1280,7 +1280,9 @@ pub(crate) struct Parents<'a> {
 /// The small-cell merge of one side (the fluid cells, or the solid cells
 /// of [`cut_both`]) until no merged cell is ill-shaped: the faces, the
 /// parents, the input cells each cell covers, the cut flags and the new
-/// cell of every old one. `counts`: merged, failed, shared pairs.
+/// cell of every old one. `counts`: merged, without a neighbour to merge
+/// into (as the passes leave them: one that found none may be taken in by
+/// another cell later), shared pairs.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn merge_all(
     from: &Parents<'_>,
@@ -1299,8 +1301,10 @@ pub(crate) fn merge_all(
     }
     let mut min_fraction = min_fraction;
     let [merged, failed, shared] = counts;
+    // the small cells that found none in the first pass, still alone
+    let mut small: Vec<u32> = Vec::new();
     for pass in 0..10 {
-        let (f, p, c, had_bad, gid) = merge_pass(
+        let (f, p, c, had_bad, gid, lone) = merge_pass(
             from,
             points,
             &faces,
@@ -1309,9 +1313,27 @@ pub(crate) fn merge_all(
             bnames,
             min_fraction,
             merged,
-            failed,
             shared,
         )?;
+        // (the ill-shaped cells come up in every pass, the small ones in
+        // the first alone)
+        let mut size = vec![0u32; p.len()];
+        for &g in &gid {
+            size[g as usize] += 1;
+        }
+        small = small
+            .iter()
+            .map(|&c| gid[c as usize])
+            .filter(|&g| size[g as usize] == 1)
+            .collect();
+        let mut left = small.clone();
+        left.extend(lone.iter().map(|l| l.0));
+        left.sort_unstable();
+        left.dedup();
+        *failed = left.len();
+        if pass == 0 {
+            small = lone.iter().filter(|l| l.1).map(|l| l.0).collect();
+        }
         let changed = p.len() != parent.len();
         let mut next: Vec<Vec<u32>> = vec![Vec::new(); p.len()];
         for (old, g) in gid.iter().enumerate() {
@@ -2122,12 +2144,18 @@ impl ImplicitBody for Sphere {
 }
 
 /// The faces, parents and cut flags of the merged cells, whether the mesh
-/// before the pass had ill-shaped cells, and the merged cell of every cell.
-type Merged = (Vec<Face>, Vec<u32>, Vec<bool>, bool, Vec<u32>);
+/// before the pass had ill-shaped cells, the merged cell of every cell, and
+/// the merged cells that found no neighbour (`true`: too small).
+type Merged = (
+    Vec<Face>,
+    Vec<u32>,
+    Vec<bool>,
+    bool,
+    Vec<u32>,
+    Vec<(u32, bool)>,
+);
 
-/// One pass of the small-cell merge (see the module docs): the faces,
-/// parents and cut flags of the merged cells, and whether the mesh before
-/// the pass had ill-shaped cells.
+/// One pass of the small-cell merge (see the module docs).
 #[allow(clippy::too_many_arguments)]
 fn merge_pass(
     from: &Parents<'_>,
@@ -2138,7 +2166,6 @@ fn merge_pass(
     bnames: &[String],
     min_fraction: f64,
     merged: &mut usize,
-    failed: &mut usize,
     shared: &mut usize,
 ) -> Result<Merged, String> {
     let n_cells = parent.len();
@@ -2175,6 +2202,8 @@ fn merge_pass(
     let face_area: Vec<f64> = face_geo.iter().map(|g| norm(g.0)).collect();
     let mut uf = Uf::new(n_cells);
     let mut members: Vec<Vec<usize>> = (0..n_cells).map(|c| vec![c]).collect();
+    // cells that found no neighbour, with the size of their group
+    let mut lone: Vec<(usize, usize)> = Vec::new();
     for &s in &small {
         let g = uf.find(s);
         if g != s && members[g].len() > 1 && members[g].iter().any(|&m| !is_small[m]) {
@@ -2287,7 +2316,7 @@ fn merge_pass(
         if done {
             *merged += 1;
         } else {
-            *failed += 1;
+            lone.push((s, members[g].len()));
         }
     }
 
@@ -2313,6 +2342,12 @@ fn merge_pass(
         gid[c] = gid[g];
     }
     let nfin = final_parent.len();
+    // (without those another cell chose later)
+    let lone = lone
+        .into_iter()
+        .filter(|&(s, n)| members[uf.find(s)].len() == n)
+        .map(|(s, _)| (gid[s], frac[s] < min_fraction))
+        .collect();
     let mut volume = vec![0.0; nfin];
     for (c, &g) in gid.iter().enumerate() {
         volume[g as usize] += geo1.cell_volume[c];
@@ -2391,5 +2426,6 @@ fn merge_pass(
         fin_cut,
         bad1.iter().any(|&b| b),
         gid,
+        lone,
     ))
 }

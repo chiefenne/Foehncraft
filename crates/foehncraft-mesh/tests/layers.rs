@@ -342,12 +342,8 @@ fn first_layer_inside_a_solid_body() {
     assert!(relative(height / area, 0.002) < 0.03, "{}", height / area);
 }
 
-/// Fins on a base, three to four cells thick, turned against the mesh, as a
-/// wall and kept as a solid: the layers cover them, the inner corners at
-/// their feet stay, and each wall face lies between the centres of its two
-/// cells.
-#[test]
-fn fins_on_a_base() {
+/// Three fins on a base, turned against the mesh.
+fn fins() -> Vec<[P; 3]> {
     let (w, gap, foot, top) = (0.2, 0.3, 0.2, 0.7);
     let mut ring = vec![[-0.6, 0.0], [0.6, 0.0]];
     let mut tri = Vec::new();
@@ -364,8 +360,17 @@ fn fins_on_a_base() {
         tri.push([0, e[0], e[1]]);
     }
     tri.push([0, 1, on_base[0]]);
-    let s = Surface::new(&prism(&ring, &tri, (-0.6, 0.55), 20.0, 0.0));
-    let (area, volume) = measure(&prism(&ring, &tri, (-0.6, 0.55), 20.0, 0.0));
+    prism(&ring, &tri, (-0.6, 0.55), 20.0, 0.0)
+}
+
+/// Fins on a base, three to four cells thick, as a wall and kept as a solid:
+/// the layers cover them, the inner corners at their feet stay, and each
+/// wall face lies between the centres of its two cells.
+#[test]
+fn fins_on_a_base() {
+    let t = fins();
+    let s = Surface::new(&t);
+    let (area, volume) = measure(&t);
     for (n, solid) in [(32, true), (40, false)] {
         let m = cube(Kind::Hex, 3, n);
         let opt = LayerOptions {
@@ -402,6 +407,24 @@ fn fins_on_a_base() {
     let behind = behind_a_centre(&c.mesh, &|k| k >= c.n_fluid);
     assert_eq!((c.report.bad_faces, behind), (0, 0), "{:#?}", c.report);
     assert!(c.report.simplified > 0, "{:#?}", c.report);
+}
+
+/// Thick stacks between fins press solid cells at the edges so flat that
+/// some find no neighbour to merge into, until a later pass joins that
+/// neighbour with another one: they do not count as cells without one (the
+/// flow solver refuses a body with such cells as too thin).
+#[test]
+fn a_solid_cell_merged_in_a_later_pass() {
+    let s = Surface::new(&fins());
+    let m = cube(Kind::Hex, 3, 36);
+    let opt = LayerOptions {
+        growth: 1.3,
+        ..stack(0.5 / 36.0, 5)
+    };
+    let l = cut_layered_both(&m, &s.body(), &["fins".into()], &[true], &opt).unwrap();
+    let r = &l.report;
+    let faults = (r.bad_faces, r.bad_cells, r.solid_merge_failed);
+    assert_eq!(faults, (0, 0, 0), "{r:#?}");
 }
 
 /// Two cylinders, the second patch the one with `x > 0`.
