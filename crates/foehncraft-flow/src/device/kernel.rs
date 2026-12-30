@@ -3136,8 +3136,8 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                             p.0,
                             grown,
                             cured,
-                            mixed.map(|m| m.0),
-                            both.map(|b| b.1),
+                            mixed.map(|m| m.0[0]),
+                            mixed.map(|m| m.0[1]),
                         ]
                         .into_iter()
                         .flatten(),
@@ -3152,12 +3152,16 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                         p.0,
                         grown,
                         cured,
-                        both.map(|b| b.1),
+                        mixed.map(|m| m.0[1]),
                         Some(cells),
                         Some(rate),
                     ],
                 )?;
-                sized(self, self.nf, &[mixed.map(|m| m.0), Some(last), Some(out)])?;
+                sized(
+                    self,
+                    self.nf,
+                    &[mixed.map(|m| m.0[0]), Some(last), Some(out)],
+                )?;
                 let mut args = e::MeltViscosityArgs {
                     m: self.m,
                     op: pl::VISCOSITY_CELLS,
@@ -3174,12 +3178,12 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     relax,
                     limit,
                     last: self.r(last),
-                    alpha: o(self, mixed.map(|m| m.0)),
+                    alpha: o(self, mixed.map(|m| m.0[0])),
                     phase: mixed.map_or(0, |m| m.1 as u64),
                     other: mixed.map_or(0.0, |m| m.2),
                     both: u64::from(both.is_some()),
-                    other_law: both.map_or(law, |b| b.0),
-                    share: o(self, both.map(|b| b.1)),
+                    other_law: both.unwrap_or(law),
+                    share: o(self, mixed.map(|m| m.0[1])),
                     out: self.r(cells),
                     rate: self.r(rate),
                 };

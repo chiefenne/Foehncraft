@@ -822,13 +822,10 @@ fn refresh(fl: &mut Flow, r: &mut Rheology) -> Result<()> {
         relax: r.law.relaxation,
         limit: if fl.transient { 0.0 } else { STEADY_STEP },
         mixed: match (r.phase, fl.vof.as_deref()) {
-            (Some((i, other)), Some(v)) => Some((v.alpha_face_buffer(), i, other)),
+            (Some((i, other)), Some(v)) => Some(([v.alpha_face_buffer(), v.alpha], i, other)),
             _ => None,
         },
-        both: match (&r.other, fl.vof.as_deref()) {
-            (Some(l), Some(v)) => Some((l.kernel(), v.alpha)),
-            _ => None,
-        },
+        both: r.other.as_ref().map(Law::kernel),
         last,
         cells,
         rate,

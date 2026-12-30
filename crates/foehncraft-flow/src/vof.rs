@@ -2758,9 +2758,15 @@ impl Vof {
     ///
     /// `val` holds the momentum rows with the diagonal `diag` of the
     /// components (the smallest of the three counts: the flow along a
-    /// plane of symmetry). Only cells of the melt with
-    /// `FRONT_MARGIN` cells of melt around them take it; nearer to the
-    /// front the row sum stays. Returns the iterations of the solve.
+    /// plane of symmetry). The melt takes it and the gas keeps the row
+    /// sum; a cell of both takes 1/D = α/D_melt + (1 − α)/D_gas. (Such a
+    /// cell, thin and at a wall, is light and yet held by the friction of
+    /// its neighbours. With the row sum Δt/ρ its velocity ran far ahead of
+    /// the melt, and that came back as friction heat.
+    /// With D = A⁻¹ V in the gas as well a filling channel runs away.)
+    /// A melt that can be compressed (`pvt`, foam) takes it only in the
+    /// cells with `FRONT_MARGIN` cells of melt around them. Returns the
+    /// iterations of the solve.
     pub fn wall_mobility(
         &mut self,
         dev: &mut dyn FlowDevice,
@@ -2798,19 +2804,21 @@ impl Vof {
             1e-6,
             max,
         )?;
-        let inside = self.away_from_the_front(dev)?;
+        let share = self.share_of_the_melt(dev)?;
         dev.plastics(&PlasticsOp::Mobility {
             op: plastics::MOBILITY_WALL,
             step: (0.0, 0.0),
-            x: [Some(x), Some(inside), None],
+            x: [Some(x), Some(share), None],
             d: dc,
         })?;
         Ok(it)
     }
 
-    /// 1 in the cells of the melt with [`FRONT_MARGIN`] cells of melt
-    /// around them, for the α of the last mix (device).
-    fn away_from_the_front(&mut self, dev: &mut dyn FlowDevice) -> Result<Buf> {
+    /// The share of a cell that takes the mobility of the melt
+    /// ([`Self::wall_mobility`]), for the α of the last mix (device): the
+    /// melt in it; with a melt that can be compressed 1 in the cells with
+    /// [`FRONT_MARGIN`] cells of melt around them and 0 elsewhere.
+    fn share_of_the_melt(&mut self, dev: &mut dyn FlowDevice) -> Result<Buf> {
         let nc = self.volume.len();
         let b = match self.inside {
             (Some(b), false) => return Ok(b),
@@ -2818,18 +2826,24 @@ impl Vof {
             (None, _) => dev.alloc(nc)?,
         };
         let melt = |a: f64| if self.thick_phase == 0 { a } else { 1.0 - a };
-        let mut inside: Vec<bool> = (0..nc).map(|c| melt(self.alpha_host[c]) > 0.999).collect();
-        for _ in 0..FRONT_MARGIN {
-            let was = inside.clone();
-            for c in 0..nc {
-                if was[c]
-                    && (self.adjacent.of(c).iter()).any(|&o| (o as usize) < nc && !was[o as usize])
-                {
-                    inside[c] = false;
+        let mut on: Vec<f64> = (self.alpha_host.iter())
+            .map(|&a| melt(a).clamp(0.0, 1.0))
+            .collect();
+        if self.squeezes() {
+            let mut inside: Vec<bool> = on.iter().map(|&a| a > 0.999).collect();
+            for _ in 0..FRONT_MARGIN {
+                let was = inside.clone();
+                for c in 0..nc {
+                    if was[c]
+                        && (self.adjacent.of(c).iter())
+                            .any(|&o| (o as usize) < nc && !was[o as usize])
+                    {
+                        inside[c] = false;
+                    }
                 }
             }
+            on = inside.iter().map(|&i| f64::from(u8::from(i))).collect();
         }
-        let on: Vec<f64> = inside.iter().map(|&i| f64::from(u8::from(i))).collect();
         dev.upload(b, &on)?;
         self.inside = (Some(b), false);
         Ok(b)

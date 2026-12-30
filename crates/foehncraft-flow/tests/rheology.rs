@@ -368,3 +368,99 @@ cells = [21, 11, 1]
     let (weld, trap) = foehncraft_flow::derived::filling(&mesh, &geo, &vec![-1.0; t.len()]);
     assert!(weld.iter().all(|w| *w == 180.0) && trap.iter().all(|a| *a == 0.0));
 }
+
+/// A syrup of 88 Pa s pushes a light gas out of a channel with cells thin
+/// at the walls, at time steps of many viscous times of these cells: no
+/// velocity is much above the 3/2 of the mean that the developed flow has.
+/// The cells beside the front used to run ahead, light with gas and yet
+/// held by the syrup around them: the gas to 4.2 m/s in the first case,
+/// the syrup to 2.1 m/s in the second one (the pressure correction knew no
+/// friction there, and a face beside the front took that of the gas).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn no_cell_beside_the_front_runs_ahead_of_a_thick_liquid() {
+    for (width, cells, ratio, dt) in [
+        (0.02, [24, 32], 0.03, 5.0e-4),
+        (0.05, [24, 24], 0.02, 4.0e-3),
+    ] {
+        let t = format!(
+            r#"case_format = "0.8"
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.0, 0.0]
+upper = [{width:?}, {height:?}, 0.01]
+cells = [{nx}, {ny}, 1]
+[mesh.generate.grading.x]
+ratio = {ratio:?}
+symmetric = true
+[fluid]
+pressure_values = "gauge"
+density = 12.0
+viscosity = 1.0e-3
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[vof]
+scheme = "thinc"
+[[vof.phase]]
+name = "syrup"
+density = 1400.0
+[vof.phase.rheology]
+model = "power_law"
+index = 1.0
+consistency = 88.0
+[[vof.phase]]
+name = "gas"
+density = 12.0
+viscosity = 1.0e-3
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, {level:?}, 1.0]
+[vof.inflow]
+ymin = 1.0
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.0, 1.0, 0.0]
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[initial]
+potential_flow = true
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+corrector = "simplec"
+multigrid_refresh = "full"
+[time]
+scheme = "bdf1"
+time_step = {dt:?}
+steps = 4
+[[monitor]]
+name = "fastest"
+quantity = "volume_max"
+field = "speed"
+[verification]
+require_convergence = false
+"#,
+            height = 2.0 * width,
+            level = 0.8 * width,
+            nx = cells[0],
+            ny = cells[1],
+        );
+        let dir = out("beside_the_front");
+        run(&parse(&t), "beside_the_front", &dir, |_| {}).unwrap();
+        let fastest = column(&dir, "monitors.csv", "fastest");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(fastest.len(), 4);
+        assert!(fastest.iter().all(|&u| u < 1.55), "{width} m: {fastest:?}");
+    }
+}
