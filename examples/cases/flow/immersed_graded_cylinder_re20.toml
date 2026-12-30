@@ -1,0 +1,84 @@
+# Flow around a cylinder at Re = 20 on a box mesh graded towards the
+# cylinder: the benchmark 2D-1 of Schäfer & Turek (1996) with the cut
+# cylinder of immersed_cut_cylinder_re20.toml.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_graded_cylinder_re20.toml
+#
+# `[mesh.generate.segments]` gives square cells of 2.5 mm (h = D/40) from
+# 0.07 to 0.33 m in both directions, 0.08 m around the cylinder. From there
+# the cells grow smoothly to 8 mm at the inlet, 5 mm at the walls and 30 mm
+# at the outlet: 42 630 cells before the cut, less than a third of the
+# uniform D/40 mesh of gallery 313 (143 088). Then the cylinder is cut out.
+#
+# C_D 5.594, C_L 0.01046, Δp 0.1171 Pa (uniform D/40: 5.595, 0.0106,
+# 0.1171; uniform D/10: 5.554, 0.0078, 0.1140), SIMPLEC, 2 472 iterations.
+# The run fails if any value lies further from its range than 5 % of the
+# range midpoint. Result: see gallery 361.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.2, 0.41, 0.01]
+cells = [290, 147, 1]
+
+[mesh.generate.segments]
+x = [ { to = 0.07, cells = 16, ratio = 0.3125 }, { to = 0.33, cells = 104, ratio = 1 }, { to = 2.2, cells = 170, ratio = 12 } ]
+y = [ { to = 0.07, cells = 20, ratio = 0.5 }, { to = 0.33, cells = 104, ratio = 1 }, { to = 0.41, cells = 23, ratio = 2 } ]
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 1e-3
+pressure_values = "gauge"
+
+[flow]
+convection = true
+
+[immersed]
+method = "cut"
+
+[immersed.cut]
+min_volume_fraction = 0.3
+
+[[immersed.body]]
+name = "cylinder"
+shape = "cylinder"
+centre = [0.2, 0.2, 0.0]
+radius = 0.05
+
+[boundary.xmin]
+type = "velocity-inlet"
+profile = "parabolic"
+max_velocity = 0.3
+profile_axes = ["y"]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.cylinder]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+max_iterations = 3000
+tolerance = 1e-8
+log_every = 200
+
+[verification]
+benchmark = "schafer-turek-2d1"
+benchmark_tolerance = 0.05
+require_convergence = true
+
+[output]
+derived = ["vorticity"]
+wall_csv = false
