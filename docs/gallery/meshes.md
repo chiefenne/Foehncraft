@@ -27,7 +27,7 @@ Part of the [Example gallery](../gallery.md): the built-in test mesher in 2D and
 | 303 | [Four ranks, one vortex street with methane: species and statistics on ranks](#run-ranks-species) | 8 | species transport, the variable density and `[output.statistics]` (field moments, phase averages) on ranks, the MLP vertex limiter across ranks, the inlet profile of the whole boundary; every output file byte for byte one rank (MPI step W7, D71, D84, D93, D237) |
 | 304 | [A sliding rotor on five ranks: conformal stepping on ranks](#run-ranks-sliding) | 8 | the old levels of the rotor cells that land on other ranks gathered from all ranks; history, probes, torque, fields and restart byte for byte one rank (MPI step W7, turning zones, D182, D93) |
 | 305 | [A five-blade mixer on five ranks: the sliding mesh by imprinting on ranks](#run-ranks-imprint) | 8 | every rank imprints the interface on the whole mesh each step and takes its part; history, torque, ledger, boundaries and fields byte for byte one rank (MPI step W7, turning zones, D182, D93) |
-| 557 | [Cells where the last run asks for them: a block mesh refined by pressure gradient and turbulent kinetic energy](#refine-by-result) | 8 | `[mesh.refine]`: hexahedra split by one or several quantities of a result, wall cells keep their height (first step of L14, D57) |
+| 557 | [Cells where the last run asks for them: a new mesh from a size field](#refine-by-result) | 8 | `examples/quickstart/refine.py`: size boxes for KoflCraft where the pressure gradient or the turbulence intensity of a finished run is largest |
 
 ---
 
@@ -1097,48 +1097,32 @@ python3 -m tools.mesh.render_mesh output/mixer_imprint/ranks.vtkhdf rank.png \
 ---
 
 <a id="refine-by-result"></a>
-## 557. Cells where the last run asks for them: a block mesh refined by pressure gradient and turbulent kinetic energy
+## 557. Cells where the last run asks for them: a new mesh from a size field
 
-<img src="../figures/quickstart/hex-refined.jpg" alt="The temperature behind the branch of a T-junction with the cells drawn in, four times: the blocks, the blocks refined by the pressure gradient around the mouth of the branch, by the turbulent kinetic energy along the jet, and by both, with small cells in both places" width="800" height="448">
+<img src="../figures/quickstart/blocks-and-refined.jpg" alt="The temperature behind the branch of a T-junction with the cells drawn in, four times: the coarse mesh, the blocks, the mesh refined by the pressure gradient with small cells where the hot jet enters the pipe, and the mesh refined by the turbulence intensity with small cells along the jet behind the branch" width="800" height="400">
 
 Hot water enters a pipe through a branch
-([gallery 528](energy.md#quickstart-t-junction)), on a KoflCraft mesh of 27
-blocks. `[mesh.refine]` reads the finished run and halves the hexahedra in
-all three directions where the size of the pressure gradient or the turbulent
-kinetic energy is largest: 6 % of the volume, the better half of it twice.
-The pressure gradient puts the cells around the mouth of the branch, where
-the jet leaves the wall; the turbulent kinetic energy puts them along the
-jet. Used together, each quantity ranks the cells and a cell takes its best
-rank, so both places get cells and the refined volume stays the same. The
-cells on the wall are halved along the wall only: the mean y⁺ is 30.2 before
-and 30.5 after.
+([gallery 528](energy.md#quickstart-t-junction)). A script reads the finished
+run on the coarse mesh, finds the tenth of the pipe where a quantity is
+largest and asks KoflCraft for cells of 1.4 mm there. KoflCraft then makes a
+new mesh from these sizes; no cell of the old one is split. The pressure
+gradient puts the cells around the mouth of the branch, where the jet leaves
+the wall; the turbulence intensity puts them along the jet.
 
-Mean difference of the temperature from a polyhedral mesh of 177 232 cells:
+Mean difference of the temperature from a mesh of 177 232 cells:
 
-| Mesh | Cells | Iterations | up to 3 D behind the branch | 3 D to 8 D |
-|---|---|---|---|---|
-| Blocks | 22 672 | 198 | 2.4 K | 1.2 K |
-| Pressure gradient | 89 297 | 236 | 2.8 K | 0.7 K |
-| Turbulent kinetic energy | 72 149 | 270 | 2.8 K | 1.3 K |
-| Both | 83 714 | 141 | 2.1 K | 0.6 K |
-| Every cell once | 157 168 | 276 | 2.5 K | 0.6 K |
+| Mesh | Cells | up to 3 D behind the branch | 3 D to 8 D |
+|---|---|---|---|
+| Coarse | 26 434 | 2.6 K | 1.4 K |
+| Pressure gradient | 55 173 | 1.3 K | 1.7 K |
+| Turbulence intensity | 60 069 | 1.1 K | 1.4 K |
+| Finer everywhere | 87 055 | 0.9 K | 0.6 K |
 
-**What this does not show.** Near the branch the block meshes stay about 2 K
-away from the polyhedral reference, however the cells are placed, and a block
-mesh with 64 instead of 32 cells around the pipe (109 632 cells) is 3.2 K
-away. Moving the new wall nodes onto the STL surface did not change the last
-row, and the first cells have the same height in both kinds of mesh,
-so neither is the reason; it is open. Differences of half a kelvin between
-two rows are within what a small change of the marking does: the pressure
-gradient with half the volume (58 402 cells) gives 1.9 K and 0.6 K. With the
-temperature gradient as a further quantity the steady run did not converge
-within 450 iterations.
+**What this does not show.** Further behind the branch, where no cells were
+added, the refined meshes are no better than the coarse one. The reference is
+itself a computation on a finite mesh.
 
-| | |
-|---|---|
-| Case | `examples/quickstart/t_junction.toml` with `--set 'mesh.refine={...}'` ([quick start, step 8](../quickstart.md#8-split-the-hexahedra)) |
-| Tests | `crates/foehncraft-mesh/tests/adapt.rs`, `refine.rs` |
-
+Case and commands: [quick start, step 11](../quickstart.md#7-refine-only-where-it-matters).
 How to use it: [recipe 557](../recipes/meshes.md#refine-by-result).
 
 [↑ back to top](#meshes)

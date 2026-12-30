@@ -155,7 +155,7 @@ def main():
         step("cylinder at Re 20", *case("immersed_layered_cylinder_re20", cylinder))
         step("turbulent plate", *case("immersed_layered_plate_keps", plate))
         step("first height from y+", *case(
-            "immersed_layered_airfoil_y_plus", first_height, "immersed.refine.levels=3", "solver.max_iterations=600",
+            "immersed_layered_airfoil_y_plus", first_height, "solver.max_iterations=600",
             "verification.require_convergence=false"))
     failed = [name for name, passed in results if not passed]
     if failed:

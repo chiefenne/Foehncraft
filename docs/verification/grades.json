@@ -3509,21 +3509,6 @@
    "range": {}
   },
   {
-   "id": "immersed.refine",
-   "title": "Near-body refinement of hexahedra with hanging-node faces (L13 stage 2f)",
-   "grade": "partial",
-   "why": [
-    "gaps written"
-   ],
-   "gaps": [
-    "only hexahedra are refined; tetrahedra, prisms, pyramids and polyhedra are kept whole (and may then meet cells two levels finer)",
-    "static: marked by the distance to the bodies only, before the run; no coarsening, no repartitioning (L14 on this kernel; marking by a result: feature mesh.refine-by-result)",
-    "the lift of the cylinder needs a fine band of about 0.8 D; with 0.2 D it is 5 % below the reference range",
-    "one rank only, like the cut; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): after 200 iterations CPU and GPU differ as much as two CPU runs one bit apart (8.9e-2 of the range of the vorticity), 4.8 times as fast as the CPU"
-   ],
-   "range": {}
-  },
-  {
    "id": "immersed.layers",
    "title": "Boundary-fitted layers on immersed bodies, the cut away from the wall (L13 stage 3)",
    "grade": "partial",
@@ -3537,22 +3522,6 @@
     "gaps narrower than about four background cells keep little of the stack; 2 of 184 random scenes, both with a very narrow gap, end in IMM207",
     "tetrahedral and polyhedral backgrounds keep less of the stack at corners; no flow case on them yet",
     "the body does not move; one rank only, like the cut; the GPU path is not checked on layered meshes"
-   ],
-   "range": {}
-  },
-  {
-   "id": "mesh.refine-by-result",
-   "title": "Refinement of hexahedra where a finished run asks for it (first step of L14)",
-   "grade": "partial",
-   "why": [
-    "a model without reference data",
-    "gaps written"
-   ],
-   "gaps": [
-    "no case with an exact or measured flow yet: on the heated T-junction the refined block meshes stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, however the cells are placed; wall shape and first-cell height were ruled out, the cause is open (gallery 557)",
-    "the marking is a ranking, not an error estimate: nothing says when the mesh is fine enough",
-    "only hexahedra are halved; new wall nodes lie on the faces of the input mesh, not on the curved wall",
-    "between runs only: no coarsening, no refinement during a run; not tested on ranks or a GPU"
    ],
    "range": {}
   },
