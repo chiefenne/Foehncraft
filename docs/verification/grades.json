@@ -1061,8 +1061,8 @@
    ],
    "gaps": [
     "the surface stays flat: no recoil pressure, no keyhole, no powder",
-    "the pool of the slowest laser track is 27 % too deep (band 20 %, not met)",
-    "the slope of the surface tension is one number, not a function of temperature and sulphur",
+    "the pool of the slowest laser track is 12 % too narrow (band 10 %, not met)",
+    "the values of sulphur in pure nickel stand for alloy 625, and the sulphur of the measured plate is fitted, not known",
     "the losses follow the cell temperature, not that of the face",
     "evaporation takes heat, not mass"
    ],

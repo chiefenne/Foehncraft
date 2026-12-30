@@ -15,14 +15,17 @@
 # specific heat of the maker (Special Metals, measured up to 982 and 1093 °C, here
 # continued as straight lines), melting range and latent heat after Mills
 # 2002. The viscosity of the melt is that of the kindred alloy 718. The
-# absorptivity and the slope of the surface tension are not known for this
-# plate: both are fitted on track B alone and then kept for the other two.
+# absorptivity and the sulphur of the plate are not known: both are fitted
+# on track B alone and then kept for the other two.
 #
-# The slope of clean alloy 718, -1e-4 N/(m K), makes the melt run outwards
-# and the pool too wide and too flat: 377 x 184 x 26 µm at an absorptivity of
-# 0.35. Without a slope the pool is narrow enough but does not get as deep.
-# Traces of sulphur and oxygen in the metal weaken the slope or turn it; a
-# small positive one, +5e-5, gives both width and depth.
+# The surface tension of clean alloy 718 falls by 1.1e-4 N/(m K) (Mills 2002).
+# That makes the melt run outwards and the pool too wide and too flat.
+# Traces of sulphur turn the slope where the melt is not much hotter than its
+# melting point (Sahoo, DebRoy & McNallan 1988, their values for sulphur in
+# nickel): positive up to about 2100 K, that of the clean metal at the hot
+# spot. 0.008 % sulphur is within what the alloy may hold (0.015 %). One
+# constant slope, +5e-5, fits track B as well, but makes the slow track A
+# 27 % too deep and the fast track C 12 % too flat.
 #
 # The check is `tools/check/melt_pool.py`.
 
@@ -59,8 +62,9 @@ initial = 298.0
 surface = "zmax"
 emissivity = 0.4
 ambient = 298.0
-surface_tension_slope = 5.0e-5
-laser = { power = 179.2, absorptivity = 0.285, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
+surface_tension_slope = -1.1e-4
+surface_active = { activity = 0.008, excess = 1.5e-5, entropy_factor = 0.00318, adsorption_heat = -1.47e5 }
+laser = { power = 179.2, absorptivity = 0.30, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
 evaporation = { boiling_temperature = 3190.0, latent_heat = 6.3e6, molar_mass = 0.0587 }
 
 [initial]
