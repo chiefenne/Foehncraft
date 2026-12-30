@@ -58,6 +58,7 @@
 use crate::builder::MeshBuilder;
 use crate::geometry::{add, dot, norm, polygon_area_centroid, scale, sub};
 use crate::{Geometry, Mesh};
+use rayon::prelude::*;
 use std::collections::HashMap;
 
 /// A body given by an implicit function φ (negative inside, positive in
@@ -72,7 +73,6 @@ pub trait ImplicitBody: Sync {
     /// a narrow-band distance there). The default is [`Self::value`] at
     /// every point.
     fn values(&self, points: &[[f64; 3]], reach: &[f64]) -> Vec<f64> {
-        use rayon::prelude::*;
         let _ = reach;
         points.par_iter().map(|&x| self.value(x)).collect()
     }
@@ -560,10 +560,10 @@ pub fn cut_both(
     let first = if opt.face_point { 0 } else { 1 };
     let last = if opt.wall_point { 3 } else { 1 };
     let mut level = vec![first; mesh.n_cells];
-    let mut edges: HashMap<(u32, u32), [f64; 3]> = HashMap::new();
+    let points = SurfacePoints::new(mesh, body, &prep.phi, opt.face_point);
     let mut rounds = 0;
     loop {
-        let mut out = cut_with(mesh, body, names, solid, opt, &prep, &level, &mut edges)?;
+        let mut out = cut_with(mesh, body, names, solid, opt, &prep, &level, &points)?;
         rounds += 1;
         let mut raised = false;
         if out.report.bad_faces > 0 && rounds < MAX_ROUNDS {
@@ -657,8 +657,8 @@ impl Prep {
 
 /// One round of [`cut`]: `level` per input cell, 0 all points, 1 no face
 /// points, 2 the projected wall point only, 3 whole wall faces; a face
-/// takes face points only when both its cells are at level 0. `edges`
-/// keeps the crossing point of every edge between the rounds.
+/// takes face points only when both its cells are at level 0. `on` are the
+/// points of the surface on the edges and faces, the same in every round.
 #[allow(clippy::too_many_arguments)]
 fn cut_with(
     mesh: &Mesh,
@@ -668,7 +668,7 @@ fn cut_with(
     opt: &CutOptions,
     prep: &Prep,
     level: &[u8],
-    edges: &mut HashMap<(u32, u32), [f64; 3]>,
+    on: &SurfacePoints,
 ) -> Result<CutMesh, String> {
     let geo0 = &prep.geo0;
     let phi = &prep.phi;
@@ -682,15 +682,7 @@ fn cut_with(
             return b;
         }
         *crossing.entry((a, b)).or_insert_with(|| {
-            let p = *edges.entry((a, b)).or_insert_with(|| {
-                body.edge_point(
-                    points[a as usize],
-                    points[b as usize],
-                    phi[a as usize],
-                    phi[b as usize],
-                )
-            });
-            points.push(p);
+            points.push(on.edge(a, b));
             (points.len() - 1) as u32
         })
     };
@@ -744,24 +736,7 @@ fn cut_with(
             }
         }
         // (point, the ring edge leaving it is a chord)
-        let mut ring: Vec<(u32, bool)> = Vec::with_capacity(k + 2);
-        for i in 0..k {
-            let (a, b) = (nodes[i], nodes[(i + 1) % k]);
-            match (fluid(a), fluid(b)) {
-                (true, true) => ring.push((a, false)),
-                (true, false) => {
-                    ring.push((a, false));
-                    let x = cross_pt(a, b, &mut points);
-                    ring.push((x, true));
-                }
-                (false, true) => {
-                    let x = cross_pt(b, a, &mut points);
-                    ring.push((x, false));
-                }
-                (false, false) => {}
-            }
-        }
-        dedupe(&mut ring);
+        let mut ring = clip_ring(nodes, &fluid, &mut |a, b| cross_pt(a, b, &mut points));
         if ring.len() < 3 {
             if any_solid {
                 for (r, _, _) in solid_rings {
@@ -776,7 +751,7 @@ fn cut_with(
             && level[mesh.owner[f] as usize] == 0
             && (f >= ni || level[mesh.neighbour[f] as usize] == 0)
         {
-            bend_chords(&mut ring, nodes, &mut points, body);
+            bend_chords(&mut ring, nodes, &mut points, on.face(f));
         }
         // the solid rings close along the same (bent) chords, backwards
         for (mut r, end, start) in solid_rings {
@@ -1404,7 +1379,7 @@ fn bad_faces(mesh: &Mesh, geo: &Geometry) -> usize {
 /// Whether the discretisation takes face `f`: d · S > 0 from the owner's
 /// centroid. Two cells that share several faces are one face to it
 /// (`foehncraft_fv::Discretisation`): their summed area vector counts.
-fn face_ok(mesh: &Mesh, geo: &Geometry, f: usize) -> bool {
+pub(crate) fn face_ok(mesh: &Mesh, geo: &Geometry, f: usize) -> bool {
     let p = mesh.owner[f] as usize;
     let ni = mesh.n_interior_faces();
     if f >= ni {
@@ -1433,6 +1408,142 @@ fn face_ok(mesh: &Mesh, geo: &Geometry, f: usize) -> bool {
     ) > 0.0
 }
 
+/// The points of the surface on the edges and the faces of the mesh, which
+/// every round of the cut takes: computed once, in parallel.
+struct SurfacePoints {
+    /// The crossing point of every edge from a fluid to a solid node.
+    edges: HashMap<(u32, u32), [f64; 3]>,
+    /// The face point of every chord of a cut face, in the order of its
+    /// ring ([`clip_ring`]).
+    faces: HashMap<u32, Vec<Option<[f64; 3]>>>,
+}
+
+impl SurfacePoints {
+    fn new(mesh: &Mesh, body: &dyn ImplicitBody, phi: &[f64], face_point: bool) -> Self {
+        let fluid = |n: u32| phi[n as usize] > 0.0;
+        let mut keys: Vec<(u32, u32)> = Vec::new();
+        let mut cut: Vec<usize> = Vec::new();
+        for f in 0..mesh.n_faces() {
+            let nodes = mesh.face(f);
+            let k = nodes.len();
+            let mut any = false;
+            for i in 0..k {
+                let (a, b) = (nodes[i], nodes[(i + 1) % k]);
+                if fluid(a) == fluid(b) {
+                    continue;
+                }
+                any = true;
+                let (a, b) = if fluid(a) { (a, b) } else { (b, a) };
+                if phi[b as usize] != 0.0 {
+                    keys.push((a, b));
+                }
+            }
+            if any {
+                cut.push(f);
+            }
+        }
+        keys.sort_unstable();
+        keys.dedup();
+        let x = |i: u32| mesh.points[i as usize];
+        let edges: HashMap<(u32, u32), [f64; 3]> = keys
+            .par_iter()
+            .map(|&(a, b)| {
+                let p = body.edge_point(x(a), x(b), phi[a as usize], phi[b as usize]);
+                ((a, b), p)
+            })
+            .collect();
+        let mut out = Self {
+            edges,
+            faces: HashMap::new(),
+        };
+        if face_point {
+            out.faces = cut
+                .par_iter()
+                .map(|&f| {
+                    let nodes = mesh.face(f);
+                    // the crossing points under numbers of their own
+                    let np = mesh.points.len() as u32;
+                    let mut own: Vec<(u32, u32)> = Vec::new();
+                    let ring = clip_ring(nodes, &fluid, &mut |a, b| {
+                        if phi[b as usize] == 0.0 {
+                            return b;
+                        }
+                        let i = own.iter().position(|&e| e == (a, b)).unwrap_or_else(|| {
+                            own.push((a, b));
+                            own.len() - 1
+                        });
+                        np + i as u32
+                    });
+                    let at = |i: u32| {
+                        if i < np {
+                            x(i)
+                        } else {
+                            let (a, b) = own[(i - np) as usize];
+                            out.edge(a, b)
+                        }
+                    };
+                    let k = ring.len();
+                    let n = unit_normal(&mesh.points, nodes).filter(|_| k >= 3);
+                    let mids = (0..k)
+                        .filter(|&i| ring[i].1)
+                        .map(|i| {
+                            n.and_then(|n| {
+                                body.face_point(at(ring[i].0), at(ring[(i + 1) % k].0), n)
+                            })
+                        })
+                        .collect();
+                    (f as u32, mids)
+                })
+                .collect();
+        }
+        out
+    }
+
+    /// The crossing point of the edge from the fluid node `a` to the solid
+    /// node `b`.
+    fn edge(&self, a: u32, b: u32) -> [f64; 3] {
+        self.edges.get(&(a, b)).copied().unwrap_or([f64::NAN; 3])
+    }
+
+    /// The face points of face `f`.
+    fn face(&self, f: usize) -> &[Option<[f64; 3]>] {
+        self.faces.get(&(f as u32)).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// The fluid part of a face: its points, each with a mark whether the edge
+/// that leaves it is a chord, a straight piece of the cut surface.
+/// `crossing` gives the point of an edge from a fluid to a solid node.
+fn clip_ring(
+    nodes: &[u32],
+    fluid: &dyn Fn(u32) -> bool,
+    crossing: &mut dyn FnMut(u32, u32) -> u32,
+) -> Vec<(u32, bool)> {
+    let k = nodes.len();
+    let mut ring: Vec<(u32, bool)> = Vec::with_capacity(k + 2);
+    for i in 0..k {
+        let (a, b) = (nodes[i], nodes[(i + 1) % k]);
+        match (fluid(a), fluid(b)) {
+            (true, true) => ring.push((a, false)),
+            (true, false) => {
+                ring.push((a, false));
+                ring.push((crossing(a, b), true));
+            }
+            (false, true) => ring.push((crossing(b, a), false)),
+            (false, false) => {}
+        }
+    }
+    dedupe(&mut ring);
+    ring
+}
+
+/// The unit normal of the face `nodes`.
+fn unit_normal(points: &[[f64; 3]], nodes: &[u32]) -> Option<[f64; 3]> {
+    let (area, _) = polygon_area_centroid(points, nodes);
+    let an = norm(area);
+    (an > 0.0 && an.is_finite()).then(|| scale(area, 1.0 / an))
+}
+
 /// Puts a point of the surface into the chords of a clipped face ring
 /// ([`CutOptions::face_point`]) where the face stays a simple polygon,
 /// oriented as before, with the point inside the uncut face `nodes`; a
@@ -1442,14 +1553,11 @@ fn bend_chords(
     ring: &mut Vec<(u32, bool)>,
     nodes: &[u32],
     points: &mut Vec<[f64; 3]>,
-    body: &dyn ImplicitBody,
+    mids: &[Option<[f64; 3]>],
 ) {
-    let (area, _) = polygon_area_centroid(points, nodes);
-    let an = norm(area);
-    if an == 0.0 || !an.is_finite() {
+    let Some(n) = unit_normal(points, nodes) else {
         return;
-    }
-    let n = scale(area, 1.0 / an);
+    };
     let u = {
         let t = if n[0].abs() < 0.6 {
             [1.0, 0.0, 0.0]
@@ -1463,14 +1571,13 @@ fn bend_chords(
     let to2 = |x: [f64; 3]| [dot(x, u), dot(x, v)];
     let poly: Vec<[f64; 2]> = nodes.iter().map(|&i| to2(points[i as usize])).collect();
     let mut i = 0;
+    let mut mids = mids.iter();
     while i < ring.len() {
         if !ring[i].1 {
             i += 1;
             continue;
         }
-        let k = ring.len();
-        let (a, b) = (ring[i].0, ring[(i + 1) % k].0);
-        let Some(m) = body.face_point(points[a as usize], points[b as usize], n) else {
+        let Some(m) = mids.next().copied().flatten() else {
             i += 1;
             continue;
         };

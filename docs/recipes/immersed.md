@@ -19,6 +19,7 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 | 359 | [Keep a cut body as a solid region (conjugate heat transfer)](#cut-cht) |
 | 360 | [Give a cut body inlets, outlets and a turning wall](#cut-patches) |
 | 361 | [Refine the mesh near a body](#refine) |
+| 639 | [Grow boundary-fitted layers on a body](#immersed-layers) |
 
 ---
 
@@ -531,3 +532,55 @@ extrusion_axis = "z"         # "x", "y" or "z"; absent: one variable per cell
 **Check.** The solid fraction in `fields.vtkhdf` is the same in every layer; `python3 -m tools.plot.topology_extrusion` draws the spread along the axis.
 
 **Limits.** The columns are found from the cell centroids to 1e-6 of the design box, so the mesh has to be an extrusion along the axis (a structured or extruded mesh); IMM101 refuses a wrong `extrusion_axis`. Primitives such as straight fins come in stage T4b.
+
+---
+
+<a id="immersed-layers"></a>
+## 639. Grow boundary-fitted layers on a body
+
+**Set `method = "layered"` and the height of the first cell.** The mesh is then cut one stack of layers away from the body, and prisms of a height you choose fill the space between that cut and the wall. The body surface becomes a wall boundary with the name of the body, as with `method = "cut"`; patches, `omega`, `invert` and `[immersed.refine]` work the same way.
+
+```toml
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 4e-6      # height of the first cell at the wall (m)
+growth = 1.2             # each layer 1.2 times as high as the one below (default)
+# count = 27             # default: until the last layer is half a background cell high
+# total_thickness = 0.01 # or give the whole stack (m); growth is adjusted to fill it
+
+[immersed.refine]        # optional: halve the box cells near the body first
+levels = 5
+layers = 16              # a slow change of the cell size, and room for the wake
+
+[[immersed.body]]
+name = "airfoil"
+shape = "surface"        # STL, STEP or a MurmelCraft surface file; also cylinder, sphere, box, plane
+file = "wing.stl"
+scale = 1.0              # an STL in metres (without it: millimetres)
+
+[boundary.airfoil]
+type = "wall"
+```
+
+**Choose the first height from y⁺.** With a skin friction c_f ≈ 0.003 the friction velocity is u_τ ≈ 0.04 U, and the centre of the first cell lies at half its height: first_height ≈ 2 y⁺ ν / u_τ.
+
+| Wall treatment | y⁺ | first_height |
+|---|---|---|
+| wall functions (`scalable`, `automatic`) | 30 to 100 | about 1500 to 5000 ν/U |
+| resolved (`low-re`) | below 1 | about 25 to 50 ν/U |
+
+The first run tells the truth: the log ends with the smallest, mean and largest y⁺ of every wall (`wall airfoil: first-cell y⁺ …`), and `[output] wall_csv = true` writes the `y_plus` of every wall face. Correct `first_height` in proportion and start again; the mesh is made anew at every start.
+
+**Leave `count` out at first.** The stack then ends where its last layer is half as high as the background cells are wide, so the cell size does not jump there. IMM209 warns when a stack is much thinner than a background cell, because then the cut cells still lie close to the wall.
+
+**Read the report.** The source of the mesh in the log (IMM208, also `mesh` of every solve in `result.json`) gives the layers, the height of the first cell as built, and two shares of the wall: with layers at all, and with the full stack. On a smooth body both are 100 %. In a narrow gap, at an inner corner or on a feature thinner than a few cells the stack gets thinner, down to `min_thickness` (a tenth of the full one), and below that the wall is cut as with `method = "cut"`. Refine the background there when the share matters; `core_cells` (default 2) sets how many background cells stay free in the middle of a gap.
+
+**Turbulent runs take a gradient limiter.** With a turbulence model and no limiter in the case, the solver sets `solver.momentum.limiter = "venkatakrishnan"` and says so in a note: the first cells are hundreds of times wider than high, and where the wall bends between two of them an unlimited second-order scheme overshoots. `solver.remediation = "off"` keeps the case as written. A laminar run stays as it is; the log says on which part of the wall the bend is larger than the first cell.
+
+**Refine a mesh study as a whole.** In a sweep over `[verification] levels` the heights are halved with the mesh.
+
+**When it does not work.** IMM207 names the reason: no surface crosses the mesh (check the position and the units of the body), or faces are left that the solver refuses, mostly in gaps narrower than about four background cells. Refining the background near the body (`[immersed.refine]`) or a thinner stack cures most of these. A body thinner than a cell is no obstacle: the layers see it even where the background does not.
+
+**Limits.** Hexahedral backgrounds are the best checked; tetrahedra and polyhedra work but lose more of the stack at corners. No layers inside a body kept as a solid region (conjugate heat transfer needs `method = "cut"`), none on a `field` body. The wall does not move. One rank only.

@@ -43,6 +43,7 @@ instead.
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
 - [Near-body refinement](#refine)
+- [Boundary-fitted layers on immersed bodies](#immersed-layers)
 - [Shocks in the all-speed form](#all-speed-shocks)
 - [Moving meshes with the all-speed form](#all-speed-moving-mesh)
 - [Restart and time steps of the all-speed form](#all-speed-restart)
@@ -1446,6 +1447,48 @@ Found with the circuits behind the walls (SF7c, #356):
   drag reached its range with a fine band of 0.2 D, the lift stayed 5 %
   below it until the band was 0.8 D wide: the lift comes from the whole
   near field, not from the wall cells.
+
+<a id="immersed-layers"></a>
+## Boundary-fitted layers on immersed bodies
+
+Learned while building `[immersed] method = "layered"` (L13 stage 3):
+
+- **Thin wall cells need a gradient limiter.** First cells are hundreds of
+  times wider than high. On an SST plate the unlimited second-order scheme
+  put waves into the skin friction behind the leading edge, and the run
+  stalled at a k residual of 10⁻³. On an airfoil it is worse: where the wall
+  turns by a degree between two cells 4 µm high and 2 mm long, the
+  neighbour's centre lies several cell heights off the plane of the cell, and
+  the run diverged. With the limiter of Venkatakrishnan both converge, and a
+  turbulent case with layers sets it by itself. Laminar runs do not need it:
+  on the coarsest Taylor–Couette mesh it raises the velocity error from
+  1.95·10⁻³ to 2.70·10⁻³.
+- **A box of 20 chords is too small for an airfoil's drag.** At 10° the
+  lift bends the stream at the boundary, and a fixed inflow direction there
+  turns part of the lift into drag. At 200 chords the
+  drag was 11 % lower on the same cells. Compare two box sizes before you
+  blame the wall.
+- **Lift settles last.** In a box of 200 chords the residuals of the airfoil
+  were below 3·10⁻⁵ after 2000 iterations on 1 mm cells, and the lift still
+  rose by 2 % in the next 1500 (1.044 to 1.065) and the drag fell by 5 %. Read
+  against the coarser mesh the first numbers said that a finer mesh is worse.
+  Put lift and drag into the log and stop when they stand still.
+- **Do not end the fine cells right behind the body.** The layers can be
+  perfect while the wake falls into cells a hundred times wider: the wake
+  spreads at once and the pressure behind the body drops. `layers` of
+  `[immersed.refine]` counts the rings of fine cells per level; 16 instead of 6
+  took 3 % off the drag of the airfoil at twice the cells.
+- **Keep a planar mesh thin.** The surfaces of a 2D case are prisms over the
+  depth of the mesh. With a depth of 1 m and cells of 2 mm every rule that
+  compares an area with a length squared goes wrong; a depth near the size of
+  the refined cells is safe. The builder now measures in the plane, but other
+  tools may not.
+- **A narrow strip is not a line.** Slivers of the outer cut were closed when
+  their area was a small share of the faces around them. At a sharp trailing
+  edge the fan has a strip a third of a millimetre wide that belongs there;
+  closing it folded the cells next to it (skewness 93) and the run diverged in
+  its first iteration. Look at the skewness line of the log before you change
+  a scheme.
 
 ## Two-fluid bubbly flow
 

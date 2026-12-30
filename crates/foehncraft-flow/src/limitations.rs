@@ -340,7 +340,9 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
     }
     // immersed bodies (L13)
     if !case.immersed.is_empty() {
-        if case.immersed.is_cut() {
+        if case.immersed.is_layered() {
+            f.push("immersed.layers");
+        } else if case.immersed.is_cut() {
             f.push("immersed.cut");
             if !t.is_laminar() {
                 f.push("immersed.cut-wall-functions");
@@ -783,6 +785,7 @@ pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
     }
     // LIM011: wall functions on the walls of cut bodies
     if case.immersed.is_cut()
+        && !case.immersed.is_layered()
         && let Some(t) = rep.solves.last().and_then(|s| s.turbulence.as_ref())
     {
         for b in &case.immersed.body {
