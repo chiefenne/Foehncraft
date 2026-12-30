@@ -221,7 +221,7 @@ maintainer before starting more.
   switches to the Gauss pressure gradient with a limiter and to the bounded
   Rhie-Chow face velocity (`solver.face_velocity = "bounded"`) when a face
   is skewed beyond `solver.skewness_limit`.
-- **On polyhedra, a global limiter changes the answer (D609).** Nine poor
+- **On polyhedra, a global limiter changes the answer (D609).** Five poor
   faces among 177 668 cells of the quick start junction switched the limiter
   on everywhere: the pressure drop fell by 10 % and the temperature behind
   the branch moved by up to 4 K, on the fine and the finest mesh alike, so a
