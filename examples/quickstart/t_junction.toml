@@ -14,7 +14,6 @@ case_format = "0.7"
 
 [mesh]
 file = "mesh_coarse/foehncraft.vtkhdf"
-scale = 0.001                          # the STL and the mesh are in mm
 renumber = "rcm"
 
 [fluid]
