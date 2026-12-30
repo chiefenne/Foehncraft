@@ -1067,9 +1067,14 @@ pub fn symmetric_eigenvalues(a: [[f64; 3]; 3]) -> [f64; 3] {
 /// The meeting angle is the angle between the two fronts,
 /// 180° − ∠(n₁, n₂) of the two neighbours: 0° for a head-on meeting,
 /// towards 180° where the fronts ran side by side.
+///
+/// Times closer than a billionth of the last one are one time: two fronts
+/// that meet on the face between two cells mark both of them, whichever
+/// the rounding of the run puts first.
 pub fn filling(mesh: &Mesh, geo: &Geometry, t: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let nc = mesh.n_cells;
     let inner = mesh.periodic_start();
+    let same = 1.0e-9 * t.iter().fold(0.0, |m: f64, &x| m.max(x));
     // the filled neighbours of a cell: the cell and the way to it
     let around = |c: usize| {
         mesh.cell_face_iter(c)
@@ -1088,8 +1093,10 @@ pub fn filling(mesh: &Mesh, geo: &Geometry, t: &[f64]) -> (Vec<f64>, Vec<f64>) {
                 return None;
             }
             let (mut a, mut b) = ([[0.0f64; 3]; 3], [0.0f64; 3]);
+            let mut reach = 0.0f64;
             for o in around(c).filter(|&o| t[o] >= 0.0) {
                 let d = sub(geo.cell_centroid[o], geo.cell_centroid[c]);
+                reach = reach.max(norm(d));
                 let w = 1.0 / dot(d, d);
                 for i in 0..3 {
                     b[i] += w * d[i] * (t[o] - t[c]);
@@ -1109,12 +1116,14 @@ pub fn filling(mesh: &Mesh, geo: &Geometry, t: &[f64]) -> (Vec<f64>, Vec<f64>) {
             }
             let g = solve3(a, b)?;
             let n = norm(g);
-            (n > 0.0).then(|| [g[0] / n, g[1] / n, g[2] / n])
+            // (no direction where the times of the neighbours are the same)
+            (n * reach > same).then(|| [g[0] / n, g[1] / n, g[2] / n])
         })
         .collect();
     let mut weld = vec![180.0f64; nc];
     let mut trap = vec![0.0f64; nc];
-    let mut earlier: Vec<([f64; 3], [f64; 3])> = Vec::new();
+    // (the way to a neighbour that filled no later, its normal, filled before)
+    let mut earlier: Vec<([f64; 3], [f64; 3], bool)> = Vec::new();
     for c in 0..nc {
         if t[c] < 0.0 {
             continue;
@@ -1122,23 +1131,23 @@ pub fn filling(mesh: &Mesh, geo: &Geometry, t: &[f64]) -> (Vec<f64>, Vec<f64>) {
         earlier.clear();
         let (mut last, mut later) = (true, false);
         for o in around(c) {
-            last &= t[o] >= 0.0 && t[o] <= t[c];
-            later |= t[o] >= 0.0 && t[o] < t[c];
+            last &= t[o] >= 0.0 && t[o] <= t[c] + same;
+            later |= t[o] >= 0.0 && t[o] < t[c] - same;
             if t[o] >= 0.0
-                && t[o] < t[c]
+                && t[o] <= t[c] + same
                 && let Some(n) = normal[o]
             {
                 let d = sub(geo.cell_centroid[o], geo.cell_centroid[c]);
                 let l = norm(d);
-                earlier.push(([d[0] / l, d[1] / l, d[2] / l], n));
+                earlier.push(([d[0] / l, d[1] / l, d[2] / l], n, t[o] < t[c] - same));
             }
         }
         if last && later {
             trap[c] = 1.0;
         }
-        for (i, (di, ni)) in earlier.iter().enumerate() {
-            for (dj, nj) in &earlier[i + 1..] {
-                if dot(*di, *dj) < -0.5 {
+        for (i, (di, ni, before_i)) in earlier.iter().enumerate() {
+            for (dj, nj, before_j) in &earlier[i + 1..] {
+                if (*before_i || *before_j) && dot(*di, *dj) < -0.5 {
                     let meet = 180.0 - dot(*ni, *nj).clamp(-1.0, 1.0).acos().to_degrees();
                     weld[c] = weld[c].min(meet);
                 }

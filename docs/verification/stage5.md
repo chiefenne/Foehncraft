@@ -825,7 +825,8 @@ level of every step (and again when an adaptive step is rejected). The
 functions follow Cody and Waite (1980): argument reduction with a split
 constant (ln 2, π/2 in three parts), then a polynomial on the reduced
 interval; `sqrt` is the integer square root of the scaled mantissa, so
-correctly rounded.
+correctly rounded (CPUs and, since #632, NVIDIA GPUs take their own
+instruction, which gives the same bits).
 
 **Materials.** The database is a TOML file compiled into the binary
 (`crates/foehncraft-flow/data/materials.toml`), every property with its
