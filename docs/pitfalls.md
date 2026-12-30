@@ -744,6 +744,9 @@ Found with the porous regions of D270 (#273):
   per cell and face: 10 s per time step for 53 species on 200 cells. The pair
   factors that depend only on the molar masses are computed once
   (`wilke_pairs`) and the per-species √μ once per cell: 0.3 s per step.
+  Since then a CPU takes its own instruction, and an NVIDIA GPU
+  `sqrt.rn.f64` (#632): both are correctly rounded, so the bits are those
+  of the integer routine. Only AMD GPUs still run the routine.
 
 **A rank does not know the cell zone of its halo cells (turning zones on
 ranks, #301).** `extract` gives the local mesh the zones of the own cells
@@ -1093,9 +1096,10 @@ A disc in a housing had a third too little torque with the particle solver
   the edge of the layer; the difference is the displacement thickness over
   the size of the particle, 5 to 25 % of the slip here.
 - **The exact root of the `Real` numbers does not belong into a pair
-  loop.** `sqrt_of` is the correctly rounded root in software, an integer
-  root with divisions, so that case-file expressions give the same bits
-  everywhere. The law of the wall took it for every wall particle in reach,
+  loop.** `sqrt_of` was the correctly rounded root in software everywhere,
+  an integer root with divisions, so that case-file expressions give the
+  same bits (since #632 only AMD GPUs run it, the others take their
+  instruction, which rounds the same way). The law of the wall took it for every wall particle in reach,
   and with the new layer on top it was half the time of a run. In a pair
   loop take the root from `PairReal::rsqrt`, and work out what is the same
   for all the particles of a wall once. A profile shows it in a minute

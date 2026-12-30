@@ -414,6 +414,26 @@ CHT 240k, LES 262k, all-speed 262k, VOF 356k) follow unless `--no-sizes`. The ta
 to `target/gpu-sweep/sweep_table.md`, the numbers to
 `target/gpu-sweep/sweep_summary.json`.
 
+`--first-runs` takes another list, the models that no GPU had run before
+2.4.3: melting, casting, polymers from the slit to the moulding cycle, the
+later two-fluid and cavitation kernels, moving structures, a refined
+immersed body, superheated steam and more, 55 short cases. It also replays
+the motion of an engine mesh and checks the radiation bundles, device
+against host. Each case runs three times (CPU, GPU, CPU with one input one
+bit larger), and every field is held against its own noise.
+
+```
+CUDA_VISIBLE_DEVICES=GPU-... python3 tools/check/gpu_sweep.py --first-runs
+```
+
+On an RTX 2080 (2026-12-30, under 20 minutes) CPU and GPU agree to rounding
+in 54 of them; the start of a jet with a local time step is printed only (it
+differs more than two CPU runs one bit apart). The cases are small, most below 5,000 cells, and there
+the GPU is slower than the CPU; above it gains: 1.9 times as fast on 8,000
+cells of melting octadecane, 3.4 on 12,120 cells of wax between fins, 3.7
+on 19,200 cells of film boiling, 3.2 on 27,600 cells of a mould that
+fills.
+
 <a id="gpu-g1a-check"></a>
 ## 434. Compare the host copies before and after a change
 

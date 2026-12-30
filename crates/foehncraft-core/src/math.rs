@@ -110,7 +110,7 @@ pub fn sign(x: f64) -> f64 {
 ///
 /// IEEE 754 prescribes the correctly rounded result, so the instruction of
 /// the processor gives the bits of the integer method [`sqrt_integer`] that
-/// a device uses (a test compares the two); it is some 30 times faster.
+/// an AMD GPU uses (a test compares the two); it is some 30 times faster.
 #[cfg(not(any(target_arch = "nvptx64", target_arch = "amdgpu")))]
 #[inline(always)]
 pub fn sqrt(x: f64) -> f64 {
@@ -120,8 +120,19 @@ pub fn sqrt(x: f64) -> f64 {
     x.sqrt()
 }
 
+/// Square root, correctly rounded, by the instruction of the GPU
+/// (`sqrt.rn.f64`, which the PTX ISA defines as IEEE 754 compliant).
+#[cfg(target_arch = "nvptx64")]
+#[inline(always)]
+pub fn sqrt(x: f64) -> f64 {
+    if x.is_nan() || x < 0.0 {
+        return f64::NAN;
+    }
+    core::f64::math::sqrt(x)
+}
+
 /// Square root, correctly rounded ([`sqrt_integer`]).
-#[cfg(any(target_arch = "nvptx64", target_arch = "amdgpu"))]
+#[cfg(target_arch = "amdgpu")]
 pub fn sqrt(x: f64) -> f64 {
     sqrt_integer(x)
 }

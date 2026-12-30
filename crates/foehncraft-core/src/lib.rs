@@ -20,6 +20,7 @@
 //! - [`rng`]: counter-based random numbers keyed by identity, step and event,
 //!   independent of thread or rank order (requirement D47).
 #![no_std]
+#![cfg_attr(target_arch = "nvptx64", feature(core_float_math))]
 
 #[cfg(not(any(target_arch = "nvptx64", target_arch = "amdgpu")))]
 extern crate std;
