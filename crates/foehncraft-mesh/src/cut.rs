@@ -431,7 +431,8 @@ pub struct CutReport {
     /// that were not merged.
     pub min_fraction: f64,
     /// Faces of the cut mesh where d · S ≤ 0 (the discretisation refuses
-    /// them); zero on a usable mesh.
+    /// them), and walls between fluid and solid behind the centre of one of
+    /// their two cells; zero on a usable mesh.
     pub bad_faces: usize,
     /// Fluid volume of the cut mesh (m³).
     pub fluid_volume: f64,
@@ -493,14 +494,14 @@ pub struct CutMesh {
 /// A face during the cut: its ring (outward from `a`) and its two cells
 /// (`b`: neighbour cell or `!boundary`).
 #[derive(Debug, Clone)]
-struct Face {
-    ring: Vec<u32>,
-    a: u32,
-    b: i64,
+pub(crate) struct Face {
+    pub ring: Vec<u32>,
+    pub a: u32,
+    pub b: i64,
 }
 
 impl Face {
-    fn boundary(&self) -> Option<usize> {
+    pub(crate) fn boundary(&self) -> Option<usize> {
         (self.b < 0).then(|| (-self.b - 1) as usize)
     }
 }
@@ -568,7 +569,12 @@ pub fn cut_both(
         let mut raised = false;
         if out.report.bad_faces > 0 && rounds < MAX_ROUNDS {
             let geo = Geometry::compute(&out.mesh);
-            for (c, bad) in bad_cells(&out.mesh, &geo).into_iter().enumerate() {
+            let mut bad = bad_cells(&out.mesh, &geo);
+            for f in crate::quality::behind_centres(&out.mesh, &geo, &|c| c >= out.n_fluid) {
+                bad[out.mesh.owner[f] as usize] = true;
+                bad[out.mesh.neighbour[f] as usize] = true;
+            }
+            for (c, bad) in bad.into_iter().enumerate() {
                 if !bad {
                     continue;
                 }
@@ -1079,13 +1085,17 @@ fn cut_with(
     // 3. small cells: merge, again while a merged cell is ill-shaped; the
     // solid cells among themselves
     let mut counts = [0usize; 3];
+    let from = Parents {
+        zone: &mesh.cell_zone,
+        zones: &mesh.zones,
+        volume: &geo0.cell_volume,
+    };
     let (out_faces, parent, covers, cut_cell, _) = merge_all(
-        mesh,
+        &from,
         &points,
         out_faces,
         parent,
         cut_cell,
-        geo0,
         &bnames,
         opt.min_fraction,
         &mut counts,
@@ -1122,12 +1132,11 @@ fn cut_with(
         }
         let mut sc = [0usize; 3];
         let (sf, sp, scov, scut, sgid) = merge_all(
-            mesh,
+            &from,
             &points,
             s_faces,
             s_parent,
             s_cut,
-            geo0,
             &bnames,
             opt.min_fraction,
             &mut sc,
@@ -1222,7 +1231,8 @@ fn cut_with(
     for (c, &b) in s_body.iter().enumerate() {
         report.solid_volume[b] += geo.cell_volume[n_fluid + c];
     }
-    report.bad_faces = bad_faces(&out, &geo);
+    report.bad_faces =
+        bad_faces(&out, &geo) + crate::quality::behind_centres(&out, &geo, &|c| c >= n_fluid).len();
     for (k, n) in names.iter().enumerate() {
         report.wall_area[k] = match out.boundary(n) {
             Some(b) if !skip[nb0 + k] => b.range().map(|f| norm(geo.face_area[f])).sum(),
@@ -1257,18 +1267,27 @@ fn cut_with(
     })
 }
 
+/// The cells the cells of [`merge_all`] were cut from.
+pub(crate) struct Parents<'a> {
+    /// Zone of each.
+    pub zone: &'a [u32],
+    /// Names of the zones.
+    pub zones: &'a [String],
+    /// Whole volume of each.
+    pub volume: &'a [f64],
+}
+
 /// The small-cell merge of one side (the fluid cells, or the solid cells
 /// of [`cut_both`]) until no merged cell is ill-shaped: the faces, the
 /// parents, the input cells each cell covers, the cut flags and the new
 /// cell of every old one. `counts`: merged, failed, shared pairs.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn merge_all(
-    mesh: &Mesh,
+pub(crate) fn merge_all(
+    from: &Parents<'_>,
     points: &[[f64; 3]],
     mut faces: Vec<Face>,
     mut parent: Vec<u32>,
     mut cut_cell: Vec<bool>,
-    geo0: &Geometry,
     bnames: &[String],
     min_fraction: f64,
     counts: &mut [usize; 3],
@@ -1280,14 +1299,13 @@ fn merge_all(
     }
     let mut min_fraction = min_fraction;
     let [merged, failed, shared] = counts;
-    for _ in 0..10 {
+    for pass in 0..10 {
         let (f, p, c, had_bad, gid) = merge_pass(
-            mesh,
+            from,
             points,
             &faces,
             &parent,
             &cut_cell,
-            geo0,
             bnames,
             min_fraction,
             merged,
@@ -1312,7 +1330,9 @@ fn merge_all(
         cut_cell = c;
         // later passes merge only the cells the discretisation cannot take
         min_fraction = 0.0;
-        if !had_bad && !changed {
+        // (after a pass over those alone that merged none, the next one
+        // would do the same again)
+        if !changed && (pass > 0 || !had_bad) {
             break;
         }
     }
@@ -2110,12 +2130,11 @@ type Merged = (Vec<Face>, Vec<u32>, Vec<bool>, bool, Vec<u32>);
 /// the pass had ill-shaped cells.
 #[allow(clippy::too_many_arguments)]
 fn merge_pass(
-    mesh: &Mesh,
+    from: &Parents<'_>,
     points: &[[f64; 3]],
     out_faces: &[Face],
     parent: &[u32],
     cut_cell: &[bool],
-    geo0: &Geometry,
     bnames: &[String],
     min_fraction: f64,
     merged: &mut usize,
@@ -2123,11 +2142,11 @@ fn merge_pass(
     shared: &mut usize,
 ) -> Result<Merged, String> {
     let n_cells = parent.len();
-    let zone: Vec<u32> = parent.iter().map(|&p| mesh.cell_zone[p as usize]).collect();
-    let tmp = build(points, n_cells, out_faces, bnames, &mesh.zones, &zone)?;
+    let zone: Vec<u32> = parent.iter().map(|&p| from.zone[p as usize]).collect();
+    let tmp = build(points, n_cells, out_faces, bnames, from.zones, &zone)?;
     let geo1 = Geometry::compute(&tmp);
     let frac: Vec<f64> = (0..n_cells)
-        .map(|c| geo1.cell_volume[c] / geo0.cell_volume[parent[c] as usize])
+        .map(|c| geo1.cell_volume[c] / from.volume[parent[c] as usize])
         .collect();
     let bad1 = bad_cells(&tmp, &geo1);
     let mut small: Vec<usize> = (0..n_cells)
@@ -2150,7 +2169,7 @@ fn merge_pass(
         }
     }
     let face_geo: Vec<([f64; 3], [f64; 3])> = out_faces
-        .iter()
+        .par_iter()
         .map(|f| polygon_area_centroid(points, &f.ring))
         .collect();
     let face_area: Vec<f64> = face_geo.iter().map(|g| norm(g.0)).collect();
@@ -2294,6 +2313,10 @@ fn merge_pass(
         gid[c] = gid[g];
     }
     let nfin = final_parent.len();
+    let mut volume = vec![0.0; nfin];
+    for (c, &g) in gid.iter().enumerate() {
+        volume[g as usize] += geo1.cell_volume[c];
+    }
     let mut pair_faces: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
     let mut order: Vec<(u32, u32)> = Vec::new();
     let mut fin_faces: Vec<Face> = Vec::new();
@@ -2335,14 +2358,8 @@ fn merge_pass(
         let joined = if rings.len() == 1 {
             Some(rings[0].clone())
         } else {
-            let vol = |g: u32| -> f64 {
-                (0..n_cells)
-                    .filter(|&c| gid[c] == g)
-                    .map(|c| geo1.cell_volume[c])
-                    .sum()
-            };
-            join(&rings)
-                .filter(|j| fold_fraction(points, &rings, j, vol(key.0).min(vol(key.1))) <= PLANAR)
+            let v = volume[key.0 as usize].min(volume[key.1 as usize]);
+            join(&rings).filter(|j| fold_fraction(points, &rings, j, v) <= PLANAR)
         };
         match joined {
             Some(ring) => fin_faces.push(Face {

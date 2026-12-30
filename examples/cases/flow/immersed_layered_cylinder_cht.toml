@@ -1,0 +1,111 @@
+# A heated solid cylinder kept as a solid region, with boundary-fitted layers
+# in the fluid around it (L13 stage 3h, D232): `immersed_cut_cylinder_cht.toml`
+# with the cut one stack of layers away from the interface.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_layered_cylinder_cht.toml
+#
+# `[regions.core]` names the body as its zone. The cells of the box outside the
+# layers stay as they are, six layers of prisms lie on the cylinder, and the
+# cells inside it end on the feet of the layers, so the interface is shared
+# face by face. The exact temperature (concentric cylinders, see the cut case)
+# is held on the box walls and is the reference of the error.
+#
+# L2 error of the temperature (K), 20 / 40 / 80 cells across:
+#   cut at the interface:      0.1223 / 0.0274 / 0.0070
+#   layers in the fluid:       0.0499 / 0.0161 / 0.0048
+#   layers on both sides:      0.0541 / 0.0161 / 0.0048
+# `solid_first_height = 5e-3` and `solid_count = 6` add layers inside the
+# cylinder. In a steady run through a good conductor they gain nothing; they
+# are for thin temperature fronts (`immersed_layered_contact_transient.toml`).
+# Gallery entry 643.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.0, 0.0]
+upper = [1.0, 1.0, 0.05]
+cells = [20, 20, 1]
+
+[constants]
+R = 0.25
+q = 1000.0
+ks = 90.0
+kf = 1.0
+TR = 400.0
+
+[fluid]
+density = 1.0
+viscosity = 0.01
+specific_heat = 1000.0
+conductivity = 1.0
+
+[materials.core-solid]
+kind = "solid"
+density = 8000.0
+specific_heat = 500.0
+conductivity = 90.0
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 5e-3        # a tenth of a cell of the box (m)
+growth = 1.2
+count = 6
+
+[[immersed.body]]
+name = "core"
+shape = "cylinder"
+centre = [0.5, 0.5, 0.0]
+radius = 0.25
+
+[regions.core]
+kind = "solid"
+zones = ["core"]
+material = "core-solid"
+
+[energy]
+initial = 390.0
+exact = "if(sqrt((x - 0.5)^2 + (y - 0.5)^2) < R, TR + q * (R^2 - (x - 0.5)^2 - (y - 0.5)^2) / (4 * ks), TR - q * R^2 / (2 * kf) * log(sqrt((x - 0.5)^2 + (y - 0.5)^2) / R))"
+
+[[energy.sources]]
+region = "core"
+power_density = 1000.0
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = "TR - q * R^2 / (2 * kf) * log(sqrt((x - 0.5)^2 + (y - 0.5)^2) / R)"
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = "TR - q * R^2 / (2 * kf) * log(sqrt((x - 0.5)^2 + (y - 0.5)^2) / R)"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = "TR - q * R^2 / (2 * kf) * log(sqrt((x - 0.5)^2 + (y - 0.5)^2) / R)"
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = "TR - q * R^2 / (2 * kf) * log(sqrt((x - 0.5)^2 + (y - 0.5)^2) / R)"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 50
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 1000
+
+[verification]
+scalar_max_error = 0.5
+
+[output]
+wall_csv = false

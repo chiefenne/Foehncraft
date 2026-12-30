@@ -4771,7 +4771,7 @@ gaps = [
 id = "immersed.layers"
 area = "Immersed bodies"
 title = "Boundary-fitted layers on immersed bodies, the cut away from the wall (L13 stage 3)"
-switch = "[immersed] method = \"layered\", [immersed.layers] first_height, growth, count, total_thickness, core_cells, min_thickness"
+switch = "[immersed] method = \"layered\", [immersed.layers] first_height, growth, count, total_thickness, core_cells, min_thickness, y_plus, solid_first_height, solid_count"
 decisions = ["D93", "D108", "D230", "D231", "D232"]
 model = true
 evidence = [
@@ -4789,12 +4789,17 @@ evidence = [
   { kind = "reference-data", case = "immersed_layered_airfoil", what = "NACA 0012 at 10 degrees and Re = 6e6, k-omega SST: C_L 1.061, C_D 0.0133 on cells 2 mm long (1.054 and 0.0145 on 4 mm, 1.065 and 0.0130 on 1 mm) against 1.071 to 1.081 and 0.0117 to 0.0120 of Ladson (1988, transition fixed); the pressure on the upper side lies on Gregory & O'Reilly (1970)", doc = "docs/gallery/immersed.md#immersed-layers" },
   { kind = "consistency", case = "immersed_layered_annulus_convection", what = "natural convection between two horizontal cylinders at Ra = 1e4: equivalent conductivity 1.982 on 88 cells across against 1.979 of our fitted mesh (Kuehn & Goldstein 1976: 2.005 to 2.010)", doc = "docs/gallery/immersed.md#immersed-layers" },
   { kind = "consistency", case = "immersed_layered_airfoil_y_plus", test = "crates/foehncraft-flow/tests/immersed.rs::first_height_follows_from_the_y_plus_asked_for", what = "the first height found from y_plus = 1 on the NACA 0012 at 10 degrees: 30.3, 12.2 and 6.8 um at Re = 1e6, 3e6 and 6e6 (flat plate 47.1, 17.0, 8.9 um), 95 % of the wall ends below y+ 1.06, 1.16 and 1.24; tilted plates: k-omega SST asked 1, ends at 0.98, k-epsilon asked 60, ends at 58.8", doc = "docs/gallery/immersed.md#immersed-layers-y-plus" },
-  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/immersed.rs::layer_settings_are_refused", what = "IMM101 for layer keys out of range or without the method, IMM207 for a body outside the mesh and a field body" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/layers.rs::fins_on_a_base", what = "a heat sink with fins two to three cells thick and gaps of four, turned against the mesh, cut out and kept as a solid: volume within 0.2 %, wall area within 0.5 %, layers on more than 80 % of the wall, every wall face ahead of the centres on both sides" },
+  { kind = "exact", case = "immersed_layered_cylinder_cht", test = "crates/foehncraft-flow/tests/immersed.rs::layered_cylinder_cht_is_closer_than_the_cut", what = "a heated cylinder kept as a solid region 90 times as conductive as the fluid around it: temperature error (L2) 0.0499, 0.0161, 0.0048 K on 20, 40, 80 cells across against 0.1223, 0.0274, 0.0070 of the cut, heat balance to 1e-9; test: below 0.6 and 0.75 of the cut", doc = "docs/gallery/immersed.md#immersed-layers-solid" },
+  { kind = "exact", case = "immersed_layered_contact_transient", test = "crates/foehncraft-flow/tests/immersed.rs::layers_on_both_sides_follow_a_temperature_front", what = "hot plastic in contact with cold water, six layers on each side of a wall at 25 degrees: temperature error after 15 s 0.228 K (cut 1.25 K), heat flow within 3.2 % of the exact one during the run (cut 27 %); test: 0.3 K and 4.5 %", doc = "docs/gallery/immersed.md#immersed-layers-solid" },
+  { kind = "consistency", case = "immersed_layered_heat_sink_cht", what = "a plate-fin heat sink of aluminium turned by 20 degrees in the wind, fins two cells thick and gaps of four cells: layers on 100 % of the metal, heat balance 10.000 W in and 9.998 W out, the metal 36.4 K above the wind (plain cut on the same cells 33.2 K)", doc = "docs/gallery/immersed.md#immersed-layers-solid" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/immersed.rs::layer_settings_are_refused", what = "IMM101 for layer keys out of range or without the method, for layers inside a body that is no solid region, IMM207 for a body outside the mesh and a field body" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/immersed.rs::turbulent_layers_take_a_limiter", what = "a turbulent case with layers and no limiter takes the limiter of Venkatakrishnan with a note; laminar, cut, with its own limiter or with the remediation off it stays as written" },
 ]
 gaps = [
   "the drag of the airfoil stays 9 to 10 % above the measurement on 1 mm cells (12 % on the mesh of the case file), 7 % above the same model on a mesh fitted to the airfoil (C_D 0.0130 against 0.0121): the friction is the same, the excess is pressure drag from a loss of 2 to 3 % in total pressure where the flow passes the nose through the cells at the outer edge of the layers",
-  "no layers inside a body kept as a solid region (conjugate heat transfer needs method = \"cut\"); stage 3h)",
+  "making the mesh of a large 3D body takes a while: half a minute for a heat sink on 1 mm cells, several minutes on 0.5 mm",
+  "where the wall meets the side of the box at an angle the layers run out to nothing on the acute side, with a few badly skewed cells there",
   "the height found from `y_plus` holds for the flow of the first few hundred iterations: on an airfoil whose lift still grows y+ ends up to 24 % above the value asked for",
   "gaps narrower than about four background cells keep little of the stack; 2 of 184 random scenes, both with a very narrow gap, end in IMM207",
   "tetrahedral and polyhedral backgrounds keep less of the stack at corners; no flow case on them yet",

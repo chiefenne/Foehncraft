@@ -3532,7 +3532,8 @@
    ],
    "gaps": [
     "the drag of the airfoil stays 9 to 10 % above the measurement on 1 mm cells (12 % on the mesh of the case file), 7 % above the same model on a mesh fitted to the airfoil (C_D 0.0130 against 0.0121): the friction is the same, the excess is pressure drag from a loss of 2 to 3 % in total pressure where the flow passes the nose through the cells at the outer edge of the layers",
-    "no layers inside a body kept as a solid region (conjugate heat transfer needs method = \"cut\"); stage 3h)",
+    "making the mesh of a large 3D body takes a while: half a minute for a heat sink on 1 mm cells, several minutes on 0.5 mm",
+    "where the wall meets the side of the box at an angle the layers run out to nothing on the acute side, with a few badly skewed cells there",
     "the height found from `y_plus` holds for the flow of the first few hundred iterations: on an airfoil whose lift still grows y+ ends up to 24 % above the value asked for",
     "gaps narrower than about four background cells keep little of the stack; 2 of 184 random scenes, both with a very narrow gap, end in IMM207",
     "tetrahedral and polyhedral backgrounds keep less of the stack at corners; no flow case on them yet",

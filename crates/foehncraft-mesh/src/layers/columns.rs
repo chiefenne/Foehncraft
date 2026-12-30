@@ -24,21 +24,23 @@
 //!    Where all feet lie on one edge the column has no wall face, its
 //!    innermost cell is a wedge that ends on the edge.
 
-use super::cleave::{Halves, bisector, cleave, halves};
+use super::cleave::{Cleft, Halves, bisector, cleave, halves};
+use super::inner::{Inner, WallFace};
+use super::solid::{Below, Mended, Side, Under, mend, sink};
 use super::thickness::{Thickness, longest, widest};
 use super::{LayerOptions, WallBody};
 use crate::builder::MeshBuilder;
-use crate::cut::sym_eigen3;
+use crate::cut::{Face, sym_eigen3};
 use crate::geometry::{add, cross, dot, norm, polygon_area_centroid, scale, sub};
 use crate::{Geometry, Mesh};
 use rayon::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 type P3 = [f64; 3];
 
 /// Two wall normals that open more than this (25°) are the two sides of an
 /// edge.
-const EDGE_COS: f64 = 0.906_307_787_036_65;
+pub(super) const EDGE_COS: f64 = 0.906_307_787_036_65;
 /// The wall between two feet may leave their chord by this fraction of its
 /// length (an arc of about 18°) before a point is put in between.
 const BEND: f64 = 0.04;
@@ -83,6 +85,8 @@ struct Edge {
 #[derive(Debug, Clone)]
 struct Piece {
     ring: Vec<u32>,
+    /// The top it is a part of.
+    top: u32,
     /// Cell above.
     owner: u32,
     /// Body.
@@ -106,6 +110,8 @@ struct Piece {
 pub(super) struct Fault {
     pub what: String,
     pub places: Vec<(P3, P3)>,
+    /// In the layers inside a solid body.
+    pub inside: bool,
 }
 
 impl From<String> for Fault {
@@ -113,6 +119,7 @@ impl From<String> for Fault {
         Self {
             what,
             places: Vec::new(),
+            inside: false,
         }
     }
 }
@@ -135,13 +142,19 @@ pub(super) struct ColumnReport {
     pub chamfered: usize,
     pub flat_tops: usize,
     pub cleft: usize,
+    /// Solid cells merged with a neighbour, and those that found none.
+    pub solid_merged: usize,
+    pub solid_failed: usize,
 }
 
 pub(super) struct Grown {
     pub mesh: Mesh,
     /// The cell of the outer cut every cell of the background part comes
-    /// from.
+    /// from, the largest part of a merged one.
     pub origin: Vec<u32>,
+    /// The other parts of the merged solid cells; `None` without solid
+    /// cells.
+    pub merged: Option<Vec<(u32, Vec<u32>)>>,
     /// 0 for a cell of the background, else the layer counted from the
     /// wall.
     pub layer: Vec<u16>,
@@ -154,18 +167,24 @@ pub(super) struct Grown {
     pub feet: Vec<(P3, P3, f64)>,
     /// Half the width of every column.
     pub reach: Vec<P3>,
+    /// The first cell of the layers inside solid bodies, and foot,
+    /// direction, depth and half the width of each of their stacks.
+    pub inner_start: usize,
+    /// The first solid cell of the cut; those of the cut end with them.
+    pub solid_start: usize,
+    pub inner_feet: Vec<(P3, P3, f64, P3)>,
     pub geo: Geometry,
     pub report: ColumnReport,
 }
 
-fn unit(v: P3) -> Option<P3> {
+pub(super) fn unit(v: P3) -> Option<P3> {
     let l = norm(v);
     (l > 0.0 && l.is_finite()).then(|| scale(v, 1.0 / l))
 }
 
 /// The point nearest to `x0` on the planes `(point, normal)` (least squares
 /// where they do not meet, eigenvalues below 1e-3 of the largest dropped).
-fn meet(planes: &[(P3, P3)], x0: P3) -> P3 {
+pub(super) fn meet(planes: &[(P3, P3)], x0: P3) -> P3 {
     let mut a = [[0.0f64; 3]; 3];
     let mut b = [0.0f64; 3];
     for (p, n) in planes {
@@ -190,7 +209,7 @@ fn meet(planes: &[(P3, P3)], x0: P3) -> P3 {
 }
 
 /// Takes the parts of `v` along the orthonormal `planes` out.
-fn within(v: P3, planes: &[P3]) -> P3 {
+pub(super) fn within(v: P3, planes: &[P3]) -> P3 {
     planes.iter().fold(v, |v, n| sub(v, scale(*n, dot(v, *n))))
 }
 
@@ -354,10 +373,12 @@ struct Builder<'a> {
 /// Grows the columns: `mesh` is the cut at the outer surface, `first_wall`
 /// the index of its first wall boundary, `cell_size` the area across a
 /// direction of the background cell of a cell of `mesh`.
+/// With `below` the mesh holds the solid cells under the tops too.
 pub(super) fn grow(
     mesh: Mesh,
     body: &dyn WallBody,
     first_wall: usize,
+    below: Option<&Below>,
     thickness: &Thickness,
     opt: &LayerOptions,
     cell_size: &(dyn Fn(usize, P3) -> f64 + Sync),
@@ -366,6 +387,7 @@ pub(super) fn grow(
     // the cell of the first mesh every cell comes from
     let mut origin: Vec<u32> = (0..mesh.n_cells as u32).collect();
     let n0 = mesh.n_cells;
+    let mut side = below.map(|s| Side::new(&mesh, s));
     for pass in 0.. {
         let mut b = Builder::new(&mesh, body, thickness, opt);
         b.collect(first_wall)?;
@@ -378,16 +400,30 @@ pub(super) fn grow(
         if pass < CLEAVE {
             let cut = b.wrapped(first_wall, &pieces);
             if !cut.is_empty() {
-                let (m, from) = cleave(&mesh, cut)?;
+                let Cleft {
+                    mesh: m,
+                    from,
+                    inserted,
+                } = cleave(&mesh, cut)?;
+                if let Some(s) = &mut side {
+                    s.insert(&inserted);
+                }
                 origin.extend(from.iter().map(|&c| origin[c as usize]).collect::<Vec<_>>());
                 mesh = m;
                 continue;
             }
         }
         let group = b.join(&pieces);
-        let mut g = b.build(first_wall, &pieces, &group)?;
+        let under = side.as_ref().map(|s| s.under(&mesh, &b.tops, &origin));
+        let mut g = b.build(first_wall, &pieces, &group, under.as_ref())?;
         g.report.cleft = mesh.n_cells - n0;
-        g.origin = origin;
+        for c in g
+            .origin
+            .iter_mut()
+            .chain(g.merged.iter_mut().flatten().flat_map(|(_, v)| v))
+        {
+            *c = origin[*c as usize];
+        }
         return Ok(g);
     }
     Err("the cut cells round the edges of the body".into())
@@ -535,6 +571,7 @@ impl Builder<'_> {
         Fault {
             what: format!("{what} at {:?}", points.first().map(|&i| x(i))),
             places: points.iter().map(|&i| (x(i), size)).collect(),
+            inside: false,
         }
     }
 
@@ -565,6 +602,7 @@ impl Builder<'_> {
                  mesh"
             ),
             places: lost.iter().map(|&x| (x, [full; 3])).collect(),
+            inside: false,
         })
     }
 
@@ -935,6 +973,7 @@ impl Builder<'_> {
                 out.push(Piece {
                     size: cell_size(owner as usize, normal),
                     ring: r,
+                    top: t as u32,
                     owner,
                     body,
                     area: 0.5 * (ab + at),
@@ -1229,6 +1268,7 @@ impl Builder<'_> {
         Fault {
             what: format!("{what} at {:?}", c.first().map(|c| c.x)),
             places: c.iter().map(|c| (c.p, scale(size, 1.4))).collect(),
+            inside: false,
         }
     }
 
@@ -1238,6 +1278,7 @@ impl Builder<'_> {
         first_wall: usize,
         pieces: &[Piece],
         group: &[u32],
+        under: Option<&Under<'_>>,
     ) -> Result<Grown, Fault> {
         let m = self.mesh;
         let nl = self.opt.count;
@@ -1320,12 +1361,208 @@ impl Builder<'_> {
             })
             .collect();
         self.report.wedges = line.iter().filter(|&&l| l).count();
-        let zip = self.zip(&rings, &line, &pid, &points);
+        // whether the body is kept as a solid
+        let kept = |body: usize| under.is_some_and(|u| u.kept[body]);
+        // on a solid body the wall faces are the pieces, one per solid cell
+        // below: there the pieces on a line close, and with them their
+        // column
+        let (mut on, mut close) = (Vec::new(), Vec::new());
+        for (c, v) in members.iter().enumerate() {
+            if !kept(pieces[v[0] as usize].body) {
+                on.push(rings[c].as_slice());
+                close.push(line[c]);
+                continue;
+            }
+            for p in v.iter().map(|&i| &pieces[i as usize]) {
+                let ((sb, _), (st, _)) = (self.area(&p.ring, 0.0), self.area(&p.ring, 1.0));
+                on.push(p.ring.as_slice());
+                close.push(line[c] || (first[c] != u32::MAX && self.on_line(&p.ring, sb, st)));
+            }
+        }
+        let zip = self.zip(&on, &close, &pid, &points);
+        // a wall ring through `r` (corners), with the points of the zips
+        let foot_ring = |r: &[u32], open: bool| {
+            let mut q: Vec<u32> = Vec::new();
+            for i in 0..r.len() {
+                q.push(at(r[i], 0));
+                if !(open && i + 1 == r.len()) {
+                    zip.between(at(r[i], 0), at(r[(i + 1) % r.len()], 0), &mut q);
+                }
+            }
+            q
+        };
+        // the wall faces of the solid bodies, and the layers below them
+        let mut walls: Vec<WallFace> = Vec::new();
+        let mut face_of = vec![u32::MAX; pieces.len()];
+        if under.is_some() {
+            for (c, v) in members.iter().enumerate() {
+                if first[c] == u32::MAX || !kept(pieces[v[0] as usize].body) {
+                    continue;
+                }
+                let r: Vec<(u32, Vec<u32>)> = v
+                    .iter()
+                    .filter_map(|&i| {
+                        let mut r = foot_ring(&pieces[i as usize].ring, false);
+                        dedupe(&mut r);
+                        (r.len() >= 3).then_some((i, r))
+                    })
+                    .collect();
+                let all: Vec<&[u32]> = r.iter().map(|(_, r)| r.as_slice()).collect();
+                let column = c as u32;
+                if let Some(ring) = outline(&all) {
+                    for &(i, _) in &r {
+                        face_of[i as usize] = walls.len() as u32;
+                    }
+                    walls.push(WallFace { ring, column });
+                    continue;
+                }
+                for (i, ring) in r {
+                    face_of[i as usize] = walls.len() as u32;
+                    walls.push(WallFace { ring, column });
+                }
+            }
+        }
+        let inner = under.and_then(|u| u.inner.as_ref()).map(|stack| {
+            let mut flat: HashSet<u32> = HashSet::new();
+            let mut planes: HashMap<u32, Vec<P3>> = HashMap::new();
+            for (i, c) in self.corners.iter().enumerate() {
+                let p = at(i as u32, 0);
+                if c.flat {
+                    flat.insert(p);
+                }
+                let v = planes.entry(p).or_default();
+                for &n in &c.planes {
+                    let n = within(n, v);
+                    if norm(n) > 1e-3
+                        && let Some(n) = unit(n)
+                    {
+                        v.push(n);
+                    }
+                }
+            }
+            Inner::new(&walls, stack, &flat, &planes, &mut points)
+        });
+        let bottom = |p: u32| inner.as_ref().map_or(p, |i| i.bottom(p));
+        // the stack inside below a piece of a top
+        let stack_of = |i: usize| {
+            let w = face_of[i];
+            let n = inner.as_ref().filter(|_| w != u32::MAX)?;
+            n.stack[w as usize]
+        };
+        // the solid cells follow the tops down to the wall, or to the
+        // bottom of the layers inside
+        if let Some(u) = under {
+            let moved: Vec<(u32, P3)> = self
+                .corners
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.id != u32::MAX)
+                .map(|(i, c)| {
+                    let to = points[bottom(at(i as u32, 0)) as usize];
+                    (c.id, if c.flat { [0.0; 3] } else { sub(to, c.x) })
+                })
+                .collect();
+            sink(m, u, &moved, &mut points);
+        }
+        let ni = m.n_interior_faces();
+        let solid = match under {
+            None => None,
+            Some(u) => {
+                // the faces of the solid cells, on the feet of their points
+                let foot: HashMap<u32, u32> = (0..nk as u32)
+                    .map(|i| (at(i, nl), bottom(at(i, 0))))
+                    .collect();
+                let mut chain: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+                for e in &self.edges {
+                    let mut r = vec![e.a];
+                    r.extend(&e.mid);
+                    r.push(e.b);
+                    let q = foot_ring(&r, true);
+                    let mut z: Vec<u32> = q[1..q.len() - 1].iter().map(|&p| bottom(p)).collect();
+                    chain.insert((at(e.a, nl), at(e.b, nl)), z.clone());
+                    z.reverse();
+                    chain.insert((at(e.b, nl), at(e.a, nl)), z);
+                }
+                let mut faces: Vec<Face> = Vec::new();
+                for f in 0..start {
+                    let a = m.owner[f];
+                    let k = m.boundary_of(f);
+                    if !u.solid[a as usize] || k == Some(u.boundary) {
+                        continue;
+                    }
+                    let r = m.face(f);
+                    let mut ring: Vec<u32> = Vec::with_capacity(r.len());
+                    for i in 0..r.len() {
+                        let (p, q) = (r[i], r[(i + 1) % r.len()]);
+                        ring.push(foot.get(&p).copied().unwrap_or(p));
+                        if let Some(c) = chain.get(&(p, q)) {
+                            ring.extend(c);
+                        }
+                    }
+                    dedupe(&mut ring);
+                    if ring.len() >= 3 {
+                        let b = k.map_or_else(|| i64::from(m.neighbour[f]), |k| -(k as i64) - 1);
+                        faces.push(Face { ring, a, b });
+                    }
+                }
+                // the wall: one face per piece, since a column may lie on
+                // several solid cells
+                let mut wall = Vec::with_capacity(pieces.len());
+                for (i, p) in pieces.iter().enumerate() {
+                    if !kept(p.body) {
+                        wall.push((Vec::new(), u32::MAX));
+                        continue;
+                    }
+                    let c = u.cell[p.top as usize].ok_or_else(|| {
+                        self.crossed("a wall face without a solid cell", p.ring.iter().copied())
+                    })?;
+                    let mut r: Vec<u32> = if first[col[i] as usize] == u32::MAX {
+                        p.ring.iter().map(|&v| at(v, nl)).collect()
+                    } else {
+                        let q = foot_ring(&p.ring, false);
+                        q.into_iter().map(bottom).collect()
+                    };
+                    dedupe(&mut r);
+                    wall.push((r, c));
+                }
+                Some(mend(m, u, &points, faces, wall)?)
+            }
+        };
+        // the cells of the cut in the new mesh: the fluid ones, then the
+        // solid ones as they were merged
+        let mut cell: Vec<u32> = vec![u32::MAX; m.n_cells];
+        let mut origin: Vec<u32> = Vec::with_capacity(m.n_cells);
+        for c in 0..m.n_cells {
+            if under.is_none_or(|u| !u.solid[c]) {
+                cell[c] = origin.len() as u32;
+                origin.push(c as u32);
+            }
+        }
+        let n_outside = origin.len() as u32;
+        let mut merged = Vec::new();
+        for (k, v) in solid.iter().flat_map(|s| s.members.iter().enumerate()) {
+            origin.push(v[0]);
+            if v.len() > 1 {
+                merged.push((n_outside + k as u32, v[1..].to_vec()));
+            }
+        }
+        self.report.solid_merged = merged.iter().map(|(_, v)| v.len()).sum();
+        self.report.solid_failed = solid.as_ref().map_or(0, |s| s.failed);
+        let gone = (m.n_cells - origin.len()) as u32;
+        for f in first.iter_mut().filter(|f| **f != u32::MAX) {
+            *f -= gone;
+        }
+        n_cells -= gone as usize;
+        let inner_start = n_cells;
+        n_cells += inner.as_ref().map_or(0, |i| i.cells());
 
         let mut b = MeshBuilder::new(points.clone(), n_cells);
         b.allow_shared_pairs();
-        for bd in &m.boundaries {
-            b.declare_boundary(&bd.name);
+        for (k, bd) in m.boundaries.iter().enumerate() {
+            let solid = k >= first_wall && kept(k - first_wall);
+            if !solid && under.is_none_or(|u| u.boundary != k) {
+                b.declare_boundary(&bd.name);
+            }
         }
         // the faces of the cut, with the corners put into their edges
         let mut extra: HashMap<u32, Vec<(u32, u32, Vec<u32>)>> = HashMap::new();
@@ -1339,9 +1576,12 @@ impl Builder<'_> {
                 extra.entry(f).or_default().push((a, z, mid.clone()));
             }
         }
-        let ni = m.n_interior_faces();
         let mut ring: Vec<u32> = Vec::new();
         for f in 0..start {
+            let o = cell[m.owner[f] as usize];
+            if o == u32::MAX {
+                continue;
+            }
             ring.clear();
             let r = m.face(f);
             match extra.get(&(f as u32)) {
@@ -1361,20 +1601,51 @@ impl Builder<'_> {
                 }
             }
             if f < ni {
-                b.add_interior(&ring, m.owner[f], m.neighbour[f]);
+                b.add_interior(&ring, o, cell[m.neighbour[f] as usize]);
             } else {
                 let p = m.boundary_of(f).ok_or("a face without a boundary")?;
-                b.add_boundary(&ring, m.owner[f], &m.boundaries[p].name);
+                b.add_boundary(&ring, o, &m.boundaries[p].name);
             }
         }
-        // the tops
+        if let Some(s) = &solid {
+            for f in &s.faces {
+                match f.boundary() {
+                    Some(k) => b.add_boundary(&f.ring, n_outside + f.a, &m.boundaries[k].name),
+                    None => b.add_interior(&f.ring, n_outside + f.a, n_outside + f.b as u32),
+                }
+            }
+        }
+        // the tops, and the wall over the solid cells
         for (i, p) in pieces.iter().enumerate() {
             let c = col[i] as usize;
             let r: Vec<u32> = p.ring.iter().map(|&v| at(v, nl)).collect();
-            if first[c] == u32::MAX {
-                b.add_boundary(&r, p.owner, &m.boundaries[first_wall + p.body].name);
-            } else {
-                b.add_interior(&r, p.owner, first[c] + nl as u32 - 1);
+            let o = cell[p.owner as usize];
+            let bare = first[c] == u32::MAX;
+            if !bare {
+                b.add_interior(&r, o, first[c] + nl as u32 - 1);
+            }
+            let behind = match &solid {
+                Some(Mended { behind, .. }) if kept(p.body) => behind[i],
+                _ => {
+                    if bare {
+                        b.add_boundary(&r, o, &m.boundaries[first_wall + p.body].name);
+                    }
+                    continue;
+                }
+            };
+            match behind {
+                Some(s) if bare => b.add_interior(&r, o, n_outside + s),
+                Some(s) => {
+                    let q = foot_ring(&p.ring, false);
+                    let mut r: Vec<u32> = q.into_iter().map(bottom).collect();
+                    dedupe(&mut r);
+                    let me = match (&inner, stack_of(i)) {
+                        (Some(n), Some(k)) => inner_start as u32 + n.last(k),
+                        _ => first[c],
+                    };
+                    b.add_interior(&r, me, n_outside + s);
+                }
+                None => {}
             }
         }
         // the layers of every column and its wall face
@@ -1396,6 +1667,9 @@ impl Builder<'_> {
                     b.add_interior(&r, first[c] + k as u32, first[c] + k as u32 - 1);
                 } else if !line[c] && r.len() >= 3 {
                     let body = pieces[members[c][0] as usize].body;
+                    if kept(body) {
+                        continue;
+                    }
                     b.add_boundary(&r, first[c], &m.boundaries[first_wall + body].name);
                 }
             }
@@ -1423,6 +1697,21 @@ impl Builder<'_> {
                 border.insert((w[0], w[1]), p);
                 border.insert((w[1], w[0]), p);
             }
+        }
+        if let Some(n) = &inner {
+            // the edges of the wall on the boundaries of the mesh
+            let mut on: HashMap<(u32, u32), &str> = HashMap::new();
+            for (e, p) in self.edges.iter().filter_map(|e| Some((e, e.boundary?))) {
+                let mut v = vec![e.a];
+                v.extend(&e.mid);
+                v.push(e.b);
+                for w in foot_ring(&v, true).windows(2) {
+                    let name = m.boundaries[p as usize].name.as_str();
+                    on.insert((w[0], w[1]), name);
+                    on.insert((w[1], w[0]), name);
+                }
+            }
+            n.faces(&walls, inner_start as u32, &first, &on, &points, &mut b)?;
         }
         const BORDER: u32 = 1 << 31;
         for c in 0..ncol {
@@ -1499,10 +1788,10 @@ impl Builder<'_> {
                 }
             }
         }
-        let mut zone = m.cell_zone.clone();
-        let mut layer = vec![0u16; m.n_cells];
-        let mut above: Vec<u32> = (0..m.n_cells as u32).collect();
-        let mut column = vec![u32::MAX; m.n_cells];
+        let mut zone: Vec<u32> = origin.iter().map(|&c| m.cell_zone[c as usize]).collect();
+        let mut layer = vec![0u16; origin.len()];
+        let mut above: Vec<u32> = (0..origin.len() as u32).collect();
+        let mut column = vec![u32::MAX; origin.len()];
         let mut feet = Vec::with_capacity(ncol);
         let mut reach = Vec::with_capacity(ncol);
         for (c, v) in members.iter().enumerate() {
@@ -1528,15 +1817,36 @@ impl Builder<'_> {
             for k in 0..nl {
                 zone.push(m.cell_zone[o as usize]);
                 layer.push(k as u16 + 1);
-                above.push(o);
+                above.push(cell[o as usize]);
                 column.push(c as u32);
+            }
+        }
+        // (the layers inside, of the zone of the solid cell below them)
+        if let (Some(n), Some(u), Some(s)) = (&inner, under, &solid) {
+            let mut base = vec![(0u32, 0u32); n.feet.len()];
+            for (i, p) in pieces.iter().enumerate() {
+                if let (Some(k), Some(c), Some(b)) =
+                    (stack_of(i), u.cell[p.top as usize], s.behind[i])
+                {
+                    base[k as usize] = (m.cell_zone[c as usize], n_outside + b);
+                }
+            }
+            let count = n.cells() / n.feet.len().max(1);
+            for (z, c) in base {
+                for l in 0..count {
+                    zone.push(z);
+                    layer.push(l as u16 + 1);
+                    above.push(c);
+                    column.push(u32::MAX);
+                }
             }
         }
         b.set_zones(m.zones.clone(), zone);
         self.report.columns = first.iter().filter(|&&f| f != u32::MAX).count();
         let mesh = b.finish()?;
         Ok(Grown {
-            origin: Vec::new(),
+            origin,
+            merged: solid.is_some().then_some(merged),
             geo: Geometry::compute(&mesh),
             mesh,
             layer,
@@ -1544,6 +1854,9 @@ impl Builder<'_> {
             column,
             feet,
             reach,
+            inner_start,
+            solid_start: n_outside as usize,
+            inner_feet: inner.map_or_else(Vec::new, |n| n.feet),
             report: self.report.clone(),
         })
     }
@@ -1553,7 +1866,7 @@ impl Builder<'_> {
     /// end of the shorter one, until nothing is left between the edges. The
     /// sides on both sides of an edge take its new points, so they close on
     /// the line without a wall face.
-    fn zip(&self, rings: &[Vec<u32>], line: &[bool], pid: &[u32], points: &[P3]) -> Zip {
+    fn zip(&self, rings: &[&[u32]], line: &[bool], pid: &[u32], points: &[P3]) -> Zip {
         let nl = self.opt.count;
         let at = |i: u32| pid[i as usize * (nl + 1)];
         let x = |i: u32| points[i as usize];
@@ -2081,7 +2394,7 @@ fn foot_near(wall: &Wall<'_>, q: P3, planes: &[P3]) -> Option<(P3, P3)> {
 
 /// Removes repeated neighbours of a ring and its spikes (there and back
 /// along one edge, where the feet turn round on a sharp edge of the body).
-fn dedupe(r: &mut Vec<u32>) {
+pub(super) fn dedupe(r: &mut Vec<u32>) {
     let mut i = 0;
     while r.len() > 1 && i < r.len() {
         let k = r.len();
@@ -2097,7 +2410,7 @@ fn dedupe(r: &mut Vec<u32>) {
 
 /// The ring round `rings` (turned alike, joined along their common edges),
 /// `None` unless it is a single ring that passes every corner once.
-fn outline(rings: &[&[u32]]) -> Option<Vec<u32>> {
+pub(super) fn outline(rings: &[&[u32]]) -> Option<Vec<u32>> {
     if let [r] = rings {
         return Some(r.to_vec());
     }

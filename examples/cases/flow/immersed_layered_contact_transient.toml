@@ -1,0 +1,122 @@
+# A hot block of plastic brought into contact with cold water: the
+# temperature front through a wall that lies across the cells, with
+# boundary-fitted layers on both sides of it (L13 stage 3h, D232).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_layered_contact_transient.toml
+#
+# The surface of the block is a plane turned by 25 degrees against a coarse
+# box mesh (25 x 25 cells of 4 mm). The run starts 5 s after the contact, when
+# the front is 1.4 mm thick in the plastic and 1.7 mm in the water: less than
+# half a cell. The water rests. The exact solution of two half spaces (H. S.
+# Carslaw and J. C. Jaeger, Conduction of heat in solids, 1959, section 2.15)
+# is the start, the boundary value and the reference of the errors.
+#
+# `first_height` and `count` put six layers into the water,
+# `solid_first_height` and `solid_count` six into the plastic.
+#
+# Error of the temperature after 15 s (L2, K) and largest error of the heat
+# flow through the wall during the run, 25 / 50 / 100 cells across:
+#   cut at the wall:        1.25  / 0.385 / 0.078    27.1 / 8.0 / 2.2 %
+#   layers in the water:    0.995 / 0.324 / 0.079    20.7 / 7.0 / 1.9 %
+#   layers on both sides:   0.228 / 0.110 / 0.042     3.2 / 1.2 / 0.5 %
+# Gallery entry 643.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.1, 0.004]
+cells = [25, 25, 1]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+specific_heat = 4000.0
+conductivity = 0.6
+pressure_values = "gauge"
+
+[materials.plastic]
+kind = "solid"
+density = 1000.0
+specific_heat = 2000.0
+conductivity = 0.2
+
+# the inside of the body is kept as the solid region
+[regions.block]
+kind = "solid"
+zones = ["block"]
+material = "plastic"
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 8e-4         # in the water (m)
+growth = 1.2
+count = 6
+solid_first_height = 8e-4   # in the plastic (m)
+solid_count = 6
+
+[[immersed.body]]
+name = "block"
+shape = "plane"
+centre = [0.05, 0.05, 0.0]
+normal = [0.9063077870366499, 0.42261826174069944, 0.0]
+
+[constants]
+T1 = 400.0                                           # plastic at the contact (K)
+T2 = 300.0                                           # water
+t0 = 5.0                                             # time since the contact at t = 0 (s)
+k1 = 0.2
+k2 = 0.6
+c1 = 2.0e6                                           # density times specific heat
+c2 = 4.0e6
+nx = 0.9063077870366499                              # normal of the plane
+ny = 0.42261826174069944
+s0 = "0.05 * (nx + ny)"
+a1 = "2 * sqrt(k1 / c1)"
+a2 = "2 * sqrt(k2 / c2)"
+e1 = "sqrt(k1 * c1)"
+e2 = "sqrt(k2 * c2)"
+Ti = "(e1 * T1 + e2 * T2) / (e1 + e2)"               # temperature of the wall
+
+[energy]
+initial = "if(nx * x + ny * y < s0, Ti - (T1 - Ti) * erf((nx * x + ny * y - s0) / (a1 * sqrt(t0))), Ti + (T2 - Ti) * erf((nx * x + ny * y - s0) / (a2 * sqrt(t0))))"
+exact = "if(nx * x + ny * y < s0, Ti - (T1 - Ti) * erf((nx * x + ny * y - s0) / (a1 * sqrt(t + t0))), Ti + (T2 - Ti) * erf((nx * x + ny * y - s0) / (a2 * sqrt(t + t0))))"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = "if(nx * x + ny * y < s0, Ti - (T1 - Ti) * erf((nx * x + ny * y - s0) / (a1 * sqrt(t + t0))), Ti + (T2 - Ti) * erf((nx * x + ny * y - s0) / (a2 * sqrt(t + t0))))"
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = "if(nx * x + ny * y < s0, Ti - (T1 - Ti) * erf((nx * x + ny * y - s0) / (a1 * sqrt(t + t0))), Ti + (T2 - Ti) * erf((nx * x + ny * y - s0) / (a2 * sqrt(t + t0))))"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = "if(nx * x + ny * y < s0, Ti - (T1 - Ti) * erf((nx * x + ny * y - s0) / (a1 * sqrt(t + t0))), Ti + (T2 - Ti) * erf((nx * x + ny * y - s0) / (a2 * sqrt(t + t0))))"
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = "if(nx * x + ny * y < s0, Ti - (T1 - Ti) * erf((nx * x + ny * y - s0) / (a1 * sqrt(t + t0))), Ti + (T2 - Ti) * erf((nx * x + ny * y - s0) / (a2 * sqrt(t + t0))))"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.1
+end_time = 15.0
+
+[solver.energy]
+tolerance = 1e-12
+max_iter = 300
+
+[output]
+vtkhdf = true

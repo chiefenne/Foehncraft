@@ -1112,8 +1112,8 @@ fn layered_taylor_couette_is_closer_than_the_cut() {
     }
 }
 
-/// What the layers do not take: their table without the method, a solid
-/// region, a field body, no first height, a body outside the mesh.
+/// What the layers do not take: their table without the method, layers in a
+/// body that is no solid region, a field body, no first height, a body outside the mesh.
 #[test]
 fn layer_settings_are_refused() {
     let base = text("immersed_layered_taylor_couette.toml");
@@ -1150,6 +1150,94 @@ fn layer_settings_are_refused() {
     ] {
         assert_eq!(refused(&t), "IMM101", "{t}");
     }
+    // layers inside the body without a solid region
+    for key in ["solid_first_height = 1e-3", "solid_count = 4"] {
+        let t = base.replace("count = 6", &format!("count = 6\n{key}"));
+        assert_ne!(t, base);
+        assert_eq!(refused(&t), "IMM101", "{key}");
+    }
+    let contact = text("immersed_layered_contact_transient.toml");
+    for (from, to) in [
+        ("solid_first_height = 8e-4", "solid_first_height = 0.0"),
+        ("solid_count = 6", "solid_count = 0"),
+    ] {
+        let t = contact.replace(from, to);
+        assert_ne!(t, contact);
+        assert_eq!(refused(&t), "IMM101", "{to}");
+    }
+}
+
+/// The heated cylinder of [`cut_cylinder_cht_converges_at_second_order`]
+/// with layers around it (L13 stage 3h): the solid cells end on the feet of
+/// the layers, the heat made in the solid leaves through the box walls to
+/// round-off, and the temperature lies closer to the exact one than with
+/// the cut at the wall (measured L2 0.0499 and 0.0161 on 20 and 40 cells
+/// across; cut: 0.1223 and 0.0274).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layered_cylinder_cht_is_closer_than_the_cut() {
+    let cut = cut_cylinder_cht(90.0, "levels = [0, 1]\n");
+    let layered = text("immersed_layered_cylinder_cht.toml")
+        .replace("[verification]\n", "[verification]\nlevels = [0, 1]\n");
+    let l2 = |text: &str, name: &str| -> Vec<f64> {
+        let rep = run_case(&parse(text), name);
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+        for s in &rep.solves {
+            let e = s.scalars[0].energy.as_ref().unwrap();
+            let imbalance = e.source + e.conduction + e.convection;
+            assert!(imbalance.abs() < 1e-9 * e.source, "{e:?}");
+        }
+        rep.solves
+            .iter()
+            .map(|s| s.scalars[0].l2.unwrap())
+            .collect()
+    };
+    let (c, l) = (l2(&cut, "chtcut"), l2(&layered, "chtlay"));
+    eprintln!("heated cylinder: cut {c:?}, layers {l:?}");
+    assert!(l[0] < 0.6 * c[0] && l[1] < 0.75 * c[1], "{c:?} {l:?}");
+}
+
+/// Hot plastic in contact with cold water across a wall aslant to the cells
+/// (L13 stage 3h): the front is thinner than a cell of the background, and
+/// six layers on both sides of the wall follow it. Measured: temperature
+/// error 0.228 K (cut at the wall: 1.25 K), heat flow through the wall at
+/// most 3.2 % off the exact one during the run (cut: 27 %).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layers_on_both_sides_follow_a_temperature_front() {
+    let case =
+        text("immersed_layered_contact_transient.toml").replace("vtkhdf = true", "vtkhdf = false");
+    let dir = out("contact");
+    let rep = run(&parse(&case), "contact", &dir, |_| {}).unwrap();
+    let heat = std::fs::read_to_string(dir.join("heat.csv")).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let l2 = rep.solves[0].scalars[0].l2.unwrap();
+    let mut rows = heat.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<&str> = rows.next().unwrap().split(',').collect();
+    let at = |name: &str| head.iter().position(|h| *h == name).unwrap();
+    let (time, flow) = (at("time"), at("interface-block_heat"));
+    // e1 e2 / (e1 + e2) (T1 - T2) / sqrt(π (t + t0)) on the area of the wall
+    let (e1, e2) = ((0.2f64 * 2e6).sqrt(), (0.6f64 * 4e6).sqrt());
+    let area = 0.1 / 25f64.to_radians().cos() * 0.004;
+    let mut most = 0.0f64;
+    let mut n = 0;
+    for row in rows {
+        let v: Vec<f64> = row
+            .split(',')
+            .map(|x| x.parse().unwrap_or(f64::NAN))
+            .collect();
+        let exact =
+            e1 * e2 / (e1 + e2) * 100.0 * area / (std::f64::consts::PI * (v[time] + 5.0)).sqrt();
+        most = most.max((v[flow] / exact - 1.0).abs());
+        n += 1;
+    }
+    eprintln!(
+        "contact: L2 {l2:.3} K, heat flow off by at most {:.1} %",
+        100.0 * most
+    );
+    assert!(n > 100, "{n}");
+    assert!(l2 < 0.3 && most < 0.045, "{l2} {most}");
 }
 
 /// The first height from the y⁺ asked for (stage 3g): on the plate of

@@ -24,15 +24,24 @@
 //!    volume; where a column fails, its stack is made thinner and the steps
 //!    run again, down to a cut at the wall itself.
 //!
+//! **A body kept as a solid** ([`cut_layered_both`], stage 3h). The outer
+//! surface then cuts the background in two parts that are both kept: the
+//! inner one is moved back until it fills the body (`solid`), and the
+//! columns, or a second stack inside the wall (`inner`), end on the same
+//! wall faces, so the heat passes from cell to cell without interpolation.
+//!
 //! The body gives its closest point ([`WallBody`]); no surface mesh of it is
 //! needed, a triangle surface works as well as a formula.
 
 mod cleave;
 mod columns;
+mod inner;
 mod offset;
+mod solid;
 mod thickness;
 
-use crate::cut::{CutOptions, CutReport, ImplicitBody, Sphere, cut};
+use crate::builder::MeshBuilder;
+use crate::cut::{CutOptions, CutReport, ImplicitBody, Sphere, cut_both};
 use crate::geometry::{add, dot, norm, scale, sub};
 use crate::surface::{Surface, SurfaceBody};
 use crate::{Geometry, Mesh};
@@ -113,6 +122,11 @@ pub struct LayerOptions {
     pub min_fraction: f64,
     /// Most rounds of making the stack thinner where a column fails.
     pub rounds: usize,
+    /// Layers on the inner side of the wall of bodies kept as a solid
+    /// ([`cut_layered_both`]); they grow by the same ratio.
+    pub solid_count: usize,
+    /// Height of the first layer inside (m).
+    pub solid_first_height: f64,
 }
 
 impl Default for LayerOptions {
@@ -128,6 +142,8 @@ impl Default for LayerOptions {
             slide: 40,
             min_fraction: 0.3,
             rounds: 20,
+            solid_count: 0,
+            solid_first_height: 0.0,
         }
     }
 }
@@ -282,10 +298,26 @@ pub struct LayerReport {
     pub bent: f64,
     /// Rounds of the build.
     pub rounds: usize,
-    /// Wall area per body (m²).
+    /// Wall area per body (m²); of a body kept as solid cells its interface
+    /// to the fluid.
     pub wall_area: Vec<f64>,
     /// Fluid volume (m³).
     pub fluid_volume: f64,
+    /// Cells of the bodies kept as a solid ([`cut_layered_both`]), those of
+    /// their layers apart.
+    pub solid_cells: usize,
+    /// Cells of the layers inside the solid bodies.
+    pub solid_layer_cells: usize,
+    /// Fraction of the surface of the solid bodies with layers inside.
+    pub solid_covered: f64,
+    /// Fraction of it where they have at least 95 % of their full depth.
+    pub solid_full: f64,
+    /// Cells of the cut that went into a solid neighbour.
+    pub solid_merged: usize,
+    /// Small ones that found no neighbour.
+    pub solid_merge_failed: usize,
+    /// Volume of each solid body (m³).
+    pub solid_volume: Vec<f64>,
     /// Largest |Σ S| of a cell over its largest face.
     pub max_closure: f64,
     /// Faces with d · S ≤ 0 left (zero on a usable mesh).
@@ -311,6 +343,9 @@ pub struct LayeredMesh {
     pub covers: Vec<Vec<u32>>,
     /// Layer of every cell, counted from the wall (0: background).
     pub layer: Vec<u16>,
+    /// The body a cell belongs to as a solid ([`cut_layered_both`]), `None`
+    /// for the fluid.
+    pub solid: Vec<Option<u32>>,
     /// The report.
     pub report: LayerReport,
 }
@@ -324,7 +359,25 @@ pub fn cut_layered(
     names: &[String],
     opt: &LayerOptions,
 ) -> Result<LayeredMesh, String> {
+    cut_layered_both(mesh, body, names, &[], opt)
+}
+
+/// [`cut_layered`] that keeps the inside of the bodies with `solid[k]` as
+/// cells of their own zone, named by the body, for conjugate heat transfer
+/// (L13 stage 3h, D232). The background is cut both ways at the outer
+/// surface ([`cut_both`]); the solid cells then sink with the feet of the
+/// columns to the wall (`solid`), so that every wall face of a layer cell is
+/// the face of a solid cell too. With [`LayerOptions::solid_count`] the
+/// columns go on inside the body (`inner`). The body has no wall boundary.
+pub fn cut_layered_both(
+    mesh: &Mesh,
+    body: &dyn WallBody,
+    names: &[String],
+    solid: &[bool],
+    opt: &LayerOptions,
+) -> Result<LayeredMesh, String> {
     opt.check()?;
+    let both = solid.iter().any(|&s| s);
     let full = opt.thickness();
     let mut th = thickness::rooms(mesh, body, full, opt);
     let limited = th.limits();
@@ -335,6 +388,7 @@ pub fn cut_layered(
         least: (opt.min_thickness * full).max(thickness::LOWEST * width),
         rounds: opt.rounds,
         failed: Vec::new(),
+        less: &LESS,
     };
     let copt = CutOptions {
         min_fraction: opt.min_fraction,
@@ -342,24 +396,82 @@ pub fn cut_layered(
         wall_point: true,
         face_point: true,
     };
+    // the layers inside the bodies kept as a solid
+    let iopt = LayerOptions {
+        first_height: opt.solid_first_height,
+        count: opt.solid_count,
+        core_cells: CORE,
+        min_thickness: 0.05,
+        ..*opt
+    };
+    let inwards = both && opt.solid_count > 0;
+    let mut depth = if inwards {
+        iopt.check()?;
+        thickness::rooms(mesh, &inner::Inside(body), iopt.thickness(), &iopt)
+    } else {
+        th.clone()
+    };
+    let fractions = iopt.fractions();
+    let mut back_inside = Retreat {
+        width,
+        least: 0.05 * iopt.thickness(),
+        rounds: opt.rounds,
+        failed: Vec::new(),
+        less: &LESS_INSIDE,
+    };
+    let nodes = std::sync::OnceLock::new();
     let mut round = 0;
     loop {
         round += 1;
         let outer = OffsetBody {
             body,
             thickness: &th,
+            nodes: &nodes,
         };
-        let mut c = cut(mesh, &outer, names, &copt)?;
+        let mut c = cut_both(mesh, &outer, names, solid, &copt)?;
+        if both {
+            c.mesh = open(&c.mesh, c.n_fluid, names, solid)?;
+        }
         let first_wall = c.mesh.boundaries.len() - names.len();
+        let volume: Vec<f64> = c
+            .parent
+            .iter()
+            .map(|&p| geo0.cell_volume[p as usize])
+            .collect();
+        let below = both.then_some(solid::Below {
+            boundary: first_wall - 1,
+            n_fluid: c.n_fluid,
+            volume: &volume,
+            kept: solid,
+            inner: inwards.then_some(inner::Stack {
+                depth: &depth,
+                fractions: &fractions,
+            }),
+        });
         if let Some(m) = columns::close_gaps(&c.mesh, first_wall)? {
             c.mesh = m;
         }
         let size =
             |cell: usize, n: [f64; 3]| columns::shadow(mesh, &geo0, c.parent[cell] as usize, n);
         let outside = std::mem::take(&mut c.mesh);
-        let g = match columns::grow(outside, body, first_wall, &th, opt, &size) {
+        let g = match columns::grow(outside, body, first_wall, below.as_ref(), &th, opt, &size) {
             Ok(g) => g,
             Err(f) if f.places.is_empty() || round >= opt.rounds => return Err(f.what),
+            Err(f) if f.inside => {
+                let failed: Vec<Failure> = f
+                    .places
+                    .iter()
+                    .map(|&(x, r)| {
+                        let (at, up) = under(body, x);
+                        let t = depth.at(at);
+                        Failure { at, up, t, r }
+                    })
+                    .collect();
+                if back_inside.back(&mut depth, failed) {
+                    continue;
+                }
+                return Err(f.what);
+            }
             Err(f) => {
                 let failed = f
                     .places
@@ -385,8 +497,36 @@ pub fn cut_layered(
                 .collect();
             scale(thickness::longest(&x), 2.4)
         };
-        let (bad_faces, bad_cells, cols, bare) = check(&g, geo, n_background, &around);
-        if !(cols.is_empty() && bare.is_empty()) && round < opt.rounds {
+        let faults = check(&g, geo, n_background, &around);
+        let Faults {
+            faces: bad_faces,
+            cells: bad_cells,
+            cols,
+            mut bare,
+            stacks,
+        } = faults;
+        if round < opt.rounds && !(cols.is_empty() && bare.is_empty() && stacks.is_empty()) {
+            let mut failed: Vec<Failure> = stacks
+                .iter()
+                .map(|&k| {
+                    let (at, up, t, r) = g.inner_feet[k as usize];
+                    Failure { at, up, t, r }
+                })
+                .collect();
+            // (a solid cell of the cut: the stack inside above it first)
+            if inwards {
+                bare.retain(|&(x, r)| {
+                    let (at, up) = under(body, x);
+                    let t = depth.at(at);
+                    let own = body.value(x) < 0.0 && t > 0.0;
+                    if own {
+                        let r = scale(r, 0.4);
+                        failed.push(Failure { at, up, t, r });
+                    }
+                    !own
+                });
+            }
+            let mut again = !failed.is_empty() && back_inside.back(&mut depth, failed);
             // (a face of the cut itself: the stack below it, if there is one)
             let mut failed: Vec<Failure> = bare
                 .iter()
@@ -397,22 +537,48 @@ pub fn cut_layered(
                 let r = g.reach[k as usize];
                 Failure { at, up, t, r }
             }));
-            if retreat.back(&mut th, failed) {
+            again |= retreat.back(&mut th, failed);
+            if again {
                 continue;
             }
         }
         let mut parent: Vec<u32> = g.origin.iter().map(|&i| c.parent[i as usize]).collect();
-        let covers = g
+        let mut covers: Vec<Vec<u32>> = g
             .origin
             .iter()
             .map(|&i| c.covers[i as usize].clone())
             .collect();
+        for (i, others) in g.merged.iter().flatten() {
+            let v = &mut covers[*i as usize];
+            v.extend(others.iter().flat_map(|&o| &c.covers[o as usize]));
+            v.sort_unstable();
+            v.dedup();
+        }
         for i in n_background..g.mesh.n_cells {
             parent.push(parent[g.above[i] as usize]);
         }
+        // (the cells of a solid body are in the zone with its name)
+        let mut inside: Vec<Option<u32>> = vec![None; g.mesh.n_cells];
+        let in_body = |i: usize| match g.origin.get(i) {
+            Some(&o) => o as usize >= c.n_fluid,
+            None => i >= g.inner_start,
+        };
+        for i in (0..g.mesh.n_cells).filter(|&i| in_body(i)) {
+            let z = &g.mesh.zones[g.mesh.cell_zone[i] as usize];
+            inside[i] = names.iter().position(|n| n == z).map(|k| k as u32);
+        }
+        let mut volume = vec![0.0; names.len()];
+        let mut fluid = 0.0;
+        for (i, s) in inside.iter().enumerate() {
+            match s {
+                Some(k) => volume[*k as usize] += geo.cell_volume[i],
+                None => fluid += geo.cell_volume[i],
+            }
+        }
         let mut report = LayerReport {
             columns: g.report.columns,
-            cells: g.mesh.n_cells - n_background,
+            cells: g.inner_start - n_background,
+            solid_layer_cells: g.mesh.n_cells - g.inner_start,
             wedges: g.report.wedges,
             split: g.report.split,
             cleft: g.report.cleft,
@@ -422,23 +588,87 @@ pub fn cut_layered(
             bare: g.report.flat_tops,
             limited,
             rounds: round,
-            fluid_volume: geo.cell_volume.iter().sum(),
+            fluid_volume: fluid,
+            solid_cells: inside[..n_background].iter().flatten().count(),
+            solid_merged: g.report.solid_merged,
+            solid_merge_failed: g.report.solid_failed,
+            solid_volume: volume,
             bad_faces,
             bad_cells,
             cut: c.report,
             ..LayerReport::default()
         };
-        measure(&g, geo, names.len(), full, &mut report);
+        let depths = (full, iopt.thickness());
+        measure(&g, geo, names, &inside, depths, &mut report);
         return Ok(LayeredMesh {
             n_background,
             mesh: g.mesh,
             parent,
             covers,
             layer: g.layer,
+            solid: inside,
             report,
         });
     }
 }
+
+/// The cut both ways opened at the outer surface: every face between a
+/// fluid and a solid cell becomes two boundary faces, that of the fluid
+/// cell on the wall of the body and that of the solid cell on a boundary
+/// before the walls. The points stay common to both.
+fn open(mesh: &Mesh, n_fluid: usize, names: &[String], solid: &[bool]) -> Result<Mesh, String> {
+    const SIDE: &str = "the solid side of the outer surface";
+    let mut b = MeshBuilder::new(mesh.points.clone(), mesh.n_cells);
+    b.allow_shared_pairs();
+    b.set_zones(mesh.zones.clone(), mesh.cell_zone.clone());
+    for bd in &mesh.boundaries {
+        if !names.contains(&bd.name) {
+            b.declare_boundary(&bd.name);
+        }
+    }
+    b.declare_boundary(SIDE);
+    for n in names {
+        b.declare_boundary(n);
+    }
+    let ni = mesh.n_interior_faces();
+    for f in 0..mesh.n_faces() {
+        let r = mesh.face(f);
+        let o = mesh.owner[f];
+        if f >= ni {
+            let k = mesh.boundary_of(f).ok_or("a face without a boundary")?;
+            b.add_boundary(r, o, &mesh.boundaries[k].name);
+            continue;
+        }
+        let n = mesh.neighbour[f];
+        let inside = |c: u32| c as usize >= n_fluid;
+        if inside(o) == inside(n) {
+            b.add_interior(r, o, n);
+            continue;
+        }
+        let mut back = r.to_vec();
+        back.reverse();
+        // (the face is turned from its owner to its neighbour)
+        let (out, inn, fluid, s) = if inside(n) {
+            (r, back.as_slice(), o, n)
+        } else {
+            (back.as_slice(), r, n, o)
+        };
+        let zone = &mesh.zones[mesh.cell_zone[s as usize] as usize];
+        let name = names
+            .iter()
+            .zip(solid)
+            .find(|(n, k)| **k && *n == zone)
+            .ok_or("a solid cell outside the bodies")?
+            .0;
+        b.add_boundary(out, fluid, name);
+        b.add_boundary(inn, s, SIDE);
+    }
+    b.finish()
+}
+
+/// Background cells of a solid body to keep between the layers of two of its
+/// sides.
+const CORE: f64 = 1.0;
 
 /// A place where a column fails.
 #[derive(Debug, Clone, Copy)]
@@ -451,6 +681,13 @@ struct Failure {
     t: f64,
     /// Half its extent along x, y and z.
     r: [f64; 3],
+}
+
+/// The wall point next to `x`, a point inside a body, and the direction from
+/// it into the body.
+fn under(body: &dyn WallBody, x: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let f = body.closest(x);
+    f.map_or((x, [0.0; 3]), |f| (f.point, scale(f.normal, -1.0)))
 }
 
 /// The failure at the point `x` over the wall.
@@ -481,7 +718,14 @@ struct Retreat {
     rounds: usize,
     /// The places of every round so far.
     failed: Vec<Vec<Failure>>,
+    /// The part of the stack that stays the first, the second … time a place
+    /// fails.
+    less: &'static [f64],
 }
+
+/// [`Retreat::less`] of the stacks outside and of those inside a solid body.
+const LESS: [f64; 10] = [0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.5, 0.4];
+const LESS_INSIDE: [f64; 3] = [0.7, 0.4, 0.2];
 
 impl Retreat {
     /// Thinner stacks at the places of this round: a little the first time a
@@ -491,29 +735,28 @@ impl Retreat {
     /// stack needs some width.
     /// Whether anything changed.
     fn back(&mut self, th: &mut thickness::Thickness, failed: Vec<Failure>) -> bool {
-        const LESS: [f64; 10] = [0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.5, 0.4];
         const LAST: usize = 4;
         // how many rounds the last ones have gone on
         let round = self.failed.len() + 1;
         let end = (round + LAST + 1).saturating_sub(self.rounds);
         let mut changed = false;
+        let less = self.less;
         for &Failure { at, up, t, r } in &failed {
+            // (a column that leans over an edge is longer than the stack is
+            // thick there)
+            let t = t.min(th.at(add(at, scale(up, t))));
             let near = |q: &Failure| {
                 let d = sub(at, q.at);
                 (0..3).all(|i| d[i].abs() <= r[i].max(q.r[i]).max(0.5 * self.width))
             };
             let before = self.failed.iter().filter(|v| v.iter().any(near)).count();
-            if t <= 0.0 && before > 5 {
-                // the cut along the bare wall itself fails here
-                continue;
-            }
             changed = true;
             if t <= 0.0 {
                 th.limit(at, up, 0.0, scale(r, 1.5 + 0.5 * before as f64));
-            } else if end == 0 && before < LESS.len() && LESS[before] * t >= self.least {
-                th.limit(at, up, LESS[before] * t, r);
+            } else if end == 0 && before < less.len() && less[before] * t >= self.least {
+                th.limit(at, up, less[before] * t, r);
             } else {
-                let more = end.max((before + 1).saturating_sub(LESS.len()));
+                let more = end.max((before + 1).saturating_sub(less.len()));
                 let wide = r.map(|r| r.max(0.6 * self.width) * (more + 1) as f64);
                 th.limit(at, up, 0.0, wide);
             }
@@ -523,10 +766,19 @@ impl Retreat {
     }
 }
 
-/// Number of faces and of cells the discretisation refuses, the columns
-/// they belong to and the places (centre, extent along x, y and z) of those
-/// that touch no layer.
-type Faults = (usize, usize, Vec<u32>, Vec<([f64; 3], [f64; 3])>);
+/// What the discretisation refuses.
+struct Faults {
+    /// Number of faces and of cells.
+    faces: usize,
+    cells: usize,
+    /// The columns they belong to.
+    cols: Vec<u32>,
+    /// The places (centre, extent along x, y and z) of those that touch no
+    /// layer.
+    bare: Vec<([f64; 3], [f64; 3])>,
+    /// The stacks inside solid bodies they belong to.
+    stacks: Vec<u32>,
+}
 
 /// What the discretisation would refuse. `around` gives the extent of the
 /// place at a background cell.
@@ -541,9 +793,14 @@ fn check(
     let first_layer = |f: usize| {
         m.owner[f] as usize >= n_background || (f < ni && m.neighbour[f] as usize >= n_background)
     };
+    let solid = |c: usize| c >= g.solid_start && c < n_background;
+    let behind = crate::quality::behind_centres(m, geo, &|c| solid(c) || c >= g.inner_start);
     let bad: Vec<usize> = (0..m.n_faces())
         .into_par_iter()
         .filter(|&f| {
+            if behind.binary_search(&f).is_ok() {
+                return true;
+            }
             if !first_layer(f) {
                 return !crate::cut::face_ok(m, geo, f);
             }
@@ -573,7 +830,13 @@ fn check(
                 sub(geo.face_centroid[f], geo.cell_centroid[o])
             };
             let v = dot(d, s);
-            v.is_nan() || v <= 1e-3 * norm(d) * norm(s)
+            // (a solid cell may touch a stack with a sliver, as in a cut)
+            let least = if solid(o) || (f < ni && solid(m.neighbour[f] as usize)) {
+                0.0
+            } else {
+                1e-3
+            };
+            v.is_nan() || v <= least * norm(d) * norm(s)
         })
         .collect();
     let mut cells: Vec<usize> = (0..m.n_cells)
@@ -581,7 +844,21 @@ fn check(
         .collect();
     let mut cols: Vec<u32> = Vec::new();
     let mut bare = Vec::new();
+    let mut stacks: Vec<u32> = Vec::new();
+    // the stack inside a body a cell belongs to
+    let count = (m.n_cells - g.inner_start) / g.inner_feet.len().max(1);
+    let stack = |c: usize| {
+        let i = c.checked_sub(g.inner_start)?;
+        Some((i / count.max(1)) as u32)
+    };
     for &f in &bad {
+        let o = stack(m.owner[f] as usize);
+        let n = m.neighbour.get(f).filter(|_| f < ni);
+        let n = n.and_then(|&n| stack(n as usize));
+        if o.is_some() || n.is_some() {
+            stacks.extend(o.into_iter().chain(n));
+            continue;
+        }
         if !first_layer(f) {
             let c = m.owner[f] as usize;
             bare.push((geo.face_centroid[f], around(c)));
@@ -603,14 +880,17 @@ fn check(
                 e.push(if nb { (v, u) } else { (u, v) });
             }
         }
-        e.sort_unstable();
-        e.windows(2).any(|w| w[0] == w[1])
-            || e.iter().any(|&(u, v)| e.binary_search(&(v, u)).is_err())
+        // (with solid cells a cell may be pinched along a line: the wall
+        // pieces round a sharp edge close one by one)
+        crate::mesh::open_edge(&mut e).is_some()
+            || (g.merged.is_none() && e.windows(2).any(|w| w[0] == w[1]))
     }));
     cells.sort_unstable();
     cells.dedup();
     for &c in &cells {
-        if c < n_background {
+        if let Some(k) = stack(c) {
+            stacks.push(k);
+        } else if c < n_background {
             bare.push((geo.cell_centroid[c], around(c)));
         } else {
             cols.push(g.column[c]);
@@ -619,21 +899,66 @@ fn check(
     cols.retain(|&c| c != u32::MAX);
     cols.sort_unstable();
     cols.dedup();
-    (bad.len(), cells.len(), cols, bare)
+    stacks.sort_unstable();
+    stacks.dedup();
+    Faults {
+        faces: bad.len(),
+        cells: cells.len(),
+        cols,
+        bare,
+        stacks,
+    }
 }
 
 /// Areas, heights and closure of the final mesh.
-fn measure(g: &columns::Grown, geo: &Geometry, n_bodies: usize, full: f64, r: &mut LayerReport) {
+fn measure(
+    g: &columns::Grown,
+    geo: &Geometry,
+    names: &[String],
+    inside: &[Option<u32>],
+    (full, inside_full): (f64, f64),
+    r: &mut LayerReport,
+) {
     let m = &g.mesh;
-    let first_wall = m.boundaries.len() - n_bodies;
     let (mut all, mut with, mut whole, mut bent) = (0.0, 0.0, 0.0, 0.0);
     let (mut hmin, mut hsum) = (f64::INFINITY, 0.0);
-    for b in &m.boundaries[first_wall..] {
+    // the faces between the fluid and the bodies kept as solid cells
+    let mut between: Vec<Vec<usize>> = vec![Vec::new(); names.len()];
+    for f in 0..m.n_interior_faces() {
+        match (inside[m.owner[f] as usize], inside[m.neighbour[f] as usize]) {
+            (Some(k), None) | (None, Some(k)) => between[k as usize].push(f),
+            _ => {}
+        }
+    }
+    // the layers inside
+    let count = (m.n_cells - g.inner_start) / g.inner_feet.len().max(1);
+    let (mut own, mut some, mut deep) = (0.0, 0.0, 0.0);
+    for &f in between.iter().flatten() {
+        let a = norm(geo.face_area[f]);
+        own += a;
+        let n = [m.owner[f], m.neighbour[f]].map(|c| c as usize);
+        let Some(i) = n.into_iter().find(|&c| c >= g.inner_start) else {
+            continue;
+        };
+        some += a;
+        if g.inner_feet[(i - g.inner_start) / count.max(1)].2 >= 0.95 * inside_full {
+            deep += a;
+        }
+    }
+    if own > 0.0 {
+        r.solid_covered = some / own;
+        r.solid_full = deep / own;
+    }
+    for (name, own) in names.iter().zip(between) {
         let mut area = 0.0;
-        for f in b.range() {
+        let wall = m.boundary(name).map_or(0..0, |b| b.range());
+        for f in wall.chain(own) {
             let a = norm(geo.face_area[f]);
             area += a;
-            let c = m.owner[f] as usize;
+            let c = match m.neighbour.get(f) {
+                Some(&n) if inside[m.owner[f] as usize].is_some() => n,
+                _ => m.owner[f],
+            } as usize;
             if g.layer[c] == 1 {
                 with += a;
                 let col = g.column[c] as usize;

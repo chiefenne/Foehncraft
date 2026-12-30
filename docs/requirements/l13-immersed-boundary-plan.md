@@ -480,9 +480,18 @@ the height, and a run that goes on from the last trial. NACA 0012 at Re = 1, 3
 and 6 million from one case file, tilted plates with k-ω SST and wall
 functions ([gallery 640](../gallery/immersed.md#immersed-layers-y-plus)).
 
-Open: 3h (layers inside a solid region for CHT), more of the stack on tetrahedra and
-polyhedra, gaps narrower than about four cells, the finned heat sink of the
-plan's gallery (needs 3h).
+**Status of 3h (#643).** A body named as the zone of a solid region keeps its
+cells inside: they are cut at the wall and take over the feet of the layers as
+faces, or, with `solid_first_height` and `solid_count`, end one stack away
+from it with layers on the inner side too. Every wall face is one face of a
+fluid and a solid cell and lies ahead of both centres. Heated cylinder and
+two half spaces in contact against exact solutions, and the finned heat sink
+this section asked for ([gallery 643](../gallery/immersed.md#immersed-layers-solid)).
+The inner layers pay off for thin temperature fronts only, not in a steady
+run through a good conductor.
+
+Open: more of the stack on tetrahedra and polyhedra, gaps narrower than about
+four cells, a faster mesh builder for large 3D bodies.
 
 ## 6. Stage 4 – Automatic hand-off to a body-fitted mesh (D211, D233)
 

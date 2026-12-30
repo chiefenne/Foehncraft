@@ -213,11 +213,20 @@ pub(super) fn halves(
     })
 }
 
+/// A mesh with cells cut in two.
+pub(super) struct Cleft {
+    pub mesh: Mesh,
+    /// The cell each new cell (they follow the others) was cut from.
+    pub from: Vec<u32>,
+    /// The new point on every edge that was cut (lower point first).
+    pub inserted: HashMap<(u32, u32), u32>,
+}
+
 /// The mesh with the cells of `cut` in two halves: the first keeps the
 /// number of the cell, the second is added at the end. Cells next to one
 /// that is cut wait for the next pass. Also the cell of `mesh` every added
 /// cell comes from.
-pub(super) fn cleave(mesh: &Mesh, cut: Vec<Halves>) -> Result<(Mesh, Vec<u32>), String> {
+pub(super) fn cleave(mesh: &Mesh, cut: Vec<Halves>) -> Result<Cleft, String> {
     let mut busy: HashSet<usize> = HashSet::new();
     let mut points = mesh.points.clone();
     let mut inserted: HashMap<(u32, u32), u32> = HashMap::new();
@@ -325,7 +334,11 @@ pub(super) fn cleave(mesh: &Mesh, cut: Vec<Halves>) -> Result<(Mesh, Vec<u32>), 
             .collect();
         b.add_interior(&r, h.cell as u32, (nc + k) as u32);
     }
-    Ok((b.finish()?, from))
+    Ok(Cleft {
+        mesh: b.finish()?,
+        from,
+        inserted,
+    })
 }
 
 /// The plane through the points `u` and `v` of the edge between two tops

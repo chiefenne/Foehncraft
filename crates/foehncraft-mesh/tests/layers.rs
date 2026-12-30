@@ -3,9 +3,11 @@
 //! the first cells have the height asked for.
 
 use foehncraft_mesh::Mesh;
-use foehncraft_mesh::cut::{ImplicitBody, Sphere};
+use foehncraft_mesh::cut::{CutOptions, ImplicitBody, Sphere, cut_both};
 use foehncraft_mesh::generate::{BoxSpec, Kind};
-use foehncraft_mesh::layers::{Foot, LayerOptions, LayeredMesh, WallBody, cell_width, cut_layered};
+use foehncraft_mesh::layers::{
+    Foot, LayerOptions, LayeredMesh, WallBody, cell_width, cut_layered, cut_layered_both,
+};
 use foehncraft_mesh::surface::Surface;
 use std::f64::consts::PI;
 
@@ -31,6 +33,28 @@ impl WallBody for Cylinder {
         Some(Foot {
             point: [self.c[0] + self.r * n[0], self.c[1] + self.r * n[1], x[2]],
             normal: n,
+        })
+    }
+}
+
+/// A half space through `c` with the outward normal `n`.
+struct Plane {
+    c: P,
+    n: P,
+}
+
+impl ImplicitBody for Plane {
+    fn value(&self, x: P) -> f64 {
+        (0..3).map(|i| (x[i] - self.c[i]) * self.n[i]).sum()
+    }
+}
+
+impl WallBody for Plane {
+    fn closest(&self, x: P) -> Option<Foot> {
+        let d = self.value(x);
+        Some(Foot {
+            point: [0, 1, 2].map(|i| x[i] - d * self.n[i]),
+            normal: self.n,
         })
     }
 }
@@ -176,6 +200,295 @@ fn turned_box_keeps_its_edges() {
         // columns that end on the edges of the box
         assert!(r.wedges > 0, "{kind:?}");
     }
+}
+
+/// The wall faces of a body kept as a solid that lie behind the centre of one
+/// of their two cells: the interface of two regions takes the distance to
+/// the wall on each side. (For flat walls: on a round one the pieces of a
+/// wall face are judged together.)
+fn behind_a_centre(m: &Mesh, solid: &dyn Fn(usize) -> bool) -> usize {
+    let g = foehncraft_mesh::Geometry::compute(m);
+    (0..m.n_interior_faces())
+        .filter(|&f| {
+            let (o, n) = (m.owner[f] as usize, m.neighbour[f] as usize);
+            let from = |c: usize| -> f64 {
+                (0..3)
+                    .map(|i| (g.face_centroid[f][i] - g.cell_centroid[c][i]) * g.face_area[f][i])
+                    .sum()
+            };
+            solid(o) != solid(n) && (from(o) <= 0.0 || from(n) >= 0.0)
+        })
+        .count()
+}
+
+/// Bodies kept as a solid: the layers and the solid cells share every wall
+/// face, and together they fill the box, with and without layers on the
+/// inner side of the wall.
+#[test]
+fn solid_bodies_share_the_wall_faces() {
+    let p = [[-0.4, -0.35], [0.4, -0.35], [0.4, 0.3], [-0.4, 0.3]];
+    let q = [[0, 1, 2], [0, 2, 3]];
+    let t = prism(&p, &q, (-0.4, 0.45), 25.0, 35.0);
+    let (area, volume) = measure(&t);
+    let turned = Surface::new(&t);
+    let flat = Surface::new(&prism(&p, &q, (-1.0, 3.0), 25.0, 0.0));
+    let c = Cylinder {
+        r: 0.55,
+        c: [0.03, -0.02],
+    };
+    let s = Sphere {
+        centre: [0.03, -0.02, 0.01],
+        radius: 0.55,
+        exact: true,
+    };
+    let (hb, sb) = (flat.body(), turned.body());
+    let bodies: [(&str, &dyn WallBody, f64, f64); 4] = [
+        ("cylinder", &c, 2.0 * PI * 0.55, PI * 0.55 * 0.55),
+        ("box", &hb, 2.0 * (0.8 + 0.65), 0.8 * 0.65),
+        (
+            "sphere",
+            &s,
+            4.0 * PI * 0.55 * 0.55,
+            4.0 / 3.0 * PI * 0.55f64.powi(3),
+        ),
+        ("turned box", &sb, area, volume),
+    ];
+    // body, background, the largest errors of area and volume, and the
+    // least part of the surface with layers inside
+    let all = [
+        (0, Kind::Hex, 2, 16, (0.003, 0.006), 0.99),
+        (0, Kind::Hex, 2, 64, (3e-4, 1e-3), 0.99),
+        (0, Kind::Poly, 2, 24, (0.002, 0.004), 0.99),
+        (1, Kind::Hex, 2, 24, (1e-9, 1e-9), 0.99),
+        (1, Kind::Tet, 2, 24, (1e-9, 1e-9), 0.99),
+        (2, Kind::Hex, 3, 14, (0.01, 0.02), 0.9),
+        (2, Kind::Poly, 3, 12, (0.01, 0.025), 0.9),
+        (3, Kind::Hex, 3, 16, (2e-3, 5e-4), 0.9),
+        // (the corners of the box in tetrahedra leave little of them)
+        (3, Kind::Tet, 3, 14, (2e-3, 5e-4), 0.0),
+    ];
+    let mut bad = Vec::new();
+    for (k, kind, dim, n, most, least) in all {
+        let (name, body, area, volume) = bodies[k];
+        let m = cube(kind, dim, n);
+        let h = 2.0 / n as f64;
+        let deep = if dim == 2 { h } else { 1.0 };
+        for count in [0, 4] {
+            let opt = LayerOptions {
+                solid_count: count,
+                solid_first_height: 0.05 * h,
+                ..stack(0.1 * h, 6)
+            };
+            let l = cut_layered_both(&m, body, &["body".into()], &[true], &opt).unwrap();
+            l.mesh.validate().unwrap();
+            let r = &l.report;
+            let v = relative(r.solid_volume[0], volume * deep);
+            let a = relative(r.wall_area[0], area * deep);
+            let whole = if dim == 2 { 4.0 * h } else { 8.0 };
+            let sum = relative(r.solid_volume[0] + r.fluid_volume, whole);
+            let inside = if count == 0 { 0.0 } else { least };
+            if a > most.0
+                || v > most.1
+                || sum > 1e-12
+                || r.bad_faces + r.bad_cells > 0
+                || r.covered < 0.99
+                || r.solid_covered < inside
+            {
+                bad.push(format!("{name} {kind:?} {count}: {a:.1e} {v:.1e} {r:#?}"));
+            }
+            // no wall is left, the body has its zone
+            assert!(l.mesh.boundary("body").is_none());
+            let z = l.mesh.zones.iter().position(|z| z == "body").unwrap() as u32;
+            for (c, s) in l.solid.iter().enumerate() {
+                assert_eq!(l.mesh.cell_zone[c] == z, s.is_some());
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The first layer inside a solid body has the height asked for.
+#[test]
+fn first_layer_inside_a_solid_body() {
+    let c = Cylinder {
+        r: 0.55,
+        c: [0.03, -0.02],
+    };
+    let m = cube(Kind::Hex, 2, 40);
+    let opt = LayerOptions {
+        solid_count: 5,
+        solid_first_height: 0.002,
+        ..stack(0.005, 6)
+    };
+    let l = cut_layered_both(&m, &c, &["body".into()], &[true], &opt).unwrap();
+    assert!(l.report.solid_full > 0.95, "{:#?}", l.report);
+    let g = foehncraft_mesh::Geometry::compute(&l.mesh);
+    let (mut height, mut area) = (0.0, 0.0);
+    for f in 0..l.mesh.n_interior_faces() {
+        let (o, n) = (l.mesh.owner[f] as usize, l.mesh.neighbour[f] as usize);
+        let solid = match (l.solid[o], l.solid[n]) {
+            (Some(_), None) => o,
+            (None, Some(_)) => n,
+            _ => continue,
+        };
+        assert_eq!(l.layer[solid], 1);
+        let s = g.face_area[f];
+        let d: f64 = (0..3)
+            .map(|i| (g.cell_centroid[solid][i] - g.face_centroid[f][i]) * s[i])
+            .sum();
+        height += 2.0 * d.abs();
+        area += s.iter().map(|x| x * x).sum::<f64>().sqrt();
+    }
+    assert!(relative(height / area, 0.002) < 0.03, "{}", height / area);
+}
+
+/// Fins on a base, three to four cells thick, turned against the mesh, as a
+/// wall and kept as a solid: the layers cover them, the inner corners at
+/// their feet stay, and each wall face lies between the centres of its two
+/// cells.
+#[test]
+fn fins_on_a_base() {
+    let (w, gap, foot, top) = (0.2, 0.3, 0.2, 0.7);
+    let mut ring = vec![[-0.6, 0.0], [0.6, 0.0]];
+    let mut tri = Vec::new();
+    // (from the right: a fin, the base below the gap next to it)
+    for k in (0..3).rev() {
+        let x = -0.6 + f64::from(k) * (w + gap);
+        ring.extend([[x + w, foot], [x + w, top], [x, top], [x, foot]]);
+        let i = ring.len() - 4;
+        tri.extend([[i, i + 1, i + 2], [i, i + 2, i + 3]]);
+    }
+    // the base: a fan from its two lower corners
+    let on_base: Vec<usize> = (0..3).flat_map(|k| [2 + 4 * k, 5 + 4 * k]).collect();
+    for e in on_base.windows(2) {
+        tri.push([0, e[0], e[1]]);
+    }
+    tri.push([0, 1, on_base[0]]);
+    let s = Surface::new(&prism(&ring, &tri, (-0.6, 0.55), 20.0, 0.0));
+    let (area, volume) = measure(&prism(&ring, &tri, (-0.6, 0.55), 20.0, 0.0));
+    for (n, solid) in [(32, true), (40, false)] {
+        let m = cube(Kind::Hex, 3, n);
+        let opt = LayerOptions {
+            growth: 1.3,
+            ..stack(0.2 / n as f64, 5)
+        };
+        let l = cut_layered_both(&m, &s.body(), &["fins".into()], &[solid], &opt).unwrap();
+        l.mesh.validate().unwrap();
+        let r = &l.report;
+        let faults = (
+            r.bad_faces,
+            r.bad_cells,
+            behind_a_centre(&l.mesh, &|c| l.solid[c].is_some()),
+        );
+        assert_eq!(faults, (0, 0, 0), "{n} {solid}: {r:#?}");
+        // (where a fin, the base and the end face meet, a column leans over
+        // the corner and is longer than the stack is thick; around such a
+        // corner a part of the wall may stay bare)
+        assert!(r.covered > 0.8 && r.rounds < 16, "{n} {solid}: {r:#?}");
+        let left = 8.0 - r.fluid_volume;
+        assert!(relative(left, volume) < 2e-3, "{n} {solid}: {left}");
+        assert!(relative(r.wall_area[0], area) < 5e-3, "{r:#?}");
+    }
+    // the cut at the wall, both ways, as `method = "cut"` makes it: before
+    // the walls were looked at from both sides, cells along the edges of the
+    // fins kept faces behind their centre
+    let opt = CutOptions {
+        min_fraction: 0.3,
+        wall_point: true,
+        face_point: true,
+    };
+    let m = cube(Kind::Hex, 3, 40);
+    let c = cut_both(&m, &s.body(), &["fins".into()], &[true], &opt).unwrap();
+    let behind = behind_a_centre(&c.mesh, &|k| k >= c.n_fluid);
+    assert_eq!((c.report.bad_faces, behind), (0, 0), "{:#?}", c.report);
+    assert!(c.report.simplified > 0, "{:#?}", c.report);
+}
+
+/// Two cylinders, the second patch the one with `x > 0`.
+struct Pair([Cylinder; 2]);
+
+impl Pair {
+    fn near(&self, x: P) -> &Cylinder {
+        &self.0[usize::from(x[0] > 0.0)]
+    }
+}
+
+impl ImplicitBody for Pair {
+    fn value(&self, x: P) -> f64 {
+        self.near(x).value(x)
+    }
+    fn patch(&self, x: P) -> usize {
+        usize::from(x[0] > 0.0)
+    }
+}
+
+impl WallBody for Pair {
+    fn closest(&self, x: P) -> Option<Foot> {
+        self.near(x).closest(x)
+    }
+}
+
+/// One body kept as a solid next to one that is only a wall.
+#[test]
+fn a_solid_body_next_to_a_wall() {
+    let at = |x: f64| Cylinder {
+        r: 0.25,
+        c: [x, 0.01],
+    };
+    let two = Pair([at(-0.5), at(0.5)]);
+    let m = cube(Kind::Hex, 2, 30);
+    let names = ["core".to_string(), "wall".to_string()];
+    let l = cut_layered_both(&m, &two, &names, &[true, false], &stack(0.005, 6)).unwrap();
+    l.mesh.validate().unwrap();
+    let r = &l.report;
+    assert_eq!(r.bad_faces + r.bad_cells, 0);
+    assert!(r.covered > 0.99, "{r:#?}");
+    let (deep, area) = (2.0 / 30.0, PI * 0.25 * 0.25);
+    assert!(relative(r.solid_volume[0], area * deep) < 0.01);
+    assert_eq!(r.solid_volume[1], 0.0);
+    assert!(relative(4.0 * deep - r.fluid_volume, 2.0 * area * deep) < 0.01);
+    assert!(l.mesh.boundary("core").is_none());
+    let wall = l.mesh.boundary("wall").unwrap().range().len();
+    assert!(wall > 20, "{wall}");
+    for a in &r.wall_area {
+        assert!(relative(*a, 2.0 * PI * 0.25 * deep) < 0.005, "{r:#?}");
+    }
+}
+
+/// A half space whose surface runs aslant through the whole box: the layers
+/// on both sides end on the faces of the box.
+#[test]
+fn a_solid_half_space() {
+    let mut bad = Vec::new();
+    for (n, a, kind) in [
+        (25, 25.0f64, Kind::Hex),
+        (50, 25.0, Kind::Hex),
+        (24, 50.0, Kind::Hex),
+        (31, 3.0, Kind::Hex),
+        (24, 20.0, Kind::Poly),
+    ] {
+        let half = Plane {
+            c: [0.013, -0.021, 0.0],
+            n: [a.to_radians().cos(), a.to_radians().sin(), 0.0],
+        };
+        let m = cube(kind, 2, n);
+        let h = 2.0 / n as f64;
+        for count in [0, 6] {
+            let opt = LayerOptions {
+                solid_count: count,
+                solid_first_height: 0.2 * h,
+                ..stack(0.2 * h, 6)
+            };
+            let l = cut_layered_both(&m, &half, &["half".into()], &[true], &opt).unwrap();
+            l.mesh.validate().unwrap();
+            let r = &l.report;
+            let sum = relative(r.solid_volume[0] + r.fluid_volume, 4.0 * h);
+            if r.bad_faces + r.bad_cells > 0 || sum > 1e-12 || r.covered < 0.95 {
+                bad.push(format!("{n} {a} {kind:?} {count}: {sum:.1e} {r:#?}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// An inner corner: the columns lean into it and cover both walls.
@@ -362,12 +675,17 @@ fn threads_do_not_change_the_mesh() {
     let tri = [[0, 1, 3], [1, 2, 3], [0, 3, 5], [3, 4, 5]];
     let s = Surface::new(&prism(&ell, &tri, (-0.4, 0.45), 33.9, 78.3));
     let m = cube(Kind::Poly, 3, 8);
-    let run = |threads: usize| {
+    let opt = LayerOptions {
+        solid_count: 4,
+        solid_first_height: 0.02,
+        ..stack(0.02, 8)
+    };
+    let run = |threads: usize, solid: bool| {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
         let l = pool
             .build()
             .unwrap()
-            .install(|| cut_layered(&m, &s.body(), &["body".into()], &stack(0.02, 8)).unwrap());
+            .install(|| cut_layered_both(&m, &s.body(), &["body".into()], &[solid], &opt).unwrap());
         assert_eq!((l.report.bad_faces, l.report.bad_cells), (0, 0));
         (
             l.report.rounds,
@@ -376,7 +694,9 @@ fn threads_do_not_change_the_mesh() {
             l.mesh.neighbour,
         )
     };
-    let one = run(1);
-    assert!(one.0 > 1, "one round only: too easy a body for this test");
-    assert!(one == run(3) && one == run(4));
+    for solid in [false, true] {
+        let one = run(1, solid);
+        assert!(one.0 > 1, "one round only: too easy a body for this test");
+        assert!(one == run(3, solid) && one == run(4, solid));
+    }
 }
