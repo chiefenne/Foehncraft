@@ -3910,4 +3910,83 @@ mod tests {
         // spray is not held
         assert!(div_r(0, [2.0, 0.0]) < p.surface, "{}", div_r(0, [2.0, 0.0]));
     }
+
+    #[test]
+    fn foam_closes_and_a_free_surface_stays() {
+        // particles at rest without pressure on a square lattice: their
+        // density changes only where gaps lie all around
+        let h = 1.3;
+        let grad = 35.0 / (4.0 * core::f64::consts::PI * h * h * h * h);
+        let p = Params {
+            inv_support: 0.5 / h,
+            support2: 4.0 * h * h,
+            grad,
+            rho0: 1.0,
+            c0: 10.0,
+            shear: 0.0,
+            g: [0.0; 3],
+            limiter: 3.0,
+            delta: 0.1,
+            alpha: 0.02,
+            half_spacing: 0.5,
+            surface: 1.5,
+            inv_w_spacing: 1.0,
+            no_slip: 0,
+            viscosity2: 0.0,
+            flat: 1.0,
+            grad_unit: grad * (2.0 * h).powi(4),
+            wall_law: 0.0,
+            eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
+        };
+        let rate = |there: &dyn Fn(i32, i32) -> bool| {
+            let mut x = vec![[0.0; 4]];
+            for a in -3..=3 {
+                for b in -3..=3 {
+                    if (a, b) != (0, 0) && there(a, b) {
+                        x.push([f64::from(a), f64::from(b), 0.0, 0.0]);
+                    }
+                }
+            }
+            let n = x.len() as u32 - 1;
+            let list: Vec<u32> = (1..=n).map(|j| pack(j, 13)).collect();
+            let view = View {
+                x: &x,
+                v: &vec![[0.0, 0.0, 0.0, 1.0]; x.len()],
+                wx: &[],
+                wv: &[],
+                wn: &[],
+                wa: &[],
+                ws: &[],
+                strain: &[],
+                ptr: &[0, n, n],
+                list: &list,
+                h: &[],
+                wh: &[],
+                fluid: &[],
+                shift: &[[0.0; 4]; 27],
+                size: 0.0,
+                stride: 0,
+            };
+            continuity::<f64, false>(true, false, 0, &p, &view, 1.0).rate
+        };
+        assert_eq!(rate(&|_, _| true), 0.0);
+        // a flat surface, right above the particle and farther up
+        for up in 0..3 {
+            assert_eq!(rate(&|_, b| b <= up), 0.0, "{up}");
+        }
+        // every other particle, and one of four, is missing
+        let half = rate(&|a, b| (a + b) % 2 == 0);
+        let quarter = rate(&|a, b| a % 2 == 0 || b % 2 == 0);
+        assert!(half < quarter && quarter < 0.0, "{half} {quarter}");
+        // half empty it closes within some hundred passages of sound
+        let time = 2.0 * h / p.c0;
+        assert!(
+            (-1.2e-3..-0.6e-3).contains(&(half * time)),
+            "{}",
+            half * time
+        );
+    }
 }
