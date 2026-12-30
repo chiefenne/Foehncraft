@@ -62,6 +62,12 @@ max_iterations = 3000
 
 [solver.momentum]
 relaxation = 0.98
+# The wedge cells at the axis are skewed, so the mesh remediation (D50)
+# limits the velocities. Written here, the limiter acts in all cells, as
+# the expected order below was set for. Without this line it acts at the axis
+# only (D609): the errors are 2 to 9 times smaller and fall faster than
+# third order, because the limited part shrinks with the cells.
+limiter = "venkatakrishnan"
 
 [analytic]
 type = "taylor-couette"
