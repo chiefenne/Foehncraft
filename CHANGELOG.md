@@ -8,6 +8,7 @@ Nothing yet.
 
 | Version | Stage | Highlights |
 |---|---|---|
+| 2.4.4 (2026-12-30) | mesh refinement | Refinement makes a new mesh instead of splitting cells: `[mesh.refine]` and `[immersed.refine]` are removed; replaces 2.4.0 to 2.4.3 |
 | 2.4.3 (2026-12-30) | fixes, GPU check | Melting, casting, plastics, two-fluid, cavitation and moving-structure models ran on a graphics card for the first time and agree with the CPU; parcels and radiation bundles stay in the right cell on refined meshes; a spray that diverges stops with a message; weld lines between two cells that fill together are found; no false energy warning on turned periodic pairs |
 | 2.4.2 (2026-12-28) | fixes for large runs | A run starts from rest at a high Reynolds number with SIMPLE, SIMPLEC and PISO; a diverged run keeps its good restart file and stops when speeds become absurd; a sliding mesh by imprinting continues from its restart files bit for bit; the pressure multigrid follows a sudden change |
 | 2.4.1 (2026-12-27) | fixes for 2.4.0 | Heat and scalars pass correctly between two fluids on cells of unequal size; two fluids at rest no longer fail the mass balance check; eleven hidden entries of the gallery and the recipes show again; broken links and old statements repaired, with a docs check in CI; subreleases from a release branch |
@@ -131,6 +132,17 @@ CPU: i9-9900K, 2026-11-14, both PASS; O13 closed). The Cargo version of the
 crates stays 0.0.0; the release is the Git tag `v0.0` (D46).
 
 ---
+
+## 2.4.4 (2026-12-30) – refinement by a new mesh
+
+**In one paragraph.** Foehncraft 2.4.4 is 2.4.3 with one change: the solver no
+longer splits cells to refine a mesh. Where a mesh needs to be finer you make
+a new one, from a finished run with KoflCraft or as a graded box mesh. It
+replaces the versions 2.4.0 to 2.4.3, which are withdrawn; please update.
+A case file with `[mesh.refine]` or `[immersed.refine]` is refused and the
+message says what to do. All other case files are unchanged.
+
+- **Refinement makes a new mesh; cells are no longer split.** `[mesh.refine]` (with `keep_height`) and `[immersed.refine]` are removed. A case file that holds one of the tables is refused with a hint. Two ways take their place: `examples/quickstart/refine.py` reads a finished run and asks KoflCraft for a new mesh with small cells where the pressure gradient or the turbulence intensity is largest ([recipe 557](docs/recipes/meshes.md#refine-by-result)), and `[mesh.generate.segments]` makes a box mesh that is fine at a body from the start ([recipe 361](docs/recipes/immersed.md#refine)). The cylinder at Re 20 keeps its drag and lift on a graded mesh.
 
 ## 2.4.3 (2026-12-30) – first runs of many models on a graphics card
 
