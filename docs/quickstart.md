@@ -94,16 +94,16 @@ Every 25 iterations one line appears:
 ```
       -- scaled residuals ----------------------------------- -- linear iterations -
  Iter      ResU     ResV     ResW     ResM     ResK    ResOm      U    V    W     P
-    1  3.43E-02 4.14E-02 3.51E-02 7.09E-03 2.73E-01 8.88E-01      5    6    6     7
-   25  6.93E-04 2.44E-03 1.65E-03 9.82E-04 1.98E-02 3.39E-03      6    5    5     3
-   50  2.17E-04 1.11E-03 4.47E-04 1.63E-04 5.04E-03 1.23E-03      4    5    4     6
+    1  3.43E-02 4.41E-02 3.37E-02 7.39E-03 3.01E-01 8.97E-01      4    5    5     8
+   25  1.49E-03 5.01E-03 2.90E-03 1.74E-03 3.59E-02 4.77E-03      5    4    6     3
+   50  5.05E-04 1.96E-03 8.83E-04 2.23E-04 4.47E-03 1.90E-03      4    4    5     3
   ...
-  153  2.43E-07 1.61E-06 4.46E-07 5.34E-07 9.95E-06 3.29E-06      5    4    4     3
+  145  7.27E-07 2.62E-06 1.11E-06 1.10E-06 9.65E-06 3.85E-06      4    4    4     3
 ```
 
 The columns are the residuals: how far the equations are from being
 fulfilled. They must fall. The run stops when the first six are below 10⁻⁵,
-here after 153 iterations and 37 s on four cores of a small server.
+here after 145 iterations and about 40 s on four cores of a small server.
 
 At the end look for the line **Exit code**. `0` means that the run converged
 and every built-in check passed.
@@ -128,7 +128,7 @@ inlet:
 | | Coarse mesh | Expected |
 |---|---|---|
 | Outlet temperature | 306.51 K | 306.51 K |
-| Pressure drop from the cold inlet to the outlet | 298 Pa | |
+| Pressure drop from the cold inlet to the outlet | 314 Pa | |
 
 The outlet temperature is right. It shows that no heat is lost, but it does
 not show that the temperature is right in every place. That is what the finer
@@ -159,11 +159,14 @@ file instead; the quotes of `--set` work differently there.
 
 | | Coarse | Finer |
 |---|---|---|
-| Cells | 26 434 | 87 055 |
-| Iterations | 153 | 196 |
-| Time on four cores | 37 s | 2 min |
+| Cells | 27 198 | 87 644 |
+| Iterations | 145 | 252 |
+| Time on four cores | about 40 s | about 2½ min |
 | Outlet temperature | 306.51 K | 306.51 K |
-| Pressure drop | 298 Pa | 291 Pa |
+| Pressure drop | 314 Pa | 316 Pa |
+
+(FoehnCraft before version 2.4.5 gives 298 Pa and 291 Pa, because it smoothed
+the speeds in all cells when a mesh had a few badly shaped ones.)
 
 The two numbers hardly change. The field does:
 
@@ -181,7 +184,7 @@ python3 compare.py run_coarse run_fine
 <p align="center"><img src="figures/quickstart/profiles.png" width="800" height="373" alt="Temperature over the height of the pipe, two and six diameters behind the branch, on both meshes"></p>
 
 Two diameters behind the branch the meshes differ by 2.3 K on average and by
-up to 5.5 K. Six diameters behind it, 0.9 K and 1.6 K remain. So the coarse
+up to 5.8 K. Six diameters behind it, 0.8 K and 1.9 K remain. So the coarse
 mesh is good enough for the pressure drop and for the picture of the flow. It
 is not good enough for the exact temperature close to the branch.
 
@@ -244,7 +247,7 @@ disturbs the flow a little.
 
 <p align="center"><img src="figures/quickstart/blocks-and-refined.jpg" width="800" height="400" alt="The temperature behind the branch with the cells drawn in, four times: the coarse mesh, the blocks, the mesh refined by the pressure gradient with small cells where the hot jet enters the pipe, and the mesh refined by the turbulence intensity with small cells along the jet behind the branch"></p>
 
-**Which mesh is best?** A fifth mesh with 177 232 cells is the measure. It
+**Which mesh is best?** A fifth mesh with 177 668 cells is the measure. It
 takes 2 minutes to make and 5 minutes to run:
 
 ```sh
@@ -255,24 +258,23 @@ python3 judge.py run_reference run_coarse run_block run_p run_ti run_fine
 
 | Mesh | Cells | Mean error of the temperature up to 3 D behind the branch | from 3 D to 8 D | Pressure drop |
 |---|---|---|---|---|
-| Coarse | 26 434 | 2.6 K | 1.4 K | 298 Pa |
-| Blocks | 22 672 | 2.4 K | 1.2 K | 314 Pa |
-| Refined by pressure gradient | 55 173 | 1.3 K | 1.7 K | 293 Pa |
-| Refined by turbulence intensity | 60 069 | 1.1 K | 1.4 K | 295 Pa |
-| Finer everywhere | 87 055 | 0.9 K | 0.6 K | 291 Pa |
-| Reference | 177 232 | – | – | 288 Pa |
+| Coarse | 27 198 | 2.8 K | 1.8 K | 314 Pa |
+| Blocks | 22 672 | 2.2 K | 1.1 K | 314 Pa |
+| Refined by pressure gradient | 56 599 | 1.0 K | 0.8 K | 319 Pa |
+| Refined by turbulence intensity | 58 258 | 1.0 K | 0.6 K | 320 Pa |
+| Finer everywhere | 87 644 | 1.4 K | 1.0 K | 316 Pa |
+| Reference | 177 668 | – | – | 318 Pa |
 
-- **Blocks** give about the temperature of the coarse mesh with 14 % fewer
-  cells, but the pressure drop is too high.
+- **The pressure drop** is the same on all of them within 2 %.
+- **Blocks** are closer to the reference than the coarse mesh with 17 % fewer
+  cells.
 - **The pressure gradient** is largest where the jet hits the main flow and
   turns. The cells go there and into the mouth of the branch.
 - **The turbulence intensity** is largest in the layer between the jet and
   the cold water. The cells follow the jet, which is where the two waters mix.
-- **Both refined meshes** halve the error near the branch with a third fewer
-  cells than the finer mesh. Further behind, where they added no cells, they
-  are no better than the coarse mesh. So refine where you need the answer:
-  for the temperature at the outlet of a long pipe, these two quantities
-  alone do not lead you to the right place.
+- **Both refined meshes** are closer to the reference than the finer mesh,
+  with a third fewer cells. Their cells of 1.4 mm sit where the two waters
+  meet, and what happens there decides the temperature further behind too.
 
 The reference is itself a computation on a finite mesh, so the errors are
 differences between meshes, not distances from the truth.
@@ -327,14 +329,14 @@ beforehand):
 
 | # | Call | What came back |
 |---|---|---|
-| 1 | `case.check` | the case can be run; 26 434 cells, about 250 MB of memory and 50 MB of files |
+| 1 | `case.check` | the case can be run; 27 198 cells, about 250 MB of memory and 50 MB of files |
 | 2 | `flow.run` | exit code 0; the last monitor row and eight limitations |
 | 3 | `result.read` | the same summary again, from the folder |
 
 `[run.limits]` in the case file allows a run of at most 30 minutes and 2 GB.
 Without such limits an assistant cannot start a run at all.
 
-A good answer from these numbers: *"The run converged after 153 iterations.
+A good answer from these numbers: *"The run converged after 145 iterations.
 The outlet is at 306.51 K, and the heat balance of the two inlets gives
 306.51 K, so no heat is lost. Do not trust the exact temperature near the
 branch yet: this is one mesh only (LIM004), and the wall functions are only

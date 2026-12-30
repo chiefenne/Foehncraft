@@ -532,6 +532,16 @@ fn rotating_drum_sector_reaches_the_axis() {
     assert!(e[0] < 1e-3 && e[1] < 2e-4, "{e:?}");
     let order = (e[0] / e[1]).log2();
     assert!(order > 1.8, "order {order}");
+    // with the limiter of the remediation at the axis only (D609) the errors
+    // are smaller on both meshes: 3.6e-4 and 3.4e-5
+    let t = t
+        .replace("limiter = \"venkatakrishnan\"", "")
+        .replace("levels = [0, 1]", "levels = [LEVEL]");
+    for (level, all) in e.iter().enumerate() {
+        let r = run_case(&parse(&t.replace("LEVEL", &level.to_string())), "drum_axis");
+        let near = r.solves[0].errors.as_ref().unwrap().l2;
+        assert!(near < 0.6 * all, "level {level}: {near} against {all}");
+    }
 }
 
 /// One cell across the angle of a sector to the axis: every cell is its
