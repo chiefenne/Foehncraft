@@ -10,10 +10,9 @@
 # 31 layers from 4 um up, which fan out around the sharp trailing edge.
 #
 # Result against the wind tunnel (Ladson 1988, NASA TM 4074, transition
-# fixed, alpha = 10.1): C_L 1.059 (1.07 to 1.08), C_D 0.0134 (0.0118 to 0.0120).
-# 2000 iterations, 16 minutes on 2 cores. The drag is 12 % high and
-# falls with the width of the cells (0.0145 with levels = 4): gallery entry
-# 639.
+# fixed, alpha = 10.1): C_L 1.061 (1.07 to 1.08), C_D 0.0133 (0.0118 to 0.0120).
+# Converged in 2574 iterations, 20 minutes on 2 cores. The drag is 12 % high;
+# 0.0145 with levels = 4, 0.0130 with levels = 6: gallery entry 639.
 #
 # C_L and C_D stand in the log and in monitors.csv at every iteration: judge
 # the run by them, not by the residuals (docs/pitfalls.md).
@@ -90,7 +89,7 @@ type = "symmetry"
 
 [solver]
 tolerance = 1e-6
-max_iterations = 2000
+max_iterations = 3000
 log_every = 100
 
 # lift and drag across and along the free stream; the mesh is 0.05 m deep
@@ -117,7 +116,7 @@ area = 0.05
 columns = ["residual.momentum", "residual.continuity", "residual.turbulence", "monitor.c_l", "monitor.c_d"]
 
 [verification]
-require_convergence = false
+require_convergence = true
 
 [output]
 vtkhdf = true

@@ -1234,18 +1234,20 @@ the nose and around the sharp trailing edge.
 | NACA 0012, Re 6·10⁶, α ≈ 10° | Cells | C_L | C_D |
 |---|---|---|---|
 | 4 mm along the airfoil (`levels = 4`) | 70 305 | 1.054 | 0.0145 |
-| **2 mm** (`levels = 5`, the case file) | 107 588 | 1.059 | 0.0134 |
-@L6ROW@
+| **2 mm** (`levels = 5`, the case file) | 107 588 | 1.061 | 0.0133 |
+| 1 mm (`levels = 6`, `layers = 12`), after 3500 iterations | 181 332 | 1.065 | 0.0130 |
 | wind tunnel, transition fixed (Ladson 1988), α = 10.1 to 10.2° | | 1.071 – 1.081 | 0.0117 – 0.0120 |
 
 The pressure coefficient lies on the measurements of Gregory & O'Reilly
 (1970) from the suction peak to the trailing edge. The lift is 1 to 2 % low.
-The drag is 12 % high on the cells of the case file and falls with their
-width; the box cells have one size along the whole airfoil, also at the nose,
-whose radius is only eight of them. Two more things about the setup count (both seen at
-4 mm): with the outer boundary 20 chords away in place of 200 the drag was
-11 % higher, and with fine cells only close to the airfoil, so that the wake
-falls into coarse ones, 3 %.
+The drag is 12 % high on the cells of the case file and still 9 to 10 % on
+cells half as wide, so half of the error on 4 mm cells came from their width
+and the rest has another cause, not found yet. Two things
+about the setup count as well (both seen at 4 mm): with the outer boundary 20
+chords away in place of 200 the drag was 11 % higher, and with fine cells only
+close to the airfoil, so that the wake falls into coarse ones, 3 %. Lift and
+drag settle long after the residuals look good: on 1 mm cells the lift rose by
+another 2 % between 2000 and 3500 iterations. The case file logs both.
 
 <img src="../figures/gallery/immersed_layers_plate.png" alt="Four panels. Top: the cells above a plate that rises to the right against a box mesh, coloured by the speed, the height stretched. On the left, cut at the wall, the wall cells have every height from slivers to full cells and the colour jumps from cell to cell; on the right six layers follow the plate with even bands of colour, and the box cells begin above them. Bottom left: the skin friction with wall functions along the plate, yellow points of the cut scattered by up to a third around the dashed correlation, red points of the layers on a smooth line next to the blue line of the fitted mesh. Bottom right: the skin friction resolved to the wall, red points of the layers on the blue line of the fitted mesh, both 5 to 6 % below the dashed correlation." width="800" height="501">
 
@@ -1348,7 +1350,7 @@ two, both with a very narrow gap, ended in IMM207. Tetrahedral and
 polyhedral backgrounds work but keep less of the stack at corners. One rank
 only, like the cut.
 
-Reproduce (the airfoil takes 16 minutes on 2 cores, the others one or two):
+Reproduce (the airfoil takes 20 minutes on 2 cores, the others one or two):
 
 ```sh
 cargo build --release -p foehncraft-cli

@@ -571,7 +571,7 @@ type = "wall"
 | wall functions (`scalable`, `automatic`) | 30 to 100 | about 1500 to 5000 ν/U |
 | resolved (`low-re`) | below 1 | about 25 to 50 ν/U |
 
-The first run tells the truth: LIM011 in the log and `y_plus` in `wall_<body>.csv` (`[output] wall_csv = true`) give the y⁺ of the run. Correct `first_height` in proportion and start again; the mesh is made anew at every start.
+The first run tells the truth: the log ends with the smallest, mean and largest y⁺ of every wall (`wall airfoil: first-cell y⁺ …`), and `[output] wall_csv = true` writes the `y_plus` of every wall face. Correct `first_height` in proportion and start again; the mesh is made anew at every start.
 
 **Leave `count` out at first.** The stack then ends where its last layer is half as high as the background cells are wide, so the cell size does not jump there. IMM209 warns when a stack is much thinner than a background cell, because then the cut cells still lie close to the wall.
 

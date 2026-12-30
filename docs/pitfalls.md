@@ -1468,6 +1468,11 @@ Learned while building `[immersed] method = "layered"` (L13 stage 3):
   turns part of the lift into drag. At 200 chords the
   drag was 11 % lower on the same cells. Compare two box sizes before you
   blame the wall.
+- **Lift settles last.** In a box of 200 chords the residuals of the airfoil
+  were below 3·10⁻⁵ after 2000 iterations on 1 mm cells, and the lift still
+  rose by 2 % in the next 1500 (1.044 to 1.065) and the drag fell by 5 %. Read
+  against the coarser mesh the first numbers said that a finer mesh is worse.
+  Put lift and drag into the log and stop when they stand still.
 - **Do not end the fine cells right behind the body.** The layers can be
   perfect while the wake falls into cells a hundred times wider: the wake
   spreads at once and the pressure behind the body drops. `layers` of
