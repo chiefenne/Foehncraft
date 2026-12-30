@@ -8,6 +8,7 @@ Nothing yet.
 
 | Version | Stage | Highlights |
 |---|---|---|
+| 2.4.3 (2026-12-30) | fixes, GPU check | Melting, casting, plastics, two-fluid, cavitation and moving-structure models ran on a graphics card for the first time and agree with the CPU; parcels and radiation bundles stay in the right cell on refined meshes; a spray that diverges stops with a message; weld lines between two cells that fill together are found; no false energy warning on turned periodic pairs |
 | 2.4.2 (2026-12-28) | fixes for large runs | A run starts from rest at a high Reynolds number with SIMPLE, SIMPLEC and PISO; a diverged run keeps its good restart file and stops when speeds become absurd; a sliding mesh by imprinting continues from its restart files bit for bit; the pressure multigrid follows a sudden change |
 | 2.4.1 (2026-12-27) | fixes for 2.4.0 | Heat and scalars pass correctly between two fluids on cells of unequal size; two fluids at rest no longer fail the mass balance check; eleven hidden entries of the gallery and the recipes show again; broken links and old statements repaired, with a docs check in CI; subreleases from a release branch |
 | 2.4.0 (2026-12-27) | 8 (part), melting, metals, plastics, engines, adjoint | Released with KoflCraft 1.1.0 and MurmelCraft 1.1.0. Melting and freezing, castings, weld pools and continuous casting; plastics moulding from filling to warpage, with five special processes; engine cylinders with closing valves over the crank angle; the first adjoint solver and a settings search; two-way coupled structures; detonations on an explicit path; far field, reacting afterburner, water hammer; Spray A validated, dense and real-gas sprays, fluid beds; LES with two fluids, rotating zones, propeller, nuclei and erosion in the two-fluid model; bodies from STEP, healing, STL in millimetres (case format 0.8); faster on many cores. Gallery and recipes 502 to 611 |
@@ -130,6 +131,26 @@ CPU: i9-9900K, 2026-11-14, both PASS; O13 closed). The Cargo version of the
 crates stays 0.0.0; the release is the Git tag `v0.0` (D46).
 
 ---
+
+## 2.4.3 (2026-12-30) – first runs of many models on a graphics card
+
+**In one paragraph.** Foehncraft 2.4.3 holds fixes and a large check. The
+models whose kernels had only run on the CPU so far (melting, casting,
+plastics, most of the two-fluid model, cavitation, moving structures) ran on
+an NVIDIA RTX 2080 and agree with the CPU to rounding in 54 of 55 short
+cases. They are small cases: the graphics card pays off from about 5,000
+cells on, and no AMD card has run them. Parcels and radiation bundles no
+longer end in the wrong cell on meshes with refined parts, a spray that
+diverges stops with a message, and the energy check and the weld lines of a
+filling are right in two cases where they were not. Case files are
+unchanged.
+
+- **No false energy warning on sectors and wheel passages.** With cut faces that are a turned periodic pair the energy check read the velocity across the pair without turning it and warned (BAL003) that the schemes add energy, up to 31 % of the largest term. It turns the velocity now; on the sector of `taylor_couette_sector.toml` the schemes account for 0.02 %. No solution changes.
+- **Parcels and radiation bundles stay in the right cell on refined meshes.** A cell beside smaller ones has a side cut up between several neighbours. Particles and bundles that left through such a side went on in an arbitrary one of them, so a bundle gave a piece of its path to the wrong cell and a parcel could end in a cell that does not hold it; `foehn mesh` could stop with "point location found the wrong cell". They now leave through the face that holds the exit point. Results on meshes without such sides do not change; on meshes from `[mesh.refine]` and from KoflCraft, sprays and radiation by bundles can change slightly.
+- **A spray that diverges stops with a message.** When gas and drops drove each other to absurd speeds within a time step, every parcel spent its 100,000 sub-steps first and the run seemed to hang. A two-way pass now gives up once 100 parcels have used up `[spray] max_substeps`, and the run ends with `RUN014`, the report `divergence.md` and the last valid state.
+- **Square roots on NVIDIA cards take the card's own instruction.** The GPU kernels worked out every square root with an integer routine to get the same last bit as the CPU. The instruction of the card rounds correctly too, so the results stay the same bit for bit and turbulence, species and particle kernels have less to do. AMD cards keep the routine.
+- **A check for the models no graphics card had run.** `python3 tools/check/gpu_sweep.py --first-runs` compares CPU and GPU for 55 cases (melting, casting, polymers, two fluids, cavitation, moving structures and more), the motion of an engine mesh and the radiation bundles, with one PASS or FAIL line per step. On an RTX 2080 CPU and GPU agree to rounding in 54 of them; the start of a jet with a local time step differs more than two CPU runs one bit apart and is printed only.
+- **Weld lines between two cells that fill at the same moment.** The field `weld_angle` left out a weld line on the face between two such cells, or marked only one of them, whichever the rounding put first. Both are marked now, and `air_trap` likewise.
 
 ## 2.4.2 (2026-12-28) – large runs start, stop and continue safely
 
