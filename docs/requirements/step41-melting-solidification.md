@@ -197,7 +197,12 @@ the user's: the material database has no polymer grades yet.
   answer of the momentum rows to a unit pressure gradient, as mobility
   (summed over a gap the conductance H³/(12 η) of a melt that sticks to
   the walls) in place of the row-sum form Δt/ρ, from three cells behind
-  the front on. The convective part of the density change is left out.
+  the front on. *2026-12-30:* a phase with a viscosity law and
+  without `pvt` or foam takes this mobility too, up to the front: in a
+  cell of melt and gas 1/D = α/D_melt + (1 − α)/D_gas. The viscosity
+  of a face between two cells takes the volume fraction interpolated from
+  the two cells, no longer the one its flux carries. The convective part of
+  the density change is left out.
   The pressure coefficient of the viscosity stays the constant of P1
   (the shear-dependent form of a commercial code is under patent and is
   not used). Fields `melt_density`, `volumetric_shrinkage`

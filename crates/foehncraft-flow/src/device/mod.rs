@@ -1762,11 +1762,11 @@ pub enum PlasticsOp {
         relax: f64,
         /// The largest factor by which a face changes (0: no limit).
         limit: f64,
-        /// Two fluids: α per face, the phase with the law and the
-        /// viscosity of the other one.
-        mixed: Option<(Buf, usize, f64)>,
-        /// Two melts: the law of the other phase and α per cell.
-        both: Option<(foehncraft_kernels::plastics::ViscosityLaw, Buf)>,
+        /// Two fluids: α per face (read on the boundary) and per cell, the
+        /// phase with the law and the viscosity of the other one.
+        mixed: Option<([Buf; 2], usize, f64)>,
+        /// Two melts: the law of the other phase.
+        both: Option<foehncraft_kernels::plastics::ViscosityLaw>,
         /// The viscosity of the law per face, updated in place.
         last: Buf,
         /// Output: η per cell.

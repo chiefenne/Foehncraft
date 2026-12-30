@@ -3933,10 +3933,13 @@ impl Flow {
             res.momentum[i] = r0 / scale;
             res.momentum_iterations[i] = it;
         }
-        // a melt that can be compressed (step 41, P3): the mobility of the
-        // corrector from the momentum rows, which know the walls
+        // a thick melt (step 41, P3): the mobility of the corrector from the
+        // momentum rows, which know the walls and the friction between cells
         if self.settings.simplec_corrector()
-            && let Some(v) = self.vof.as_deref_mut().filter(|v| v.squeezes())
+            && let Some(v) = self
+                .vof
+                .as_deref_mut()
+                .filter(|v| v.thick() || v.squeezes())
         {
             let diag = sym.then(|| w.diag.all());
             v.wall_mobility(self.dev.as_mut(), w.val, diag, w.dc, max)?;

@@ -577,7 +577,7 @@ pub struct MeltViscosityArgs {
     pub both: u64,
     /// The law of the other phase.
     pub other_law: ViscosityLaw,
-    /// α per cell (two melts).
+    /// α per cell of two fluids (empty: one fluid).
     pub share: Raw<f64>,
     /// Output: η per cell or face.
     pub out: Raw<f64>,
@@ -631,7 +631,8 @@ impl Entry for MeltViscosity {
             let o = ld(a.m.owner.get(), f) as usize;
             let mut g = grad(o);
             let (xo, uo) = (three(&a.m.cell_centroid, o), three(&a.u, o));
-            let (mut dx, un, tf, pf, compact, factor);
+            let (mut dx, un, tf, pf, compact, factor, alpha);
+            let two = a.alpha.len > 0;
             if f < ni {
                 let n = ld(a.m.neighbour.get(), f) as usize;
                 let w = ld(a.m.weight.get(), f);
@@ -655,6 +656,15 @@ impl Entry for MeltViscosity {
                 tf = w * t_at(o) + (1.0 - w) * t_at(n);
                 pf = w * p_at(o) + (1.0 - w) * p_at(n);
                 factor = w * thick(o) + (1.0 - w) * thick(n);
+                // between two cells the α of the cells, not the one that the
+                // flux carried: that is 0 or 1 beside a front, also on a
+                // face that nothing crosses, and a cell of melt and gas
+                // between two such faces would feel no friction at all
+                alpha = if two {
+                    w * ld(a.share.get(), o) + (1.0 - w) * ld(a.share.get(), n)
+                } else {
+                    1.0
+                };
                 // the velocity beyond a turned periodic pair is turned too
                 compact = !(a.m.turn.len > 0 && f >= periodic);
             } else {
@@ -666,6 +676,7 @@ impl Entry for MeltViscosity {
                 tf = t_at(o);
                 pf = p_at(o);
                 factor = thick(o);
+                alpha = at(&a.alpha, f, 1.0);
                 compact = true;
             }
             let d2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
@@ -696,9 +707,8 @@ impl Entry for MeltViscosity {
             } else {
                 a.other
             };
-            *a.out.out().add(f) = if a.alpha.len > 0 {
-                let s = ld(a.alpha.get(), f);
-                let s = if a.phase == 0 { s } else { 1.0 - s };
+            *a.out.out().add(f) = if two {
+                let s = share(alpha, a.phase);
                 s * new + (1.0 - s) * other
             } else {
                 new
@@ -1481,8 +1491,8 @@ impl Entry for FoamStep {
 pub const MOBILITY_BOUND: u64 = 0;
 /// [`MeltMobility`]: `d` = the smallest of the three `x`.
 pub const MOBILITY_LEAST: u64 = 1;
-/// [`MeltMobility`]: D = min(D, max(x₀, 10⁻⁶ D)) in the cells whose `x₁`
-/// is not 0.
+/// [`MeltMobility`]: 1/D = (1 − x₁)/D + x₁/min(D, max(x₀, 10⁻⁶ D)), with
+/// the share x₁ of a cell that takes x₀ (0 to 1).
 pub const MOBILITY_WALL: u64 = 2;
 
 /// Arguments of [`MeltMobility`].
@@ -1519,14 +1529,20 @@ impl Entry for MeltMobility {
                 let d = ld(a.d.get(), c);
                 if a.op == MOBILITY_BOUND {
                     least(d, a.dt / (a.a0 * x0))
-                } else if ld(a.x[1].get(), c) != 0.0 {
+                } else {
+                    let w = ld(a.x[1].get(), c);
                     // (a solve that stopped short may leave a cell at a
                     // wall below zero: never less than a millionth of the
                     // row sum)
                     let low = 1e-6 * d;
-                    least(d, if x0 > low { x0 } else { low })
-                } else {
-                    d
+                    let x = least(d, if x0 > low { x0 } else { low });
+                    if w >= 1.0 {
+                        x
+                    } else if w > 0.0 {
+                        1.0 / ((1.0 - w) / d + w / x)
+                    } else {
+                        d
+                    }
                 }
             };
         }
@@ -1621,5 +1637,7 @@ mod tests {
         assert_eq!(run(MOBILITY_WALL, 1.0, [0.2, 1.0, 0.0]), 0.2);
         assert_eq!(run(MOBILITY_WALL, 1.0, [-5.0, 1.0, 0.0]), 1e-6);
         assert_eq!(run(MOBILITY_WALL, 1.0, [0.2, 0.0, 0.0]), 1.0);
+        // a cell of melt and gas: the friction counts by its share
+        assert_eq!(run(MOBILITY_WALL, 1.0, [0.25, 0.5, 0.0]), 0.4);
     }
 }

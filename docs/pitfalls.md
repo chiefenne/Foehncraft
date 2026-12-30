@@ -3309,7 +3309,24 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   filling 7 % low and a cold slit diverged; with one layer of melt
   around a cell 5 % low; with three layers the fillings give the numbers
   they gave. And it is on only for a phase with a `pvt` table, so that
-  nothing else moves.
+  nothing else moves. (*2026-12-30:* the front needed the viscosity of a
+  face from the fractions of its cells, see the next item; with that a
+  phase without `pvt` takes the mobility up to the front.)
+- **A cell that is thin, at a wall and half full of gas runs ahead of a
+  thick liquid.** A syrup of 88 Pa s pushed into a channel at 1 m/s had up
+  to 4.2 m/s beside its front (1.5 m/s is exact), and with `[energy]` such
+  shear comes back as friction heat. Two causes, and one alone does not cure
+  it. (1) The corrector
+  moved it with Δt/ρ of the light mixture, although its neighbours hold it.
+  Now the melt takes D = A⁻¹V and the gas Δt/ρ, in a cell of both
+  1/D = α/D_melt + (1 − α)/D_gas. A switch at a small fraction gave bursts
+  when the front crossed it, and D = A⁻¹V in the gas as well let a filling
+  channel run away. (2) The viscosity of a face used the volume fraction that
+  its flux carries, which is 0 or 1 beside a front: a mixed cell between two
+  "gas" faces felt no friction. Now it takes the fraction interpolated from
+  the two cells. The channel then has 1.5 m/s. The gate pressure of a filled slit rises as exactly as
+  before (−2.7 % instead of −2.9 % on 8 cells). Without (2), (1) gives
+  −4.9 %. More outer iterations do not help.
 - **A sink of the melt belongs in the advance of the volume fraction
   too.** The volume a compressible melt gives up is taken out of the
   pressure rows; left out of the advance of α, the fraction of full
