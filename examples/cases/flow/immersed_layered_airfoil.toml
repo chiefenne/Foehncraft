@@ -15,8 +15,8 @@
 # falls with the width of the cells (0.0145 with levels = 4): gallery entry
 # 639.
 #
-# Forces: the mesh is 0.05 m deep and the dynamic pressure 0.5 Pa, so the
-# coefficients are the forces over 0.025 N, turned by the angle of attack.
+# C_L and C_D stand in the log and in monitors.csv at every iteration: judge
+# the run by them, not by the residuals (docs/pitfalls.md).
 
 case_format = "0.7"
 
@@ -92,6 +92,29 @@ type = "symmetry"
 tolerance = 1e-6
 max_iterations = 2000
 log_every = 100
+
+# lift and drag across and along the free stream; the mesh is 0.05 m deep
+[[monitor]]
+name = "force"
+quantity = "force"
+boundaries = ["airfoil"]
+
+[[monitor]]
+name = "c_l"
+quantity = "coefficient"
+of = "force"
+direction = [-0.173648178, 0.984807753, 0.0]
+area = 0.05
+
+[[monitor]]
+name = "c_d"
+quantity = "coefficient"
+of = "force"
+direction = [0.984807753, 0.173648178, 0.0]
+area = 0.05
+
+[log]
+columns = ["residual.momentum", "residual.continuity", "residual.turbulence", "monitor.c_l", "monitor.c_d"]
 
 [verification]
 require_convergence = false

@@ -376,7 +376,7 @@ impl LayersSection {
             return Err(bad(
                 key("count"),
                 format!(
-                    "[immersed.layers]: {} layers; 1 to 1000 are possible",
+                    "[immersed.layers] count = {}: 1 to 1000 layers are possible",
                     opt.count
                 ),
             ));
@@ -2978,7 +2978,10 @@ mod tests {
                         (d - b.distance(x).abs()).abs() < 1e-9,
                         "shape {k} at {x:?}: {f:?}"
                     );
-                    assert!(b.distance(at(1e-3)) > 0.0 && b.distance(at(-1e-3)) < 0.0);
+                    // (at an edge the normal is that of one of its faces: a
+                    // step to one side may stay on the other face)
+                    let (up, down) = (b.distance(at(1e-3)), b.distance(at(-1e-3)));
+                    assert!(up > -1e-12 && down < 1e-12 && up - down > 0.99e-3);
                 }
             }
         }
