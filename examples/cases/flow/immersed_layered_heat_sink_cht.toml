@@ -17,10 +17,12 @@
 # inner tolerance, else the heat balance lags behind the flow.
 # Radiation is left out.
 #
-# Result: 123 311 cells of air and 12 408 of metal, layers on 100 % of the
-# metal; 10.000 W in, 9.998 W out; the metal is 36.4 K warmer than the wind on
-# average, 37.9 K at the hottest spot; pressure drop 2.9 Pa. About five minutes
-# on 4 cores.
+# Result: 122 451 cells of air and 12 972 of metal, the full stack on 100 % of
+# the metal; 10.000 W in, 10.000 W out; the metal is 36.5 K warmer than the
+# wind on average, 38.1 K at the hottest spot; pressure drop 3.0 Pa. On cells
+# half as wide 35.4 K, on a mesh fitted to the sink
+# (`examples/meshes/finned_heat_sink_mesh.py`) 34.3 K. About five minutes on
+# 4 cores.
 # Gallery entry 643.
 
 case_format = "0.7"

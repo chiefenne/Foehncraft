@@ -486,11 +486,14 @@ faces, or, with `solid_first_height` and `solid_count`, end one stack away
 from it with layers on the inner side too. Every wall face is one face of a
 fluid and a solid cell and lies ahead of both centres. Heated cylinder and
 two half spaces in contact against exact solutions, and the finned heat sink
-this section asked for ([gallery 643](../gallery/immersed.md#immersed-layers-solid)).
+this section asked for, against a mesh fitted to it
+([gallery 643](../gallery/immersed.md#immersed-layers-solid)). Cells of the
+solid that folded on their way to the wall used to cost the stack at inner
+corners; their points move without folding now.
 The inner layers pay off for thin temperature fronts only, not in a steady
 run through a good conductor.
 
-Open: more of the stack on tetrahedra and polyhedra, gaps narrower than about
+Open: more of the stack on tetrahedra, gaps narrower than about
 four cells, a faster mesh builder for large 3D bodies.
 
 ## 6. Stage 4 – Automatic hand-off to a body-fitted mesh (D211, D233)

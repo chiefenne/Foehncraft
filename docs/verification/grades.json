@@ -3532,11 +3532,11 @@
    ],
    "gaps": [
     "the drag of the airfoil stays 9 to 10 % above the measurement on 1 mm cells (12 % on the mesh of the case file), 7 % above the same model on a mesh fitted to the airfoil (C_D 0.0130 against 0.0121): the friction is the same, the excess is pressure drag from a loss of 2 to 3 % in total pressure where the flow passes the nose through the cells at the outer edge of the layers",
-    "making the mesh of a large 3D body takes a while: half a minute for a heat sink on 1 mm cells, several minutes on 0.5 mm",
+    "making the mesh of a large 3D body takes a while: a quarter of a minute for a heat sink on 1 mm cells, a minute on 0.5 mm",
     "where the wall meets the side of the box at an angle the layers run out to nothing on the acute side, with a few badly skewed cells there",
     "the height found from `y_plus` holds for the flow of the first few hundred iterations: on an airfoil whose lift still grows y+ ends up to 24 % above the value asked for",
     "gaps narrower than about four background cells keep little of the stack; 2 of 184 random scenes, both with a very narrow gap, end in IMM207",
-    "polyhedral and above all tetrahedral backgrounds keep less of the stack at inner corners: on a fin on a plate, turned about two axes, the full stack stands on 90 % of the wall with polyhedra and on a fifth of it with tetrahedra (hexahedra 99 %); no flow case on them yet",
+    "polyhedral and above all tetrahedral backgrounds keep less of the stack at inner corners: on a fin on a plate, turned about two axes, the full stack stands on 91 % of the wall with polyhedra (hexahedra 99 %), and with tetrahedra less than half of the wall has layers at all; no flow case on them yet",
     "the body does not move; one rank only, like the cut; the GPU path is not checked on layered meshes"
    ],
    "range": {}

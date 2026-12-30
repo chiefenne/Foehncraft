@@ -1517,27 +1517,59 @@ first_height = 1e-4          # in the air
   moves away from the wall, and a second stack grows inwards on the same feet.
 - **A check from both sides.** A wall face must lie ahead of the centres of
   both cells. Where it does not, the layers retreat, on the side that fails.
+- **Corners keep their layers.** Between a fin and its base the solid cells
+  have a longer way to the wall than they are wide, and used to fold on it;
+  the layers above them then had to give way. Their points now move without
+  folding, with the energy of Garanzha, Kaporin, Kudryavtseva, Protais, Ray
+  and Sokolov (*Foldover-free maps in 50 lines of code*, ACM Trans. Graph.
+  40(4), 2021), and a cell that wraps round the inner edge is cut in two
+  there. Edges and corners of the body stay sharp in the mesh.
 
 **A plate-fin heat sink in the wind** (`immersed_layered_heat_sink_cht.toml`,
 picture above). The sink stands on the floor of a duct, turned by 20° against
 the box mesh, in air at 3 m/s; 10 W enter through its base. It is an STL
-surface and in no mesh. The box cells are 1 mm wide near it, so a fin is two cells thick and a
-gap four cells wide, and five layers from 0.1 mm lie on every wall (y⁺ 1.0 on
-average). The mesh keeps layers on 100 % of the metal and the full stack on
-98 %.
+surface and in no mesh. The box cells are 1 mm wide near it, so a fin is two
+cells thick and a gap four cells wide, and five layers from 0.1 mm lie on
+every wall (y⁺ 1.0 on average). The full stack stands on 100 % of the metal.
+
+A mesh fitted to the sink by hand (`examples/meshes/finned_heat_sink_mesh.py`,
+bricks along the fins and thin layers on every wall) tells which answer is
+right:
 
 | Heat sink, 10 W, air at 3 m/s | Cells (air, metal) | Heat in, out | Metal above the wind (mean) | Hottest spot | Pressure drop |
 |---|---|---|---|---|---|
-| cut at the wall | 96 297, 7 246 | 10.000, 10.000 W | 33.2 K | 34.6 K | 2.8 Pa |
-| **layers in the air** | 123 311, 12 408 | 10.000, 9.998 W | 36.4 K | 37.9 K | 2.9 Pa |
+| cut at the wall, 1 mm | 96 297, 7 246 | 10.000, 10.000 W | 30.3 K | 31.9 K | 2.8 Pa |
+| cut at the wall, 0.5 mm | 217 582, 57 630 | 10.000, 10.000 W | 29.7 K | 31.6 K | 2.8 Pa |
+| **layers in the air, 1 mm** | 122 451, 12 972 | 10.000, 10.000 W | 36.5 K | 38.1 K | 3.0 Pa |
+| **layers in the air, 0.5 mm** | 322 000, 80 088 | 10.000, 10.006 W | 35.4 K | 36.9 K | 3.0 Pa |
+| fitted mesh, coarse | 210 520, 20 160 | 10.000, 10.000 W | 34.4 K | 36.0 K | 3.0 Pa |
+| fitted mesh, fine | 301 201, 25 900 | 10.000, 10.000 W | 34.3 K | 35.9 K | 3.1 Pa |
+
+The fitted mesh gives the same temperature on both of its cell sizes. With
+layers the metal comes closer to it as the cells get smaller: 6 % off on
+1 mm, 3 % on 0.5 mm. The cut at the wall is 12 % off on 1 mm cells, on the
+other side, and 14 % on 0.5 mm. Place by place:
+
+| Heat transfer coefficient (W/m²K) | fitted mesh, fine | layers, 1 mm | cut, 1 mm |
+|---|---|---|---|
+| sides of the fins, more than 1 mm from an edge | 39.6 | 38.7 | 55.7 |
+| sides of the fins, last millimetre before an edge | 75.7 | 78.1 | 59.9 |
+| the two ends of the fins | 116.3 | 116.7 | 101.6 |
+| tips of the fins | 71.0 | 61.9 | 60.3 |
+| floor of the gaps | 31.2 | 22.7 | 35.4 |
+
+The layers have the sides and the ends of the fins right, where four fifths of
+the heat leave; on the floor of the gaps and on the tips they stay too low.
+The cut passes 40 % too much heat through the flat sides of the fins: its
+first cells are up to a millimetre high there, y⁺ about 7, where neither the
+wall law nor a resolved wall layer holds.
 
 The pictures on top show the difference. With the cut at the wall one cell
 next to a fin holds the whole boundary layer, half a cell on one side of a gap
-and a sliver on the other, and the corner cells wrap around the edges of the
-fins, so close to the metal that they pass too much heat. The layers follow
-every wall, also down in the gaps and around the edges. The wake behind the
-turned sink sways a little, so the pressure drop is the mean of the last 200
-of 500 iterations (± 5 %). Radiation is left out.
+and a sliver on the other. The layers follow every wall, also down in the gaps
+and around the edges. The wake behind the turned sink sways a little, so the
+pressure drop is the mean of the last 200 iterations (± 5 %). Radiation is
+left out.
 
 <img src="../figures/gallery/immersed_layers_contact.png" alt="Four panels. Top: the cells around a wall that rises steeply from right to left through a mesh of squares, hot plastic in red on the left, cold water in blue on the right. On the left picture the squares are cut at the wall and the colour jumps from red over one or two cells to blue; on the right picture six thin layers on each side of the wall carry the colour smoothly from red over yellow and green to blue. Bottom left: the temperature over the distance from the wall, a black exact curve that falls from 400 to 300 kelvin within three millimetres on each side, the blue squares of the layers on the curve, few and scattered red circles of the cut cells. Bottom right: the error of the heat flow through the wall over fifteen seconds, the red line of the cut and the yellow line of layers in the water only start 20 to 27 percent off, the blue line of layers on both sides stays within about three percent." width="800" height="737">
 
@@ -1582,10 +1614,13 @@ balance closes within 500.
 Judge such a run by its heat balance, not by the residuals alone.
 
 **What is not here yet.** Making the mesh of a large 3D body takes a while:
-about half a minute for the heat sink on 1 mm cells, several minutes on
-0.5 mm. Where the wall meets the side of the box at an angle, the layers run
-out to nothing on the acute side, and a few cells there are badly skewed. A solid thinner than about two background cells is still refused
-(IMM205): refine there, or use the thin wall of a region interface (D189).
+a quarter of a minute for the heat sink on 1 mm cells, a minute on 0.5 mm.
+Where the wall meets the side of the box at an angle, the layers run out to
+nothing on the acute side, and a few cells there are badly skewed. In a box of
+tetrahedra a body with fins keeps layers on less than half of its wall; take
+box cells or polyhedra. A solid thinner than about two background cells is
+still refused (IMM205): refine there, or use the thin wall of a region
+interface (D189).
 Bodies that move and runs on several ranks stay open, as for the other layers.
 
 Reproduce (the heat sink takes about five minutes on 4 cores, the others seconds):
@@ -1596,6 +1631,11 @@ C=examples/cases/flow
 target/release/foehn flow $C/immersed_layered_heat_sink_cht.toml --out output/sink_lay
 sed -e 's/"layered"/"cut"/' -e '/^\[immersed.layers\]/,/^$/d' $C/immersed_layered_heat_sink_cht.toml > $C/sink_cut.toml
 target/release/foehn flow $C/sink_cut.toml --out output/sink_cut; rm $C/sink_cut.toml
+# the fitted mesh (the finer one of the table: --core 1e-3)
+pip install gmsh numpy
+python3 examples/meshes/finned_heat_sink_mesh.py $C/heat_sink_fitted.msh
+sed -e '/^\[mesh.generate\]/,/^$/d' -e '/^\[\[*immersed/,/^$/d' -e 's/^\[mesh\]$/[mesh]\nfile = "heat_sink_fitted.msh"/' $C/immersed_layered_heat_sink_cht.toml > $C/sink_fitted.toml
+target/release/foehn flow $C/sink_fitted.toml --out output/sink_fitted; rm $C/sink_fitted.toml $C/heat_sink_fitted.msh
 target/release/foehn flow $C/immersed_layered_contact_transient.toml --out output/both
 sed '/^solid_/d' $C/immersed_layered_contact_transient.toml > water.toml
 sed -e 's/"layered"/"cut"/' -e '/^\[immersed.layers\]/,/^$/d' $C/immersed_layered_contact_transient.toml > cut.toml
