@@ -12,12 +12,12 @@
 //!    largest speed given at a boundary or as a start value, L the largest
 //!    extent of the bodies inside the mesh.
 //! 2. The case runs a few iterations on the mesh with this height
-//!    ([`CHUNK`] at a time) and its y⁺ is measured. y⁺ is proportional to
+//!    (`CHUNK` at a time) and its y⁺ is measured. y⁺ is proportional to
 //!    the height as long as the wall shear does not depend on it, so the
 //!    next height is h · asked / measured. A height more than twice off is
 //!    corrected at once; a closer one is judged when y⁺ stands still
-//!    ([`SETTLED`]).
-//! 3. The height is accepted within [`BAND`] of the y⁺ asked for. The run
+//!    (`SETTLED`).
+//! 3. The height is accepted within `BAND` of the y⁺ asked for. The run
 //!    goes on from the fields of the last trial, which has the same mesh:
 //!    the iterations spent on it are not lost.
 //!
