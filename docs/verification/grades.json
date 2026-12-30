@@ -3536,7 +3536,7 @@
     "where the wall meets the side of the box at an angle the layers run out to nothing on the acute side, with a few badly skewed cells there",
     "the height found from `y_plus` holds for the flow of the first few hundred iterations: on an airfoil whose lift still grows y+ ends up to 24 % above the value asked for",
     "gaps narrower than about four background cells keep little of the stack; 2 of 184 random scenes, both with a very narrow gap, end in IMM207",
-    "tetrahedral and polyhedral backgrounds keep less of the stack at corners; no flow case on them yet",
+    "polyhedral and above all tetrahedral backgrounds keep less of the stack at inner corners: on a fin on a plate, turned about two axes, the full stack stands on 90 % of the wall with polyhedra and on a fifth of it with tetrahedra (hexahedra 99 %); no flow case on them yet",
     "the body does not move; one rank only, like the cut; the GPU path is not checked on layered meshes"
    ],
    "range": {}

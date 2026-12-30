@@ -7895,7 +7895,8 @@ fn refresh_energy(
                 let of = metal(o, mo).or_else(|| metal(n, mn));
                 cd.specs[i].at(tt(mo, 0.5 * (tv[o] + tv[n])), of)
             });
-            let (mut r_p, mut r_n) = ((1.0 - w) * dn / kp, w * dn / kn);
+            let (mut d_p, mut d_n) = ((1.0 - w) * dn, w * dn);
+            let (mut r_p, mut r_n) = (d_p / kp, d_n / kn);
             // (a thin wall between two fluids has one on each side)
             for i in e.iface.as_ref().map_or([u32::MAX; 2], |(_, slot)| slot[f]) {
                 if let (true, Some((iw, _))) = (i != u32::MAX, e.iface.as_ref()) {
@@ -7921,15 +7922,18 @@ fn refresh_energy(
                     // (with the distance `dn` of the matrix: along the
                     // normal of one piece of a bent wall it can be negative)
                     iface_g[i] = gw / iw.y[i] * dn;
-                    if iw.fluid_owner[i] {
-                        r_p = iw.y[i] / gw;
+                    let (d, r) = if iw.fluid_owner[i] {
+                        (&mut d_p, &mut r_p)
                     } else {
-                        r_n = iw.y[i] / gw;
-                    }
+                        (&mut d_n, &mut r_n)
+                    };
+                    *d = iw.y[i];
+                    *r = iw.y[i] / gw;
                 }
             }
             k_face[f] = dn / (r_p + rc + r_n);
             let fa = &mut cd.faces[slot];
+            fa.stand_off(d_p, d_n);
             fa.r_p = r_p;
             fa.r_c = rc;
             fa.r_n = r_n;

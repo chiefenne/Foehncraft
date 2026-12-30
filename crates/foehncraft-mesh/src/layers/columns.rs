@@ -28,6 +28,7 @@ use super::cleave::{Cleft, Halves, bisector, cleave, halves};
 use super::inner::{Inner, WallFace};
 use super::solid::{Below, Mended, Side, Under, mend, sink};
 use super::thickness::{Thickness, longest, widest};
+use super::unfold::{Turned, unfold};
 use super::{LayerOptions, WallBody};
 use crate::builder::MeshBuilder;
 use crate::cut::{Face, sym_eigen3};
@@ -44,6 +45,9 @@ pub(super) const EDGE_COS: f64 = 0.906_307_787_036_65;
 /// The wall between two feet may leave their chord by this fraction of its
 /// length (an arc of about 18°) before a point is put in between.
 const BEND: f64 = 0.04;
+/// Feet closer to an edge of the body than this part of the width of their
+/// column and of the stack move onto it.
+const HUG: f64 = 0.2;
 /// Most passes over the cells that wrap round an edge.
 const CLEAVE: usize = 4;
 /// Feet closer than this part of the full stack are one.
@@ -285,19 +289,31 @@ impl Wall<'_> {
         let xe = sub(b.x, a.x);
         let xat = |s: f64| add(a.x, scale(xe, s));
         // the two walls the chord leaves and reaches
-        if let (Some(ca), Some(cb)) = (self.body.closest(at(0.08)), self.body.closest(at(0.92)))
-            && dot(ca.normal, cb.normal) < EDGE_COS
+        if let (Some((pa, na)), Some((pb, nb))) = (self.facing(at(0.08)), self.facing(at(0.92)))
+            && dot(na, nb) < EDGE_COS
         {
-            let mut pl = vec![(ca.point, ca.normal), (cb.point, cb.normal)];
+            let mut pl = vec![(pa, na), (pb, nb)];
             for n in planes {
                 pl.push((a.p, *n));
             }
-            let c = meet(&pl, xat(0.5));
+            let mut c = meet(&pl, xat(0.5));
+            let mut n = unit(add(na, nb)).unwrap_or(na);
+            // the edge ends before it comes here (an inner corner that runs
+            // out on a third wall): its end, a corner of the body
+            if self.distance(c) > 1e-4 * l
+                && let Some(q) = self.body.closest(c)
+                && pl
+                    .iter()
+                    .all(|(p, n)| dot(*n, sub(q.point, *p)).abs() <= 1e-4 * l)
+            {
+                c = q.point;
+                n = unit(sub(xat(0.5), c)).unwrap_or(n);
+            }
             if self.distance(c) <= 1e-4 * l
                 && norm(sub(c, a.p)) > 1e-3 * l
                 && norm(sub(c, b.p)) > 1e-3 * l
             {
-                let g = |x: P3| dot(sub(ca.normal, cb.normal), sub(x, c));
+                let g = |x: P3| dot(sub(na, nb), sub(x, c));
                 let (ga, gb) = (g(a.x), g(b.x));
                 let s = if ga != gb { ga / (ga - gb) } else { 0.5 };
                 let s = if s.is_finite() {
@@ -305,20 +321,34 @@ impl Wall<'_> {
                 } else {
                     0.5
                 };
-                let n = unit(add(ca.normal, cb.normal)).unwrap_or(ca.normal);
-                return vec![(s, c, n)];
+                return self.halves(a, b, planes, depth, (s, c, n));
             }
         }
         if depth == 0 {
             return Vec::new();
         }
         // no edge the two walls share: halve
-        let m = at(0.5);
-        let Some((p, n)) = self.foot(m, planes) else {
+        let Some((p, n)) = self.foot(at(0.5), planes) else {
             return Vec::new();
         };
-        let mid = Corner {
-            x: xat(0.5),
+        self.halves(a, b, planes, depth, (0.5, p, n))
+    }
+
+    /// The wall between `a` and `b` over the point `mid` in between.
+    fn halves(
+        &self,
+        a: &Corner,
+        b: &Corner,
+        planes: &[P3],
+        depth: usize,
+        mid: (f64, P3, P3),
+    ) -> Vec<(f64, P3, P3)> {
+        let (s0, p, n) = mid;
+        if depth == 0 {
+            return vec![mid];
+        }
+        let c = Corner {
+            x: add(a.x, scale(sub(b.x, a.x), s0)),
             p,
             n,
             id: u32::MAX,
@@ -326,17 +356,33 @@ impl Wall<'_> {
             planes: Vec::new(),
         };
         let mut out: Vec<(f64, P3, P3)> = self
-            .between(a, &mid, planes, depth - 1)
+            .between(a, &c, planes, depth - 1)
             .into_iter()
-            .map(|(s, p, n)| (0.5 * s, p, n))
+            .map(|(s, p, n)| (s0 * s, p, n))
             .collect();
-        out.push((0.5, p, n));
+        out.push(mid);
         out.extend(
-            self.between(&mid, b, planes, depth - 1)
+            self.between(&c, b, planes, depth - 1)
                 .into_iter()
-                .map(|(s, p, n)| (0.5 + 0.5 * s, p, n)),
+                .map(|(s, p, n)| (s0 + (1.0 - s0) * s, p, n)),
         );
         out
+    }
+
+    /// The wall point nearest to `x` and the direction of the wall that
+    /// faces `x` there: at an edge of the body, where the wall has two
+    /// normals, the one towards `x`.
+    fn facing(&self, x: P3) -> Option<(P3, P3)> {
+        let c = self.body.closest(x)?;
+        let d = sub(x, c.point);
+        let n = unit(d).filter(|_| norm(d) > 1e2 * self.eps).map(|n| {
+            if self.body.value(x) < 0.0 {
+                scale(n, -1.0)
+            } else {
+                n
+            }
+        });
+        Some((c.point, n.unwrap_or(c.normal)))
     }
 }
 
@@ -353,11 +399,51 @@ fn other_face(mesh: &Mesh, c: usize, from: usize, u: u32, v: u32) -> Option<(usi
     })
 }
 
+/// Places (centre, extent along x, y and z) where the columns are left as
+/// they come: a mesh with a fault there is made again without the changes
+/// that only make the cells better, before its stacks are thinned.
+#[derive(Debug)]
+pub(super) struct Calm {
+    places: Vec<(P3, P3)>,
+    /// The round from which on stacks are thinned at once.
+    last: usize,
+}
+
+impl Calm {
+    pub(super) fn new(rounds: usize) -> Self {
+        Self {
+            places: Vec::new(),
+            last: rounds.saturating_sub(5),
+        }
+    }
+
+    fn has(&self, x: P3) -> bool {
+        self.places
+            .iter()
+            .any(|(c, r)| (0..3).all(|i| (x[i] - c[i]).abs() <= r[i]))
+    }
+
+    /// Whether a fault in `round` at `x` is the first there; it goes to `new`
+    /// then, with the extent `r`.
+    pub(super) fn new_at(&self, round: usize, x: P3, r: P3, new: &mut Vec<(P3, P3)>) -> bool {
+        let first = round < self.last && !self.has(x);
+        if first {
+            new.push((x, r));
+        }
+        first
+    }
+
+    pub(super) fn add(&mut self, new: Vec<(P3, P3)>) {
+        self.places.extend(new);
+    }
+}
+
 struct Builder<'a> {
     mesh: &'a Mesh,
     thickness: &'a Thickness,
     wall: Wall<'a>,
     opt: &'a LayerOptions,
+    calm: &'a Calm,
     full: f64,
     /// Centroids of the cells of the cut.
     centroid: Vec<P3>,
@@ -380,7 +466,7 @@ pub(super) fn grow(
     first_wall: usize,
     below: Option<&Below>,
     thickness: &Thickness,
-    opt: &LayerOptions,
+    (opt, calm): (&LayerOptions, &Calm),
     cell_size: &(dyn Fn(usize, P3) -> f64 + Sync),
 ) -> Result<Grown, Fault> {
     let mut mesh = mesh;
@@ -389,11 +475,12 @@ pub(super) fn grow(
     let n0 = mesh.n_cells;
     let mut side = below.map(|s| Side::new(&mesh, s));
     for pass in 0.. {
-        let mut b = Builder::new(&mesh, body, thickness, opt);
+        let mut b = Builder::new(&mesh, body, thickness, opt, calm);
         b.collect(first_wall)?;
         b.feet()?;
         b.slide();
         b.snap();
+        b.hug();
         b.bends();
         b.snap();
         let pieces = b.split(&|c, n| cell_size(origin[c] as usize, n))?;
@@ -435,6 +522,7 @@ impl<'a> Builder<'a> {
         body: &'a dyn WallBody,
         thickness: &'a Thickness,
         opt: &'a LayerOptions,
+        calm: &'a Calm,
     ) -> Self {
         Self {
             mesh,
@@ -444,6 +532,7 @@ impl<'a> Builder<'a> {
                 eps: 1e-7 * thickness.full,
             },
             opt,
+            calm,
             full: thickness.full,
             centroid: Geometry::compute(mesh).cell_centroid,
             corners: Vec::new(),
@@ -750,6 +839,98 @@ impl Builder<'_> {
                 places.put(feet[i], i as u32);
             }
         }
+    }
+
+    /// Moves feet that stand close to an edge or a corner of the body onto
+    /// it: a top with such a foot leaves a sliver of the wall behind the edge,
+    /// and joined with the wall on the other side it cuts the edge off.
+    fn hug(&mut self) {
+        // (onto an edge, then along it into a corner)
+        for _ in 0..2 {
+            let moves: Vec<Vec<(u32, f64, P3)>> = (0..self.tops.len())
+                .into_par_iter()
+                .map(|t| self.hugged(&self.ring(t)))
+                .collect();
+            let mut best: Vec<Option<(f64, P3)>> = vec![None; self.corners.len()];
+            for (i, d, q) in moves.into_iter().flatten() {
+                let b = &mut best[i as usize];
+                if b.is_none_or(|(e, _)| d < e) {
+                    *b = Some((d, q));
+                }
+            }
+            let mut some = false;
+            for (c, b) in self.corners.iter_mut().zip(best) {
+                if let Some((_, q)) = b {
+                    c.p = q;
+                    some = true;
+                }
+            }
+            if !some {
+                break;
+            }
+        }
+    }
+
+    /// The feet of a ring close to an edge of the wall under it: corner,
+    /// distance and the point on the edge.
+    fn hugged(&self, ring: &[u32]) -> Vec<(u32, f64, P3)> {
+        let k = ring.len();
+        let c = |i: usize| &self.corners[ring[i % k] as usize];
+        if (0..k).any(|i| c(i).flat) {
+            return Vec::new();
+        }
+        // the walls under the ring, one of each direction
+        let mut walls: Vec<(P3, P3)> = Vec::new();
+        let mut size = 0.0;
+        for i in 0..k {
+            let (a, b) = (c(i).p, c(i + 1).p);
+            size += norm(sub(a, b));
+            for t in [0.02, 0.5, 0.98] {
+                if let Some(w) = self.wall.body.closest(add(a, scale(sub(b, a), t)))
+                    && walls.iter().all(|v| dot(v.1, w.normal) < EDGE_COS)
+                {
+                    walls.push((w.point, w.normal));
+                }
+            }
+        }
+        if walls.len() < 2 {
+            return Vec::new();
+        }
+        // (the side of a square of the same girth)
+        let size = 0.25 * size;
+        let tol = (1e-4 * size).max(self.wall.eps);
+        let mut out = Vec::new();
+        for &i in ring {
+            let c = &self.corners[i as usize];
+            if self.calm.has(c.x) {
+                continue;
+            }
+            let far = HUG * size.min(norm(sub(c.x, c.p)));
+            let (on, off): (Vec<_>, Vec<_>) = walls
+                .iter()
+                .copied()
+                .partition(|(p, n)| dot(*n, sub(c.p, *p)).abs() <= tol);
+            let mut best: Option<(f64, P3)> = None;
+            for w in off {
+                if dot(w.1, sub(c.p, w.0)).abs() > far {
+                    continue;
+                }
+                let mut pl = on.clone();
+                pl.push(w);
+                pl.extend(c.planes.iter().map(|n| (c.p, *n)));
+                let q = meet(&pl, c.p);
+                let d = norm(sub(q, c.p));
+                let there = pl.iter().all(|(p, n)| dot(*n, sub(q, *p)).abs() <= tol);
+                if d <= far && there && best.is_none_or(|b| d < b.0) && self.wall.distance(q) <= tol
+                {
+                    best = Some((d, q));
+                }
+            }
+            if let Some((d, q)) = best {
+                out.push((i, d, q));
+            }
+        }
+        out
     }
 
     /// Puts the points of the wall between two feet where it bends.
@@ -1125,7 +1306,7 @@ impl Builder<'_> {
                     dot(d, s) / (norm(d) * norm(s)).max(f64::MIN_POSITIVE)
                 };
                 let now = top.iter().map(|&(s, c)| cos(s, c)).fold(1.0, f64::min);
-                if now >= POOR {
+                if now >= BAD {
                     return None;
                 }
                 let x = |i: u32| self.corners[i as usize].x;
@@ -1153,7 +1334,8 @@ impl Builder<'_> {
                         let Some(pl) = bisector(u, v, top[i].0, top[j].0) else {
                             continue;
                         };
-                        let Some(h) = halves(self.mesh, o as usize, &pl, &|f| f >= start) else {
+                        let Some(h) = halves(self.mesh, o as usize, &pl, &|f| f >= start, false)
+                        else {
                             continue;
                         };
                         if h.quality > now + 0.1
@@ -1525,7 +1707,25 @@ impl Builder<'_> {
                     dedupe(&mut r);
                     wall.push((r, c));
                 }
-                Some(mend(m, u, &points, faces, wall)?)
+                // (points moved for a fold are no longer where the smooth
+                // displacement puts them: only where that does not do)
+                let mut plain = points.clone();
+                let first = mend(m, u, &mut plain, faces.clone(), wall.clone());
+                if first.as_ref().is_ok_and(|s| s.refused == 0) {
+                    points = plain;
+                    Some(first?)
+                } else {
+                    self.unfold(u, first_wall, pieces, &at, &bottom, &mut points)?;
+                    let second = mend(m, u, &mut points, faces, wall);
+                    let refused =
+                        |s: &Result<Mended, Fault>| s.as_ref().map_or(usize::MAX, |s| s.refused);
+                    if refused(&first) < refused(&second) {
+                        points = plain;
+                        Some(first?)
+                    } else {
+                        Some(second?)
+                    }
+                }
             }
         };
         // the cells of the cut in the new mesh: the fluid ones, then the
@@ -1548,11 +1748,10 @@ impl Builder<'_> {
         }
         self.report.solid_merged = merged.iter().map(|(_, v)| v.len()).sum();
         self.report.solid_failed = solid.as_ref().map_or(0, |s| s.failed);
-        let gone = (m.n_cells - origin.len()) as u32;
         for f in first.iter_mut().filter(|f| **f != u32::MAX) {
-            *f -= gone;
+            *f = *f - m.n_cells as u32 + origin.len() as u32;
         }
-        n_cells -= gone as usize;
+        n_cells = n_cells - m.n_cells + origin.len();
         let inner_start = n_cells;
         n_cells += inner.as_ref().map_or(0, |i| i.cells());
 
@@ -1861,6 +2060,77 @@ impl Builder<'_> {
         })
     }
 
+    /// The solid cells that the way to the feet folded are unfolded. `at` is
+    /// the point of a corner at a height, `bottom` the point below a foot
+    /// where the solid cells end.
+    fn unfold(
+        &self,
+        u: &Under<'_>,
+        first_wall: usize,
+        pieces: &[Piece],
+        at: &dyn Fn(u32, usize) -> u32,
+        bottom: &dyn Fn(u32) -> u32,
+        points: &mut [P3],
+    ) -> Result<(), Fault> {
+        let m = self.mesh;
+        let nl = self.opt.count;
+        // the points of the outer surface: where they were and are
+        let end = |i: u32| {
+            let c = &self.corners[i as usize];
+            let now = if c.flat { at(i, nl) } else { bottom(at(i, 0)) };
+            (c.x, now)
+        };
+        let mut foot: HashMap<u32, (P3, u32)> = HashMap::new();
+        for (i, c) in self.corners.iter().enumerate() {
+            if c.id != u32::MAX {
+                foot.insert(c.id, end(i as u32));
+            }
+        }
+        let mut chain: HashMap<(u32, u32), Vec<(P3, u32)>> = HashMap::new();
+        for e in self.edges.iter().filter(|e| !e.mid.is_empty()) {
+            let mut z: Vec<(P3, u32)> = e.mid.iter().map(|&i| end(i)).collect();
+            let (a, b) = (at(e.a, nl), at(e.b, nl));
+            chain.insert((a, b), z.clone());
+            z.reverse();
+            chain.insert((b, a), z);
+        }
+        let mut faces: Vec<Turned> = Vec::new();
+        for f in 0..m.boundaries[first_wall].start {
+            let a = m.owner[f];
+            let k = m.boundary_of(f);
+            if !u.solid[a as usize] || k == Some(u.boundary) {
+                continue;
+            }
+            let r = m.face(f);
+            let mut ring: Vec<(P3, u32)> = Vec::with_capacity(r.len());
+            for i in 0..r.len() {
+                let (p, q) = (r[i], r[(i + 1) % r.len()]);
+                ring.push(
+                    foot.get(&p)
+                        .copied()
+                        .unwrap_or_else(|| (m.points[p as usize], p)),
+                );
+                if let Some(c) = chain.get(&(p, q)) {
+                    ring.extend(c);
+                }
+            }
+            let (was, now) = ring.into_iter().unzip();
+            let b = k.map_or_else(|| i64::from(m.neighbour[f]), |_| -1);
+            faces.push(Turned { was, now, a, b });
+        }
+        for p in pieces.iter().filter(|p| u.kept[p.body]) {
+            let a = u.cell[p.top as usize].ok_or_else(|| {
+                self.crossed("a wall face without a solid cell", p.ring.iter().copied())
+            })?;
+            // (the ring is turned into the solid)
+            let (was, now) = p.ring.iter().rev().map(|&i| end(i)).unzip();
+            faces.push(Turned { was, now, a, b: -1 });
+        }
+        let still: HashSet<u32> = (0..self.corners.len() as u32).map(|i| end(i).1).collect();
+        unfold(&faces, m.n_cells, &|i| still.contains(&i), points);
+        Ok(())
+    }
+
     /// Closes the columns whose feet lie on a line: where the ring of feet
     /// turns round at a foot, the longer of its two edges goes through the
     /// end of the shorter one, until nothing is left between the edges. The
@@ -1950,6 +2220,72 @@ impl Places {
     }
 }
 
+/// A side of a column: its area vector and the middle of its parts.
+#[derive(Clone, Copy, Default)]
+struct Lateral {
+    area: P3,
+    sum: P3,
+    weight: f64,
+}
+
+impl Lateral {
+    fn add(&mut self, a: P3, c: P3) {
+        let w = norm(a);
+        self.area = add(self.area, a);
+        self.sum = add(self.sum, scale(c, w));
+        self.weight += w;
+    }
+
+    fn middle(&self) -> P3 {
+        scale(self.sum, 1.0 / self.weight.max(f64::MIN_POSITIVE))
+    }
+}
+
+/// How loud the value of a cell comes back to it in one step of a diffusion
+/// equation. The flux through a face that leans has a part across the line
+/// of the centroids, taken from the least-squares gradients of the last step.
+/// That of the cell itself depends on its own value: in a small cell with
+/// all its neighbours to one side (the first cell of a column with its feet
+/// on a corner) this part can be larger than what the matrix holds, and then
+/// the value grows from step to step. Above 1 it does so whatever the cells
+/// about do. `faces`: the area vector out of the cell, the centroid of the
+/// face, the point across (on a wall the centroid of the face).
+fn echo(at: P3, faces: &[(P3, P3, P3)]) -> f64 {
+    let mut m = [[0.0; 3]; 3];
+    let (mut b, mut own, mut sum) = ([0.0; 3], [0.0; 3], 0.0);
+    for &(s, c, x) in faces {
+        let d = sub(x, at);
+        let (dd, ds) = (dot(d, d), dot(d, s));
+        if dd <= 0.0 || ds <= 0.0 {
+            continue;
+        }
+        for i in 0..3 {
+            m[i] = add(m[i], scale(d, d[i] / dd));
+        }
+        b = sub(b, scale(d, 1.0 / dd));
+        let g = dot(s, s) / ds;
+        sum += g;
+        let w = if x == c {
+            1.0
+        } else {
+            (dot(sub(x, c), s) / ds).clamp(0.0, 1.0)
+        };
+        own = add(own, scale(sub(s, scale(d, g)), w));
+    }
+    let k = [cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1])];
+    let det = dot(m[0], k[0]);
+    if sum <= 0.0 || det <= 1e-12 * (m[0][0] + m[1][1] + m[2][2]).powi(3) {
+        return 0.0;
+    }
+    // (the matrix is symmetric)
+    let g = (0..3).fold([0.0; 3], |g, i| add(g, scale(k[i], b[i] / det)));
+    (dot(g, own) / sum).abs()
+}
+
+/// The quality that belongs to an [`echo`] of 0: one of 0.6 is as poor as
+/// [`POOR`], one of 0.86 as [`BAD`].
+const STILL: f64 = 0.875;
+
 /// The pieces and their columns while they are joined.
 struct Joiner<'a> {
     b: &'a Builder<'a>,
@@ -1965,12 +2301,17 @@ struct Joiner<'a> {
     /// The probed layers.
     probe: Vec<usize>,
     s: Vec<f64>,
+    /// Quality below which a column with this piece is mended.
+    poor: Vec<f64>,
     joined: usize,
 }
 
 /// Quality (smallest cosine between a face and the line between its cells)
 /// below which a column is mended.
-const POOR: f64 = 0.12;
+const POOR: f64 = 0.35;
+/// The same where the columns are left as they come ([`Calm`]), and for the
+/// cells above that wrap round an edge.
+const BAD: f64 = 0.12;
 
 impl<'a> Joiner<'a> {
     fn new(b: &'a Builder<'a>, pieces: &'a [Piece]) -> Self {
@@ -2004,6 +2345,16 @@ impl<'a> Joiner<'a> {
             mid: Vec::new(),
             probe,
             s,
+            poor: pieces
+                .iter()
+                .map(|p| {
+                    if b.calm.has(b.area(&p.ring, 1.0).1) {
+                        BAD
+                    } else {
+                        POOR
+                    }
+                })
+                .collect(),
             joined: 0,
         };
         j.mid = pieces.par_iter().map(|p| j.middles(&p.ring)).collect();
@@ -2016,20 +2367,20 @@ impl<'a> Joiner<'a> {
 
     /// Centroids of the probed cells over a ring.
     fn middles(&self, ring: &[u32]) -> Vec<P3> {
-        self.probe
-            .iter()
-            .map(|&k| {
-                let (lo, hi) = (self.s[k], self.s[k + 1]);
-                let (mut c, mut w) = ([0.0; 3], 0.0);
-                for g in [0.211_324_865_405_187_1, 0.788_675_134_594_812_9] {
-                    let (a, x) = self.b.area(ring, lo + g * (hi - lo));
-                    let a = norm(a).max(f64::MIN_POSITIVE);
-                    c = add(c, scale(x, a));
-                    w += a;
-                }
-                scale(c, 1.0 / w)
-            })
-            .collect()
+        self.probe.iter().map(|&k| self.middle(ring, k)).collect()
+    }
+
+    /// Centroid of the cell in layer `k` over a ring.
+    fn middle(&self, ring: &[u32], k: usize) -> P3 {
+        let (lo, hi) = (self.s[k], self.s[k + 1]);
+        let (mut c, mut w) = ([0.0; 3], 0.0);
+        for g in [0.211_324_865_405_187_1, 0.788_675_134_594_812_9] {
+            let (a, x) = self.b.area(ring, lo + g * (hi - lo));
+            let a = norm(a).max(f64::MIN_POSITIVE);
+            c = add(c, scale(x, a));
+            w += a;
+        }
+        scale(c, 1.0 / w)
     }
 
     /// The ring round the pieces `un` when they can make one column.
@@ -2069,23 +2420,37 @@ impl<'a> Joiner<'a> {
         }
         // the cells above
         let last = mid[mid.len() - 1];
-        let mut tops: Vec<(u32, P3)> = Vec::new();
+        let mut tops: Vec<(u32, Lateral)> = Vec::new();
         for &m in un {
             let p = &self.pieces[m as usize];
-            let (a, _) = b.area(&p.ring, 1.0);
-            match tops.iter_mut().find(|t| t.0 == p.owner) {
-                Some(t) => t.1 = add(t.1, a),
-                None => tops.push((p.owner, a)),
-            }
+            let (a, c) = b.area(&p.ring, 1.0);
+            let n = tops.iter().position(|t| t.0 == p.owner).unwrap_or_else(|| {
+                tops.push((p.owner, Lateral::default()));
+                tops.len() - 1
+            });
+            tops[n].1.add(a, c);
         }
         for (o, a) in &tops {
-            q = q.min(cos(sub(last, b.centroid[*o as usize]), *a));
+            q = q.min(cos(sub(last, b.centroid[*o as usize]), a.area));
+        }
+        // the faces of the probed cells, out of them, with the point across
+        let mut round: Vec<Vec<(P3, P3, P3)>> = vec![Vec::new(); self.probe.len()];
+        for (o, a) in &tops {
+            let n = self.probe.len() - 1;
+            round[n].push((scale(a.area, -1.0), a.middle(), b.centroid[*o as usize]));
         }
         // between the layers and the wall
         let (up, _) = b.area(ring, 1.0);
         for (i, &l) in self.probe.iter().enumerate() {
             for lev in [l, l + 1] {
                 let (a, c) = b.area(ring, self.s[lev]);
+                if lev == l && l > 0 {
+                    round[i].push((a, c, self.middle(ring, l - 1)));
+                } else if lev > l && lev < b.opt.count {
+                    round[i].push((scale(a, -1.0), c, self.middle(ring, lev)));
+                } else if lev == 0 && norm(a) >= 1e-6 * norm(up) {
+                    round[i].push((a, c, c));
+                }
                 if norm(a) < 1e-3 * norm(up) {
                     continue;
                 }
@@ -2099,7 +2464,7 @@ impl<'a> Joiner<'a> {
             }
         }
         // the sides
-        let mut sides: Vec<(u32, Vec<P3>)> = Vec::new();
+        let mut sides: Vec<(u32, Vec<Lateral>)> = Vec::new();
         for i in 0..k {
             let (u, v) = (ring[i], ring[(i + 1) % k]);
             let Some(&o) = self.of.get(&(v, u)) else {
@@ -2114,7 +2479,7 @@ impl<'a> Joiner<'a> {
                 add(c.p, scale(sub(c.x, c.p), s))
             };
             let n = sides.iter().position(|x| x.0 == h).unwrap_or_else(|| {
-                sides.push((h, vec![[0.0; 3]; self.probe.len()]));
+                sides.push((h, vec![Lateral::default(); self.probe.len()]));
                 sides.len() - 1
             });
             for (w, &l) in self.probe.iter().enumerate() {
@@ -2122,14 +2487,19 @@ impl<'a> Joiner<'a> {
                 // [v0, u0, u1, v1], out of the column
                 let (v0, u0, u1, v1) = (at(v, s0), at(u, s0), at(u, s1), at(v, s1));
                 let a = scale(cross(sub(u1, v0), sub(v1, u0)), 0.5);
-                sides[n].1[w] = add(sides[n].1[w], a);
+                let c = scale(add(add(v0, u0), add(u1, v1)), 0.25);
+                sides[n].1[w].add(a, c);
             }
         }
         for (h, a) in &sides {
             for (w, s) in a.iter().enumerate() {
                 let o = self.mid[*h as usize][w];
-                q = q.min(cos(sub(o, mid[w]), *s));
+                q = q.min(cos(sub(o, mid[w]), s.area));
+                round[w].push((s.area, s.middle(), o));
             }
+        }
+        for (faces, &at) in round.iter().zip(mid) {
+            q = q.min(STILL * (1.0 - echo(at, faces)));
         }
         q
     }
@@ -2202,6 +2572,11 @@ impl<'a> Joiner<'a> {
         self.mid[g as usize] = mid;
     }
 
+    /// Quality below which column `g` is mended.
+    fn poor(&self, g: u32) -> f64 {
+        self.poor[self.members[g as usize][0] as usize]
+    }
+
     fn now(&self, g: u32) -> f64 {
         let un = &self.members[g as usize];
         match self.outline(un) {
@@ -2239,7 +2614,8 @@ impl<'a> Joiner<'a> {
             }
             let mid = self.middles(&r);
             let q = self.quality(&all, &r, &mid);
-            if (better && q < now + 0.02) || (q < POOR && q < now) {
+            // (a small column is worse than a leaning one)
+            if (better && q < now + 0.02) || (q < BAD && q < now) {
                 continue;
             }
             let alike = self.pieces[self.members[h as usize][0] as usize].line == line;
@@ -2275,7 +2651,10 @@ impl<'a> Joiner<'a> {
             };
             let mid0 = self.middles(&r0);
             // its own column, or that of a neighbour
-            let mut to: Vec<Vec<u32>> = vec![vec![m]];
+            let mut to: Vec<Vec<u32>> = Vec::new();
+            if now < BAD || !self.small(m as usize, self.pieces[m as usize].area) {
+                to.push(vec![m]);
+            }
             for (h, _) in self.neighbours(&[m], g) {
                 let mut all = self.members[h as usize].clone();
                 all.push(m);
@@ -2335,12 +2714,12 @@ impl<'a> Joiner<'a> {
                     && !self.pieces[self.members[g as usize][0] as usize].flat
             })
             .map(|g| (self.now(g), g))
-            .filter(|q| q.0 < POOR)
+            .filter(|q| q.0 < self.poor(q.1))
             .collect();
         bad.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut any = false;
         for (_, g) in bad {
-            if self.members[g as usize].is_empty() || self.now(g) >= POOR {
+            if self.members[g as usize].is_empty() || self.now(g) >= self.poor(g) {
                 continue;
             }
             any |= self.move_best(g) || self.join_best(g, true);

@@ -1089,6 +1089,7 @@ fn cut_with(
         zone: &mesh.cell_zone,
         zones: &mesh.zones,
         volume: &geo0.cell_volume,
+        flat: 0.0,
     };
     let (out_faces, parent, covers, cut_cell, _) = merge_all(
         &from,
@@ -1275,6 +1276,10 @@ pub(crate) struct Parents<'a> {
     pub zones: &'a [String],
     /// Whole volume of each.
     pub volume: &'a [f64],
+    /// Cells with a face to a neighbour whose normal has a smaller cosine
+    /// with the line between the two centroids are joined, where that helps
+    /// (0: only those the discretisation refuses).
+    pub flat: f64,
 }
 
 /// The small-cell merge of one side (the fluid cells, or the solid cells
@@ -1372,6 +1377,27 @@ fn build(
     build_named(points, n_cells, faces, bnames, bnames, zones, zone)
 }
 
+/// [`build`] with the face of `faces` that every face of the mesh is.
+pub(crate) fn build_ordered(
+    from: &Parents<'_>,
+    points: &[[f64; 3]],
+    faces: &[Face],
+    parent: &[u32],
+    bnames: &[String],
+) -> Result<(Mesh, Vec<u32>), String> {
+    let zone: Vec<u32> = parent.iter().map(|&p| from.zone[p as usize]).collect();
+    filled(
+        points,
+        parent.len(),
+        faces,
+        bnames,
+        bnames,
+        from.zones,
+        &zone,
+    )
+    .finish_with_order()
+}
+
 /// [`build`] declaring only the boundaries `declared` (in that order).
 fn build_named(
     points: &[[f64; 3]],
@@ -1382,6 +1408,18 @@ fn build_named(
     zones: &[String],
     zone: &[u32],
 ) -> Result<Mesh, String> {
+    filled(points, n_cells, faces, bnames, declared, zones, zone).finish()
+}
+
+fn filled(
+    points: &[[f64; 3]],
+    n_cells: usize,
+    faces: &[Face],
+    bnames: &[String],
+    declared: &[String],
+    zones: &[String],
+    zone: &[u32],
+) -> MeshBuilder {
     let mut b = MeshBuilder::new(points.to_vec(), n_cells);
     b.allow_shared_pairs();
     for n in declared {
@@ -1394,7 +1432,7 @@ fn build_named(
             None => b.add_interior(&f.ring, f.a, f.b as u32),
         }
     }
-    b.finish()
+    b
 }
 
 /// Cells with a face whose normal does not point from the cell centroid
@@ -1920,12 +1958,22 @@ fn folds(
 /// the summed area vector and each piece's area vector and centroid.
 type NeighbourFaces = (usize, [f64; 3], [f64; 3], Vec<([f64; 3], [f64; 3])>);
 
-/// The smallest cosine between the centroid distance d and the outward
-/// area vector S over the faces of the union of the cells `un` (from the
-/// union's centroid to the neighbour group's centroid, or to the face
-/// centroid at a boundary): positive when the union is a cell the
-/// discretisation takes; and the largest skewness of its faces to the
-/// neighbour groups as the solver measures it.
+/// How well the discretisation takes a union of cells.
+struct Score {
+    /// The smallest cosine between the centroid distance d and the outward
+    /// area vector S over its faces (from the union's centroid to the
+    /// neighbour group's centroid, or to the face centroid at a boundary):
+    /// positive when it takes the union.
+    worst: f64,
+    /// The largest skewness of its faces to the neighbour groups as the
+    /// solver measures it.
+    skew: f64,
+    /// The smallest cosine between d and the summed area vector of its faces
+    /// to one neighbour group.
+    pair: f64,
+}
+
+/// The [`Score`] of the union of the cells `un`.
 #[allow(clippy::too_many_arguments)]
 fn union_score(
     un: &[usize],
@@ -1935,7 +1983,7 @@ fn union_score(
     geo: &Geometry,
     members: &[Vec<usize>],
     uf: &mut Uf,
-) -> (f64, f64) {
+) -> Score {
     let centroid = |cells: &[usize]| -> [f64; 3] {
         let mut v = 0.0;
         let mut m = [0.0; 3];
@@ -1962,7 +2010,11 @@ fn union_score(
                 let (p, q) = (f.ring[i], f.ring[(i + 1) % k]);
                 let e = if f.a as usize == m { (p, q) } else { (q, p) };
                 if !directed.insert(e) {
-                    return (f64::NEG_INFINITY, f64::INFINITY);
+                    return Score {
+                        worst: f64::NEG_INFINITY,
+                        skew: f64::INFINITY,
+                        pair: -1.0,
+                    };
                 }
             }
         }
@@ -2008,9 +2060,11 @@ fn union_score(
     // centroid of the pieces projected onto its plane): how far the face
     // lies off the line between the two centroids, over their distance
     let mut skew = 0.0f64;
+    let mut pair = 1.0f64;
     for (_, to, st, pieces) in &pairs {
         let d = sub(*to, x);
         let ds = dot(d, *st);
+        pair = pair.min(ds / (norm(d) * norm(*st)).max(f64::MIN_POSITIVE));
         if ds <= 0.0 {
             continue;
         }
@@ -2028,7 +2082,7 @@ fn union_score(
         let t = dot(r, *st) / ds;
         skew = skew.max(norm(sub(scale(d, t), r)) / norm(d));
     }
-    (worst, skew)
+    Score { worst, skew, pair }
 }
 
 /// The volume a joined face moves between its two cells, over `volume`:
@@ -2155,6 +2209,117 @@ type Merged = (
     Vec<(u32, bool)>,
 );
 
+/// Joins cells that lie side by side to a face they share: where the line
+/// between the centroids of two groups makes an angle with the normal of
+/// their faces whose cosine is below `flat`, one of the two takes in the
+/// neighbour that leaves the union with the best angles, if they are better
+/// than that. Returns the number of unions.
+#[allow(clippy::too_many_arguments)]
+fn join_flat(
+    flat: f64,
+    points: &[[f64; 3]],
+    m: &Mesh,
+    geo: &Geometry,
+    faces: &[Face],
+    cell_faces: &[Vec<usize>],
+    face_geo: &[([f64; 3], [f64; 3])],
+    uf: &mut Uf,
+    members: &mut [Vec<usize>],
+) -> usize {
+    let ni = m.n_interior_faces();
+    // the pairs of cells, the flattest first
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    let mut f = 0;
+    while f < ni {
+        let (o, n) = (m.owner[f], m.neighbour[f]);
+        let mut s = [0.0; 3];
+        while f < ni && (m.owner[f], m.neighbour[f]) == (o, n) {
+            s = add(s, geo.face_area[f]);
+            f += 1;
+        }
+        let (o, n) = (o as usize, n as usize);
+        let d = sub(geo.cell_centroid[n], geo.cell_centroid[o]);
+        let cos = dot(d, s) / (norm(d) * norm(s)).max(f64::MIN_POSITIVE);
+        if cos < flat {
+            pairs.push((cos, o, n));
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    let mut joined = 0;
+    for (_, o, n) in pairs {
+        let (a, b) = (uf.find(o), uf.find(n));
+        if a == b {
+            continue;
+        }
+        let score = |un: &[usize], members: &[Vec<usize>], uf: &mut Uf| {
+            union_score(un, cell_faces, faces, face_geo, geo, members, uf)
+        };
+        let now = [a, b].map(|g| score(&members[g], members, uf).pair);
+        if now[0].min(now[1]) >= flat {
+            continue;
+        }
+        let volume = |g: usize, members: &[Vec<usize>]| -> f64 {
+            members[g].iter().map(|&c| geo.cell_volume[c]).sum()
+        };
+        let mut best: Option<((bool, bool), f64, [usize; 2])> = None;
+        for g in [a, b] {
+            let mut to: Vec<usize> = Vec::new();
+            for &c in &members[g] {
+                for &i in &cell_faces[c] {
+                    let f = &faces[i];
+                    if f.b >= 0 {
+                        let h = if f.a as usize == c {
+                            f.b as usize
+                        } else {
+                            f.a as usize
+                        };
+                        to.push(uf.find(h));
+                    }
+                }
+            }
+            to.sort_unstable();
+            to.dedup();
+            for h in to.into_iter().filter(|&h| h != g) {
+                let mut un = members[g].clone();
+                un.extend_from_slice(&members[h]);
+                let s = score(&un, members, uf);
+                if s.worst <= 0.0 || s.pair <= flat.min(now[0].min(now[1]) + 0.05) {
+                    continue;
+                }
+                let gv = |x: usize| volume(x, members);
+                let level = folds(
+                    points,
+                    &un,
+                    cell_faces,
+                    faces,
+                    uf,
+                    &[g, h],
+                    &gv,
+                    gv(g) + gv(h),
+                );
+                let rank = (level == 0, s.skew <= SKEWED);
+                if best.as_ref().is_none_or(|b| (rank, s.pair) > (b.0, b.1)) {
+                    best = Some((rank, s.pair, [g, h]));
+                }
+            }
+        }
+        if let Some((_, _, [g, h])) = best {
+            let root = uf.union(g, h);
+            let other = if root == g { h } else { g };
+            let moved = std::mem::take(&mut members[other]);
+            members[root].extend(moved);
+            members[root].sort_unstable();
+            joined += 1;
+        }
+    }
+    joined
+}
+
+/// Where flat pairs are joined ([`Parents::flat`]) a cell that no merge puts
+/// right takes in others up to this part of a background cell only: a lump
+/// that goes on growing refuses more faces than it mends.
+const LUMP: f64 = 3.0;
+
 /// One pass of the small-cell merge (see the module docs).
 #[allow(clippy::too_many_arguments)]
 fn merge_pass(
@@ -2267,7 +2432,9 @@ fn merge_pass(
                 &gvm,
                 v_un,
             ) as usize;
-            let (score, skew) = union_score(
+            let Score {
+                worst: score, skew, ..
+            } = union_score(
                 &un,
                 &cell_faces,
                 out_faces,
@@ -2284,7 +2451,9 @@ fn merge_pass(
                 if tier == 0 {
                     break;
                 }
-            } else if score > f64::NEG_INFINITY {
+            } else if score > f64::NEG_INFINITY
+                && (from.flat <= 0.0 || v_un <= LUMP * from.volume[parent[s] as usize])
+            {
                 let fb = &mut fallback[usize::from(level == 2)];
                 if fb.as_ref().is_none_or(|f| score > f.0) {
                     *fb = Some((score, vec![g, h]));
@@ -2318,6 +2487,20 @@ fn merge_pass(
         } else {
             lone.push((s, members[g].len()));
         }
+    }
+
+    if from.flat > 0.0 {
+        *merged += join_flat(
+            from.flat,
+            points,
+            &tmp,
+            &geo1,
+            out_faces,
+            &cell_faces,
+            &face_geo,
+            &mut uf,
+            &mut members,
+        );
     }
 
     // 4. the final mesh: one cell per group, the faces between two groups

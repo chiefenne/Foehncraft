@@ -24,9 +24,11 @@
 //! in place of the cell across, so that every region's gradient sees only
 //! its own material. With piecewise-linear T the gradients, the face
 //! temperatures and the fluxes are then exact on any mesh and at any
-//! conductivity ratio; the pair (gradients, face temperatures) is iterated
-//! a few times per sweep from the last values (deferred), and converges
-//! with the outer iterations.
+//! conductivity ratio. The face temperature depends on the gradient of the
+//! own cell and on that of the cell across: the first part goes into the
+//! least squares ([`Conduction::own_side`]), the gradient across comes from
+//! the last pass, a few passes per sweep (deferred), and converges with the
+//! outer iterations.
 //!
 //! **Orthotropic conductivity.** The face conductivity of the matrix is
 //! k_n of the face normal; the rest of the flux, −(K S − k_n S)·∇T_f
@@ -194,6 +196,10 @@ pub(crate) struct IFace {
     /// r_P − δ_P n̂ and r_N + δ_N n̂ (the tangential offsets).
     pub tp: [f64; 3],
     pub tn: [f64; 3],
+    /// δ_P and δ_N, the distances from the face that the resistances below
+    /// are those of ([`Self::stand_off`]).
+    pub dp: f64,
+    pub dn: f64,
     /// The non-orthogonal vector of the face assembly, k = S − d |S|²/(d·S).
     pub kvec: [f64; 3],
     /// |S|²/(d·S) and the owner weight of the gradient interpolation.
@@ -215,24 +221,38 @@ pub(crate) struct IFace {
     pub a_n: [f64; 3],
 }
 
+impl IFace {
+    /// Puts the two points between which the heat passes the face at the
+    /// distances `dp` and `dn` straight before and behind its centroid. They
+    /// are those of the matrix and of the wall function: for the pieces of a
+    /// bent wall between two cells the distance of the cells along the mean
+    /// normal, which is not that along the normal of one piece (one of its
+    /// two can be negative).
+    pub fn stand_off(&mut self, dp: f64, dn: f64) {
+        self.tp = axpy(self.dp - dp, self.normal, self.tp);
+        self.tn = axpy(dn - self.dn, self.normal, self.tn);
+        (self.dp, self.dn) = (dp, dn);
+    }
+}
+
 /// A point of the one-sided least-squares stencil of a cell.
 #[derive(Debug, Clone, Copy)]
 enum Point {
     /// A cell of the same region.
     Cell(u32),
-    /// The face temperature of the own side of an interface face (slot,
-    /// whether the cell is the owner).
-    Face(u32, bool),
     /// A boundary face (a φ_P + b).
     Boundary(u32),
 }
 
-/// A cell with a one-sided gradient: the stencil points and their weight
-/// vectors, ∇T = Σ v_j (T_j − T_P).
+/// A cell with a one-sided gradient: the points of its least squares that
+/// do not change, with w_j d_j, their matrix Σ w d dᵀ, and its interface
+/// faces (slot, whether the cell is the owner).
 #[derive(Debug, Clone)]
 struct OneCell {
     c: u32,
     pts: Vec<(Point, [f64; 3])>,
+    fixed: [[f64; 3]; 3],
+    faces: Vec<(u32, bool)>,
 }
 
 /// The interface and orthotropic conduction of the energy equation.
@@ -419,6 +439,8 @@ impl Conduction {
                 normal: nrm,
                 tp: axpy(-dp, nrm, rp),
                 tn: axpy(dn, nrm, rn_),
+                dp,
+                dn,
                 kvec: [disc.k.x[f], disc.k.y[f], disc.k.z[f]],
                 dgeo: disc.dgeo[f],
                 w: disc.weight[f],
@@ -444,6 +466,7 @@ impl Conduction {
                 continue;
             }
             let mut pts: Vec<(Point, [f64; 3], f64)> = Vec::new();
+            let mut own = Vec::new();
             for (f, is_nb) in mesh.cell_face_iter(c) {
                 if f < ni {
                     let other = if is_nb {
@@ -452,8 +475,7 @@ impl Conduction {
                         mesh.neighbour[f] as usize
                     };
                     if slot[f] != u32::MAX {
-                        let d = sub(geo.face_centroid[f], xc[c]);
-                        pts.push((Point::Face(slot[f], !is_nb), d, 1.0 / dot(d, d)));
+                        own.push((slot[f], !is_nb));
                     } else {
                         let d = sub(xc[other], xc[c]);
                         pts.push((Point::Cell(other as u32), d, 1.0 / dot(d, d)));
@@ -478,23 +500,16 @@ impl Conduction {
                     }
                 }
             }
-            let Some(inv) = inverse3(m) else {
-                anyhow::bail!(
-                    "cell {c} next to a region interface: its one-sided least-squares stencil \
-                     is degenerate"
-                );
-            };
             let pts = pts
                 .into_iter()
-                .map(|(p, d, w)| {
-                    let mut v = [0.0; 3];
-                    for (r, vr) in v.iter_mut().enumerate() {
-                        *vr = w * (inv[r][0] * d[0] + inv[r][1] * d[1] + inv[r][2] * d[2]);
-                    }
-                    (p, v)
-                })
+                .map(|(p, d, w)| (p, d.map(|x| w * x)))
                 .collect();
-            cells.push(OneCell { c: c as u32, pts });
+            cells.push(OneCell {
+                c: c as u32,
+                pts,
+                fixed: m,
+                faces: own,
+            });
         }
         let nf = faces.len();
         let mut cell_slot = vec![u32::MAX; nc];
@@ -510,7 +525,6 @@ impl Conduction {
             match *p {
                 Point::Cell(n) => points.push(n),
                 Point::Boundary(fb) => edges.push(fb),
-                Point::Face(..) => {}
             }
         }
         for list in [&mut points, &mut edges] {
@@ -576,6 +590,52 @@ impl Conduction {
         (q * fa.area, tp - fa.r_p * (q - cp), tn + fa.r_n * (q - cn))
     }
 
+    /// What interface face `i` tells the gradient g of the cell on one of
+    /// its sides (`own`: the owner's), with the gradient `g` of the cell
+    /// across: a vector e and a value v with g·e = v.
+    ///
+    /// With r = x_f − x_P = δ n̂ + t (δ: the distance that R_P belongs to)
+    /// the face temperature of that side,
+    /// T_f = T_P + g·t − R_P (q − c_P), depends on g itself, through the
+    /// offset t and the flux q. Put into the condition g·r = T_f − T_P of the
+    /// least squares, with s = R_P/(R_P + R″_c + R_N) the share of the side
+    /// in the series, it becomes
+    ///
+    ///   g·(δ n̂ + s t + (1 − s) R_P a_P) = s (T̃_N − c_N R_N − T_P).
+    ///
+    /// The side that carries the resistance (s → 1, the air at a metal wall)
+    /// sees the temperature of the other one at x_f, the side that carries
+    /// none (s → 0, the metal) the normal derivative alone: the wall
+    /// tells it nothing about its tangential gradient. Taking T_f from the
+    /// last gradient instead repeats that part of the gradient from pass to
+    /// pass, and in a cell with walls on several sides it grew.
+    #[inline]
+    fn own_side(&self, i: usize, own: bool, g: [f64; 3]) -> ([f64; 3], f64) {
+        let fa = &self.faces[i];
+        let phi = |c: u32| self.phi[c as usize];
+        // the own cell: normal part of r, offset, cross vector out of it,
+        // resistance; and T̃ of the other side with its cross term
+        let (n, t, a, r, me, other) = if own {
+            let other = phi(fa.n) + dot(g, fa.tn) + dot(fa.a_n, g) * fa.r_n;
+            (fa.dp, fa.tp, fa.a_p, fa.r_p, fa.o, other)
+        } else {
+            let other = phi(fa.o) + dot(g, fa.tp) - dot(fa.a_p, g) * fa.r_p;
+            (-fa.dn, fa.tn, fa.a_n, -fa.r_n, fa.n, other)
+        };
+        let (s, to) = match self.robin.as_ref().and_then(|r| r[i]) {
+            // (the reference temperature behind the Robin conductance)
+            Some(x) if x.solid_owner == own => (r.abs() * x.g / fa.area, x.t_ref),
+            // (the face temperature of the solid across)
+            Some(x) => {
+                let rs = if own { fa.r_n } else { fa.r_p };
+                (1.0, other + rs * x.g / fa.area * (x.t_ref - other))
+            }
+            None => (r.abs() / (fa.r_p + fa.r_c + fa.r_n), other),
+        };
+        let e = axpy(n, fa.normal, axpy(s, t, a.map(|a| (1.0 - s) * r * a)));
+        (e, s * (to - phi(me)))
+    }
+
     /// The gradient of cell `c` (one-sided where it has a stencil).
     #[inline]
     fn grad_of(&self, cell_slot: &[u32], c: usize) -> [f64; 3] {
@@ -639,33 +699,47 @@ impl Conduction {
                 })
                 .collect();
         }
+        // the part of the points that stay
+        let still = hostloop::map(dev, self.cells.len(), |i| {
+            let oc = &self.cells[i];
+            let pc = self.phi[oc.c as usize];
+            oc.pts.iter().fold([0.0; 3], |b, &(p, wd)| {
+                let val = match p {
+                    Point::Cell(n) => self.phi[n as usize],
+                    Point::Boundary(fb) => {
+                        let fb = fb as usize;
+                        self.bc.0[fb] * pc + self.bc.1[fb]
+                    }
+                };
+                axpy(val - pc, wd, b)
+            })
+        });
         for _ in 0..PASSES {
-            let tf = hostloop::map(dev, self.faces.len(), |i| {
-                let fa = &self.faces[i];
-                let gp = self.grad_of(&cell_slot, fa.o as usize);
-                let gn = self.grad_of(&cell_slot, fa.n as usize);
-                let (_, a, b) = self.face(i, gp, gn);
-                (a, b)
-            });
             self.grad = hostloop::map(dev, self.cells.len(), |i| {
                 let oc = &self.cells[i];
-                let pc = self.phi[oc.c as usize];
-                let mut g = [0.0; 3];
-                for &(p, v) in &oc.pts {
-                    let val = match p {
-                        Point::Cell(n) => self.phi[n as usize],
-                        Point::Face(s, own) => {
-                            let t: (f64, f64) = tf[s as usize];
-                            if own { t.0 } else { t.1 }
+                let (mut m, mut b) = (oc.fixed, still[i]);
+                for &(s, own) in &oc.faces {
+                    let fa = &self.faces[s as usize];
+                    let g = self.grad_of(&cell_slot, if own { fa.n } else { fa.o } as usize);
+                    let (e, v) = self.own_side(s as usize, own, g);
+                    let w = 1.0 / dot(e, e).max(f64::MIN_POSITIVE);
+                    for (r, mr) in m.iter_mut().enumerate() {
+                        for (q, x) in mr.iter_mut().enumerate() {
+                            *x += w * e[r] * e[q];
                         }
-                        Point::Boundary(fb) => {
-                            let fb = fb as usize;
-                            self.bc.0[fb] * pc + self.bc.1[fb]
-                        }
-                    };
-                    g = axpy(val - pc, v, g);
+                    }
+                    b = axpy(w * v, e, b);
                 }
-                g
+                // (a direction no point tells anything about gets no
+                // gradient)
+                let inv = inverse3(m).or_else(|| {
+                    let more = 1e-6 * (m[0][0] + m[1][1] + m[2][2]);
+                    for (r, mr) in m.iter_mut().enumerate() {
+                        mr[r] += more;
+                    }
+                    inverse3(m)
+                });
+                inv.map_or([0.0; 3], |inv| inv.map(|r| dot(r, b)))
             });
         }
         self.cell_slot = cell_slot;

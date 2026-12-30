@@ -33,12 +33,14 @@
 //! The body gives its closest point ([`WallBody`]); no surface mesh of it is
 //! needed, a triangle surface works as well as a formula.
 
+mod carve;
 mod cleave;
 mod columns;
 mod inner;
 mod offset;
 mod solid;
 mod thickness;
+mod unfold;
 
 use crate::builder::MeshBuilder;
 use crate::cut::{CutOptions, CutReport, ImplicitBody, Sphere, cut_both};
@@ -420,6 +422,7 @@ pub fn cut_layered_both(
         less: &LESS_INSIDE,
     };
     let nodes = std::sync::OnceLock::new();
+    let mut calm = columns::Calm::new(opt.rounds);
     let mut round = 0;
     loop {
         round += 1;
@@ -454,10 +457,36 @@ pub fn cut_layered_both(
         let size =
             |cell: usize, n: [f64; 3]| columns::shadow(mesh, &geo0, c.parent[cell] as usize, n);
         let outside = std::mem::take(&mut c.mesh);
-        let g = match columns::grow(outside, body, first_wall, below.as_ref(), &th, opt, &size) {
+        let g = match columns::grow(
+            outside,
+            body,
+            first_wall,
+            below.as_ref(),
+            &th,
+            (opt, &calm),
+            &size,
+        ) {
             Ok(g) => g,
             Err(f) if f.places.is_empty() || round >= opt.rounds => return Err(f.what),
-            Err(f) if f.inside => {
+            Err(mut f) => {
+                let mut new = Vec::new();
+                f.places
+                    .retain(|&(x, r)| !calm.new_at(round, x, r, &mut new));
+                calm.add(new);
+                if f.places.is_empty() {
+                    continue;
+                }
+                if !f.inside {
+                    let failed = f
+                        .places
+                        .iter()
+                        .map(|&(x, r)| place(body, x, th.at(x), r))
+                        .collect();
+                    if retreat.back(&mut th, failed, round) {
+                        continue;
+                    }
+                    return Err(f.what);
+                }
                 let failed: Vec<Failure> = f
                     .places
                     .iter()
@@ -467,18 +496,7 @@ pub fn cut_layered_both(
                         Failure { at, up, t, r }
                     })
                     .collect();
-                if back_inside.back(&mut depth, failed) {
-                    continue;
-                }
-                return Err(f.what);
-            }
-            Err(f) => {
-                let failed = f
-                    .places
-                    .iter()
-                    .map(|&(x, r)| place(body, x, th.at(x), r))
-                    .collect();
-                if retreat.back(&mut th, failed) {
+                if back_inside.back(&mut depth, failed, round) {
                     continue;
                 }
                 return Err(f.what);
@@ -506,6 +524,7 @@ pub fn cut_layered_both(
             stacks,
         } = faults;
         if round < opt.rounds && !(cols.is_empty() && bare.is_empty() && stacks.is_empty()) {
+            let mut new = Vec::new();
             let mut failed: Vec<Failure> = stacks
                 .iter()
                 .map(|&k| {
@@ -513,6 +532,12 @@ pub fn cut_layered_both(
                     Failure { at, up, t, r }
                 })
                 .collect();
+            // (stacks inside a body: both at once, few of them have a fault for
+            // that reason)
+            for f in &failed {
+                calm.new_at(round, f.at, scale(f.r, WIDER), &mut new);
+            }
+            bare.retain(|&(x, r)| !calm.new_at(round, x, r, &mut new));
             // (a solid cell of the cut: the stack inside above it first)
             if inwards {
                 bare.retain(|&(x, r)| {
@@ -526,18 +551,26 @@ pub fn cut_layered_both(
                     !own
                 });
             }
-            let mut again = !failed.is_empty() && back_inside.back(&mut depth, failed);
+            let mut again = !failed.is_empty() && back_inside.back(&mut depth, failed, round);
             // (a face of the cut itself: the stack below it, if there is one)
             let mut failed: Vec<Failure> = bare
                 .iter()
                 .map(|&(x, r)| place(body, x, th.at(x), r))
                 .collect();
-            failed.extend(cols.iter().map(|&k| {
+            failed.extend(cols.iter().filter_map(|&k| {
                 let (at, up, t) = g.feet[k as usize];
                 let r = g.reach[k as usize];
-                Failure { at, up, t, r }
+                let top = add(at, scale(up, t));
+                (!calm.new_at(round, top, scale(r, WIDER), &mut new)).then_some(Failure {
+                    at,
+                    up,
+                    t,
+                    r,
+                })
             }));
-            again |= retreat.back(&mut th, failed);
+            again |= !failed.is_empty() && retreat.back(&mut th, failed, round);
+            again |= !new.is_empty();
+            calm.add(new);
             if again {
                 continue;
             }
@@ -734,10 +767,9 @@ impl Retreat {
     /// neighbourhood that grows: between a bare wall and a full stack the
     /// stack needs some width.
     /// Whether anything changed.
-    fn back(&mut self, th: &mut thickness::Thickness, failed: Vec<Failure>) -> bool {
+    fn back(&mut self, th: &mut thickness::Thickness, failed: Vec<Failure>, round: usize) -> bool {
         const LAST: usize = 4;
         // how many rounds the last ones have gone on
-        let round = self.failed.len() + 1;
         let end = (round + LAST + 1).saturating_sub(self.rounds);
         let mut changed = false;
         let less = self.less;
@@ -765,6 +797,10 @@ impl Retreat {
         changed
     }
 }
+
+/// The columns next to a faulty one are left as they come too: its extent
+/// times this.
+const WIDER: f64 = 2.0;
 
 /// What the discretisation refuses.
 struct Faults {

@@ -427,6 +427,154 @@ fn a_solid_cell_merged_in_a_later_pass() {
     assert_eq!(faults, (0, 0, 0), "{r:#?}");
 }
 
+/// The steepest pair of neighbours (angle between the line of the centroids
+/// and the faces they share) and the largest echo of a cell, both in the
+/// fluid and in the solid. The echo is what the explicit part of the
+/// diffusion through its leaning faces gives a cell back of its own value,
+/// over the diagonal of the matrix. From 1 on the value grows from step to
+/// step.
+fn steepest(l: &LayeredMesh) -> ([f64; 2], [f64; 2]) {
+    let m = &l.mesh;
+    let g = foehncraft_mesh::Geometry::compute(m);
+    let dot = |a: P, b: P| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let less = |a: P, b: P| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let mut pairs: std::collections::BTreeMap<(usize, usize), (P, P, f64)> = Default::default();
+    for f in 0..m.n_interior_faces() {
+        let v = pairs
+            .entry((m.owner[f] as usize, m.neighbour[f] as usize))
+            .or_default();
+        let (s, x) = (g.face_area[f], g.face_centroid[f]);
+        let a = dot(s, s).sqrt();
+        for i in 0..3 {
+            v.0[i] += s[i];
+            v.1[i] += a * x[i];
+        }
+        v.2 += a;
+    }
+    let mut most = [0.0f64; 2];
+    // Σ d dᵀ / d², Σ d / d², Σ w k, Σ |S|²/(d·S) of every cell
+    let mut all = vec![([[0.0; 3]; 3], [0.0; 3], [0.0; 3], 0.0); m.n_cells];
+    let mut tell = |c: usize, d: P, s: P, w: f64| {
+        let (dd, ds) = (dot(d, d), dot(d, s));
+        let v = &mut all[c];
+        let k = dot(s, s) / ds;
+        for i in 0..3 {
+            for j in 0..3 {
+                v.0[i][j] += d[i] * d[j] / dd;
+            }
+            v.1[i] += d[i] / dd;
+            v.2[i] += w * (s[i] - k * d[i]);
+        }
+        v.3 += k;
+    };
+    for ((o, n), (s, x, a)) in pairs {
+        let x = x.map(|v| v / a);
+        let (xo, xn) = (g.cell_centroid[o], g.cell_centroid[n]);
+        let d = less(xn, xo);
+        let back = s.map(|v| -v);
+        match (l.solid[o].is_some(), l.solid[n].is_some()) {
+            (true, false) | (false, true) => {
+                tell(n, less(x, xn), back, 1.0);
+                tell(o, less(x, xo), s, 1.0);
+            }
+            (solid, _) => {
+                let c = dot(d, s) / (dot(d, d) * dot(s, s)).sqrt();
+                let most = &mut most[usize::from(solid)];
+                *most = most.max(c.acos().to_degrees());
+                let w = (dot(less(xn, x), s) / dot(d, s)).clamp(0.0, 1.0);
+                tell(o, d, s, w);
+                tell(n, less(xo, xn), back, 1.0 - w);
+            }
+        }
+    }
+    let mut echo = [0.0f64; 2];
+    for (c, (a, b, k, sum)) in all.iter().enumerate().filter(|v| v.1.3 > 0.0) {
+        // k·A⁻¹b by Cramer's rule
+        let det = |a: &[[f64; 3]; 3]| {
+            a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
+                - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+                + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0])
+        };
+        let whole = det(a);
+        let x = [0, 1, 2].map(|j| {
+            let mut c = *a;
+            for i in 0..3 {
+                c[i][j] = b[i];
+            }
+            det(&c) / whole
+        });
+        if whole > 0.0 {
+            let echo = &mut echo[usize::from(l.solid[c].is_some())];
+            *echo = echo.max((dot(x, *k) / sum).abs());
+        }
+    }
+    (most, echo)
+}
+
+/// A fin on a plate kept as a solid, straight and turned: an inner corner
+/// between them, outer edges and corners all round. The solid cells follow
+/// the wall round the inner corner without folding, so nothing but the room
+/// limits the stacks; the edges and corners stay; and no cell is of a shape
+/// that lets a diffusion equation grow.
+#[test]
+fn a_fin_on_a_plate() {
+    let p = [
+        [-0.6, -0.5],
+        [0.6, -0.5],
+        [0.6, -0.2],
+        [0.1, -0.2],
+        [0.1, 0.5],
+        [-0.1, 0.5],
+        [-0.1, -0.2],
+        [-0.6, -0.2],
+    ];
+    let q = [
+        [0, 1, 2],
+        [0, 2, 3],
+        [0, 3, 6],
+        [0, 6, 7],
+        [3, 4, 5],
+        [3, 5, 6],
+    ];
+    let mut bad = Vec::new();
+    for (n, a, b) in [(20, 20.0, 0.0), (24, 0.0, 0.0), (20, 25.0, 35.0)] {
+        let t = prism(&p, &q, (-0.55, 0.55), a, b);
+        let (area, volume) = measure(&t);
+        let s = Surface::new(&t);
+        let m = cube(Kind::Hex, 3, n);
+        let opt = LayerOptions {
+            growth: 1.3,
+            ..stack(0.2 / n as f64, 5)
+        };
+        let l = cut_layered_both(&m, &s.body(), &["fin".into()], &[true], &opt).unwrap();
+        l.mesh.validate().unwrap();
+        let r = &l.report;
+        let (v, w) = (
+            relative(r.solid_volume[0], volume),
+            relative(r.wall_area[0], area),
+        );
+        let (angle, echo) = steepest(&l);
+        println!(
+            "{n} {a} {b}: rounds {} covered {:.4} full {:.4} volume {v:.1e} area {w:.1e} \
+             steepest {angle:.1?} echo {echo:.2?}",
+            r.rounds, r.covered, r.full
+        );
+        if r.bad_faces + r.bad_cells + r.solid_merge_failed > 0
+            || r.covered < 0.999
+            || r.full < 0.95
+            || v > 3e-4
+            || w > 1e-3
+            || angle[0] > 83.0
+            || echo[0].max(echo[1]) > 0.9
+        {
+            bad.push(format!(
+                "{n} {a} {b}: {v:.1e} {w:.1e} {angle:?} {echo:?} {r:#?}"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// Two cylinders, the second patch the one with `x > 0`.
 struct Pair([Cylinder; 2]);
 

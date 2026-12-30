@@ -1436,3 +1436,138 @@ require_convergence = false
     assert!((heat - 100.0).abs() < 0.1, "{heat}");
     assert!(t.min > 299.0 && wall.mean > 302.0 && t.max < 306.0);
 }
+
+/// A fin on a plate, turned against the mesh, in air at rest. The cells in
+/// the corner between them have walls on several sides, and their
+/// temperature gradient hangs on the face temperatures of all of these.
+///
+/// With one conductivity everywhere the body cannot be seen: the temperature
+/// between a cold and a hot side of the box is linear, on whatever mesh
+/// (measured: to 1e-10 K).
+/// With metal in air the heat made in the metal leaves through the box. The
+/// gradient used to take the face temperatures from its own last value, and
+/// in the corner cells it grew 2.7-fold from iteration to iteration.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn heat_round_an_inner_corner() {
+    let base = [
+        [-0.6, -0.5],
+        [0.6, -0.5],
+        [0.6, -0.2],
+        [0.1, -0.2],
+        [0.1, 0.5],
+        [-0.1, 0.5],
+        [-0.1, -0.2],
+        [-0.6, -0.2],
+    ];
+    let (s, c) = 20f64.to_radians().sin_cos();
+    let at = |i: usize, z: f64| {
+        let [x, y] = base[i];
+        [c * x - s * y, s * x + c * y, z]
+    };
+    let mut fin = Vec::new();
+    for [i, j, k] in [
+        [0, 1, 2],
+        [0, 2, 3],
+        [0, 3, 6],
+        [0, 6, 7],
+        [3, 4, 5],
+        [3, 5, 6],
+    ] {
+        fin.push([at(i, 0.55), at(j, 0.55), at(k, 0.55)]);
+        fin.push([at(i, -0.55), at(k, -0.55), at(j, -0.55)]);
+    }
+    for i in 0..8 {
+        let j = (i + 1) % 8;
+        fin.push([at(i, -0.55), at(j, -0.55), at(j, 0.55)]);
+        fin.push([at(i, -0.55), at(j, 0.55), at(i, 0.55)]);
+    }
+    let dir = out("corner");
+    std::fs::create_dir_all(&dir).unwrap();
+    let stl = dir.join("fin.stl");
+    std::fs::write(&stl, foehncraft_mesh::format::stl::to_binary(&fin)).unwrap();
+    let text = |metal: f64, air: f64, rest: &str| {
+        let mut t = format!(
+            r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+cells = [20, 20, 20]
+[fluid]
+density = 1.0
+viscosity = 1e-3
+specific_heat = 1000.0
+conductivity = {air}
+pressure_values = "gauge"
+[materials.metal]
+kind = "solid"
+density = 1000.0
+specific_heat = 500.0
+conductivity = {metal}
+[regions.fin]
+kind = "solid"
+zones = ["fin"]
+material = "metal"
+[immersed]
+method = "layered"
+[immersed.layers]
+first_height = 0.01
+growth = 1.3
+count = 5
+[[immersed.body]]
+name = "fin"
+shape = "stl"
+file = '{}'
+[initial]
+velocity = [0.0, 0.0, 0.0]
+[solver]
+tolerance = 1e-12
+max_iterations = 80
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 300
+preconditioner = "reduction"
+[verification]
+require_convergence = false
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax.energy]
+temperature = 400.0
+{rest}
+"#,
+            stl.display()
+        );
+        for side in ["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"] {
+            t += &format!("[boundary.{side}]\ntype = \"wall\"\n");
+        }
+        t
+    };
+    let linear = text(
+        1.0,
+        1.0,
+        "[energy]\ninitial = 350.0\nexact = \"350 + 50 * x\"",
+    );
+    let rep = run_case(&parse(&linear), "corner_linear");
+    let one = rep.solves[0].scalars[0].l2.unwrap();
+    let heated = text(
+        200.0,
+        0.026,
+        "[energy]\ninitial = 350.0\n[[energy.sources]]\nregion = \"fin\"\npower = 1.0",
+    );
+    let rep = run_case(&parse(&heated), "corner_metal");
+    let t = &rep.solves[0].scalars[0];
+    let e = t.energy.as_ref().unwrap();
+    let left = e.source + e.conduction + e.convection;
+    let _ = std::fs::remove_dir_all(&dir);
+    eprintln!(
+        "corner: linear {one:.1e} K off, metal {:.2} to {:.2} K, {left:.1e} W left",
+        t.min, t.max
+    );
+    assert!(one < 1e-8, "{one}");
+    assert!((e.source - 1.0).abs() < 1e-12 && left.abs() < 1e-6, "{e:?}");
+    // (nothing is colder than the cold side)
+    assert!(t.min > 299.9 && t.max < 450.0, "{} {}", t.min, t.max);
+}

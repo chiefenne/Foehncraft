@@ -11,10 +11,15 @@
 //!    piece of a top, turned round ([`mend`]). Round a sharp edge or a
 //!    corner of the body many feet lie on one line or point: the pieces
 //!    there have no area and are left out, their edges close on the line;
-//! 3. solid cells that got small or that the discretisation would refuse
+//! 3. a solid cell that wraps round an inner edge of the body (between a fin
+//!    and its base) has its centroid beside its wall faces, not below them:
+//!    it is cut in two along the edge ([`unwrap`]);
+//! 4. solid cells that got small or that the discretisation would refuse
 //!    are merged with a solid neighbour, as the small cells of a plain cut
-//!    ([`crate::cut::cut_both`]).
+//!    ([`crate::cut::cut_both`]). A cell that no merge puts right is taken
+//!    apart into pyramids ([`star`]).
 
+use super::carve::{refused, star, unwrap};
 use super::columns::{Fault, unit, within};
 use super::inner::Stack;
 use crate::Mesh;
@@ -28,6 +33,15 @@ type P3 = [f64; 3];
 /// Solid cells below this part of their background cell are merged. (They
 /// are pressed together towards the wall, so less than for a plain cut.)
 const SMALL: f64 = 0.1;
+
+/// Solid cells side by side to their common face, the cosine between the line
+/// of their centroids and its normal below this (78°), are joined with a
+/// neighbour.
+const FLAT: f64 = 0.2;
+
+/// Passes over the solid cells to cut them in two, and to take those apart
+/// that no merge puts right.
+const PASSES: usize = 4;
 
 /// A wall piece whose area is below this part of the square of its longest
 /// edge is a line.
@@ -144,15 +158,18 @@ pub(super) struct Mended {
     pub members: Vec<Vec<u32>>,
     /// Cells that found no neighbour to merge into.
     pub failed: usize,
+    /// Cells with a face that the discretisation refuses.
+    pub refused: usize,
 }
 
 /// Puts the solid cells together: `faces` are their own (cells numbered as
 /// in `mesh`), `wall` the wall pieces with their solid cell, turned into the
-/// solid. Small cells and cells the discretisation refuses are merged.
+/// solid. Cells round an inner edge are cut in two (that adds points), small
+/// cells and cells the discretisation refuses are merged.
 pub(super) fn mend(
     mesh: &Mesh,
     under: &Under<'_>,
-    points: &[P3],
+    points: &mut Vec<P3>,
     faces: Vec<Face>,
     wall: Vec<(Vec<u32>, u32)>,
 ) -> Result<Mended, Fault> {
@@ -198,11 +215,50 @@ pub(super) fn mend(
         zone: &mesh.cell_zone,
         zones: &mesh.zones,
         volume: &under.volume,
+        flat: FLAT,
     };
-    let any = vec![true; cells.len()];
-    let mut count = [0; 3];
-    let (all, parent, covers, _, _) =
-        merge_all(&from, points, all, cells, any, &names, SMALL, &mut count)?;
+    for _ in 0..PASSES {
+        if !unwrap(&from, points, &mut all, &mut cells, &names, under.boundary)? {
+            break;
+        }
+    }
+    // small cells are merged, and those that no merge puts right are taken
+    // apart first
+    let mut whole = vec![true; cells.len()];
+    let mut best = None;
+    for pass in 0.. {
+        let mut count = [0; 3];
+        let (f, parent, covers, _, to) = merge_all(
+            &from,
+            points,
+            all.clone(),
+            cells.clone(),
+            whole.clone(),
+            &names,
+            SMALL,
+            &mut count,
+        )?;
+        let wrong = refused(&from, points, &f, &parent, &names)?;
+        let n = wrong.iter().filter(|w| **w).count();
+        if best.as_ref().is_none_or(|b: &(usize, _)| n < b.0) {
+            best = Some((n, (f, parent, covers, count[1])));
+        }
+        if n == 0 || pass == PASSES {
+            break;
+        }
+        let chosen: Vec<bool> = refused(&from, points, &all, &cells, &names)?
+            .iter()
+            .zip(&to)
+            .zip(&whole)
+            .map(|((&bad, &g), &whole)| bad && whole && wrong[g as usize])
+            .collect();
+        if !star(
+            &from, points, &mut all, &mut cells, &mut whole, &names, &chosen,
+        )? {
+            break;
+        }
+    }
+    let (refused, (all, parent, covers, failed)) = best.ok_or("the solid cells were not merged")?;
     // (the boundary faces keep their order)
     let mut faces = Vec::with_capacity(all.len());
     let mut taken = taken.into_iter();
@@ -227,7 +283,8 @@ pub(super) fn mend(
         faces,
         behind,
         members,
-        failed: count[1],
+        failed,
+        refused,
     })
 }
 
