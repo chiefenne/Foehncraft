@@ -933,9 +933,13 @@ carry: the interface is crossed by the cut, not by cell faces.
 
 | Conductivity ratio k_s / k_f | L2 error, 20 cells across | 40 | 80 | Order |
 |---|---|---|---|---|
-| 9 | 0.1210 K | 0.02717 K | 0.006960 K | 2.17, 1.98 |
-| 90 | 0.1223 K | 0.02754 K | 0.007105 K | 2.17, 1.97 |
-| 900 | 0.1225 K | 0.02758 K | 0.007117 K | 2.17, 1.97 |
+| 9 | 0.0814 K | 0.01828 K | 0.004641 K | 2.17, 2.00 |
+| 90 | 0.0802 K | 0.01796 K | 0.004583 K | 2.17, 1.99 |
+| 900 | 0.0800 K | 0.01793 K | 0.004576 K | 2.17, 1.99 |
+
+(Numbers since [gallery 643](#immersed-layers-solid), which corrected the
+heat flow through wall pieces that are not square to the line between the two
+cells; before, ratio 90 gave 0.1223, 0.02754 and 0.007105 K.)
 
 The temperature converges at second order for every ratio, and the heat
 balance closes to 10⁻¹¹ W on every mesh: the interface passes one flux per
@@ -1582,7 +1586,7 @@ across background cells of 4 mm. The exact solution of two half spaces
 
 | | Temperature error (L2) after 15 s, 25 cells across | 50 | 100 | Largest error of the heat flow, 25 | 50 | 100 |
 |---|---|---|---|---|---|---|
-| cut at the wall | 1.25 K | 0.385 K | 0.078 K | 27.1 % | 8.0 % | 2.2 % |
+| cut at the wall | 1.24 K | 0.382 K | 0.077 K | 26.9 % | 7.9 % | 2.1 % |
 | layers in the water | 0.995 K | 0.324 K | 0.079 K | 20.7 % | 7.0 % | 1.9 % |
 | **layers on both sides** | **0.228 K** | **0.110 K** | **0.042 K** | **3.2 %** | **1.2 %** | **0.5 %** |
 
@@ -1595,8 +1599,8 @@ as the fluid, on 20, 40 and 80 cells across:
 
 | L2 error of the temperature (K) | k ratio 90: 20 | 40 | 80 | k ratio 0.5: 20 | 40 | 80 |
 |---|---|---|---|---|---|---|
-| cut at the interface | 0.1223 | 0.0274 | 0.0070 | 0.0996 | 0.0205 | 0.0045 |
-| layers in the fluid | 0.0499 | 0.0161 | 0.0048 | 0.0512 | 0.0165 | 0.0048 |
+| cut at the interface | 0.0802 | 0.0180 | 0.0046 | 0.1113 | 0.0269 | 0.0067 |
+| layers in the fluid | 0.0499 | 0.0161 | 0.0047 | 0.0511 | 0.0165 | 0.0048 |
 | layers on both sides | 0.0541 | 0.0161 | 0.0048 | 0.0659 | 0.0182 | 0.0051 |
 
 In a steady run the layers inside the solid gain nothing: the temperature

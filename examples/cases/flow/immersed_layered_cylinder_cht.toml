@@ -11,8 +11,8 @@
 # is held on the box walls and is the reference of the error.
 #
 # L2 error of the temperature (K), 20 / 40 / 80 cells across:
-#   cut at the interface:      0.1223 / 0.0274 / 0.0070
-#   layers in the fluid:       0.0499 / 0.0161 / 0.0048
+#   cut at the interface:      0.0802 / 0.0180 / 0.0046
+#   layers in the fluid:       0.0499 / 0.0161 / 0.0047
 #   layers on both sides:      0.0541 / 0.0161 / 0.0048
 # `solid_first_height = 5e-3` and `solid_count = 6` add layers inside the
 # cylinder. In a steady run through a good conductor they gain nothing; they

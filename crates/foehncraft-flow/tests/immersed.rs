@@ -730,7 +730,7 @@ fn cut_cylinder_cht(ks: f64, extra: &str) -> String {
 /// region (L13 stage 2d, D229): the cut cells of both sides share each cut
 /// face, the interface carries the series conductance, and the temperature
 /// converges at second order to the concentric-cylinder solution for the
-/// conductivity ratios 9 and 900 (measured 2.17 and 1.97 on both); the heat
+/// conductivity ratios 9 and 900 (measured 2.17 and 1.99 on both); the heat
 /// made in the solid leaves through the box walls to round-off (one flux
 /// per interface face, so the interface passes the flux unchanged).
 #[test]
@@ -754,7 +754,8 @@ fn cut_cylinder_cht_converges_at_second_order() {
         for o in orders {
             assert!((1.85..=2.3).contains(o), "k ratio {ks}: orders {orders:?}");
         }
-        assert!(l2[2] < 0.008, "k ratio {ks}: {l2:?}");
+        // measured 0.00464 and 0.00458
+        assert!(l2[2] < 0.005, "k ratio {ks}: {l2:?}");
         for s in &rep.solves {
             let e = s.scalars[0].energy.as_ref().unwrap();
             let imbalance = e.source + e.conduction + e.convection;
@@ -1172,7 +1173,8 @@ fn layer_settings_are_refused() {
 /// the layers, the heat made in the solid leaves through the box walls to
 /// round-off, and the temperature lies closer to the exact one than with
 /// the cut at the wall (measured L2 0.0499 and 0.0161 on 20 and 40 cells
-/// across; cut: 0.1223 and 0.0274).
+/// across; cut: 0.0802 and 0.0180). The limits stand on the exact solution,
+/// so a better or worse cut does not move them.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
 fn layered_cylinder_cht_is_closer_than_the_cut() {
@@ -1194,7 +1196,8 @@ fn layered_cylinder_cht_is_closer_than_the_cut() {
     };
     let (c, l) = (l2(&cut, "chtcut"), l2(&layered, "chtlay"));
     eprintln!("heated cylinder: cut {c:?}, layers {l:?}");
-    assert!(l[0] < 0.6 * c[0] && l[1] < 0.75 * c[1], "{c:?} {l:?}");
+    assert!(l[0] < 0.055 && l[1] < 0.0175, "{l:?}");
+    assert!(l[0] < c[0] && l[1] < c[1], "{c:?} {l:?}");
 }
 
 /// Hot plastic in contact with cold water across a wall aslant to the cells

@@ -16,7 +16,7 @@
 #
 # Error of the temperature after 15 s (L2, K) and largest error of the heat
 # flow through the wall during the run, 25 / 50 / 100 cells across:
-#   cut at the wall:        1.25  / 0.385 / 0.078    27.1 / 8.0 / 2.2 %
+#   cut at the wall:        1.24  / 0.382 / 0.077    26.9 / 7.9 / 2.1 %
 #   layers in the water:    0.995 / 0.324 / 0.079    20.7 / 7.0 / 1.9 %
 #   layers on both sides:   0.228 / 0.110 / 0.042     3.2 / 1.2 / 0.5 %
 # Gallery entry 643.

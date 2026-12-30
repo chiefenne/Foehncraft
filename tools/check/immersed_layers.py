@@ -145,8 +145,8 @@ def heated_cylinder(solves, _):
     errors = [s["scalars"][0]["l2"] for s in solves]
     heat = [s["scalars"][0]["energy"] for s in solves]
     lost = max(abs(h["source"] + h["conduction"] + h["convection"]) / h["source"] for h in heat)
-    passed = errors[0] < 0.06 and errors[1] < 0.02 and lost < 1e-9
-    return passed, f"error {errors[0]:.4f}, {errors[1]:.4f} K (cut: 0.1223, 0.0274), heat balance {lost:.0e}"
+    passed = errors[0] < 0.055 and errors[1] < 0.0175 and lost < 1e-9
+    return passed, f"error {errors[0]:.4f}, {errors[1]:.4f} K (cut: 0.0802, 0.0180), heat balance {lost:.0e}"
 
 
 def contact(solves, out):
@@ -164,7 +164,7 @@ def contact(solves, out):
         for r in rows
     )
     passed = error < 0.3 and off < 0.045 and len(rows) > 100
-    return passed, f"error {error:.3f} K (cut: 1.25), heat flow within {100 * off:.1f} % (cut: 27 %)"
+    return passed, f"error {error:.3f} K (cut: 1.24), heat flow within {100 * off:.1f} % (cut: 27 %)"
 
 
 def main():
