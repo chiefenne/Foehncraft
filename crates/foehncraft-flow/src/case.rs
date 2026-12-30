@@ -2878,8 +2878,9 @@ pub(crate) fn report_remediation<F: FnMut(&str)>(
     }
     if !r.changes.is_empty() {
         let m = format!(
-            "cell-quality remediation (D50, solver.remediation = \"auto\"): {}",
-            r.changes.join(", ")
+            "cell-quality remediation (D50, solver.remediation = \"auto\"): {}{}",
+            r.changes.join(", "),
+            r.limited()
         );
         lg.line(&m);
         if !warnings.iter().any(|w| w.code == diag::MESH_REMEDIATION) {
@@ -7019,12 +7020,13 @@ impl FlowReport {
                         "The schemes were kept as set.".to_string()
                     } else {
                         format!(
-                            "Remediation (`solver.remediation = \"auto\"`, `\"off\"` keeps the schemes): {}.",
+                            "Remediation (`solver.remediation = \"auto\"`, `\"off\"` keeps the schemes): {}{}.",
                             r.changes
                                 .iter()
                                 .map(|c| format!("`{c}`"))
                                 .collect::<Vec<_>>()
-                                .join(", ")
+                                .join(", "),
+                            r.limited()
                         )
                     }
                 );

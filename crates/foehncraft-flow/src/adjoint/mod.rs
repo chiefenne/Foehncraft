@@ -187,7 +187,7 @@ pub fn model(fl: &Flow) -> Result<Model<'_>> {
             bounded,
         },
         eps2: if limited {
-            d.venkat_eps2(m.limiter_k)
+            fl.limiter_eps2.clone()
         } else {
             Vec::new()
         },

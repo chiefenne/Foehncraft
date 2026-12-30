@@ -216,11 +216,15 @@ iteration | bounded: residual     torque | interpolated: residual     torque
       300 |          1.73e-03      -1.11 |               1.23e-01       -177
 ```
 
-The switch is global, not per cell: treating only the cells at the
+On tetrahedra the switch is global, not per cell: treating only the cells at the
 skewed faces (first-order convection, a Gauss gradient or a damped
 correction there) did not converge on these meshes, because the error of
 the pressure gradient travels with the pressure correction through the
-whole domain. The Gauss pressure gradient keeps second order on
+whole domain. On hexahedra and polyhedra the Gauss gradient is global too,
+but the limiter and the bounded face velocity act only near faces with a
+skewness above 0.5 (D609): there a limiter in all cells is not needed, and
+it changed the pressure drop of the [quick start](../quickstart.md)
+junction by 10 %. The Gauss pressure gradient keeps second order on
 tetrahedra (observed 2.00 on the Poiseuille sweep), but it is less
 accurate than least squares on smooth meshes (the lift of the cylinder
 at Re = 20 is 3.5 % lower), so it stays a remedy for poor meshes and
@@ -1109,18 +1113,20 @@ new mesh from these sizes; no cell of the old one is split. The pressure
 gradient puts the cells around the mouth of the branch, where the jet leaves
 the wall; the turbulence intensity puts them along the jet.
 
-Mean difference of the temperature from a mesh of 177 232 cells:
+Mean difference of the temperature from a mesh of 177 668 cells:
 
 | Mesh | Cells | up to 3 D behind the branch | 3 D to 8 D |
 |---|---|---|---|
-| Coarse | 26 434 | 2.6 K | 1.4 K |
-| Pressure gradient | 55 173 | 1.3 K | 1.7 K |
-| Turbulence intensity | 60 069 | 1.1 K | 1.4 K |
-| Finer everywhere | 87 055 | 0.9 K | 0.6 K |
+| Coarse | 27 198 | 2.8 K | 1.8 K |
+| Pressure gradient | 56 599 | 1.0 K | 0.8 K |
+| Turbulence intensity | 58 258 | 1.0 K | 0.6 K |
+| Finer everywhere | 87 644 | 1.4 K | 1.0 K |
 
-**What this does not show.** Further behind the branch, where no cells were
-added, the refined meshes are no better than the coarse one. The reference is
-itself a computation on a finite mesh.
+Both refined meshes are closer to the reference than the mesh that is finer
+everywhere, with a third fewer cells.
+
+**What this does not show.** The reference is itself a computation on a
+finite mesh.
 
 Case and commands: [quick start, step 11](../quickstart.md#7-refine-only-where-it-matters).
 How to use it: [recipe 557](../recipes/meshes.md#refine-by-result).

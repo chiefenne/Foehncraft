@@ -222,12 +222,23 @@ maintainer before starting more.
   (`Mesh.OptimizeNetgen = 1;` or `gmsh -optimize_netgen`); `Algorithm3D`
   alone does not help. Grading the mesh from the boundary
   (`Mesh.MeshSizeExtendFromBoundary = 1`) also lowers the worst skewness.
-- **Local fixes do not converge.** First order, local Green-Gauss or
-  damping at the skewed cells alone were tried and failed; the cure is
-  global. `solver.remediation = "auto"` (D50, the default) switches to the
-  Gauss pressure gradient with a limiter and to the bounded Rhie-Chow face
-  velocity (`solver.face_velocity = "bounded"`) when a face is skewed
-  beyond `solver.skewness_limit`.
+- **On tetrahedra, local fixes do not converge.** First order, local
+  Green-Gauss or damping at the skewed cells alone were tried and failed;
+  the cure is global. `solver.remediation = "auto"` (D50, the default)
+  switches to the Gauss pressure gradient with a limiter and to the bounded
+  Rhie-Chow face velocity (`solver.face_velocity = "bounded"`) when a face
+  is skewed beyond `solver.skewness_limit`.
+- **On polyhedra, a global limiter changes the answer (D609).** Nine poor
+  faces among 177 668 cells of the quick start junction switched the limiter
+  on everywhere: the pressure drop fell by 10 % and the temperature behind
+  the branch moved by up to 4 K, on the fine and the finest mesh alike, so a
+  grid study did not show it. A mesh of blocks without poor faces disagreed,
+  and looked like the wrong one. The Gauss gradient is harmless there; the
+  limiter and the bounded velocity each do it alone. They now act on
+  polyhedra and hexahedra only near a face with a skewness above 0.5, with
+  one layer of neighbours (without that layer the raw Gmsh pipe diverges).
+  Raw tetrahedra keep them everywhere: a stirred tank on three raw Gmsh
+  meshes ran away with the local form.
 - **The Gauss gradient can feed on its own wall pressure (D478).** It takes
   the wall and inlet pressure extrapolated with the gradient of the last
   iteration, p_b = p_P + ∇p_P·r_b. In a thin, folded or merged polyhedron

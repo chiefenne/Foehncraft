@@ -242,6 +242,49 @@ fn the_remediation_changes_only_what_the_case_does_not_set() {
     assert_eq!(strict.remedied(0.6).1.len(), 3);
 }
 
+/// The limiter of the remediation (D609): everywhere on tetrahedra, on
+/// hexahedra only in the cells beside a poor face and their neighbours.
+#[test]
+fn the_remediation_limits_tetrahedra_and_the_surroundings_of_poor_faces() {
+    use foehncraft_flow::simplec::{LIMITED_SKEWNESS, face_skewness, limited_cells};
+    use foehncraft_fv::problem::{Boundary, Problem};
+    use foehncraft_mesh::Geometry;
+    use foehncraft_mesh::generate::{BoxSpec, Kind};
+    let d = raw_pipe();
+    let near = limited_cells(&d, &face_skewness(&d), LIMITED_SKEWNESS, None);
+    assert!(near.iter().all(|&l| l));
+
+    let spec = BoxSpec {
+        kind: Kind::Hex,
+        cells: [6, 5, 4],
+        ..Default::default()
+    };
+    let m = spec.generate().unwrap();
+    let g = Geometry::compute(&m);
+    let mut prob = Problem::default();
+    for p in &m.boundaries {
+        (prob.boundary).insert(p.name.clone(), Boundary::zero_gradient());
+    }
+    let d = foehncraft_fv::Discretisation::new(&m, &g, &prob).unwrap();
+    let mut skew = vec![0.0; d.n_interior];
+    let count = |skew: &[f64]| {
+        let near = limited_cells(&d, skew, LIMITED_SKEWNESS, None);
+        near.iter().filter(|&&l| l).count()
+    };
+    assert_eq!(count(&skew), 0);
+    // a face between two cells inside: these two and their ten neighbours
+    let inside = |c: u32| {
+        let c = c as usize;
+        (d.cell_ptr[c] as usize..d.cell_ptr[c + 1] as usize)
+            .all(|k| foehncraft_kernels::unpack_face(d.cell_faces[k]).0 < d.n_interior)
+    };
+    let f = (0..d.n_interior)
+        .find(|&f| inside(d.owner[f]) && inside(d.neighbour[f]))
+        .unwrap();
+    skew[f] = 0.6;
+    assert_eq!(count(&skew), 12);
+}
+
 /// The discretisation of the raw Gmsh pipe (faces with a skewness up to
 /// 1.23).
 fn raw_pipe() -> foehncraft_fv::Discretisation {
