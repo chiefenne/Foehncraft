@@ -4438,7 +4438,7 @@ Against a mesh of 177 668 cells, the mean error of the temperature in the
 first three diameters behind the branch is 2.8 K on the coarse mesh, 2.2 K
 on the blocks, 1.0 K on both refined meshes (56 599 and 58 258 cells) and
 1.4 K on the mesh that is finer everywhere (87 644 cells). The pressure
-drop is 314 to 320 Pa on all of them. Up to version 2.4.3 the polyhedral
+drop is 314 to 320 Pa on all of them. Before version 2.4.5 the polyhedral
 meshes gave 286 to 298 Pa: a few skewed faces switched the limiter of the
 mesh remediation on in every cell (D609)
 ([quick start, step 7](../quickstart.md#7-refine-only-where-it-matters)).

@@ -441,7 +441,7 @@ file instead; the quotes of `--set` work differently there.
 | Outlet temperature | 306.51 K | 306.51 K |
 | Pressure drop | 314 Pa | 316 Pa |
 
-(FoehnCraft up to version 2.4.3 gives 298 Pa and 291 Pa, because it smoothed
+(FoehnCraft before version 2.4.5 gives 298 Pa and 291 Pa, because it smoothed
 the speeds in all cells when a mesh had a few badly shaped ones.)
 
 The two numbers hardly change. The field does:
