@@ -447,6 +447,37 @@ comparison figure. Recipes: "grow layers on an STL", "tune the first layer".
 Sizing: 3a not sized yet; 3b to 3h code about 30 to 60 min per PR once 3a
 says go; runs 1 to 2 hours; 3D robustness on arbitrary CAD **not sized yet**.
 
+**Status (3a to 3f, #639, owner go 2026-12-29 for the whole build).** The
+prototype of 3a became the first step of the Rust builder
+(`foehncraft_mesh::layers`), judged on the shapes named there and on random
+scenes of turned spheres, boxes, L-profiles, wedges, plates and gaps. Built: the background cut at the
+offset surface φ = t(x), whose faces are the tops of the columns, so 3e needs
+no second surface mesh and 3f no imprint; feet at the exact closest points,
+slid and snapped onto sharp edges; a stack height limited along the wall by
+gaps, inner corners and the ends of the box; columns that fan out at convex
+edges, small ones joined (never across a bend of the wall), wrapped cells
+split, narrow strips closed; a local retreat of the outer surface where a
+column fails; the cut of stage 2 where no stack fits; 2D meshes, all cell
+types, `[immersed.refine]`, patches, turning walls and inverted bodies;
+the same mesh on any number of threads. `[immersed] method = "layered"`,
+`[immersed.layers]`, IMM207 to IMM209, and a gradient limiter that turbulent
+runs take by themselves. What the packages answered:
+
+- **3b:** the exact closest point gives directions and heights. A heat field
+  is wrong by a fraction of a background cell, more than the first layers are
+  high. The corner kink is handled by the columns, not by smoothing the field.
+- **3c:** the footprint of the background on the wall; its slivers are
+  joined, the wall area stays within 0.2 % of the exact one in every test.
+- **Accuracy:** the four-way comparison at the cylinder, Taylor–Couette flow,
+  the sphere array, natural convection in an annulus, the turbulent plate with
+  wall functions and resolved to the wall, and an airfoil at Re = 6·10⁶
+  ([gallery 639](../gallery/immersed.md#immersed-layers)).
+
+Open: 3g (first height from the wall shear of a finished run), 3h (layers
+inside a solid region for CHT), more of the stack on tetrahedra and
+polyhedra, gaps narrower than about four cells, the finned heat sink of the
+plan's gallery (needs 3h).
+
 ## 6. Stage 4 – Automatic hand-off to a body-fitted mesh (D211, D233)
 
 The rule of D211 as a tool, in the study layer (D62), not in the solver.

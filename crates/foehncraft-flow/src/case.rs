@@ -1560,6 +1560,7 @@ impl FlowCase {
         c.solver.melting = !crate::melting::regions(&c).is_empty();
         c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
         c.solver.thick = crate::rheology::phase(&c).is_some();
+        crate::immersed::declare(&mut c);
         crate::crystallisation::declare(&mut c);
         crate::fibres::declare(&mut c);
         crate::cure::declare(&mut c);
@@ -2996,7 +2997,7 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
     // cut cells (L13 stage 2, D227): before the renumbering and the pairing
     if case.immersed.is_cut() {
         crate::immersed::check_case(case)?;
-        let (m, notes) = crate::immersed::cut_mesh(case, &mesh)?;
+        let (m, notes) = crate::immersed::cut_mesh(case, &mesh, level)?;
         mesh = m;
         for n in notes {
             let _ = write!(desc, "; {}", n.message);

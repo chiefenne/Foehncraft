@@ -60,36 +60,51 @@ def wall_cf(path, tilted):
 def read_section(path):
     """The cells of a 2D run (one cell layer in z) as polygons on its lower
     z face, the cell of each polygon and the cell data: a polyhedron gives
-    its faces that lie on that plane (several for a merged cell)."""
+    its faces that lie on that plane (several for a merged cell). A file of
+    a run on several threads holds a block per thread, with copies of the
+    cells next to it, which are left out."""
     import h5py
     with h5py.File(path, "r") as f:
         g = f["VTKHDF"]["internal"]
-        pts = g["Points"][:]
-        types = g["Types"][:]
-        off = g["Offsets"][:]
-        conn = g["Connectivity"][:]
-        foff = g["FaceOffsets"][:]
-        fconn = g["FaceConnectivity"][:]
-        poff = g["PolyhedronOffsets"][:]
-        p2f = g["PolyhedronToFaces"][:]
         data = {k: g["CellData"][k][:] for k in g["CellData"]}
-    z0 = pts[:, 2].min()
+        a = {k: g[k][:] for k in g if isinstance(g[k], h5py.Dataset)}
+    ghost = data.get("vtkGhostType", np.zeros(len(a["Types"]), dtype=np.uint8))
+    z0 = a["Points"][:, 2].min()
     polys, cells = [], []
-    for c in range(len(types)):
-        if types[c] == 42:
-            rings = [fconn[foff[k]:foff[k + 1]] for k in p2f[poff[c]:poff[c + 1]]]
-            # a merged cell keeps the faces of its pieces: draw each one
-            for r in rings:
-                if np.all(np.abs(pts[r, 2] - z0) < 1e-9):
-                    polys.append(pts[r, :2])
-                    cells.append(c)
-        else:
-            # an extruded cell: its nodes on z = z0, ordered around their centre
-            q = pts[conn[off[c]:off[c + 1]]]
-            q = q[np.abs(q[:, 2] - z0) < 1e-9, :2]
-            m = q.mean(axis=0)
-            polys.append(q[np.argsort(np.arctan2(q[:, 1] - m[1], q[:, 0] - m[0]))])
-            cells.append(c)
+    # where the next block starts in every array; its offsets count from there
+    at = dict.fromkeys(("Points", "Types", "Offsets", "Connectivity", "FaceOffsets", "FaceConnectivity",
+                        "PolyhedronToFaces"), 0)
+
+    def block(name, n, ends=0):
+        part = a[name][at[name]:at[name] + n + ends]
+        at[name] += n + ends
+        return part
+
+    for b, n in enumerate(a["NumberOfCells"]):
+        first = at["Types"]
+        poff = a["PolyhedronOffsets"][at["Offsets"]:at["Offsets"] + n + 1]
+        off = block("Offsets", n, 1)
+        types = block("Types", n)
+        pts = block("Points", a["NumberOfPoints"][b])
+        conn = block("Connectivity", a["NumberOfConnectivityIds"][b])
+        foff = block("FaceOffsets", a["NumberOfFaces"][b], 1)
+        fconn = block("FaceConnectivity", a["NumberOfFaceConnectivityIds"][b])
+        p2f = block("PolyhedronToFaces", a["NumberOfPolyhedronToFaceIds"][b])
+        for c in np.flatnonzero(ghost[first:first + n] == 0):
+            if types[c] == 42:
+                rings = [fconn[foff[k]:foff[k + 1]] for k in p2f[poff[c]:poff[c + 1]]]
+                # a merged cell keeps the faces of its pieces: draw each one
+                for r in rings:
+                    if np.all(np.abs(pts[r, 2] - z0) < 1e-9):
+                        polys.append(pts[r, :2])
+                        cells.append(first + c)
+            else:
+                # an extruded cell: its nodes on z = z0, ordered around their centre
+                q = pts[conn[off[c]:off[c + 1]]]
+                q = q[np.abs(q[:, 2] - z0) < 1e-9, :2]
+                m = q.mean(axis=0)
+                polys.append(q[np.argsort(np.arctan2(q[:, 1] - m[1], q[:, 0] - m[0]))])
+                cells.append(first + c)
     return polys, np.array(cells), data
 
 

@@ -1,0 +1,87 @@
+# Turbulent flat plate tilted by 2° against the mesh, k-omega SST resolved to
+# the wall in boundary-fitted layers (L13 stage 3, D230 to D232).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_layered_plate_sst.toml
+#
+# The plate, the free stream and the 150 x 130 box mesh of
+# immersed_cut_plate_keps.toml. The first layer is 5 um high (y+ about 0.5),
+# 200 times thinner than the background cells, and 26 layers grow by 1.2
+# up to them. A cut at the wall cannot do this: its cells are as high as the
+# cut leaves them.
+#
+# Result, C_f over White's correlation at 0.2-0.4, 0.4-0.6, 0.6-0.8, 0.8-1.0
+# and 1.0-1.15 m: 0.935, 0.937, 0.942, 0.946, 0.950
+# (the fitted mesh of immersed_layered_plate_sst_fitted.toml:
+# 0.934, 0.939, 0.943, 0.946, 0.948). Converges in 850 iterations, about a minute
+# on 4 cores. Gallery entry 639.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.0, 0.0]
+upper = [1.2, 1.0, 1.0]
+cells = [150, 130, 1]
+segments = { y = [ { to = 0.1, cells = 100, ratio = 1.0 }, { to = 1.0, cells = 30, ratio = 142.27 } ] }
+
+[fluid]
+density = 1.0
+viscosity = 2.0e-7
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "low-re"
+
+[initial]
+velocity = [0.9993908270190958, 0.03489949670250097, 0.0]
+k = 2.25e-7
+omega = 125.0
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 5e-6   # y+ about 0.5
+growth = 1.2
+
+[[immersed.body]]
+name = "plate"
+shape = "plane"
+centre = [0.0, 0.02, 0.0]
+normal = [-0.03489949670250097, 0.9993908270190958, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.9993908270190958, 0.03489949670250097, 0.0]
+k = 2.25e-7
+omega = 125.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.plate]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-7
+max_iterations = 3000
+log_every = 200
+
+[verification]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = true
+wall_probes = [ { name = "x097", boundary = "plate", point = [0.97, 0.053873146406995295, 0.5] } ]
+reference = { velocity = 1.0 }

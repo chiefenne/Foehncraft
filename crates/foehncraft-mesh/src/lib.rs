@@ -13,6 +13,8 @@
 //!   interface of cylinders, discs and cones, D186);
 //! - [`cut`]: conservative cut cells, a body cut out of any mesh (L13
 //!   stage 2, D227–D229);
+//! - [`layers`]: boundary-fitted layers around an immersed body, with the cut
+//!   away from the wall (L13 stage 3, D230–D232);
 //! - [`imprint`]: the sliding interface of a rotor and a stator with different
 //!   pitch, imprinted at the current rotor angle (D58, D182);
 //! - [`wedge`]: axisymmetric wedge meshes revolved from a 2D mesh;
@@ -45,6 +47,7 @@ pub mod geometry;
 pub mod handover;
 pub mod imprint;
 pub mod isosurface;
+pub mod layers;
 pub mod locate;
 pub mod mesh;
 pub mod partition;

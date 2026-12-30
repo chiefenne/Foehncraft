@@ -77,7 +77,7 @@ FLOW = {
         "ranks_run_imprint_couette",
         "immersed_cylinder_re20", "immersed_topology_bend", "immersed_topology_bend_helmholtz", "immersed_topology_bend_obstacle", "immersed_topology_bend_mma", "immersed_topology_bend_min_volume", "immersed_topology_bend_extruded", "immersed_topology_bend_3d",
         "immersed_mms",
-        "immersed_cut_cylinder_re20", "immersed_cut_cylinder_cht",
+        "immersed_cut_cylinder_re20", "immersed_cut_cylinder_cht", "immersed_layered_sphere_array",
         "ranks_water_if97_channel",
         "channel_heated_periodic", "spray_two_way",
         # residence time and exposure scalars of a staged furnace freeboard
@@ -358,6 +358,10 @@ FLOW = {
         "immersed_cut_plate_keps", "immersed_cut_plate_fitted", "immersed_cut_pin_cht",
         "immersed_cut_blown_cylinder", "immersed_cut_taylor_couette",
         "immersed_refine_cylinder_re20", "immersed_refine_mms", "immersed_bored_sphere",
+        # boundary-fitted layers on immersed bodies (L13 stage 3)
+        "immersed_layered_cylinder_re20", "immersed_layered_taylor_couette",
+        "immersed_layered_plate_keps", "immersed_layered_plate_sst", "immersed_layered_plate_sst_fitted",
+        "immersed_layered_annulus_convection", "immersed_layered_airfoil",
         # sugar drying variant A: wet solid parcels
         "spray_sugar_flash_dryer", "spray_sugar_spray_dryer",
         # sugar drying variant B: dense particle flow (MP-PIC)
