@@ -10,7 +10,7 @@
 
 ---
 
-> **Status: release 2.4.3.** Incompressible, low-Mach and all-speed compressible flow, laminar,
+> **Status: release 2.4.4.** Incompressible, low-Mach and all-speed compressible flow, laminar,
 > RANS and large-eddy simulation (LES, hybrid RANS–LES), the energy equation, conjugate heat transfer with several fluids and
 > solids, buoyancy and rotating machinery, on CPUs and GPUs and on
 > several MPI ranks, with the first multiphysics modules: Lagrangian sprays,
@@ -508,7 +508,7 @@ Innsbruck since the early twentieth century. The command is `foehn`.
 
 ## Contributing
 
-The project is at release 2.4.3 and has one maintainer. Comments on the
+The project is at release 2.4.4 and has one maintainer. Comments on the
 requirements are welcome as GitHub issues. [CONTRIBUTING.md](CONTRIBUTING.md)
 has the rules every pull request follows, among them that it keeps this
 README and the documentation up to date with what it changes.
