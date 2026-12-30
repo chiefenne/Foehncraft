@@ -3513,7 +3513,7 @@ pub fn run_steered(
         if steer.ranks.is_some() {
             crate::ranks::supported_run(&case)?;
         }
-        match crate::layer_height::search(&case, name, out, steer, &mut lg)? {
+        match crate::layer_height::search(&case, name, out, steer, &mut |s| lg.line(s))? {
             crate::layer_height::End::Found(s, restart) => {
                 if let Some(l) = case.immersed.layers.as_mut() {
                     l.first_height = Some(s.first_height);

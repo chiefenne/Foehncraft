@@ -25,7 +25,7 @@
 //! height found is in `case.resolved.toml`, in the log and in the report,
 //! so that the case can be run again with `first_height`.
 
-use crate::case::{FlowCase, FlowReport, Log};
+use crate::case::{FlowCase, FlowReport};
 use crate::diag::{self, Diagnostic};
 use crate::engine::Steer;
 use crate::immersed::Body;
@@ -287,19 +287,21 @@ fn trial(case: &FlowCase, h: f64, n: usize, restart: Option<PathBuf>) -> FlowCas
     c
 }
 
-/// No log on the console: that of a trial is in its folder. (A function
-/// and no closure: `run_steered` and [`search`] call each other, and every
-/// closure would be a new type.)
+/// No log on the console: that of a trial is in its folder.
 fn silent(_: &str) {}
 
 /// Finds the first height of `case`, which has `y_plus`.
-pub(crate) fn search<F: FnMut(&str)>(
+/// (Not generic over the log: `run_steered` is, and calls this function,
+/// which calls it again. One copy of the solver for the trials, not one per
+/// log.)
+pub(crate) fn search(
     case: &FlowCase,
     name: &str,
     out: &Path,
     steer: &Steer,
-    lg: &mut Log<F>,
+    line: &mut dyn FnMut(&str),
 ) -> Result<End> {
+    let mut note = |msg: &str| line(&crate::console::tagged("note", msg));
     let Some(target) = wanted(case) else {
         anyhow::bail!("[immersed.layers] y_plus is not given");
     };
@@ -309,7 +311,7 @@ pub(crate) fn search<F: FnMut(&str)>(
     let (lo, hi) = base.bounding_box();
     drop(base);
     let g = guess(case, target, &bs, lo, hi);
-    lg.note(&if g.speed > 0.0 {
+    note(&if g.speed > 0.0 {
         format!(
             "first layer height for y⁺ ≤ {target} on 95 % of the wall: flat plate at Re_L = {:.3e} \
              (U = {:.4} m/s, L = {:.4} m) gives {:.3e} m",
@@ -367,7 +369,7 @@ pub(crate) fn search<F: FnMut(&str)>(
             };
             let done = converged || k == looks || c.solver.max_iterations < n;
             let next = decide(&l, before, target, done);
-            lg.note(&format!(
+            note(&format!(
                 "first layer height {h:.3e} m, {} iterations: y⁺ mean {:.3}, 95 % below {:.3}, \
                  max {:.3}{}",
                 l.iterations,
