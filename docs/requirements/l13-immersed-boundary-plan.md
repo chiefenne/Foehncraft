@@ -473,12 +473,12 @@ runs take by themselves. What the packages answered:
   wall functions and resolved to the wall, and an airfoil at Re = 6·10⁶
   ([gallery 639](../gallery/immersed.md#immersed-layers)).
 
-**Status of 3g (#@PR@).** `[immersed.layers] y_plus` (the plan's
+**Status of 3g (#640).** `[immersed.layers] y_plus` (the plan's
 `y_plus_target`) in place of `first_height`: a flat-plate guess, trial runs of
 100 to 600 iterations that measure y⁺ on 95 % of the wall area and correct
 the height, and a run that goes on from the last trial. NACA 0012 at Re = 1, 3
 and 6 million from one case file, tilted plates with k-ω SST and wall
-functions ([gallery @PR@](../gallery/immersed.md#immersed-layers-y-plus)).
+functions ([gallery 640](../gallery/immersed.md#immersed-layers-y-plus)).
 
 Open: 3h (layers inside a solid region for CHT), more of the stack on tetrahedra and
 polyhedra, gaps narrower than about four cells, the finned heat sink of the

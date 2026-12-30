@@ -10,7 +10,7 @@
 #
 # The case is that of immersed_layered_airfoil.toml on cells of 4 mm.
 #
-# Result: gallery entry @PR@.
+# Result: gallery entry 640.
 
 case_format = "0.7"
 

@@ -20,7 +20,7 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 | 360 | [A cylinder that blows through a slot, and Taylor–Couette flow cut out of a box: conditions on cut bodies](#cut-patches) | L13 stage 2e | `patches` of an STL body (ASCII solids, binary attribute tags), `[boundary.<body>-<patch>]`, `omega` (turning wall, torque), `invert` |
 | 361 | [A cylinder on a box mesh refined near it: hanging-node faces](#refine) | L13 stage 2f | `[immersed.refine]` (`levels`, `layers` or `distance`), refinement of hexahedra with hanging-node faces, 2:1 balance (IMM206) |
 | 639 | [An airfoil, a plate and a cylinder in boundary-fitted layers: the cut away from the wall](#immersed-layers) | L13 stage 3 | `[immersed] method = "layered"`, `[immersed.layers]` (`first_height`, `growth`, `count`, `total_thickness`, `core_cells`, `min_thickness`), columns that fan out at sharp edges and get thinner in gaps, IMM207 to IMM209, automatic limiter |
-| @PR@ | [One case file, three Reynolds numbers: the first layer height found from y⁺](#immersed-layers-y-plus) | L13 stage 3g | `[immersed.layers] y_plus` in place of `first_height`: trial runs before the run find the height at which 95 % of the wall stays at or below it; `layer_height` in `result.json`, IMM209 when the finished run ends elsewhere |
+| 640 | [One case file, three Reynolds numbers: the first layer height found from y⁺](#immersed-layers-y-plus) | L13 stage 3g | `[immersed.layers] y_plus` in place of `first_height`: trial runs before the run find the height at which 95 % of the wall stays at or below it; `layer_height` in `result.json`, IMM209 when the finished run ends elsewhere |
 
 ---
 
@@ -1242,9 +1242,29 @@ the nose and around the sharp trailing edge.
 The pressure coefficient lies on the measurements of Gregory & O'Reilly
 (1970) from the suction peak to the trailing edge. The lift is 1 to 2 % low.
 The drag is 12 % high on the cells of the case file and still 9 to 10 % on
-cells half as wide, so half of the error on 4 mm cells came from their width
-and the rest has another cause, not found yet. Two things
-about the setup count as well (both seen at 4 mm): with the outer boundary 20
+cells half as wide.
+
+**Where the rest of the drag comes from.** We ran the same model on a mesh
+fitted to the airfoil (the 225 × 65 C-mesh of the NASA Turbulence Modeling
+Resource, 14 336 cells, and the same halved once):
+
+| Same case, same model | Cells | C_L | C_D | pressure part | friction part |
+|---|---|---|---|---|---|
+| layers in a box mesh, 1 mm | 181 332 | 1.065 | 0.0130 | 0.0068 | 0.0062 |
+| fitted C-mesh | 14 336 | 1.073 | 0.0127 | | |
+| fitted C-mesh, halved | 57 344 | 1.073 | 0.0121 | 0.0059 | 0.0062 |
+
+The friction is the same. The excess of 0.0009 is pressure drag, and it starts
+at the nose: where the flow, twice as fast as the stream there, passes through
+the cells at the outer edge of the layers (1 to 10 mm off the wall), it loses 2
+to 3 % of the dynamic pressure of the stream in total pressure. The layers end
+there in cut cells of a square mesh that the flow crosses at an angle. On an
+airfoil that lives from the suction at its nose this costs drag; a mesh that
+follows the flow has less of it. From 2 mm to 1 mm the excess shrank by a
+quarter, so finer background cells around the nose should help and more layers
+should not; a zone of its own for the nose is not tried yet.
+
+Two things about the setup count as well (both seen at 4 mm): with the outer boundary 20
 chords away in place of 200 the drag was 11 % higher, and with fine cells only
 close to the airfoil, so that the wake falls into coarse ones, 3 %. Lift and
 drag settle long after the residuals look good: on 1 mm cells the lift rose by
@@ -1343,7 +1363,7 @@ cell size, which is far more than a first cell of 4 µm. Its smoothing is
 replaced by a limit on how fast the thickness may change along the wall.
 
 **What is not here yet.** (The first height can also follow from the y⁺ you
-want: [gallery @PR@](#immersed-layers-y-plus).) A body kept as a solid
+want: [gallery 640](#immersed-layers-y-plus).) A body kept as a solid
 region for conjugate heat transfer still needs `method = "cut"`. In gaps
 narrower than about four background cells little is left of the stack; of 184
 random scenes (turned spheres, boxes, L-profiles, wedges, thin plates and gaps)
@@ -1382,7 +1402,7 @@ command checks the feature: `python3 tools/check/immersed_layers.py`.
 ---
 
 <a id="immersed-layers-y-plus"></a>
-## @PR@. One case file, three Reynolds numbers: the first layer height found from y⁺
+## 640. One case file, three Reynolds numbers: the first layer height found from y⁺
 
 <img src="../figures/gallery/immersed_layers_y_plus.png" alt="Four panels. Top, from left to right: the same piece of the upper side of an airfoil at Reynolds numbers of one, three and six million, coloured by the speed from blue at the wall over green and yellow to red outside; the layers of cells get thinner towards the grey airfoil, and the first ones are 30.3, 12.2 and 6.8 micrometres high. Bottom: y plus of the first cell along the airfoil for the three runs; on the upper side it falls from a peak of 2.5 to 3 at the nose through 1 at a tenth to a fifth of the chord to 0.2 at the trailing edge, on the lower side it stays near 0.7; the three curves lie close together, and a dotted line at 1 marks the value asked for." width="800" height="501">
 
@@ -1457,7 +1477,7 @@ pip install matplotlib h5py numpy
 python3 -m tools.plot.immersed_layers y_plus docs/figures/gallery output/re1 output/re3 output/re6
 ```
 
-Recipe: [@PR@](../recipes/immersed.md#immersed-layers-y-plus). Case file:
+Recipe: [640](../recipes/immersed.md#immersed-layers-y-plus). Case file:
 `examples/cases/flow/immersed_layered_airfoil_y_plus.toml`.
 
 <a id="topology-filters"></a>
