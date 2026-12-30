@@ -211,7 +211,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="vof-phase-change"></a>358 | [Water evaporates and a vapour film boils, against exact solutions and Berenson](gallery/multiphase.md#vof-phase-change) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="cut-cht"></a>359 | [A heated pin cut out of a box mesh: conjugate heat transfer through cut cells](gallery/immersed.md#cut-cht) | [Immersed bodies](gallery/immersed.md) |
 | <a id="cut-patches"></a>360 | [A cylinder that blows through a slot, and Taylor–Couette flow cut out of a box: conditions on cut bodies](gallery/immersed.md#cut-patches) | [Immersed bodies](gallery/immersed.md) |
-| <a id="refine"></a>361 | [A cylinder on a box mesh refined near it: hanging-node faces](gallery/immersed.md#refine) | [Immersed bodies](gallery/immersed.md) |
+| <a id="refine"></a>361 | [A cylinder on a graded box mesh: fine cells only where the body is](gallery/immersed.md#refine) | [Immersed bodies](gallery/immersed.md) |
 | <a id="spray-collision-post"></a>363 | [Bouncing drops in ECN Spray G (Post collision outcomes)](gallery/sprays.md#spray-collision-post) | [Lagrangian sprays](gallery/sprays.md) |
 | <a id="two-fluid-pipe"></a>368 | [Bubbly up-flow in a pipe with the two-fluid model, against Wang et al. (1987)](gallery/multiphase.md#two-fluid-pipe) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="spray-collision-cells"></a>369 | [Collision cells of their own in ECN Spray G](gallery/sprays.md#spray-collision-cells) | [Lagrangian sprays](gallery/sprays.md) |
@@ -395,7 +395,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="cavitation-erosion"></a>554 | [Where a cavitating flow erodes its walls](gallery/multiphase.md#cavitation-erosion) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="packing-holding"></a>555 | [Packing and holding: a melt that can be compressed](gallery/plastics.md#packing-holding) | [Plastics: melts and moulding](gallery/plastics.md) |
 | <a id="sph-two-fluids"></a>556 | [Two fluids as particles: water under air, and a gear in oil and air](gallery/particles.md#sph-two-fluids) | [Particles without a mesh](gallery/particles.md) |
-| <a id="refine-by-result"></a>557 | [Cells where the last run asks for them: a block mesh refined by pressure gradient and turbulent kinetic energy](gallery/meshes.md#refine-by-result) | [Meshes](gallery/meshes.md) |
+| <a id="refine-by-result"></a>557 | [Cells where the last run asks for them: a new mesh from a size field](gallery/meshes.md#refine-by-result) | [Meshes](gallery/meshes.md) |
 | <a id="cavitation-nuclei"></a>558 | [The nuclei decide which water cavitates](gallery/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="crystallisation"></a>560 | [Crystallisation by cooling rate: a crystalline skin, a core kept warm by its own heat](gallery/plastics.md#crystallisation) | [Plastics: melts and moulding](gallery/plastics.md) |
 | <a id="cavitating-propeller"></a>561 | [A propeller that cavitates](gallery/multiphase.md#cavitating-propeller) | [Two fluids (volume of fluid)](gallery/multiphase.md) |

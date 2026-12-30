@@ -223,7 +223,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="vof-phase-change"></a>358 | [Let a liquid evaporate or boil](recipes/multiphase.md#vof-phase-change) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="cut-cht"></a>359 | [Keep a cut body as a solid region (conjugate heat transfer)](recipes/immersed.md#cut-cht) | [Immersed bodies](recipes/immersed.md) |
 | <a id="cut-patches"></a>360 | [Give a cut body inlets, outlets and a turning wall](recipes/immersed.md#cut-patches) | [Immersed bodies](recipes/immersed.md) |
-| <a id="refine"></a>361 | [Refine the mesh near a body](recipes/immersed.md#refine) | [Immersed bodies](recipes/immersed.md) |
+| <a id="refine"></a>361 | [Make the box mesh fine at the body](recipes/immersed.md#refine) | [Immersed bodies](recipes/immersed.md) |
 | <a id="spray-collision-post"></a>363 | [Let colliding drops bounce (Post outcomes)](recipes/sprays.md#spray-collision-post) | [Lagrangian sprays](recipes/sprays.md) |
 | <a id="two-fluid"></a>368 | [Put dispersed bubbles into a liquid (two-fluid model)](recipes/multiphase.md#two-fluid) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="spray-collision-cells"></a>369 | [Let the drops meet in collision cells of their own](recipes/sprays.md#spray-collision-cells) | [Lagrangian sprays](recipes/sprays.md) |
@@ -404,7 +404,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="cavitation-erosion"></a>554 | [Where a cavitating flow erodes its walls](recipes/multiphase.md#cavitation-erosion) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="packing-holding"></a>555 | [Pack and hold: give the melt its pvT law](recipes/plastics.md#packing-holding) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="sph-two-fluids"></a>556 | [Put air or a second liquid into a particle run](recipes/particles.md#sph-two-fluids) | [Particles without a mesh](recipes/particles.md) |
-| <a id="refine-by-result"></a>557 | [Refine a hexahedral mesh where a finished run asks for it](recipes/meshes.md#refine-by-result) | [Meshes](recipes/meshes.md) |
+| <a id="refine-by-result"></a>557 | [Refine where a finished run asks for it: make a new mesh](recipes/meshes.md#refine-by-result) | [Meshes](recipes/meshes.md) |
 | <a id="cavitation-nuclei"></a>558 | [Follow the nuclei of cavitation one by one](recipes/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="crystallisation"></a>560 | [Let the melt crystallise](recipes/plastics.md#crystallisation) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="cavitating-propeller"></a>561 | [Let a propeller cavitate](recipes/multiphase.md#cavitating-propeller) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
