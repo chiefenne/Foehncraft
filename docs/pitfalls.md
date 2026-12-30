@@ -1462,6 +1462,15 @@ Found with the circuits behind the walls (SF7c, #356):
   drag reached its range with a fine band of 0.2 D, the lift stayed 5 %
   below it until the band was 0.8 D wide: the lift comes from the whole
   near field, not from the wall cells.
+- **Split cells on a wall with wall functions keep a steady run from
+  settling.** `[mesh.refine]` halves a cell in all three directions, so the
+  y⁺ of a split wall cell falls from 30 to 15 while the whole cell beside it
+  keeps 30. On the T-junction of the quick start the run then did not settle
+  (its residuals stayed near 1e-3 from iteration 75 to 250, where it was
+  stopped); with the two cells on the wall left whole
+  (`keep = { walls = 0.003 }`) it converges in 133 iterations. One kept
+  cell is not enough: the 2:1 rule still splits it once where the cell above
+  it was split twice. Keep as many cells from the wall as `levels` (#656).
 
 <a id="immersed-layers"></a>
 ## Boundary-fitted layers on immersed bodies

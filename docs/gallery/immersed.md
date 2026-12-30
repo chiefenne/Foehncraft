@@ -22,6 +22,7 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 | 639 | [An airfoil, a plate and a cylinder in boundary-fitted layers: the cut away from the wall](#immersed-layers) | L13 stage 3 | `[immersed] method = "layered"`, `[immersed.layers]` (`first_height`, `growth`, `count`, `total_thickness`, `core_cells`, `min_thickness`), columns that fan out at sharp edges and get thinner in gaps, IMM207 to IMM209, automatic limiter |
 | 640 | [One case file, three Reynolds numbers: the first layer height found from y⁺](#immersed-layers-y-plus) | L13 stage 3g | `[immersed.layers] y_plus` in place of `first_height`: trial runs before the run find the height at which 95 % of the wall stays at or below it; `layer_height` in `result.json`, IMM209 when the finished run ends elsewhere |
 | 643 | [A heat sink and a hot block in boundary-fitted layers: heat through the wall of an immersed solid](#immersed-layers-solid) | L13 stage 3h | `method = "layered"` with a body named in `[regions.<name>] zones`: layers in the fluid on the wall of a solid region, `[immersed.layers] solid_first_height`, `solid_count` for layers inside it |
+| 656 | [A cylinder on a graded box mesh: fine cells only where the body is](#graded-box) | L13 stage 2 | `[mesh.generate.segments]` with `[immersed]`: a box mesh that is fine at the body from the start, without split cells |
 
 ---
 
@@ -1655,6 +1656,53 @@ Recipe: [643](../recipes/immersed.md#immersed-layers-solid). Case files:
 `immersed_layered_contact_transient.toml`,
 `immersed_layered_cylinder_cht.toml` in `examples/cases/flow/`. The heat sink
 surface comes from `examples/meshes/finned_heat_sink_surface.py`.
+
+---
+
+<a id="graded-box"></a>
+## 656. A cylinder on a graded box mesh: fine cells only where the body is
+
+<img src="../figures/gallery/immersed_graded.png" alt="Two panels. Left: the speed around a grey cylinder in a channel, blue in the wake and red beside the cylinder, the cells outlined: small square cells around the cylinder that grow towards the walls, the inlet and the outlet. Right: the lift coefficient against the number of cells on a log axis: blue points for uniform meshes rise from 0.0078 to 0.0106, a red square for the graded mesh at about 41 000 cells lies inside the grey reference band." width="1400" height="480">
+
+Cut cells resolve a body only as well as the cells it crosses; a box mesh
+fine enough everywhere wastes cells far from the body.
+`[mesh.generate.segments]` makes the box mesh fine at the body from the
+start and lets the cells grow away from it. This is the second way beside
+`[immersed.refine]` ([gallery 361](#refine)): every cell has one neighbour
+across each face, and no face lies between two levels.
+
+**The cylinder at Re 20** (`immersed_graded_cylinder_re20.toml`): the
+Schäfer–Turek channel of [gallery 313](#cut-cylinder) with square cells of
+2.5 mm (D/40) within 0.08 m of the cylinder, growing to 8 mm at the inlet,
+5 mm at the walls and 30 mm at the outlet.
+
+| Mesh | Cells | C_D | C_L | Δp (Pa) |
+|---|---|---|---|---|
+| uniform box, h = D/10, cut | 8 944 | 5.554 | 0.0078 | 0.1140 |
+| uniform box, h = D/40, cut | 143 088 | 5.595 | 0.0106 | 0.1171 |
+| graded box, D/40 at the cylinder | 41 398 | 5.594 | 0.01046 | 0.1171 |
+| reference range | | 5.57 – 5.59 | 0.0104 – 0.0110 | 0.1172 – 0.1176 |
+
+The graded mesh gives the values of the uniform D/40 mesh with less than a
+third of its cells (2 472 SIMPLEC iterations instead of more than 4 000).
+
+**What it costs.** The fine rows and columns of a box mesh run through the
+whole domain. Split cells ([gallery 361](#refine)) or a KoflCraft mesh with a
+size source are fine only around the body and need fewer cells.
+
+Reproduce (three and a half minutes on 2 cores):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/immersed_graded_cylinder_re20.toml --out output/graded_cyl
+pip install matplotlib h5py numpy
+python3 -m tools.plot.immersed_graded docs/figures/gallery output/graded_cyl
+```
+
+Recipe: [656](../recipes/immersed.md#graded-box). Case file:
+`examples/cases/flow/immersed_graded_cylinder_re20.toml`. Test:
+`graded_cylinder_reaches_the_reference` in
+`crates/foehncraft-flow/tests/immersed.rs`.
 
 ---
 

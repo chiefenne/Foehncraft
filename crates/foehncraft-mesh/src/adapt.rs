@@ -42,7 +42,10 @@ pub struct RefineSection {
     pub levels: u32,
     /// Cells left as they are, `boundary = distance` in m: the cells on that
     /// boundary, and those whose centre lies closer to it than the distance.
-    /// `inlet = 0.025` leaves out the flow next to an opening.
+    /// `inlet = 0.025` leaves out the flow next to an opening. The 2:1
+    /// balance still halves a kept cell beside cells two levels finer: to
+    /// leave the cells on a wall whole for wall functions, give the wall
+    /// with a distance that covers as many cells as `levels`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub keep: BTreeMap<String, f64>,
 }

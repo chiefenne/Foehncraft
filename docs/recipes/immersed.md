@@ -22,6 +22,7 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 | 639 | [Grow boundary-fitted layers on a body](#immersed-layers) |
 | 640 | [Let the solver find the first layer height from y⁺](#immersed-layers-y-plus) |
 | 643 | [Cool a solid body in boundary-fitted layers (conjugate heat transfer)](#immersed-layers-solid) |
+| 656 | [Make the box mesh fine at the body without splitting cells](#graded-box) |
 
 ---
 
@@ -688,3 +689,28 @@ A start height for both sides: a tenth to a fifth of the front thickness √(α 
 **Limits.** One rank, bodies at rest. `y_plus` works with a solid region too and sets the height in the fluid only.
 
 Gallery: [643](../gallery/immersed.md#immersed-layers-solid). Case files: `immersed_layered_heat_sink_cht.toml`, `immersed_layered_contact_transient.toml`, `immersed_layered_cylinder_cht.toml` in `examples/cases/flow/`.
+
+---
+
+<a id="graded-box"></a>
+## 656. Make the box mesh fine at the body without splitting cells
+
+**Grade the box mesh.** Give each direction a chain of segments: one with small, even cells where the body is, and one on each side in which the cells grow:
+
+```toml
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.2, 0.41, 0.01]
+cells = [290, 147, 1]          # the sums of the segments
+
+[mesh.generate.segments]       # ratio: last cell of the segment over its first
+x = [ { to = 0.07, cells = 16, ratio = 0.3125 }, { to = 0.33, cells = 104, ratio = 1 }, { to = 2.2, cells = 170, ratio = 12 } ]
+y = [ { to = 0.07, cells = 20, ratio = 0.5 }, { to = 0.33, cells = 104, ratio = 1 }, { to = 0.41, cells = 23, ratio = 2 } ]
+```
+
+**Let the cells meet with the same width.** For a segment of length L whose cells grow from a to b, take `cells` ≈ 1 + L ln(b/a) / (b − a) and `ratio` = b/a. Between 1.02 and 1.15 from cell to cell is a good growth.
+
+**Choose the width of the fine part.** Make it wide enough for the flow features at the body: here 0.08 m (0.8 D) on each side of the cylinder, which puts the lift of the Schäfer–Turek cylinder into the reference range ([gallery 656](../gallery/immersed.md#graded-box)). Behind the body let the cells grow slowly, for the wake.
+
+**When to take it.** A graded box has no faces between two levels, so nothing of [recipe 361](#refine) has to be watched. It costs more cells, because the fine rows and columns run through the whole box. For a body in a large room, or several bodies, split the cells near the bodies with `[immersed.refine]`, or make a polyhedral mesh with a size source in KoflCraft and give it as `mesh.file`: the cut works on it as well.

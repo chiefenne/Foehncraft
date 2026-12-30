@@ -1114,47 +1114,36 @@ The pressure gradient puts the cells around the mouth of the branch, where
 the jet leaves the wall; the turbulent kinetic energy puts them along the
 jet. Used together, each quantity ranks the cells and a cell takes its best
 rank, so both places get cells and the refined volume stays the same. The
-cells on the wall are halved along the wall only: the mean y⁺ is 30.2 before
-and 30.5 after.
+two cells on the wall stay whole (`keep = { walls = 0.003 }`), so the wall
+functions see the same cells as before: the mean y⁺ is 30.4 before and
+30.3 after.
 
-Mean difference of the temperature from a mesh of 177 668 cells:
-
-| Mesh | Cells | up to 3 D behind the branch | 3 D to 8 D |
-|---|---|---|---|
-| Coarse | 27 198 | 2.8 K | 1.8 K |
-| Pressure gradient | 56 599 | 1.0 K | 0.8 K |
-| Turbulence intensity | 58 258 | 1.0 K | 0.6 K |
-| Finer everywhere | 87 644 | 1.4 K | 1.0 K |
-
-Both refined meshes are closer to the reference than the mesh that is finer
-everywhere, with a third fewer cells.
-
-**What this does not show.** The reference is itself a computation on a
-finite mesh.
-Mean difference of the temperature from a polyhedral mesh of 177 232 cells:
+Mean difference of the temperature from a polyhedral mesh of 177 668 cells:
 
 | Mesh | Cells | Iterations | up to 3 D behind the branch | 3 D to 8 D |
 |---|---|---|---|---|
-| Blocks | 22 672 | 198 | 2.4 K | 1.2 K |
-| Pressure gradient | 89 297 | 236 | 2.8 K | 0.7 K |
-| Turbulent kinetic energy | 72 149 | 270 | 2.8 K | 1.3 K |
-| Both | 83 714 | 141 | 2.1 K | 0.6 K |
-| Every cell once | 157 168 | 276 | 2.5 K | 0.6 K |
+| Blocks | 22 672 | 198 | 2.2 K | 1.1 K |
+| Pressure gradient | 90 775 | 170 | 1.9 K | 1.5 K |
+| Turbulent kinetic energy | 72 092 | 247 | 2.3 K | 1.1 K |
+| Both | 84 223 | 133 | 2.5 K | 1.8 K |
+| Every cell outside `keep` once | 134 273 | 133 | 1.7 K | 1.1 K |
 
-**What this does not show.** Near the branch the block meshes stay about 2 K
-away from the polyhedral reference, however the cells are placed, and a block
-mesh with 64 instead of 32 cells around the pipe (109 632 cells) is 3.2 K
-away. Moving the new wall nodes onto the STL surface did not change the last
-row, and the first cells have the same height in both kinds of mesh,
-so neither is the reason; it is open. Differences of half a kelvin between
-two rows are within what a small change of the marking does: the pressure
-gradient with half the volume (58 402 cells) gives 1.9 K and 0.6 K. With the
-temperature gradient as a further quantity the steady run did not converge
-within 450 iterations.
+**What this shows and what it does not.** The cells land where the two
+quantities are large, the wall functions keep their cells, and the runs
+converge. The temperature does not come closer to the polyhedral reference:
+all block meshes stay about 2 K from it near the branch, with every cell
+split once too, and on blocks the hot jet stays together for longer than on
+polyhedra. Among the block meshes themselves, measured against the one with
+every cell split once, the pressure gradient brings the difference near the
+branch from 1.8 K to 1.2 K and both quantities together to 1.5 K. Half a
+kelvin between two rows is within what a small change of the marking does:
+the pressure gradient with half the volume (58 890 cells) gives 2.5 K and
+1.9 K against the reference. The case has no measurement, so which kind of
+mesh is right is open.
 
 | | |
 |---|---|
-| Case | `examples/quickstart/t_junction.toml` with `--set 'mesh.refine={...}'` ([quick start, step 8](../quickstart.md#8-split-the-hexahedra)) |
+| Case | `examples/quickstart/t_junction.toml` with `--set 'mesh.refine={...}'` ([quick start, step 12](../quickstart.md#8-split-the-hexahedra)) |
 | Tests | `crates/foehncraft-mesh/tests/adapt.rs`, `refine.rs` |
 
 How to use it: [recipe 557](../recipes/meshes.md#refine-by-result).

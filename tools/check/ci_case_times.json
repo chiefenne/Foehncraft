@@ -232,6 +232,7 @@
   "examples/cases/flow/immersed_cut_stl_sphere_array.toml": 17,
   "examples/cases/flow/immersed_cut_taylor_couette.toml": 40,
   "examples/cases/flow/immersed_cylinder_re20.toml": 48,
+  "examples/cases/flow/immersed_graded_cylinder_re20.toml": 70,
   "examples/cases/flow/immersed_mms.toml": 1,
   "examples/cases/flow/immersed_refine_cylinder_re20.toml": 32,
   "examples/cases/flow/immersed_refine_mms.toml": 6,

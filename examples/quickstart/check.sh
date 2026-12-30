@@ -68,7 +68,7 @@ step "refine by pressure gradient (KoflCraft)" mesh_p.log refine p pressure-grad
 step "its run (Foehncraft)" run_p.log run p $coupled
 step "refine by turbulence intensity (KoflCraft)" mesh_ti.log refine ti turbulence-intensity
 step "its run (Foehncraft)" run_ti.log run ti $coupled
-refine_hex='mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep_height=["walls"], keep={inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}'
+refine_hex='mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep={walls=0.003, inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}'
 step "split the hexahedra by both, run (Foehncraft)" run_hex.log run_split
 echo "logs and results: $work"
 if [ "$failed" -eq 0 ]; then echo "ALL $steps STEPS PASSED"; else echo "$failed OF $steps STEPS FAILED"; exit 1; fi

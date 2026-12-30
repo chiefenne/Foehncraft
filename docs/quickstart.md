@@ -567,22 +567,23 @@ differences between meshes, not distances from the truth.
 Blocks can be refined without a new mesh. Foehncraft reads the finished run
 and splits the hexahedra into eight where a quantity is large. It can use
 several quantities at once, here the pressure gradient and the turbulent
-kinetic energy `k`. (This step needs Foehncraft 2.4.0 or newer.)
+kinetic energy `k`. (This step needs Foehncraft 2.4.5 or newer.)
 
 ```sh
-foehn flow t_junction.toml --set 'mesh.file="mesh_block/foehncraft.vtkhdf"' --set solver.algorithm=coupled --set 'mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep_height=["walls"], keep={inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}' --out run_hex
+foehn flow t_junction.toml --set 'mesh.file="mesh_block/foehncraft.vtkhdf"' --set solver.algorithm=coupled --set 'mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep={walls=0.003, inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}' --out run_hex
 python3 judge.py run_reference run_block run_hex
 ```
 
-The run takes 1 minute and 40 seconds. What the settings mean:
+The run takes about 1½ minutes. What the settings mean:
 
 - `by`: each quantity ranks the cells from the largest value down, and a cell
   counts with its better rank. So both have the same say, whatever their unit.
 - `share`: 6 % of the volume is refined, for both together.
 - `levels`: the better half of it is split twice.
-- `keep_height`: the cells on the wall are split along the wall only. They
-  keep their height, so y⁺ stays at 30 and the wall functions still fit.
-- `keep`: nothing changes within 25 mm of the inlets and the outlet.
+- `keep`: nothing changes within 25 mm of the inlets and the outlet, and
+  within 3 mm of the wall. That leaves the two cells on the wall whole, so
+  y⁺ stays at 30 and the wall functions still fit. With split cells on the
+  wall this run does not settle.
 
 <p align="center"><img src="figures/quickstart/hex-refined.jpg" width="800" height="448" alt="The temperature behind the branch with the cells drawn in, four times: the blocks, the blocks refined by the pressure gradient around the mouth of the branch, by the turbulent kinetic energy along the jet, and by both, with small cells in both places"></p>
 
@@ -590,23 +591,26 @@ For the other two pictures, write only one quantity into `by`. (`k` alone
 marks the same cells as the turbulence intensity of step 11, because one
 follows from the other.)
 
-| Mesh | Cells | Mean error of the temperature up to 3 D behind the branch | from 3 D to 8 D |
-|---|---|---|---|
-| Blocks | 22 672 | 2.4 K | 1.2 K |
-| Split by pressure gradient | 89 297 | 2.8 K | 0.7 K |
-| Split by turbulent kinetic energy | 72 149 | 2.8 K | 1.3 K |
-| Split by both | 83 714 | 2.1 K | 0.6 K |
+| Mesh | Cells | Mean error of the temperature up to 3 D behind the branch | from 3 D to 8 D | Pressure drop |
+|---|---|---|---|---|
+| Blocks | 22 672 | 2.2 K | 1.1 K | 314 Pa |
+| Split by pressure gradient | 90 775 | 1.9 K | 1.5 K | 315 Pa |
+| Split by turbulent kinetic energy | 72 092 | 2.3 K | 1.1 K | 319 Pa |
+| Split by both | 84 223 | 2.5 K | 1.8 K | 311 Pa |
 
-- **Both together** are the best of the three for the same refined volume.
-  The error further behind is halved, although few cells were added there:
-  it depends on how the jet leaves the edge of the mouth.
-- **Near the branch little is gained.** All block meshes of this case stay
-  about 2 K from the reference, which is made of polyhedra. Splitting every
-  cell once (157 168 cells) gives 2.5 K, and a block mesh with twice the cells
-  around the pipe 3.2 K. Neither the shape of the wall nor the height of the
-  wall cells explains it; we do not know the cause yet.
+- **The small cells sit where each quantity is large:** around the mouth of
+  the branch for the pressure gradient, along the jet for `k`, in both places
+  for both. The refined volume is the same each time.
+- **The answer does not come closer to the reference.** All block meshes of
+  this case stay about 2 K from it near the branch, also with every cell
+  outside `keep` split once (134 273 cells: 1.7 K and 1.1 K). On blocks the
+  hot jet stays together for longer than on the polyhedra of the reference.
+  This case has no measurement that could say which is right.
+- **Among the block meshes the pressure gradient does most.** Measured
+  against the blocks with every cell split once, it is 1.2 K away near the
+  branch and the blocks themselves 1.8 K, with two thirds of the cells.
 - **Do not read too much into half a kelvin.** With `share=0.03` the pressure
-  gradient alone gives 1.9 K and 0.6 K with 58 402 cells. The flow behind the
+  gradient alone gives 2.5 K and 1.9 K with 58 890 cells. The flow behind the
   mouth reacts strongly to where exactly the cells are.
 
 ## 13. What this case leaves out

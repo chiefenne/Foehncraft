@@ -556,18 +556,17 @@ Gaps:
 
 ### Refinement of hexahedra where a finished run asks for it (first step of L14)
 
-**partial** (a model without reference data; gaps written) · id `mesh.refine-by-result` · switch `[mesh.refine] result, by, share, levels, keep_height, keep` · decisions D57, D93
+**partial** (a model without reference data; gaps written) · id `mesh.refine-by-result` · switch `[mesh.refine] result, by, share, levels, keep` · decisions D57, D93
 
 - exact: [`each_quantity_halves_its_layer`](../../crates/foehncraft-mesh/tests/adapt.rs): a box of 10 x 10 x 10 cells with p = x^2/2 and k = y: a tenth of the volume is the last layer in x for grad(p) and the last layer in y for k; the volume is kept to 1e-12
 - exact: [`two_quantities_share_the_volume`](../../crates/foehncraft-mesh/tests/adapt.rs): both quantities together halve parts of both layers, in all the volume of one layer
-- exact: [`cells_on_walls_keep_their_height`](../../crates/foehncraft-mesh/tests/adapt.rs): keep_height: the centres of the cells on two walls keep their distance from the wall to 1e-12, the cells along the corner of the walls are halved along it only; closed cells also with three levels on warped hexahedra
-- exact: [`walls_that_change_sides_meet_in_a_whole_face`](../../crates/foehncraft-mesh/tests/refine.rs): two neighbours on different walls keep the face between them whole; every cell closed, volume and boundary areas kept
 - consistency: [`another_mesh_steers_and_levels_nest`](../../crates/foehncraft-mesh/tests/adapt.rs): a result on a coarser and on a finer mesh marks the same layers; the second level takes the better half of the first
 - contract (diagnostics): [`bad_settings_are_refused`](../../crates/foehncraft-mesh/tests/adapt.rs): every setting out of range, an unknown boundary, a wedge, a mesh without hexahedra, a missing field and a missing result file end in an error that names the cause
 
 Gaps:
 
-- no case with an exact or measured flow yet: on the heated T-junction the refined block meshes stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, however the cells are placed; wall shape and first-cell height were ruled out, the cause is open (gallery 557)
+- no case with an exact or measured flow yet: on the heated T-junction the block meshes, split or not, stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, also with every cell split once; the case has no measurement, so which kind of mesh is right is open (gallery 557)
+- with wall functions the cells on the wall have to be left whole with `keep`: with split wall cells (y+ 30 beside 15) the steady run of the T-junction did not converge
 - the marking is a ranking, not an error estimate: nothing says when the mesh is fine enough
 - only hexahedra are halved; new wall nodes lie on the faces of the input mesh, not on the curved wall
 - between runs only: no coarsening, no refinement during a run; not tested on ranks or a GPU
@@ -5273,6 +5272,7 @@ Gaps:
 - exact: [`one_point_refined_three_times_is_balanced`](../../crates/foehncraft-mesh/tests/refine.rs): a point next to an input face refined three times: the 2:1 balance refines 20 more cells, across the face too
 - exact: [`immersed_refine_mms`](../../examples/cases/flow/immersed_refine_mms.toml), [`refined_mms_converges_at_second_order`](../../crates/foehncraft-flow/tests/immersed.rs): heat conduction with a manufactured solution on perturbed hexahedra refined twice near a circle (faces between levels on both sides): L2 error 5.54e-2, 1.46e-2, 3.76e-3 K on 16, 32, 64 input cells across, order 2.04 and 1.99 from the cell counts (1.93, 1.95 from the input width); test band 1.85 to 2.3; the same mesh hash on a second run ([results](../gallery/immersed.md#refine))
 - reference-data: [`immersed_refine_cylinder_re20`](../../examples/cases/flow/immersed_refine_cylinder_re20.toml), [`refined_cylinder_reaches_the_reference`](../../crates/foehncraft-flow/tests/immersed.rs): the Schaefer-Turek cylinder at Re 20 on the D/10 box mesh refined to D/40 within 0.08 m of the cylinder (19 140 cells): C_D 5.593, C_L 0.01063, dp 0.1171 Pa (uniform D/40 cut, 143 088 cells: 5.595, 0.0106, 0.1171); test: C_L in its range, C_D and dp within 0.2 % of theirs ([results](../gallery/immersed.md#refine))
+- reference-data: [`immersed_graded_cylinder_re20`](../../examples/cases/flow/immersed_graded_cylinder_re20.toml), [`graded_cylinder_reaches_the_reference`](../../crates/foehncraft-flow/tests/immersed.rs): the same cylinder without split cells, on a box mesh graded to D/40 at the cylinder (41 398 cells): C_D 5.594, C_L 0.01046, dp 0.1171 Pa (uniform D/40, 143 088 cells: 5.595, 0.0106, 0.1171); test: C_L in its range, C_D and dp within 0.2 % of theirs ([results](../gallery/immersed.md#graded-box))
 - contract (diagnostics): [`refine_settings_are_refused`](../../crates/foehncraft-flow/tests/immersed.rs): IMM101 for levels outside 1 to 6, a negative distance, layers below 1, layers and distance together; the mesh operation refuses a 3D mesh with a direction to keep (other_cells_are_kept_and_bad_settings_refused)
 
 Gaps:

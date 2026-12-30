@@ -3552,7 +3552,8 @@
     "gaps written"
    ],
    "gaps": [
-    "no case with an exact or measured flow yet: on the heated T-junction the refined block meshes stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, however the cells are placed; wall shape and first-cell height were ruled out, the cause is open (gallery 557)",
+    "no case with an exact or measured flow yet: on the heated T-junction the block meshes, split or not, stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, also with every cell split once; the case has no measurement, so which kind of mesh is right is open (gallery 557)",
+    "with wall functions the cells on the wall have to be left whole with `keep`: with split wall cells (y+ 30 beside 15) the steady run of the T-junction did not converge",
     "the marking is a ranking, not an error estimate: nothing says when the mesh is fine enough",
     "only hexahedra are halved; new wall nodes lie on the faces of the input mesh, not on the curved wall",
     "between runs only: no coarsening, no refinement during a run; not tested on ranks or a GPU"

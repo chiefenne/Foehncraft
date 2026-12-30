@@ -991,9 +991,9 @@ result = "output/first/fields.vtkhdf"  # the finished run
 by = ["grad(pressure)", "k"]           # fields, or the size of their gradients
 share = 0.06                           # of the volume, for all quantities together
 levels = 2                             # the better half of it is split twice
-keep_height = ["walls"]                # split these cells along the wall only
 
 [mesh.refine.keep]                     # leave whole what is closer than this (m)
+walls = 0.003                          # the two cells on the wall, for wall functions
 inlet = 0.025
 outlet = 0.025
 ```
@@ -1006,17 +1006,31 @@ its quality report without a run.
   split and a whole cell becomes four faces.
 - **How many cells.** Every split makes 8 cells of one, a second one 64. On
   the block mesh of the T-junction 6 % of the volume with two levels turned
-  22 672 cells into 83 714.
+  22 672 cells into 84 223.
 - **Which quantity.** The gradient of the pressure finds edges where the flow
   turns or leaves the wall, `k` finds the mixing layers. A wrong field name
   is answered with the list of the fields in the file.
-- **Wall functions.** Name the walls in `keep_height`. Without it y⁺ of the
-  split wall cells halves, and 30 becomes 15, between the two wall laws. With
-  a mesh that resolves the wall it does no harm to leave it out.
+- **Wall functions.** Leave the cells on the wall whole: name the wall in
+  `keep` with a distance that covers its first cells, as many as `levels`. A
+  split wall cell has half the height, so its y⁺ falls from 30 to 15,
+  between the two wall laws, and beside it a whole cell still has 30. On the
+  T-junction the steady run did not settle with such cells (its residuals
+  stayed near 1e-3 from iteration 75 to 250, where it was stopped) and
+  converges in 133 iterations without them. With a mesh that resolves the
+  wall it does no harm to split them.
+- **`keep` and the 2:1 rule.** A kept cell is still split where its
+  neighbour is two levels finer, so that no cell is more than twice as wide
+  as the next. To leave the first cell on a wall whole, keep as many cells
+  from the wall as `levels`: two here.
 - **Another round.** Give the second run as `result` and keep `mesh.file`: the
   marks may come from any mesh of the same body. Raise `levels` to go deeper.
 - **It ranks, it does not estimate an error.** Compare two rounds, or a mesh
   that is finer everywhere, before you trust the answer.
+- **Or make a new mesh.** For a mesh without hexahedra, or without faces
+  between two levels, let the result choose the cell sizes of a new KoflCraft
+  mesh ([quick start, step 11](../quickstart.md#7-refine-only-where-it-matters)).
+  A box mesh of `[mesh.generate]` can be made fine in one place from the
+  start ([recipe 656](immersed.md#graded-box)).
 
 Example: [gallery 557](../gallery/meshes.md#refine-by-result).
 

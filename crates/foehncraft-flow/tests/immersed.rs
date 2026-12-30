@@ -1034,6 +1034,29 @@ fn refined_mms_converges_at_second_order() {
     }
 }
 
+/// The Schäfer–Turek cylinder on a box mesh graded towards the cylinder:
+/// drag, lift and pressure difference in the reference ranges with less
+/// than a third of the cells of the uniform D/40 mesh, and no cell split.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn graded_cylinder_reaches_the_reference() {
+    let t = text("immersed_graded_cylinder_re20.toml")
+        .replace("[output]\n", "[output]\nvtkhdf = false\n");
+    let rep = run_case(&parse(&t), "gradcyl");
+    // the case fails beyond 5 % of the range midpoint from any range
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let s = &rep.solves[0];
+    let b = s.benchmark.as_ref().unwrap();
+    let v: Vec<f64> = b.values.iter().map(|x| x.value).collect();
+    eprintln!("graded cylinder: {} cells, C_D, C_L, Δp {v:?}", s.cells);
+    assert!(s.cells < 45_000, "{}", s.cells);
+    // measured 5.594, 0.01046, 0.1171: C_L in its range, C_D 0.08 % above
+    // and Δp 0.06 % below theirs
+    assert!(b.values[0].deviation < 0.002, "C_D {}", v[0]);
+    assert_eq!(b.values[1].deviation, 0.0, "C_L {}", v[1]);
+    assert!(b.values[2].deviation < 0.002, "Δp {}", v[2]);
+}
+
 /// The Schäfer–Turek cylinder on a D/10 box mesh refined twice near the
 /// cylinder (L13 stage 2f): drag, lift and pressure difference in the
 /// reference ranges with a seventh of the cells of the uniform D/40 mesh.
