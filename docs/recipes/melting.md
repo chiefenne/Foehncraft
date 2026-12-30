@@ -425,8 +425,9 @@ Start from `examples/cases/flow/melt_pool_in625.toml`:
 [energy.melting.pool]
 surface = "zmax"                     # a slip-wall or symmetry, without its own heat
 emissivity = 0.4
-surface_tension_slope = 5.0e-5       # N/(m K), see below
-laser = { power = 179.2, absorptivity = 0.285, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
+surface_tension_slope = -1.1e-4      # N/(m K), the clean metal, see below
+surface_active = { activity = 0.008, excess = 1.5e-5, entropy_factor = 0.00318, adsorption_heat = -1.47e5 }  # sulphur
+laser = { power = 179.2, absorptivity = 0.30, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
 evaporation = { boiling_temperature = 3190.0, latent_heat = 6.3e6, molar_mass = 0.0587 }
 ```
 
@@ -436,7 +437,7 @@ evaporation = { boiling_temperature = 3190.0, latent_heat = 6.3e6, molar_mass = 
 - **Time step.** The beam moves a fifth of a cell per step. The pool has its
   full length once the beam has gone about two pool lengths.
 - **Absorbed share.** Fit `absorptivity` on the width of one track that you
-  cut and measured, and `surface_tension_slope` on its depth, then keep both
+  cut and measured, and the `activity` of the sulphur on its depth, then keep both
   for the other powers and speeds. For this
   plate others fitted 0.38 (arXiv:1903.09076) and 0.43 in another machine
   with a narrower beam.
@@ -444,8 +445,17 @@ evaporation = { boiling_temperature = 3190.0, latent_heat = 6.3e6, molar_mass = 
   full width at half maximum multiply by 1.70.
 - **Surface tension.** A clean metal has a slope of −1 to −4 · 10⁻⁴ N/(m K):
   the pool gets wide and flat. Some hundredths of a percent of sulphur or
-  oxygen weaken the slope or turn it and make the pool narrow and deep. A
-  value from a handbook is for clean metal; say when you fitted yours.
+  oxygen turn the slope where the melt is not much hotter than its melting
+  point and make the pool narrow and deep. A value from a handbook is for
+  clean metal; say when you fitted yours.
+- **Sulphur.** `surface_active` holds the element that gathers at the
+  surface. `activity` is its share in mass per cent (alloy 625 may hold
+  0.015 % sulphur); the other three belong to the pair of metal and element
+  and are given here for sulphur in nickel (Sahoo, DebRoy & McNallan 1988).
+  The slope then is positive near the melting point, passes zero near
+  2100 K and ends at the slope of the clean metal. One constant slope
+  cannot fit a slow and a fast track at once: their surfaces have other
+  temperatures.
 - **Is it a keyhole?** If the hottest cells come near `boiling_temperature`
   and the measured pool is deeper than half its width, this model does not
   hold.

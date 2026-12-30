@@ -63,6 +63,37 @@ pub struct Evaporation {
     pub pressure: f64,
 }
 
+/// `[energy.melting.pool.surface_active]`: a trace element that gathers at
+/// the surface, like sulphur or oxygen in a metal, and turns the slope of
+/// the surface tension: σ = σ₀ + A (T − T_m) − R T Γ ln(1 + K a), K = k₁
+/// exp(−ΔH/(R T)) (Sahoo, DebRoy & McNallan, Metall. Trans. B 19, 483-491, 1988), A the
+/// slope of the clean metal `surface_tension_slope` (D610).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceActive {
+    /// Activity a of the element in the melt (mass per cent).
+    pub activity: f64,
+    /// Surface excess Γ at saturation (mol/m²).
+    pub excess: f64,
+    /// Entropy factor k₁ of the segregation (1/mass per cent).
+    pub entropy_factor: f64,
+    /// Standard heat of adsorption ΔH (J/mol), negative.
+    pub adsorption_heat: f64,
+}
+
+impl SurfaceActive {
+    /// What the element adds to dσ/dT at the temperature `t` (N/(m K)).
+    pub fn slope(&self, t: f64) -> f64 {
+        let t = t.max(1.0);
+        let e = self.adsorption_heat / (GAS * t);
+        // (ln K a, so that a cold surface does not overflow)
+        let x = (self.entropy_factor * self.activity).ln() - e;
+        let covered = 1.0 / (1.0 + (-x).exp());
+        let ln = if x > 30.0 { x } else { x.exp().ln_1p() };
+        -self.excess * (GAS * ln + covered * self.adsorption_heat / t)
+    }
+}
+
 fn atmosphere() -> f64 {
     101_325.0
 }
@@ -94,6 +125,9 @@ pub struct PoolSection {
     /// then flows from the hot middle to the rim (default 0: none).
     #[serde(default)]
     pub surface_tension_slope: f64,
+    /// A trace element that turns the slope with the temperature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_active: Option<SurfaceActive>,
 }
 
 impl PoolSection {
@@ -112,9 +146,26 @@ impl PoolSection {
                     && l.start.iter().chain(&l.velocity).all(|x| x.is_finite())
                     && l.until.is_none_or(f64::is_finite)
             })
+            && self.surface_active.is_none_or(|a| {
+                up(a.activity)
+                    && up(a.excess)
+                    && up(a.entropy_factor)
+                    && a.adsorption_heat < 0.0
+                    && a.adsorption_heat.is_finite()
+            })
             && self.evaporation.is_none_or(|e| {
                 up(e.boiling_temperature) && up(e.latent_heat) && up(e.molar_mass) && up(e.pressure)
             })
+    }
+
+    /// True when a surface tension pulls.
+    pub fn pulls(&self) -> bool {
+        self.surface_tension_slope != 0.0 || self.surface_active.is_some()
+    }
+
+    /// dσ/dT at the temperature `t` (N/(m K)).
+    pub fn tension_slope(&self, t: f64) -> f64 {
+        self.surface_tension_slope + self.surface_active.map_or(0.0, |a| a.slope(t))
     }
 
     /// The heat that leaves the surface at the temperature `t` (W/m²) and
@@ -243,14 +294,13 @@ impl Pool {
 
     /// True when a surface tension pulls.
     pub fn pulls(&self) -> bool {
-        self.settings.surface_tension_slope != 0.0
+        self.settings.pulls()
     }
 
     /// The pull of the surface tension on the melt per face (cell, force in
     /// N) with the liquid fraction `f`; empty without a slope.
     pub fn pull(&self, t: &[f64], f: &[f64]) -> Vec<(u32, [f64; 3])> {
-        let slope = self.settings.surface_tension_slope;
-        if slope == 0.0 {
+        if !self.pulls() {
             return Vec::new();
         }
         (self.faces.iter().zip(&self.around).zip(&self.volume))
@@ -267,7 +317,7 @@ impl Pool {
                 }
                 let n = s.normal;
                 let out = g[0] * n[0] + g[1] * n[1] + g[2] * n[2];
-                let k = slope * f[s.cell as usize] * s.area;
+                let k = self.settings.tension_slope(own) * f[s.cell as usize] * s.area;
                 (s.cell, std::array::from_fn(|i| k * (g[i] - out * n[i])))
             })
             .collect()
@@ -299,9 +349,7 @@ pub fn validate(case: &crate::case::FlowCase, s: &PoolSection) -> anyhow::Result
         s.surface
     );
     crate::need!(
-        case.vof.is_empty()
-            && case.radiation.is_none()
-            && (s.surface_tension_slope == 0.0 || case.regions.is_empty()),
+        case.vof.is_empty() && case.radiation.is_none() && (!s.pulls() || case.regions.is_empty()),
         MELTING_UNSUPPORTED,
         "[energy.melting.pool] works on a flat surface without [vof] and without [radiation] \
          (its emissivity gives the radiation), and its flow by surface tension without solid \
@@ -334,6 +382,7 @@ mod tests {
                 pressure: 101_325.0,
             }),
             surface_tension_slope: -4.0e-4,
+            surface_active: None,
         }
     }
 
@@ -377,5 +426,42 @@ mod tests {
             0.82 * 6.0e6 * 101_325.0 * (0.056 / (2.0 * std::f64::consts::PI * GAS * 3000.0)).sqrt();
         assert!((vapour / exact - 1.0).abs() < 1e-12);
         assert!(!PoolSection { ambient: 0.0, ..s }.fits());
+    }
+
+    /// The slope that a trace element adds is the derivative of its share of
+    /// the surface tension; it turns the pull of a clean metal round when
+    /// cold and leaves it when hot.
+    #[test]
+    fn a_surface_active_element_turns_the_slope() {
+        let a = SurfaceActive {
+            activity: 0.007,
+            excess: 1.5e-5,
+            entropy_factor: 0.00318,
+            adsorption_heat: -1.47e5,
+        };
+        let share = |t: f64| {
+            let k = a.entropy_factor * (-a.adsorption_heat / (GAS * t)).exp();
+            -GAS * t * a.excess * (k * a.activity).ln_1p()
+        };
+        for t in [300.0, 1600.0, 2200.0, 3000.0] {
+            let d = 1.0e-2;
+            let found = (share(t + d) - share(t - d)) / (2.0 * d);
+            assert!((a.slope(t) / found - 1.0).abs() < 1e-6, "{t}: {found}");
+        }
+        let s = PoolSection {
+            surface_tension_slope: -1.1e-4,
+            surface_active: Some(a),
+            ..steel()
+        };
+        assert!(s.fits() && s.pulls());
+        assert!(s.tension_slope(1650.0) > 0.0 && s.tension_slope(3000.0) < 0.0);
+        let bad = SurfaceActive { activity: 0.0, ..a };
+        assert!(
+            !PoolSection {
+                surface_active: Some(bad),
+                ..s
+            }
+            .fits()
+        );
     }
 }

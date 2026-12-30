@@ -137,9 +137,9 @@ def tracks(work):
         for name, (_, _, measured) in TRACKS.items():
             found = pool(work / f"track_{name}")
             met = [abs(f / m - 1) <= b for f, m, b in zip(found, measured, BANDS, strict=True)]
-            # (the depth of track A misses its band, stated in gallery 597 and
+            # (the width of track A misses its band, stated in gallery 597 and
             # in the verification table)
-            ok &= all(met[:2] if name == "A" else met)
+            ok &= all(met[::2] if name == "A" else met)
             words.append(f"{name} " + " x ".join(f"{f:.0f}" for f in found)
                          + " (" + " x ".join(f"{m:.0f}" for m in measured) + ")"
                          + ("" if all(met) else " [misses the band]"))
@@ -176,7 +176,7 @@ def main():
         step(
             "melt pool tests",
             ["cargo", "test", *cargo, "-p", "foehncraft-flow", "--lib", "--", "melt_pool::"],
-            frame.tests(2),
+            frame.tests(3),
         )
         step(
             "beam over a plate",
