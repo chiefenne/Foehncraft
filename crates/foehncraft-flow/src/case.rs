@@ -2660,8 +2660,8 @@ pub(crate) fn turbulence_summary<F: FnMut(&str)>(
     ));
     for w in &sm.walls {
         lg.line(&format!(
-            "  wall {}: first-cell y⁺ min {:.3}, mean {:.3}, max {:.3}",
-            w.boundary, w.min, w.mean, w.max
+            "  wall {}: first-cell y⁺ min {:.3}, mean {:.3}, max {:.3}, 95 % of the area below {:.3}",
+            w.boundary, w.min, w.mean, w.max, w.p95
         ));
     }
     let h = &sm.health;
@@ -2926,6 +2926,10 @@ pub struct FlowReport {
     /// `[initial]` values or restarts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub start_values: Vec<crate::start::StartValue>,
+    /// The search for the first layer height that gives the y⁺ asked for
+    /// (`[immersed.layers] y_plus`, L13 stage 3g).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer_height: Option<crate::layer_height::Search>,
 }
 
 pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geometry, String)> {
@@ -3502,6 +3506,30 @@ pub fn run_steered(
     let mut case = case.clone();
     let mut log = log;
     let mut lg = Log::new(&mut log, case.log.style);
+    // the first layer height for the y⁺ asked for (L13 stage 3g)
+    let (mut layer_height, mut go_on) = (None, None);
+    if crate::layer_height::wanted(&case).is_some() {
+        crate::layer_height::check(&case)?;
+        if steer.ranks.is_some() {
+            crate::ranks::supported_run(&case)?;
+        }
+        match crate::layer_height::search(&case, name, out, steer, &mut |s| lg.line(s))? {
+            crate::layer_height::End::Found(s, restart) => {
+                if let Some(l) = case.immersed.layers.as_mut() {
+                    l.first_height = Some(s.first_height);
+                    l.y_plus = None;
+                }
+                case.notes.push(s.line());
+                (layer_height, go_on) = (Some(s), restart);
+            }
+            crate::layer_height::End::Stopped(mut rep) => {
+                lg.note("stopped during the search for the first layer height: no result");
+                std::fs::write(out.join("flow.log"), &lg.text)?;
+                rep.name = name.into();
+                return Ok(*rep);
+            }
+        }
+    }
     let levels: Vec<Option<u32>> = if case.verification.levels.is_empty() {
         vec![None]
     } else {
@@ -3535,8 +3563,14 @@ pub fn run_steered(
         seconds: 0.0,
         pressure_values: case.pressure_frame.as_ref().map(|f| f.json()),
         start_values: Vec::new(),
+        layer_height,
     };
     std::fs::write(out.join("case.resolved.toml"), case.resolved_toml()?)?;
+    // (after the case is written: the file belongs to this run)
+    if let Some(p) = &go_on {
+        crate::layer_height::keep_tables(out)?;
+        case.run.restart = Some(p.clone());
+    }
     if !case.run.ranks.is_empty() {
         crate::ranks::supported(&case)?;
     }
@@ -5406,6 +5440,21 @@ pub fn run_steered(
             chemistry: chemistry_summary,
             topology,
         });
+        // the y⁺ asked for against that of the finished run (IMM209)
+        if li == 0
+            && !stopped
+            && let Some(d) = rep
+                .layer_height
+                .as_ref()
+                .and_then(|s| s.finding(&case, &rep))
+        {
+            lg.warn(&format!("{}: {}", d.code, d.message));
+            rep.warnings.push(d);
+        }
+        if let Some(p) = go_on.take() {
+            // the start of this run, not needed any more
+            std::fs::remove_file(p)?;
+        }
         if stopped {
             rep.stopped = true;
             rep.stop = steer.stop.clone();

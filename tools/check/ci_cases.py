@@ -361,7 +361,7 @@ FLOW = {
         # boundary-fitted layers on immersed bodies (L13 stage 3)
         "immersed_layered_cylinder_re20", "immersed_layered_taylor_couette",
         "immersed_layered_plate_keps", "immersed_layered_plate_sst", "immersed_layered_plate_sst_fitted",
-        "immersed_layered_annulus_convection", "immersed_layered_airfoil",
+        "immersed_layered_annulus_convection", "immersed_layered_airfoil", "immersed_layered_airfoil_y_plus",
         # sugar drying variant A: wet solid parcels
         "spray_sugar_flash_dryer", "spray_sugar_spray_dryer",
         # sugar drying variant B: dense particle flow (MP-PIC)

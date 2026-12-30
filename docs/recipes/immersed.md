@@ -20,6 +20,7 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 | 360 | [Give a cut body inlets, outlets and a turning wall](#cut-patches) |
 | 361 | [Refine the mesh near a body](#refine) |
 | 639 | [Grow boundary-fitted layers on a body](#immersed-layers) |
+| 640 | [Let the solver find the first layer height from y⁺](#immersed-layers-y-plus) |
 
 ---
 
@@ -571,7 +572,7 @@ type = "wall"
 | wall functions (`scalable`, `automatic`) | 30 to 100 | about 1500 to 5000 ν/U |
 | resolved (`low-re`) | below 1 | about 25 to 50 ν/U |
 
-The first run tells the truth: the log ends with the smallest, mean and largest y⁺ of every wall (`wall airfoil: first-cell y⁺ …`), and `[output] wall_csv = true` writes the `y_plus` of every wall face. Correct `first_height` in proportion and start again; the mesh is made anew at every start.
+The first run tells the truth: the log ends with the smallest, mean and largest y⁺ of every wall (`wall airfoil: first-cell y⁺ …`), and `[output] wall_csv = true` writes the `y_plus` of every wall face. Correct `first_height` in proportion and start again; the mesh is made anew at every start. Or let the solver do it: `y_plus` in place of `first_height` ([recipe 640](#immersed-layers-y-plus)).
 
 **Leave `count` out at first.** The stack then ends where its last layer is half as high as the background cells are wide, so the cell size does not jump there. IMM209 warns when a stack is much thinner than a background cell, because then the cut cells still lie close to the wall.
 
@@ -584,3 +585,32 @@ The first run tells the truth: the log ends with the smallest, mean and largest 
 **When it does not work.** IMM207 names the reason: no surface crosses the mesh (check the position and the units of the body), or faces are left that the solver refuses, mostly in gaps narrower than about four background cells. Refining the background near the body (`[immersed.refine]`) or a thinner stack cures most of these. A body thinner than a cell is no obstacle: the layers see it even where the background does not.
 
 **Limits.** Hexahedral backgrounds are the best checked; tetrahedra and polyhedra work but lose more of the stack at corners. No layers inside a body kept as a solid region (conjugate heat transfer needs `method = "cut"`), none on a `field` body. The wall does not move. One rank only.
+
+<a id="immersed-layers-y-plus"></a>
+## 640. Let the solver find the first layer height from y⁺
+
+**Give `y_plus` in place of `first_height`.** Before the run the solver makes short trial runs, measures y⁺ on the body and corrects the height until 95 % of the wall area stays at or below the value you ask for. The run then goes on from the last trial.
+
+```toml
+[immersed]
+method = "layered"
+
+[immersed.layers]
+y_plus = 1               # resolved to the wall; 60 to 200 with wall functions
+growth = 1.2
+```
+
+| Wall treatment | Ask for |
+|---|---|
+| `low-re` (k-ω SST, elliptic blending) | 1; 0.8 for an airfoil at high lift, whose y⁺ still grows by a quarter after the search |
+| wall functions (`scalable`, `automatic`) | 60 to 200: the value holds for the 95 %, the slow parts of the wall lie lower and should stay above 30 |
+
+**Read the log.** Every look is one line (`%FOEHN-I-LAYER_HEIGHT`: height, iterations, mean, 95 % and largest y⁺), and the line `immersed.layers.first_height = … found for y_plus = …` gives the result. `result.json` has the same under `layer_height`, the folder `first_height/` the logs of the trials.
+
+**Use the height again.** `case.resolved.toml` in the output folder holds the height as `first_height` and no `y_plus`. Take it (or copy the number into your case) for a repeat, a mesh study, a transient run or a restart: these need a fixed mesh and refuse `y_plus` (IMM101).
+
+**Another Reynolds number, the same file.** Change `[fluid] viscosity` or the inlet speed and start again. The first guess is a flat plate with the length of the body and the largest speed that the case gives as a number (inlets, moving walls, start field); a speed given as a formula is not seen, and the search then starts from a thousandth of the body and takes a trial more.
+
+**When the finished run is off.** IMM209 compares y⁺ at the end with the value asked for. More than a factor 1.4 means that the wall shear changed after the search, for example because a separation moved. Take the height the message names as `first_height` and run once more.
+
+Gallery: [640](../gallery/immersed.md#immersed-layers-y-plus). Case file: `examples/cases/flow/immersed_layered_airfoil_y_plus.toml`.

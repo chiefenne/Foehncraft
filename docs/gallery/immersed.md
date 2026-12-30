@@ -20,6 +20,7 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 | 360 | [A cylinder that blows through a slot, and Taylor–Couette flow cut out of a box: conditions on cut bodies](#cut-patches) | L13 stage 2e | `patches` of an STL body (ASCII solids, binary attribute tags), `[boundary.<body>-<patch>]`, `omega` (turning wall, torque), `invert` |
 | 361 | [A cylinder on a box mesh refined near it: hanging-node faces](#refine) | L13 stage 2f | `[immersed.refine]` (`levels`, `layers` or `distance`), refinement of hexahedra with hanging-node faces, 2:1 balance (IMM206) |
 | 639 | [An airfoil, a plate and a cylinder in boundary-fitted layers: the cut away from the wall](#immersed-layers) | L13 stage 3 | `[immersed] method = "layered"`, `[immersed.layers]` (`first_height`, `growth`, `count`, `total_thickness`, `core_cells`, `min_thickness`), columns that fan out at sharp edges and get thinner in gaps, IMM207 to IMM209, automatic limiter |
+| 640 | [One case file, three Reynolds numbers: the first layer height found from y⁺](#immersed-layers-y-plus) | L13 stage 3g | `[immersed.layers] y_plus` in place of `first_height`: trial runs before the run find the height at which 95 % of the wall stays at or below it; `layer_height` in `result.json`, IMM209 when the finished run ends elsewhere |
 
 ---
 
@@ -1241,9 +1242,29 @@ the nose and around the sharp trailing edge.
 The pressure coefficient lies on the measurements of Gregory & O'Reilly
 (1970) from the suction peak to the trailing edge. The lift is 1 to 2 % low.
 The drag is 12 % high on the cells of the case file and still 9 to 10 % on
-cells half as wide, so half of the error on 4 mm cells came from their width
-and the rest has another cause, not found yet. Two things
-about the setup count as well (both seen at 4 mm): with the outer boundary 20
+cells half as wide.
+
+**Where the rest of the drag comes from.** We ran the same model on a mesh
+fitted to the airfoil (the 225 × 65 C-mesh of the NASA Turbulence Modeling
+Resource, 14 336 cells, and the same halved once):
+
+| Same case, same model | Cells | C_L | C_D | pressure part | friction part |
+|---|---|---|---|---|---|
+| layers in a box mesh, 1 mm | 181 332 | 1.065 | 0.0130 | 0.0068 | 0.0062 |
+| fitted C-mesh | 14 336 | 1.073 | 0.0127 | | |
+| fitted C-mesh, halved | 57 344 | 1.073 | 0.0121 | 0.0059 | 0.0062 |
+
+The friction is the same. The excess of 0.0009 is pressure drag, and it starts
+at the nose: where the flow, twice as fast as the stream there, passes through
+the cells at the outer edge of the layers (1 to 10 mm off the wall), it loses 2
+to 3 % of the dynamic pressure of the stream in total pressure. The layers end
+there in cut cells of a square mesh that the flow crosses at an angle. On an
+airfoil that lives from the suction at its nose this costs drag; a mesh that
+follows the flow has less of it. From 2 mm to 1 mm the excess shrank by a
+quarter, so finer background cells around the nose should help and more layers
+should not; a zone of its own for the nose is not tried yet.
+
+Two things about the setup count as well (both seen at 4 mm): with the outer boundary 20
 chords away in place of 200 the drag was 11 % higher, and with fine cells only
 close to the airfoil, so that the wake falls into coarse ones, 3 %. Lift and
 drag settle long after the residuals look good: on 1 mm cells the lift rose by
@@ -1341,8 +1362,8 @@ from a heat field: the heat method answers with an error of the order of the
 cell size, which is far more than a first cell of 4 µm. Its smoothing is
 replaced by a limit on how fast the thickness may change along the wall.
 
-**What is not here yet.** The first height is yours to choose (a loop that sets it
-from the y⁺ of a finished run is the next step), and a body kept as a solid
+**What is not here yet.** (The first height can also follow from the y⁺ you
+want: [gallery 640](#immersed-layers-y-plus).) A body kept as a solid
 region for conjugate heat transfer still needs `method = "cut"`. In gaps
 narrower than about four background cells little is left of the stack; of 184
 random scenes (turned spheres, boxes, L-profiles, wedges, thin plates and gaps)
@@ -1379,6 +1400,85 @@ Recipe: [639](../recipes/immersed.md#immersed-layers). Case files:
 command checks the feature: `python3 tools/check/immersed_layers.py`.
 
 ---
+
+<a id="immersed-layers-y-plus"></a>
+## 640. One case file, three Reynolds numbers: the first layer height found from y⁺
+
+<img src="../figures/gallery/immersed_layers_y_plus.png" alt="Four panels. Top, from left to right: the same piece of the upper side of an airfoil at Reynolds numbers of one, three and six million, coloured by the speed from blue at the wall over green and yellow to red outside; the layers of cells get thinner towards the grey airfoil, and the first ones are 30.3, 12.2 and 6.8 micrometres high. Bottom: y plus of the first cell along the airfoil for the three runs; on the upper side it falls from a peak of 2.5 to 3 at the nose through 1 at a tenth to a fifth of the chord to 0.2 at the trailing edge, on the lower side it stays near 0.7; the three curves lie close together, and a dotted line at 1 marks the value asked for." width="800" height="501">
+
+The height of the first cell follows from the y⁺ you want, but y⁺ follows
+from the wall shear stress, which only the run knows. The usual way is a
+flat-plate formula, a run, a look at y⁺, a new mesh and a second run. With
+layers grown at the start of the run the solver can do that itself (L13
+stage 3g, D231):
+
+```toml
+[immersed.layers]
+y_plus = 1        # in place of first_height
+```
+
+`y_plus` is the value that **95 % of the wall stays at or below**: the area of
+every layered wall counts, not its faces, and the small spot of the highest
+shear (the nose here) does not drive the whole mesh. y⁺ is that of the centre
+of the first cell, as in the log and in `wall_*.csv`.
+
+**What happens before the run.** The flat-plate formula
+c_f = 0.026 / Re^(1/7) with the length of the body and the largest speed of
+the case gives a first height. The run starts with it and looks at y⁺ every
+100 iterations. Far off (more than a factor 2), it corrects the height at
+once and starts again on a new mesh; near the target it waits until y⁺ stands
+still to 5 %, at most 600 iterations, and accepts a deviation of 15 %. The iterations of the last trial are
+not lost: the run goes on from its restart file. The trials are kept in
+`first_height/` with their own log, and `result.json` holds every look
+(`layer_height`).
+
+**The airfoil at three Reynolds numbers** (`immersed_layered_airfoil_y_plus.toml`,
+the NACA 0012 at 10° of [gallery 639](#immersed-layers) on 4 mm cells): one
+file, only the viscosity changes.
+
+| Re | Flat plate says | Found | Looks before the run | Layers | y⁺ at the end: 95 % below | mean | C_L |
+|---|---|---|---|---|---|---|---|
+| 1·10⁶ | 47.1 µm | **30.3 µm** | 2 heights, 1000 iterations | 24 | 1.06 | 0.63 | 1.005 |
+| 3·10⁶ | 17.0 µm | **12.2 µm** | 2 heights, 800 iterations | 29 | 1.16 | 0.70 | 1.020 |
+| 6·10⁶ | 8.9 µm | **6.8 µm** | 2 heights, 600 iterations | 32 | 1.24 | 0.76 | 1.051 |
+
+The flat plate is 31 to 55 % too high here, because the flow over the nose is
+twice as fast as the stream. The y⁺ at the end lies above the target all the
+same, by 6 to 24 %: the lift of an airfoil, and with it the speed over its
+nose, keeps growing for a thousand iterations after y⁺ seemed to stand
+still. If 95 % must stay below 1, ask for 0.8.
+
+**The plates** of gallery 639, tilted by 2°: k-ω SST with `y_plus = 1` finds
+8.45 µm (flat plate 10.7 µm) and ends at 0.98; k-ε with wall functions and
+`y_plus = 60` finds 0.535 mm (0.642 mm) and ends at 58.8. With wall
+functions the lower end matters too: 15 % of that plate, near its leading
+edge, lies below y⁺ 30, and the log says so. Ask for a value in the
+hundreds there, not for 30.
+
+**When the run ends elsewhere.** If y⁺ of the finished run is off by more
+than a factor 1.4, IMM209 says so and names the height for the next run. The
+height found is written into `case.resolved.toml` as `first_height`, so a
+repeat, a restart or a run on another machine needs no search.
+
+**Not with** laminar cases (y⁺ means nothing there), transient cases (search
+on a steady run first), `[run] restart` and `[run] ranks`: IMM101 says so
+before anything is computed. In a sweep over `[verification] levels` the
+search runs on the first level, and the height is halved with the mesh.
+
+Reproduce (about 9 minutes each on one core, the search takes 2 to 4 of them):
+
+```sh
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow/immersed_layered_airfoil_y_plus.toml
+target/release/foehn flow $C --out output/re1 --set fluid.viscosity=1e-6
+target/release/foehn flow $C --out output/re3 --set fluid.viscosity=3.333333e-7
+target/release/foehn flow $C --out output/re6
+pip install matplotlib h5py numpy
+python3 -m tools.plot.immersed_layers y_plus docs/figures/gallery output/re1 output/re3 output/re6
+```
+
+Recipe: [640](../recipes/immersed.md#immersed-layers-y-plus). Case file:
+`examples/cases/flow/immersed_layered_airfoil_y_plus.toml`.
 
 <a id="topology-filters"></a>
 ## 392a. Topology filters, and a bend around an obstacle (step 30, T1a)

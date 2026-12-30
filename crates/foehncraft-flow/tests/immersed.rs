@@ -1137,6 +1137,75 @@ fn layer_settings_are_refused() {
     );
     assert_ne!(field, base);
     assert_eq!(refused(&field), "IMM207");
+    // y_plus: a height as well, no turbulence, a value below 0, a restart
+    let plate = text("immersed_layered_plate_keps.toml");
+    let y = |s: &str| plate.replace("first_height = 1e-3", s);
+    assert_ne!(y(""), plate);
+    for t in [
+        y("first_height = 1e-3\ny_plus = 60"),
+        y("y_plus = -1"),
+        base.replace("first_height = ", "y_plus = 1 # "),
+        y("y_plus = 60").replace("[solver]", "[run]\nrestart = \"restart.h5\"\n\n[solver]"),
+        y("y_plus = 60") + "\n[time]\nend_time = 1.0\ntime_step = 0.1\n",
+    ] {
+        assert_eq!(refused(&t), "IMM101", "{t}");
+    }
+}
+
+/// The first height from the y⁺ asked for (stage 3g): on the plate of
+/// [`layered_plate_has_a_smooth_skin_friction`] the run finds the height
+/// that puts 95 % of the wall at or below y⁺ 60, goes on from its last
+/// trial and leaves a case file with that height.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn first_height_follows_from_the_y_plus_asked_for() {
+    let case = parse(
+        &text("immersed_layered_plate_keps.toml")
+            .replace("cells = [150, 130, 1]", "cells = [75, 115, 1]")
+            .replace(
+                "{ to = 1.0, cells = 30, ratio = 142.27 }",
+                "{ to = 1.0, cells = 15, ratio = 302.14 }",
+            )
+            .replace("first_height = 1e-3", "y_plus = 60")
+            .replace("max_iterations = 2000", "max_iterations = 600")
+            .replace("vtkhdf = true", "vtkhdf = false"),
+    );
+    let dir = out("layheight");
+    let mut lines = Vec::new();
+    let rep = run(&case, "layheight", &dir, |l| lines.push(l.to_string())).unwrap();
+    let s = rep.layer_height.as_ref().unwrap();
+    let wall = &rep.solves[0].turbulence.as_ref().unwrap().walls;
+    let p95 = wall.iter().find(|w| w.boundary == "plate").unwrap().p95;
+    eprintln!("{s:?}\nat the end 95 % below {p95}");
+    assert!((p95 / 60.0 - 1.0).abs() < 0.2, "{p95}");
+    let last = s.looks.last().unwrap();
+    assert_eq!(last.first_height, s.first_height);
+    assert!((last.p95 / 60.0 - 1.0).abs() <= 0.15, "{last:?}");
+    // the case of the run has the height in place of y_plus, and no file of
+    // the trials
+    let resolved = std::fs::read_to_string(dir.join("case.resolved.toml")).unwrap();
+    assert!(!resolved.contains("y_plus"), "{resolved}");
+    let again = parse(&resolved);
+    let h = again.immersed.layers.unwrap().first_height.unwrap();
+    assert!((h / s.first_height - 1.0).abs() < 1e-12);
+    assert!(again.run.restart.is_none());
+    // the run went on from the last trial, with its table from the start
+    if foehncraft_flow::restart::AVAILABLE {
+        assert!(lines.iter().any(|l| l.contains("restart from")));
+        assert!(!dir.join("first_height/restart.h5").exists());
+        let csv = std::fs::read_to_string(dir.join("residuals.csv")).unwrap();
+        let first = csv
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .nth(1)
+            .unwrap()
+            .split(',')
+            .next()
+            .unwrap()
+            .parse::<f64>();
+        assert_eq!(first, Ok(1.0), "{csv:.300}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Stokes flow through the array of STL spheres on 16 cells across, with

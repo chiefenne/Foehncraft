@@ -1796,8 +1796,10 @@ pub struct Turbulence {
     pub health: TurbHealth,
 }
 
-/// A wall's y⁺ statistics: boundary, min, mean, max, area fraction above 2.
-pub type YPlusRow = (String, f64, f64, f64, f64);
+/// A wall's y⁺ statistics: boundary, min, mean, max, area fraction outside
+/// the band of the wall treatment, and the value that 95 % of the area
+/// stays at or below.
+pub type YPlusRow = (String, f64, f64, f64, f64, f64);
 
 /// Floor and cap counts of a run (D69, TURB002).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -4719,8 +4721,10 @@ impl Turbulence {
     /// the wall treatment.
     fn y_plus_rows(&self, walls: &Walls, yp: &[f64], mesh: &Mesh) -> Vec<YPlusRow> {
         let mut per: BTreeMap<usize, (f64, f64, f64, f64, f64)> = BTreeMap::new();
+        let mut faces: BTreeMap<usize, Vec<(f64, f64)>> = BTreeMap::new();
         for (i, &b) in walls.boundary.iter().enumerate() {
             let a = walls.area[i];
+            faces.entry(b).or_default().push((yp[i], a));
             let e = per
                 .entry(b)
                 .or_insert((f64::INFINITY, 0.0, f64::NEG_INFINITY, 0.0, 0.0));
@@ -4754,6 +4758,7 @@ impl Turbulence {
                     e.1 / e.3,
                     e.2,
                     e.4 / e.3,
+                    faces.remove(&b).map_or(e.2, |f| area_quantile(f, 0.95)),
                 )
             })
             .collect()
@@ -4852,6 +4857,22 @@ impl Turbulence {
     }
 }
 
+/// The smallest of the values `v` (value, area) that the share `q` of the
+/// area stays at or below.
+pub(crate) fn area_quantile(mut v: Vec<(f64, f64)>, q: f64) -> f64 {
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let all: f64 = v.iter().map(|x| x.1).sum();
+    let mut sum = 0.0;
+    for &(y, a) in &v {
+        sum += a;
+        // (the sum of the areas in another order: rounding)
+        if sum >= q * all * (1.0 - 1e-12) {
+            return y;
+        }
+    }
+    v.last().map_or(f64::NAN, |x| x.0)
+}
+
 /// The first-cell y⁺ of one wall boundary.
 #[derive(Debug, Clone, Serialize)]
 pub struct WallYPlus {
@@ -4863,6 +4884,8 @@ pub struct WallYPlus {
     pub mean: f64,
     /// Largest.
     pub max: f64,
+    /// 95 % of the area stays at or below this.
+    pub p95: f64,
 }
 
 /// The turbulence model in the report of a solve.
@@ -4947,7 +4970,7 @@ pub(crate) fn summary_on(
             ),
         ));
     }
-    for (b, _, _, _, out) in &walls {
+    for (b, _, _, _, out, _) in &walls {
         if *out > 0.1 {
             let text = if t.eps && t.treatment != kwall::LOW_RE {
                 let (band, advice) = match t.treatment {
@@ -5005,11 +5028,12 @@ pub(crate) fn summary_on(
             second: equations(t.model)[1],
             walls: walls
                 .into_iter()
-                .map(|(boundary, min, mean, max, _)| WallYPlus {
+                .map(|(boundary, min, mean, max, _, p95)| WallYPlus {
                     boundary,
                     min,
                     mean,
                     max,
+                    p95,
                 })
                 .collect(),
             viscosity_ratio_max: rmax,

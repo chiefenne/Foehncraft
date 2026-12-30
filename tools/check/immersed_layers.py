@@ -127,6 +127,17 @@ def plate(_, out):
     return ok, f"C_f {100 * (mean - 1):+.1f} % from White, scatter {100 * scatter:.1f} % (cut: 8 %)"
 
 
+def first_height(_, out):
+    with open(out / "result.json", encoding="utf-8") as f:
+        found = json.load(f)["layer_height"]
+    last = found["looks"][-1]
+    ok = last["first_height"] == found["first_height"] and abs(last["p95"] / found["y_plus"] - 1.0) <= 0.15
+    return ok, (
+        f"{1e6 * found['first_height']:.1f} um after {len(found['looks'])} looks (flat plate {1e6 * found['guess']['height']:.1f} um), "
+        f"95 % of the wall below y+ {last['p95']:.2f} (asked for {found['y_plus']:g})"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--flow-tests", action="store_true", help="also the tests of the flow crate")
@@ -143,6 +154,9 @@ def main():
         step("sphere array, Stokes flow", *case("immersed_layered_sphere_array", sphere_array))
         step("cylinder at Re 20", *case("immersed_layered_cylinder_re20", cylinder))
         step("turbulent plate", *case("immersed_layered_plate_keps", plate))
+        step("first height from y+", *case(
+            "immersed_layered_airfoil_y_plus", first_height, "immersed.refine.levels=3", "solver.max_iterations=600",
+            "verification.require_convergence=false"))
     failed = [name for name, passed in results if not passed]
     if failed:
         print(f"{len(failed)} OF {len(results)} STEPS FAILED: {', '.join(failed)}")

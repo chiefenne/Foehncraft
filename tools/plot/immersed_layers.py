@@ -23,6 +23,15 @@ the layers, and the skin friction of every wall face.
 immersed_layers_cylinder.png: the cells and the speed at the Re 20 cylinder,
 cut and in layers, and the wall shear stress around it.
 
+    C=examples/cases/flow/immersed_layered_airfoil_y_plus.toml
+    target/release/foehn flow $C --out RE1 --set fluid.viscosity=1e-6
+    target/release/foehn flow $C --out RE3 --set fluid.viscosity=3.333333e-7
+    target/release/foehn flow $C --out RE6
+    python3 -m tools.plot.immersed_layers y_plus OUT_DIR RE1 RE3 RE6
+
+immersed_layers_y_plus.png: one case file with `y_plus = 1` at three Reynolds
+numbers: the layers it got, and y⁺ along the airfoil.
+
     pip install matplotlib h5py numpy
 """
 import math
@@ -220,6 +229,50 @@ def cylinder(out, cut, lay):
     save(fig, out, "immersed_layers_cylinder.png")
 
 
+def y_plus(out, *runs):
+    import matplotlib.pyplot as plt
+    names = ("Re = 10⁶", "Re = 3·10⁶", "Re = 6·10⁶")
+    colors = (SAND, RED, BLUE)
+    fig = plt.figure(figsize=(15.0, 9.6), constrained_layout=True)
+    gs = fig.add_gridspec(2, 3, height_ratios=[1.25, 1.0])
+    low = fig.add_subplot(gs[1, :])
+    for i, (run, name, color) in enumerate(zip(runs, names, colors)):
+        sec = section(run)
+        ax = fig.add_subplot(gs[0, i])
+        pc = field(ax, sec, sec[2]["speed"], (0.690, 0.712, 0.0325, 0.0545), (0.0, 1.15), 0.4)
+        ax.fill(*naca(), color=GREY)
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        d = read_wall(os.path.join(run, "wall_airfoil.csv"))
+        first = first_height(run)
+        ax.set_title(f"{name}: first layer {1e6 * first:.1f} µm", fontsize=13)
+        up = d["y"] >= 0.0
+        for side, style in ((up, "-"), (~up, "--")):
+            o = np.argsort(d["x"][side])
+            low.plot(d["x"][side][o], d["y_plus"][side][o], style, color=color, lw=1.6,
+                     label=f"{name}, {'upper' if style == '-' else 'lower'} side")
+    fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.01, label="speed / U∞")
+    low.axhline(1.0, color="k", lw=1.0, ls=":")
+    low.text(1.0, 1.03, "asked for: 95 % of the surface below this line", ha="right", fontsize=11)
+    low.set_xlim(-0.01, 1.01)
+    low.set_ylim(0.0, 3.2)
+    low.set_xlabel("x / c")
+    low.set_ylabel("y⁺ of the first cell")
+    low.set_title("y⁺ along the airfoil at the end of the run", fontsize=13)
+    low.grid(True, alpha=0.3)
+    low.legend(fontsize=10, ncol=3)
+    save(fig, out, "immersed_layers_y_plus.png")
+
+
+def first_height(run):
+    """The height of the first layer a run was made with (m)."""
+    for line in open(os.path.join(run, "case.resolved.toml"), encoding="utf-8"):
+        if line.startswith("first_height"):
+            return float(line.split("=")[1])
+    raise SystemExit(f"{run}: no first_height in case.resolved.toml")
+
+
 def save(fig, out, name):
     path = os.path.join(out, name)
     fig.savefig(path, dpi=100)
@@ -227,7 +280,8 @@ def save(fig, out, name):
 
 
 def main(argv):
-    runs = {"airfoil": (airfoil, 1), "plate": (plate, 5), "cylinder": (cylinder, 2)}
+    runs = {"airfoil": (airfoil, 1), "plate": (plate, 5), "cylinder": (cylinder, 2),
+            "y_plus": (y_plus, 3)}
     if len(argv) < 2 or argv[1] not in runs or len(argv) != 3 + runs[argv[1]][1]:
         sys.exit(__doc__)
     import matplotlib

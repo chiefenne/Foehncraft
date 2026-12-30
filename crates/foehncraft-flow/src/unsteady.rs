@@ -463,6 +463,7 @@ pub fn run(
         seconds: 0.0,
         pressure_values: case.pressure_frame.as_ref().map(|f| f.json()),
         start_values: Vec::new(),
+        layer_height: None,
     };
     std::fs::write(out.join("case.resolved.toml"), case.resolved_toml()?)?;
     if !case.run.ranks.is_empty() {
