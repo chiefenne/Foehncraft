@@ -136,33 +136,38 @@ is from the first version of the case, a smaller box filled a third of the
 gear's height, for which the fit gives about 0.41 N m. The boundary layer on the
 ends of the gear is about 1 mm thick, so the wall function gives its stress.
 
-**The torque does not match the measurements.** While the gear comes up to
-its speed, the teeth fling the oil out of their gaps. After that a groove
-stays open where the teeth enter the oil. The check
+**The torque matches the measurements at 1000 rpm, not at 3000 rpm.** While
+the gear comes up to its speed, the teeth fling the oil out of their gaps.
+After that a groove stays open where the teeth enter the oil. The check
 `tools/check/sph_gear.py` ([recipe 501](../recipes/particles.md#sph-gear-check))
 ran the rig with particles of 1 mm at the teeth on a GPU (RTX 2080), for 1 s
-at 1000 rpm and 0.5 s at 3000 rpm. **It is not met**, its band is 15 %:
+at 1000 rpm and 0.5 s at 3000 rpm. Its band is 15 %: **met at 1000 rpm, just
+inside, and not met at 3000 rpm**:
 
 | Speed | Mean torque of the last quarter, 1 mm | Fit of the measured torques | Difference | Hours |
 |---|---:|---:|---:|---:|
-| 1000 rpm | 0.166 N m | 0.282 N m | −41 % | 1.5 |
+| 1000 rpm | 0.240 N m | 0.282 N m | −15 % | 1.6 |
+| 3000 rpm, not settled | 0.532 N m | 0.741 N m | −28 % | 1.9 |
+| 1000 rpm, before #638 | 0.166 N m | 0.282 N m | −41 % | 1.5 |
 | 1000 rpm, before #625 | 0.125 N m | 0.282 N m | −56 % | 1.2 |
 | 3000 rpm, before #625 | 0.406 N m | 0.741 N m | −45 % | 2.0 |
 
-Finer particles have not brought it nearer so far: with 2 mm the torque at
-1000 rpm was 0.15 N m in the second turn and still falling. 0.5 mm has not
-been run. What is missing is the oil in the gaps between the teeth: the oil
-stays about two particles away from the passing teeth, which slide over it.
-Every tooth damped the oil as it came nearer, a push that nothing took back
-as it left. Since #625 a wall that passes fast does not damp; a flat (2D)
-gear then has twice the torque with 1 mm, and 1 and 0.5 mm agree
-([findings of S6](../requirements/step40-sph.md#findings-of-s6)). The gear
-in the rig gained a third at 1000 rpm; the run at 3000 rpm has not been
-repeated. The runs have no air, which adds 12 % ([gallery 556](#sph-two-fluids)). The wall
-function is no longer part of it: on a plain disc it now gives the torque within a few per cent
-([gallery 521](#sph-disc)), and with it the torques of the gear rose from
-0.09 and 0.19 N m. Use the case to see where the oil goes, not for the loss
-of a gearbox.
+Two faults of the walls had kept the oil away from the gear
+([findings of S6](../requirements/step40-sph.md#findings-of-s6)):
+
+- Every tooth damped the oil as it came nearer, a push that nothing took back
+  as it left. Since #625 a wall that passes fast does not damp. A flat (2D)
+  gear then has twice the torque with 1 mm, and 1 and 0.5 mm agree.
+- The oil beside the flat ends of the gear drained away. Since #638 a wall
+  that slides fast holds the liquid. With 2 mm the torque after two turns is
+  0.23 N m instead of 0.15, of which the ends give 0.11 (boundary layer
+  theory: 0.12 to 0.16).
+
+At 3000 rpm the last quarter of the run differs from the one before by 20 %
+(asked: 15 %), so 0.5 s are too short to judge it. 0.5 mm has not been run in
+3D. The runs have no air; in an earlier comparison air added 12 %
+([gallery 556](#sph-two-fluids)). Do not take the loss of a fast gearbox from
+this case.
 
 ```sh
 cargo build --release -p foehncraft-cli

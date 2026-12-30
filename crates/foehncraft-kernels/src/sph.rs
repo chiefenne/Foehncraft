@@ -1096,6 +1096,22 @@ fn passing<R: Real>(p: &Params<R>, dv: [R; 3]) -> R {
     q * q / (R::ONE + q * q)
 }
 
+/// Whether a wall holds the liquid beside it, from the velocity `dv` of the
+/// liquid against it, the normal `n` and how flat the walls are: a flat wall
+/// that passes fast and along itself, as the end of a gear or a disc. What it
+/// drags along is a wetted layer and no free surface, also where its particles
+/// lie thinly (Zhang, Fan, Zhang, Adams & Hu 2023, arXiv:2310.11179, for the
+/// walls of bodies that enter and leave water). Taken for a free surface the
+/// layer bears no tension, nothing draws liquid after what is flung out, and
+/// a gap opens between the wall and the liquid. Behind a wall that moves along
+/// its normal, as the flank of a tooth, air has to get in.
+#[inline(always)]
+fn holds<R: Real>(p: &Params<R>, dv: [R; 3], n: [R; 3], flat: R) -> bool {
+    let across = dot(dv, n);
+    // (within 12 degrees)
+    across * across < R::from_f64(0.04) * dot(dv, dv) && flat * passing(p, dv) > R::from_f64(0.5)
+}
+
 /// The walls beside a liquid particle.
 struct Beside<R> {
     /// Takes the directions out of a vector in which the walls go on.
@@ -1662,6 +1678,7 @@ pub fn density<
     let mut nearest = R::from_f64(1e30);
     let (mut own, mut acting) = ([R::ZERO; 3], [R::ZERO; 3]);
     let (mut past, mut sum, mut walls) = (false, [R::ZERO; 3], R::ZERO);
+    let mut held = false;
     for k in row.liquid..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
@@ -1673,15 +1690,16 @@ pub fn density<
         let (r2, _, f, gw) = factors(&q, d, xj[3]);
         let (vj, n) = (s.wv[j], s.wn[j]);
         let nn = facing(d, n, beside.to);
+        let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
         if r2 < nearest {
             (nearest, own, acting) = (r2, [n[0], n[1], n[2]], nn);
+            held = holds(p, dv, nn, beside.flat);
         }
         past |= dot(d, [n[0], n[1], n[2]]) > R::ZERO;
         for m in 0..3 {
             sum[m] += n[m];
         }
         walls += R::ONE;
-        let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
         // only the motion along the normal of the wall compresses
         let away = dot(dv, nn);
         let part = -two * gw * away * dot(nn, d);
@@ -1701,6 +1719,12 @@ pub fn density<
     }
     if !MULTI {
         bare = div_r;
+    }
+    // no free surface beside a wall that holds the liquid, down to two thirds
+    // of the limit: with less around it the particle is spray
+    if held && bare > p.surface * R::from_f64(2.0 / 3.0) {
+        div_r = div_r.max_of(p.surface);
+        bare = bare.max_of(p.surface);
     }
     let inv = if ADAPT {
         R::ONE / (hi + hi)
@@ -3754,5 +3778,74 @@ mod tests {
         let (slow, fast) = (flank(-1.0, 0.01), flank(-1.0, 2.0));
         assert!(slow > 0.0 && fast < slow, "{slow} {fast}");
         assert!(flank(1.0, 0.01) < 1e-9 && flank(1.0, 2.0) < 1e-9);
+    }
+
+    #[test]
+    fn a_wall_that_slides_fast_holds_the_liquid() {
+        // the half space below a flat wall, filled with one row of liquid: a
+        // free surface beside a wall at rest, one that is slow and one that
+        // comes nearer, none beside a wall that slides fast along itself
+        let h = 1.3;
+        let grad = 35.0 / (4.0 * core::f64::consts::PI * h * h * h * h);
+        let p = Params {
+            inv_support: 0.5 / h,
+            support2: 4.0 * h * h,
+            grad,
+            rho0: 1.0,
+            c0: 10.0,
+            shear: 0.0,
+            g: [0.0; 3],
+            limiter: 3.0,
+            delta: 0.1,
+            alpha: 0.02,
+            half_spacing: 0.5,
+            surface: 1.5,
+            inv_w_spacing: 1.0,
+            no_slip: 0,
+            viscosity2: 0.0,
+            flat: 1.0,
+            grad_unit: grad * (2.0 * h).powi(4),
+            wall_law: 0.0,
+            eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
+        };
+        let div_r = |row: i32, wall: [f64; 2]| {
+            let mut x = [[0.0; 4]; 5];
+            for (k, x) in x.iter_mut().enumerate().skip(1) {
+                x[0] = [1.0, -1.0, 2.0, -2.0][k - 1];
+            }
+            let wx: [[f64; 4]; 10] =
+                core::array::from_fn(|k| [(k % 5) as f64 - 2.0, -1.0 - (k / 5) as f64, 0.0, 1.0]);
+            let n = row as usize;
+            let list: [u32; 14] =
+                core::array::from_fn(|k| pack((if k < n { k + 1 } else { k - n }) as u32, 13));
+            let view = View {
+                x: &x,
+                v: &[[0.0, 0.0, 0.0, 1.0]; 5],
+                wx: &wx,
+                wv: &[[wall[0], wall[1], 0.0, 0.0]; 10],
+                wn: &[[0.0, 1.0, 0.0, 0.5]; 10],
+                wa: &[[0.0; 4]; 10],
+                ws: &[],
+                strain: &[],
+                ptr: &[0, n as u32, n as u32 + 10],
+                list: &list,
+                h: &[],
+                wh: &[],
+                fluid: &[],
+                shift: &[[0.0; 4]; 27],
+                size: 0.0,
+                stride: 0,
+            };
+            continuity::<f64, false>(true, false, 0, &p, &view, 1.0).div_r
+        };
+        for wall in [[0.0, 0.0], [0.01, 0.0], [2.0, 2.0]] {
+            assert!(div_r(4, wall) < p.surface, "{wall:?} {}", div_r(4, wall));
+        }
+        assert!(div_r(4, [2.0, 0.0]) >= p.surface);
+        // spray is not held
+        assert!(div_r(0, [2.0, 0.0]) < p.surface, "{}", div_r(0, [2.0, 0.0]));
     }
 }
