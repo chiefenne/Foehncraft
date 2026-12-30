@@ -1076,7 +1076,8 @@
     "gaps written"
    ],
    "gaps": [
-    "the depth of the pool at 50 mm/min is 17 % too shallow (band 15 %, not met)",
+    "the depth of the pool at 50 mm/min is 17 % too shallow (band 15 %, not met); with the measured values of the alloy (Drezet & Rappaz 1996) it is 23 %, so the material is not the cause; the cooling at that speed is not published",
+    "the measured depths differ among themselves: 480 mm in the table of 1995, about 415 mm by a thermocouple of the same group at 60 mm/min (computed 438, with the values of the alloy 409)",
     "one velocity for the whole strand: no curved casters, no bulging",
     "no stress and no shrinkage of the faces"
    ],
