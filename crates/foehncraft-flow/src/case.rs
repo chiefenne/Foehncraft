@@ -1171,6 +1171,14 @@ pub fn explain_toml_error(msg: &str) -> String {
         if let Some(c) = bc::did_you_mean(word, cands.iter().copied()) {
             out.push_str(&format!("\n  did you mean `{c}`?"));
         }
+        // cell splitting, removed in 2.4.4
+        if word == "refine" && (cands.contains(&"polyhedral") || cands.contains(&"body")) {
+            out.push_str(
+                "\n  splitting cells (`[mesh.refine]`, `[immersed.refine]`) was removed in 2.4.4; make \
+                 a mesh that is fine where it is needed: `[mesh.generate.segments]` for a box mesh, \
+                 size sources in KoflCraft for a body (docs/recipes/meshes.md)",
+            );
+        }
     }
     out
 }
@@ -2991,14 +2999,6 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
     }
     let (mut mesh, source, _) = build_mesh(&sec)?;
     let mut desc = format!("{source}: {} cells", mesh.n_cells);
-    // near-body refinement (L13 stage 2f): before the cut
-    if case.immersed.refine.is_some() {
-        let (m, notes) = crate::immersed::refine_mesh(case, &mesh)?;
-        mesh = m;
-        for n in notes {
-            let _ = write!(desc, "; {}", n.message);
-        }
-    }
     // cut cells (L13 stage 2, D227): before the renumbering and the pairing
     if case.immersed.is_cut() {
         crate::immersed::check_case(case)?;

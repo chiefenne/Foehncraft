@@ -229,7 +229,7 @@ maintainer before starting more.
   Rhie-Chow face velocity (`solver.face_velocity = "bounded"`) when a face
   is skewed beyond `solver.skewness_limit`.
 - **On polyhedra, a global limiter changes the answer (D609).** Nine poor
-  faces among 177 232 cells of the quick start junction switched the limiter
+  faces among 177 668 cells of the quick start junction switched the limiter
   on everywhere: the pressure drop fell by 10 % and the temperature behind
   the branch moved by up to 4 K, on the fine and the finest mesh alike, so a
   grid study did not show it. A mesh of blocks without poor faces disagreed,
@@ -1490,9 +1490,8 @@ Learned while building `[immersed] method = "layered"` (L13 stage 3):
   Put lift and drag into the log and stop when they stand still.
 - **Do not end the fine cells right behind the body.** The layers can be
   perfect while the wake falls into cells a hundred times wider: the wake
-  spreads at once and the pressure behind the body drops. `layers` of
-  `[immersed.refine]` counts the rings of fine cells per level; 16 instead of 6
-  took 3 % off the drag of the airfoil at twice the cells.
+  spreads at once and the pressure behind the body drops. Let the cells of the
+  box mesh grow slowly there; it took 3 % off the drag of the airfoil.
 - **Keep a planar mesh thin.** The surfaces of a 2D case are prisms over the
   depth of the mesh. With a depth of 1 m and cells of 2 mm every rule that
   compares an area with a length squared goes wrong; a depth near the size of

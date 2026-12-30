@@ -420,38 +420,29 @@ The boundary summary of every wall of the body (`result.json`, the log) then has
 ---
 
 <a id="refine"></a>
-## 361. Refine the mesh near a body
+## 361. Make the box mesh fine at the body
 
-**Start from a coarse box mesh and let the bodies refine it.** Add `[immersed.refine]` to a case with `[[immersed.body]]` bodies (cut or penalised):
+**Grade the box mesh.** Give each direction a chain of segments: one with small, even cells where the body is, and one on each side in which the cells grow:
 
 ```toml
 [mesh.generate]
 type = "hex"
 dimension = 2
 upper = [2.2, 0.41, 0.01]
-cells = [220, 41, 1]           # h = D/10 away from the body
+cells = [290, 147, 1]          # the sums of the segments
 
-[immersed]
-method = "cut"
-
-[immersed.refine]
-levels = 2                     # halve the cells near the bodies twice: D/40
-distance = 0.08                # the finest level within 0.08 m of a surface,
-                               # the next one within 0.16 m, ...
-# layers = 4                   # or: each level 4 of its own cells wide (default)
-
-[[immersed.body]]
-name = "cylinder"
-shape = "cylinder"
-centre = [0.2, 0.2, 0.0]
-radius = 0.05
+[mesh.generate.segments]       # ratio: last cell of the segment over its first
+x = [ { to = 0.07, cells = 16, ratio = 0.3125 }, { to = 0.33, cells = 104, ratio = 1 }, { to = 2.2, cells = 170, ratio = 12 } ]
+y = [ { to = 0.07, cells = 20, ratio = 0.5 }, { to = 0.33, cells = 104, ratio = 1 }, { to = 0.41, cells = 23, ratio = 2 } ]
 ```
 
-The hexahedra of the mesh near the surfaces are halved before the cut, 2:1 balanced, into hexahedra with hanging-node faces; a planar mesh (one cell thick) is refined in its plane. The log (IMM206) gives the cells per level, the faces between levels and the largest non-orthogonality and skewness.
+**Let the cells meet with the same width.** For a segment of length L whose cells grow from a to b, take `cells` ≈ 1 + L ln(b/a) / (b − a) and `ratio` = b/a. Between 1.02 and 1.15 from cell to cell is a good growth.
 
-**Choose the widths.** Make the finest band wide enough for the flow features at the body: the lift of the Schäfer–Turek cylinder ([gallery 361](../gallery/immersed.md#refine)) is 5 % below the reference range with the finest band 0.02 m (0.2 D) wide and inside it at 0.08 m (0.8 D); drag and pressure difference were within 0.2 % of their ranges already at 0.02 m. Use `distance` for a convergence study (`[verification] levels`): the refined region is then the same in metres on every level, while `layers` narrows it with the cells.
+**Choose the width of the fine part.** Make it wide enough for the flow features at the body: here 0.08 m (0.8 D) on each side of the cylinder, which puts the lift of the Schäfer–Turek cylinder into the reference range ([gallery 361](../gallery/immersed.md#refine)). Behind the body let the cells grow slowly, for the wake.
 
-**Limits.** Only hexahedra are refined; tetrahedra, prisms and polyhedra are kept whole. The refinement follows the distance to the bodies only, not the solution, and never coarsens. A mesh with periodic pairs is refined before the pairing. One rank only.
+**What it costs.** The fine rows and columns run through the whole box, so a graded box has more cells than a mesh that is fine only around the body. For a body in a large room, or several bodies, make a polyhedral mesh with a size source in KoflCraft and give it as `mesh.file`: the cut works on it as well.
+
+**Coming from `[immersed.refine]`?** It split cells and was removed in 2.4.4. Case files that hold it are refused with a hint to this recipe.
 
 ---
 
@@ -540,7 +531,7 @@ extrusion_axis = "z"         # "x", "y" or "z"; absent: one variable per cell
 <a id="immersed-layers"></a>
 ## 639. Grow boundary-fitted layers on a body
 
-**Set `method = "layered"` and the height of the first cell.** The mesh is then cut one stack of layers away from the body, and prisms of a height you choose fill the space between that cut and the wall. The body surface becomes a wall boundary with the name of the body, as with `method = "cut"`; patches, `omega`, `invert` and `[immersed.refine]` work the same way.
+**Set `method = "layered"` and the height of the first cell.** The mesh is then cut one stack of layers away from the body, and prisms of a height you choose fill the space between that cut and the wall. The body surface becomes a wall boundary with the name of the body, as with `method = "cut"`; patches, `omega` and `invert` work the same way. Make the background fine at the body ([recipe 361](#refine)).
 
 ```toml
 [immersed]
@@ -551,10 +542,6 @@ first_height = 4e-6      # height of the first cell at the wall (m)
 growth = 1.2             # each layer 1.2 times as high as the one below (default)
 # count = 27             # default: until the last layer is half a background cell high
 # total_thickness = 0.01 # or give the whole stack (m); growth is adjusted to fill it
-
-[immersed.refine]        # optional: halve the box cells near the body first
-levels = 5
-layers = 16              # a slow change of the cell size, and room for the wake
 
 [[immersed.body]]
 name = "airfoil"
@@ -583,7 +570,7 @@ The first run tells the truth: the log ends with the smallest, mean and largest 
 
 **Refine a mesh study as a whole.** In a sweep over `[verification] levels` the heights are halved with the mesh.
 
-**When it does not work.** IMM207 names the reason: no surface crosses the mesh (check the position and the units of the body), or faces are left that the solver refuses, mostly in gaps narrower than about four background cells. Refining the background near the body (`[immersed.refine]`) or a thinner stack cures most of these. A body thinner than a cell is no obstacle: the layers see it even where the background does not.
+**When it does not work.** IMM207 names the reason: no surface crosses the mesh (check the position and the units of the body), or faces are left that the solver refuses, mostly in gaps narrower than about four background cells. A finer background near the body ([recipe 361](#refine)) or a thinner stack cures most of these. A body thinner than a cell is no obstacle: the layers see it even where the background does not.
 
 **Limits.** Hexahedral backgrounds are the best checked; tetrahedra and polyhedra work but lose more of the stack at corners. None on a `field` body. A body kept as a solid region: [recipe 643](#immersed-layers-solid). The wall does not move. One rank only.
 
@@ -603,7 +590,7 @@ growth = 1.2
 
 | Wall treatment | Ask for |
 |---|---|
-| `low-re` (k-ω SST, elliptic blending) | 1; 0.8 for an airfoil at high lift, whose y⁺ still grows by a quarter after the search |
+| `low-re` (k-ω SST, elliptic blending) | 1; 0.7 for an airfoil at high lift, whose y⁺ still grows by up to 43 % after the search |
 | wall functions (`scalable`, `automatic`) | 60 to 200: the value holds for the 95 %, the slow parts of the wall lie lower and should stay above 30 |
 
 **Read the log.** Every look is one line (`%FOEHN-I-LAYER_HEIGHT`: height, iterations, mean, 95 % and largest y⁺), and the line `immersed.layers.first_height = … found for y_plus = …` gives the result. `result.json` has the same under `layer_height`, the folder `first_height/` the logs of the trials.
@@ -641,11 +628,7 @@ method = "layered"
 [immersed.layers]
 first_height = 1e-4          # in the fluid (m), or y_plus
 growth = 1.3
-count = 5
-
-[immersed.refine]
-levels = 1                   # at least two cells across the thinnest part of the solid
-layers = 6
+count = 5                    # at least two box cells across the thinnest part of the solid
 
 [[immersed.body]]
 name = "sink"
@@ -683,7 +666,7 @@ A start height for both sides: a tenth to a fifth of the front thickness √(α 
 
 **Watch the run.** The interface is the wall `interface-<region>`: the log and `result.json` give its heat flow, mean temperature, force and y⁺. A `[[monitor]]` sees the fluid, not a solid region; take a pressure or a temperature at a fluid boundary (MON003 says so otherwise).
 
-**When the mesh is refused.** IMM205: the solid is thinner than about two background cells, so refine near the body (`[immersed.refine]`) or model a thin sheet as `[interfaces.<name>] thin_wall`. IMM207 as in [recipe 639](#immersed-layers).
+**When the mesh is refused.** IMM205: the solid is thinner than about two background cells, so make the box mesh finer there ([recipe 361](#refine)) or model a thin sheet as `[interfaces.<name>] thin_wall`. IMM207 as in [recipe 639](#immersed-layers).
 
 **Limits.** One rank, bodies at rest. `y_plus` works with a solid region too and sets the height in the fluid only.
 

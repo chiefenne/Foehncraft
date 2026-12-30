@@ -19,11 +19,11 @@ type = "hex"
 dimension = 2
 lower = [-200.0, -200.0, 0.0]
 upper = [201.0, 200.0, 0.05]
-cells = [108, 84, 1]
+cells = [284, 166, 1]
 
 [mesh.generate.segments]
-x = [ { to = -0.5, cells = 34, ratio = 0.00179393 }, { to = 2.0, cells = 40, ratio = 1.0 }, { to = 201.0, cells = 34, ratio = 557.436 } ]
-y = [ { to = -0.5, cells = 34, ratio = 0.00179393 }, { to = 0.5, cells = 16, ratio = 1.0 }, { to = 200.0, cells = 34, ratio = 557.436 } ]
+x = [ { to = -0.03, cells = 64, ratio = 0.000142857 }, { to = 0.08, cells = 28, ratio = 1 }, { to = 0.5, cells = 50, ratio = 4 }, { to = 0.95, cells = 53, ratio = 0.25 }, { to = 1.05, cells = 25, ratio = 1 }, { to = 201, cells = 64, ratio = 7000 } ]
+y = [ { to = -0.075, cells = 64, ratio = 0.000142857 }, { to = 0.075, cells = 38, ratio = 1 }, { to = 200, cells = 64, ratio = 7000 } ]
 
 [mesh]
 renumber = "rcm"
@@ -49,10 +49,6 @@ method = "layered"
 [immersed.layers]
 y_plus = 1   # 95 % of the surface at or below; the height is searched
 growth = 1.2
-
-[immersed.refine]
-levels = 4   # 62.5 mm cells around the airfoil down to 4 mm at its surface
-layers = 16   # rings of fine cells kept around it, for the wake
 
 [[immersed.body]]
 name = "airfoil"
