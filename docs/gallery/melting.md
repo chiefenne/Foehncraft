@@ -531,7 +531,7 @@ One command checks all of it and draws the picture:
 <a id="melt-pool"></a>
 ## 597. How big is the melt pool below a laser?
 
-<img src="../figures/gallery/melt_pool.png" alt="Top: the surface of the plate from above and in its middle plane, a melt pool 364 µm long behind the hot spot of the beam, with arrows that run to the hot spot and down below it. Bottom left: length, width and depth of three pools beside the measured ones. Bottom right: the speed over the height of a layer that its surface tension drives, on the exact curve" width="800" height="606">
+<img src="../figures/gallery/melt_pool.png" alt="Top: the surface of the plate from above and in its middle plane, a melt pool 382 µm long behind the hot spot of the beam, with arrows that run outwards at the hot spot, inwards from the rim and down where they meet. Bottom left: length, width and depth of three pools beside the measured ones. Bottom right: the speed over the height of a layer that its surface tension drives, on the exact curve" width="800" height="606">
 
 **A beam that melts a line.** Laser welding and metal printing draw a small
 pool of melt across the metal, a third of a millimetre long, for a few
@@ -544,28 +544,41 @@ join. `[energy.melting.pool]` puts on one flat boundary:
 | `emissivity`, `ambient` | the heat that the surface radiates |
 | `evaporation` | the heat that boiling metal takes away, by its vapour pressure (Knight 1979) |
 | `surface_tension_slope` | dσ/dT: a negative one pulls the melt from hot to cold and spreads the heat, a positive one pulls it to the hot spot and down |
+| `surface_active` | traces of sulphur or oxygen, which turn that slope round where the melt is not very hot (D610) |
 
 **The tracks that NIST measured.** `melt_pool_in625.toml` is benchmark
 AMB2018-02 of the NIST AM-Bench 2018: single laser tracks on a bare plate of
 nickel alloy 625, a beam of 170 µm, three pairs of power and speed. The
-absorbed share of the power and the pull of the surface tension are not known
-for this plate. Both are fitted on track B alone (0.285 and
-+5 · 10⁻⁵ N/(m K)) and then the same for all: tracks A and C are the test.
+absorbed share of the power and the sulphur of this plate are not known. Both
+are fitted on the width and the depth of track B alone (0.30 and 0.008 %) and
+then the same for all: tracks A and C are the test.
 
 | Track | Power, speed | | Length | Width | Depth |
 |---|---|---|---|---|---|
 | A (test) | 137.9 W, 0.4 m/s | measured | 300 µm | 148 µm | 42.5 µm |
-| | | computed | 305 µm (+2 %) | 135 µm (−9 %) | **54 µm (+27 %, limit missed)** |
+| | | computed | 314 µm (+5 %) | **130 µm (−12 %, limit missed)** | 49 µm (+14 %) |
 | B (fitted) | 179.2 W, 0.8 m/s | measured | 359 µm | 123.5 µm | 36 µm |
-| | | computed | 364 µm (+2 %) | 129 µm (+4 %) | 39 µm (+8 %) |
+| | | computed | 382 µm (+6 %) | 121 µm (−2 %) | 36 µm (+1 %) |
 | C (test) | 179.2 W, 1.2 m/s | measured | 370 µm | 106 µm | 29.5 µm |
-| | | computed | 331 µm (−10 %) | 116 µm (+10 %) | 26 µm (−12 %) |
+| | | computed | 357 µm (−4 %) | 109 µm (+3 %) | 28 µm (−4 %) |
 
 The limits, set before the first run, are 25 % of the length, 10 % of the width
-and 20 % of the depth. The slowest track misses the last one: its pool gets
-too deep. One slope for all temperatures is a rough picture of a metal with
-traces of sulphur and oxygen, whose slope changes its sign when it gets hot
-enough. The two numbers were not fitted again to hide it.
+and 20 % of the depth. The width of the slowest track misses its limit by two
+points and stays marked as missed.
+
+**Why sulphur decides the depth.** The surface of a clean metal pulls the melt
+from hot to cold: outwards, and the pool gets wide and flat. Traces of
+sulphur sit at the surface as long as it is not too hot, and there the pull
+turns round. With 0.008 % the slope is positive up to about 2100 K and that
+of the clean metal, −1.1 · 10⁻⁴ N/(m K) (Mills 2002), at the hot spot:
+
+σ = σ₀ + A (T − T_m) − R T Γ ln(1 + K a), K = k₁ exp(−ΔH/(R T))
+
+(Sahoo, DebRoy & McNallan 1988, with their values for sulphur in nickel). Up
+to version 2.4.4 the case had one constant slope, +5 · 10⁻⁵ N/(m K), also
+fitted on track B. It gave the slow track A 27 % too much depth and the fast
+track C 10 % too little length and 12 % too little depth: their surfaces have
+other temperatures, so one slope cannot serve both.
 
 **The heat against the exact temperature.** `melt_pool_conduction.toml` runs
 a beam of 20 W over a plate that does not melt. The exact temperature is a
