@@ -1112,6 +1112,65 @@ fn holds<R: Real>(p: &Params<R>, dv: [R; 3], n: [R; 3], flat: R) -> bool {
     across * across < R::from_f64(0.04) * dot(dv, dv) && flat * passing(p, dv) > R::from_f64(0.5)
 }
 
+/// The share of the space around liquid particle `i` that is empty though the
+/// liquid lies all around it, from its div r (`packed`, every fluid and the
+/// walls in full): foam of particles, not a free surface.
+///
+/// The density of a weakly compressible liquid comes from its motion, and at
+/// a free surface it is that of rest. Liquid that is flung out and falls back
+/// joins the rest at full density whatever gaps lie between, resists every
+/// compression, and the gaps stay: in violent flows the liquid swells
+/// (Pilloton, Sun, Zhang & Colagrossi 2024, Comput. Methods Appl. Mech. Eng.
+/// 419, 116640). The sum of the pairs sees the gaps.
+///
+/// Beside a flat free surface div r is short too, by 0.33 to 0.4 times
+/// |Σ V ∇W| 2h wherever the particle lies; what is short in addition is
+/// foam. The first twentieth is none: so much the sums are off in a liquid
+/// without order.
+#[inline(always)]
+fn foam<R: PairReal, const LANED: bool, const ADAPT: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    packed: R,
+) -> R {
+    let hi = s.h::<ADAPT>(i);
+    let dim = R::from_f64(3.0) - p.flat;
+    let short = R::ONE - packed / dim - R::from_f64(0.05);
+    if short <= R::ZERO {
+        return R::ZERO;
+    }
+    let row = s.row(i);
+    let mut g = [R::ZERO; 3];
+    for k in 0..row.all {
+        let (j, c) = unpack(s.list[row.first + k * row.step]);
+        let (xj, volume, hj) = if k < row.liquid {
+            (s.x[j], s.v[j][3], s.h::<ADAPT>(j))
+        } else {
+            (s.wx[j], s.wx[j][3], s.wh::<ADAPT>(j))
+        };
+        let (d, r2) = pair(s.x[i], xj, s.shift::<LANED>(c));
+        let q = reach::<R, ADAPT>(p, hi, hj);
+        if r2 < q.support2 {
+            let gw = factors(&q, d, volume).3;
+            for m in 0..3 {
+                g[m] += gw * d[m];
+            }
+        }
+    }
+    let support = if ADAPT {
+        hi + hi
+    } else {
+        R::ONE / p.inv_support
+    };
+    (short - R::from_f64(0.4) * dot(g, g).sqrt_of() * support).max_of(R::ZERO)
+}
+
+/// The time in which foam closes ([`foam`]), in passages of sound over the
+/// reach of the kernel: long against every pressure wave, short against the
+/// time in which gravity or a wall that passes moves the liquid on.
+const FOAM_CLOSES: f64 = 500.0;
+
 /// The walls beside a liquid particle.
 struct Beside<R> {
     /// Takes the directions out of a vector in which the walls go on.
@@ -1679,6 +1738,7 @@ pub fn density<
     let (mut own, mut acting) = ([R::ZERO; 3], [R::ZERO; 3]);
     let (mut past, mut sum, mut walls) = (false, [R::ZERO; 3], R::ZERO);
     let mut held = false;
+    let mut along = R::ZERO;
     for k in row.liquid..row.all {
         let (j, c) = unpack(s.list[row.first + k * row.step]);
         let xj = s.wx[j];
@@ -1694,6 +1754,7 @@ pub fn density<
         if r2 < nearest {
             (nearest, own, acting) = (r2, [n[0], n[1], n[2]], nn);
             held = holds(p, dv, nn, beside.flat);
+            along = dot(dv, dv);
         }
         past |= dot(d, [n[0], n[1], n[2]]) > R::ZERO;
         for m in 0..3 {
@@ -1720,9 +1781,12 @@ pub fn density<
     if !MULTI {
         bare = div_r;
     }
+    let foam = foam::<R, LANED, ADAPT>(i, p, s, bare);
     // no free surface beside a wall that holds the liquid, down to two thirds
     // of the limit: with less around it the particle is spray
+    let mut thin = false;
     if held && bare > p.surface * R::from_f64(2.0 / 3.0) {
+        thin = bare < p.surface;
         div_r = div_r.max_of(p.surface);
         bare = bare.max_of(p.surface);
     }
@@ -1751,11 +1815,25 @@ pub fn density<
     // pull below zero
     let above = xi[3].max_of(R::ZERO) / (p.rho0 * p.c0) * two * inv;
     let open = open.max_of(-above - rest.max_of(R::ZERO));
+    // foam gives way until its gaps are closed
+    let close = foam * p.c0 * inv * R::from_f64(1.0 / FOAM_CLOSES);
     // behind a thin wall all normals agree and no wall goes on past the
     // particle: the way out is that in which the wall acts, not its normal
     let within = past || dot(sum, sum) < half * half * walls * walls;
+    let mut rate = rest + open - close;
+    if thin {
+        // where such a layer lies thinly, air is near: it gets in once the
+        // liquid is drawn off the wall harder than the wall drags it along
+        let y = beside.gap.max_of(half_spacing::<R, ADAPT>(p, hi));
+        let u = along.sqrt_of();
+        let drag = half * p.viscosity2 * u / y * wall_factor(u * y * p.wall_law);
+        let beyond = (R::ZERO - xi[3] - drag) / (p.rho0 * p.c0) * two * inv;
+        if beyond > R::ZERO {
+            rate = rate.max_of(beyond);
+        }
+    }
     DensitySums {
-        rate: rho * (rest + open),
+        rate: rho * rate,
         div_r,
         bare,
         drift,
@@ -3811,11 +3889,13 @@ mod tests {
             heft: 1.0,
             datum: 0.0,
         };
-        let div_r = |row: i32, wall: [f64; 2]| {
+        let sums = |row: i32, wall: [f64; 2], pressure: f64, viscosity2: f64| {
+            let p = Params { viscosity2, ..p };
             let mut x = [[0.0; 4]; 5];
             for (k, x) in x.iter_mut().enumerate().skip(1) {
                 x[0] = [1.0, -1.0, 2.0, -2.0][k - 1];
             }
+            x[0][3] = pressure;
             let wx: [[f64; 4]; 10] =
                 core::array::from_fn(|k| [(k % 5) as f64 - 2.0, -1.0 - (k / 5) as f64, 0.0, 1.0]);
             let n = row as usize;
@@ -3839,13 +3919,100 @@ mod tests {
                 size: 0.0,
                 stride: 0,
             };
-            continuity::<f64, false>(true, false, 0, &p, &view, 1.0).div_r
+            continuity::<f64, false>(true, false, 0, &p, &view, 1.0)
         };
+        let div_r = |row, wall| sums(row, wall, 0.0, 0.0).div_r;
         for wall in [[0.0, 0.0], [0.01, 0.0], [2.0, 2.0]] {
             assert!(div_r(4, wall) < p.surface, "{wall:?} {}", div_r(4, wall));
         }
         assert!(div_r(4, [2.0, 0.0]) >= p.surface);
         // spray is not held
         assert!(div_r(0, [2.0, 0.0]) < p.surface, "{}", div_r(0, [2.0, 0.0]));
+        // a thin layer that is drawn off harder than the friction gives way
+        // within the time of sound over the reach, one that is not keeps the
+        // rate of its pairs
+        let gives = 5.0 / (p.rho0 * p.c0) * 2.0 * p.inv_support;
+        let rate = |viscosity2| sums(4, [2.0, 0.0], -5.0, viscosity2).rate;
+        assert!(rate(0.0) >= 0.999 * gives, "{} {gives}", rate(0.0));
+        assert!(rate(100.0) < 0.7 * gives, "{} {gives}", rate(100.0));
+    }
+
+    #[test]
+    fn foam_closes_and_a_free_surface_stays() {
+        // particles at rest without pressure on a square lattice: their
+        // density changes only where gaps lie all around
+        let h = 1.3;
+        let grad = 35.0 / (4.0 * core::f64::consts::PI * h * h * h * h);
+        let p = Params {
+            inv_support: 0.5 / h,
+            support2: 4.0 * h * h,
+            grad,
+            rho0: 1.0,
+            c0: 10.0,
+            shear: 0.0,
+            g: [0.0; 3],
+            limiter: 3.0,
+            delta: 0.1,
+            alpha: 0.02,
+            half_spacing: 0.5,
+            surface: 1.5,
+            inv_w_spacing: 1.0,
+            no_slip: 0,
+            viscosity2: 0.0,
+            flat: 1.0,
+            grad_unit: grad * (2.0 * h).powi(4),
+            wall_law: 0.0,
+            eddy: 0.0,
+            reference: 0.0,
+            heft: 1.0,
+            datum: 0.0,
+        };
+        let rate = |there: &dyn Fn(i32, i32) -> bool| {
+            let mut x = vec![[0.0; 4]];
+            for a in -3..=3 {
+                for b in -3..=3 {
+                    if (a, b) != (0, 0) && there(a, b) {
+                        x.push([f64::from(a), f64::from(b), 0.0, 0.0]);
+                    }
+                }
+            }
+            let n = x.len() as u32 - 1;
+            let list: Vec<u32> = (1..=n).map(|j| pack(j, 13)).collect();
+            let view = View {
+                x: &x,
+                v: &vec![[0.0, 0.0, 0.0, 1.0]; x.len()],
+                wx: &[],
+                wv: &[],
+                wn: &[],
+                wa: &[],
+                ws: &[],
+                strain: &[],
+                ptr: &[0, n, n],
+                list: &list,
+                h: &[],
+                wh: &[],
+                fluid: &[],
+                shift: &[[0.0; 4]; 27],
+                size: 0.0,
+                stride: 0,
+            };
+            continuity::<f64, false>(true, false, 0, &p, &view, 1.0).rate
+        };
+        assert_eq!(rate(&|_, _| true), 0.0);
+        // a flat surface, right above the particle and farther up
+        for up in 0..3 {
+            assert_eq!(rate(&|_, b| b <= up), 0.0, "{up}");
+        }
+        // every other particle, and one of four, is missing
+        let half = rate(&|a, b| (a + b) % 2 == 0);
+        let quarter = rate(&|a, b| a % 2 == 0 || b % 2 == 0);
+        assert!(half < quarter && quarter < 0.0, "{half} {quarter}");
+        // half empty it closes within some hundred passages of sound
+        let time = 2.0 * h / p.c0;
+        assert!(
+            (-1.2e-3..-0.6e-3).contains(&(half * time)),
+            "{}",
+            half * time
+        );
     }
 }
