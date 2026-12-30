@@ -590,7 +590,7 @@ growth = 1.2
 
 | Wall treatment | Ask for |
 |---|---|
-| `low-re` (k-ω SST, elliptic blending) | 1; 0.8 for an airfoil at high lift, whose y⁺ still grows by a quarter after the search |
+| `low-re` (k-ω SST, elliptic blending) | 1; 0.7 for an airfoil at high lift, whose y⁺ still grows by up to 43 % after the search |
 | wall functions (`scalable`, `automatic`) | 60 to 200: the value holds for the 95 %, the slow parts of the wall lie lower and should stay above 30 |
 
 **Read the log.** Every look is one line (`%FOEHN-I-LAYER_HEIGHT`: height, iterations, mean, 95 % and largest y⁺), and the line `immersed.layers.first_height = … found for y_plus = …` gives the result. `result.json` has the same under `layer_height`, the folder `first_height/` the logs of the trials.

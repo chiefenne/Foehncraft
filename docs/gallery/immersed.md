@@ -746,7 +746,7 @@ immersed body sphere: STEP with 77752 triangles, unit from the file; its box is 
 ```
 
 **The flow** (air, Re 40 with the diameter): the run converges in 399
-iterations and half a minute. The air creeps through the bore at about
+iterations and a few minutes. The air creeps through the bore at about
 7.5 mm/s in its middle, a quarter of the speed outside, and is almost at rest
 behind the sphere (0.7 mm/s at the slowest place on the axis), without
 flowing back. The body and the mesh are symmetric, and the force shows it:
@@ -1173,19 +1173,24 @@ with **prisms that follow the wall**, the first one as high as you ask for:
 **The airfoil** (`immersed_layered_airfoil.toml`, picture above): NACA 0012 at
 10° and Re = 6·10⁶, k-ω SST resolved to the wall. The airfoil is a triangle
 surface and in no mesh. A box mesh that reaches 200 chords in every direction
-is halved near it, and 31 layers from 4 µm up (y⁺ about 0.5) wrap it, around
-the nose and around the sharp trailing edge.
+has small cells at the airfoil that grow away from it
+(`[mesh.generate.segments]`), and 31 layers from 4 µm up (y⁺ about 0.5) wrap
+it, around the nose and around the sharp trailing edge.
 
 | NACA 0012, Re 6·10⁶, α ≈ 10° | Cells | C_L | C_D |
 |---|---|---|---|
-| 4 mm along the airfoil (`levels = 4`) | 70 305 | 1.054 | 0.0145 |
-| **2 mm** (`levels = 5`, the case file) | 107 588 | 1.061 | 0.0133 |
-| 1 mm (`levels = 6`, `layers = 12`), after 3500 iterations | 181 332 | 1.065 | 0.0130 |
+| 4 mm at the airfoil | 55 903 | 1.052 | 0.0145 |
+| **2 mm** (the case file) | 103 474 | 1.058 | 0.0134 |
+| 1 mm, after 3500 iterations * | 181 332 | 1.065 | 0.0130 |
 | wind tunnel, transition fixed (Ladson 1988), α = 10.1 to 10.2° | | 1.071 – 1.081 | 0.0117 – 0.0120 |
+
+\* On an older kind of mesh whose cells were split near the airfoil; that
+option was removed (#650). At 4 and 2 mm its lift and drag were the same to
+1 %.
 
 The pressure coefficient lies on the measurements of Gregory & O'Reilly
 (1970) from the suction peak to the trailing edge. The lift is 1 to 2 % low.
-The drag is 12 % high on the cells of the case file and still 9 to 10 % on
+The drag is 12 to 14 % high on the cells of the case file and still 9 to 10 % on
 cells half as wide.
 
 **Where the rest of the drag comes from.** We ran the same model on a mesh
@@ -1315,7 +1320,7 @@ two, both with a very narrow gap, ended in IMM207. Tetrahedral and
 polyhedral backgrounds work but keep less of the stack at corners. One rank
 only, like the cut.
 
-Reproduce (the airfoil takes 20 minutes on 2 cores, the others one or two):
+Reproduce (the airfoil takes 28 minutes on 2 cores, the others one or two):
 
 ```sh
 cargo build --release -p foehncraft-cli
@@ -1348,7 +1353,7 @@ command checks the feature: `python3 tools/check/immersed_layers.py`.
 <a id="immersed-layers-y-plus"></a>
 ## 640. One case file, three Reynolds numbers: the first layer height found from y⁺
 
-<img src="../figures/gallery/immersed_layers_y_plus.png" alt="Four panels. Top, from left to right: the same piece of the upper side of an airfoil at Reynolds numbers of one, three and six million, coloured by the speed from blue at the wall over green and yellow to red outside; the layers of cells get thinner towards the grey airfoil, and the first ones are 30.3, 12.2 and 6.8 micrometres high. Bottom: y plus of the first cell along the airfoil for the three runs; on the upper side it falls from a peak of 2.5 to 3 at the nose through 1 at a tenth to a fifth of the chord to 0.2 at the trailing edge, on the lower side it stays near 0.7; the three curves lie close together, and a dotted line at 1 marks the value asked for." width="800" height="501">
+<img src="../figures/gallery/immersed_layers_y_plus.png" alt="Four panels. Top, from left to right: the same piece of the upper side of an airfoil at Reynolds numbers of one, three and six million, coloured by the speed from blue at the wall over green and yellow to red outside; the layers of cells get thinner towards the grey airfoil, and the first ones are 29.7, 14.6 and 7.6 micrometres high. Bottom: y plus of the first cell along the airfoil for the three runs; on the upper side it falls from a peak at the nose through 1 at a tenth to a third of the chord to 0.2 at the trailing edge, on the lower side it stays between 0.6 and 0.9; the curves of the two higher Reynolds numbers lie close together, that of the lowest below them, and a dotted line at 1 marks the value asked for." width="800" height="501">
 
 The height of the first cell follows from the y⁺ you want, but y⁺ follows
 from the wall shear stress, which only the run knows. The usual way is a
@@ -1382,15 +1387,16 @@ file, only the viscosity changes.
 
 | Re | Flat plate says | Found | Looks before the run | Layers | y⁺ at the end: 95 % below | mean | C_L |
 |---|---|---|---|---|---|---|---|
-| 1·10⁶ | 47.1 µm | **30.3 µm** | 2 heights, 1000 iterations | 24 | 1.06 | 0.63 | 1.005 |
-| 3·10⁶ | 17.0 µm | **12.2 µm** | 2 heights, 800 iterations | 29 | 1.16 | 0.70 | 1.020 |
-| 6·10⁶ | 8.9 µm | **6.8 µm** | 2 heights, 600 iterations | 32 | 1.24 | 0.76 | 1.051 |
+| 1·10⁶ | 47.1 µm | **29.7 µm** | 4 heights, 1800 iterations | 24 | 1.00 | 0.62 | 1.003 |
+| 3·10⁶ | 17.0 µm | **14.6 µm** | 3 heights, 1000 iterations | 28 | 1.43 | 0.87 | 1.043 |
+| 6·10⁶ | 8.9 µm | **7.6 µm** | 2 heights, 400 iterations | 31 | 1.37 | 0.84 | 1.038 |
 
-The flat plate is 31 to 55 % too high here, because the flow over the nose is
-twice as fast as the stream. The y⁺ at the end lies above the target all the
-same, by 6 to 24 %: the lift of an airfoil, and with it the speed over its
+The flat plate is 16 to 58 % too high here, because the flow over the nose is
+twice as fast as the stream. At the two higher Reynolds numbers y⁺ ends above the
+target all the same, by 37 and 43 %: the lift of an airfoil, and with it the speed over its
 nose, keeps growing for a thousand iterations after y⁺ seemed to stand
-still. If 95 % must stay below 1, ask for 0.8.
+still. At 3 million the factor is just over 1.4, so IMM209 names the height
+for a second run. If 95 % must stay below 1, ask for 0.7.
 
 **The plates** of gallery 639, tilted by 2°: k-ω SST with `y_plus = 1` finds
 8.45 µm (flat plate 10.7 µm) and ends at 0.98; k-ε with wall functions and
@@ -1409,7 +1415,7 @@ on a steady run first), `[run] restart` and `[run] ranks`: IMM101 says so
 before anything is computed. In a sweep over `[verification] levels` the
 search runs on the first level, and the height is halved with the mesh.
 
-Reproduce (about 9 minutes each on one core, the search takes 2 to 4 of them):
+Reproduce (about 10 minutes each on two cores, the search included):
 
 ```sh
 cargo build --release -p foehncraft-cli
@@ -1471,7 +1477,7 @@ first_height = 1e-4          # in the air
 **A plate-fin heat sink in the wind** (`immersed_layered_heat_sink_cht.toml`,
 picture above). The sink stands on the floor of a duct, turned by 20° against
 the box mesh, in air at 3 m/s; 10 W enter through its base. It is an STL
-surface and in no mesh. The box cells are 1 mm wide near it, so a fin is two
+surface and in no mesh. The box cells are 1 mm wide at it and grow away from it, so a fin is two
 cells thick and a gap four cells wide, and five layers from 0.1 mm lie on
 every wall (y⁺ 1.0 on average). The full stack stands on 100 % of the metal.
 
@@ -1483,10 +1489,15 @@ right:
 |---|---|---|---|---|---|
 | cut at the wall, 1 mm | 96 297, 7 246 | 10.000, 10.000 W | 30.3 K | 31.9 K | 2.8 Pa |
 | cut at the wall, 0.5 mm | 217 582, 57 630 | 10.000, 10.000 W | 29.7 K | 31.6 K | 2.8 Pa |
-| **layers in the air, 1 mm** | 122 451, 12 972 | 10.000, 10.000 W | 36.5 K | 38.1 K | 3.0 Pa |
+| **layers in the air, 1 mm** (the case file) | 219 164, 12 978 | 10.000, 9.999 W | 36.5 K | 38.1 K | 3.0 Pa |
 | **layers in the air, 0.5 mm** | 322 000, 80 088 | 10.000, 10.006 W | 35.4 K | 36.9 K | 3.0 Pa |
 | fitted mesh, coarse | 210 520, 20 160 | 10.000, 10.000 W | 34.4 K | 36.0 K | 3.0 Pa |
 | fitted mesh, fine | 301 201, 25 900 | 10.000, 10.000 W | 34.3 K | 35.9 K | 3.1 Pa |
+
+The two rows "cut at the wall" and the layers on 0.5 mm, the table of places
+below and the pictures come from an older kind of mesh whose cells were split
+near the sink; that option was removed (#650). On 1 mm it gave the same
+temperatures with 122 451 cells of air.
 
 The fitted mesh gives the same temperature on both of its cell sizes. With
 layers the metal comes closer to it as the cells get smaller: 6 % off on
@@ -1577,7 +1588,7 @@ target/release/foehn flow $C/sink_cut.toml --out output/sink_cut; rm $C/sink_cut
 # the fitted mesh (the finer one of the table: --core 1e-3)
 pip install gmsh numpy
 python3 examples/meshes/finned_heat_sink_mesh.py $C/heat_sink_fitted.msh
-sed -e '/^\[mesh.generate\]/,/^$/d' -e '/^\[\[*immersed/,/^$/d' -e 's/^\[mesh\]$/[mesh]\nfile = "heat_sink_fitted.msh"/' $C/immersed_layered_heat_sink_cht.toml > $C/sink_fitted.toml
+sed -e '/^\[mesh.generate/,/^$/d' -e '/^\[\[*immersed/,/^$/d' -e 's/^\[mesh\]$/[mesh]\nfile = "heat_sink_fitted.msh"/' $C/immersed_layered_heat_sink_cht.toml > $C/sink_fitted.toml
 target/release/foehn flow $C/sink_fitted.toml --out output/sink_fitted; rm $C/sink_fitted.toml $C/heat_sink_fitted.msh
 target/release/foehn flow $C/immersed_layered_contact_transient.toml --out output/both
 sed '/^solid_/d' $C/immersed_layered_contact_transient.toml > water.toml
