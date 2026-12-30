@@ -265,9 +265,10 @@ python3 tools/check/sph_gear.py --sizes 2,1    # the two coarse sizes only
    of the run), how far that is from the quarter before, and its speed. The
    check passes when the finest size lies within 15 % of the fit at both
    speeds and the two finest sizes within 10 % of each other. **It does not
-   pass today**: with 1 mm the torque is 56 % low at 1000 rpm and 45 % low at
-   3000 rpm ([gallery 499a](../gallery/particles.md#sph-gear)), so do not
-   take the loss of a gearbox from these runs.
+   pass as a whole today**: with 1 mm the torque is 15 % low at 1000 rpm, just
+   inside, and 28 % low at 3000 rpm
+   ([gallery 499a](../gallery/particles.md#sph-gear)), so do not take the loss
+   of a fast gearbox from these runs.
 4. The pictures are in `target/sph-gear/`: the oil and the teeth of the
    finest runs, and `torques.png` with the torque of every run over the
    time. Make them again with `python3 -m tools.plot.sph rig OUT.png RUN`
