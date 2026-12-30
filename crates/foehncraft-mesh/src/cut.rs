@@ -431,7 +431,8 @@ pub struct CutReport {
     /// that were not merged.
     pub min_fraction: f64,
     /// Faces of the cut mesh where d · S ≤ 0 (the discretisation refuses
-    /// them); zero on a usable mesh.
+    /// them), and walls between fluid and solid behind the centre of one of
+    /// their two cells; zero on a usable mesh.
     pub bad_faces: usize,
     /// Fluid volume of the cut mesh (m³).
     pub fluid_volume: f64,
@@ -493,14 +494,14 @@ pub struct CutMesh {
 /// A face during the cut: its ring (outward from `a`) and its two cells
 /// (`b`: neighbour cell or `!boundary`).
 #[derive(Debug, Clone)]
-struct Face {
-    ring: Vec<u32>,
-    a: u32,
-    b: i64,
+pub(crate) struct Face {
+    pub ring: Vec<u32>,
+    pub a: u32,
+    pub b: i64,
 }
 
 impl Face {
-    fn boundary(&self) -> Option<usize> {
+    pub(crate) fn boundary(&self) -> Option<usize> {
         (self.b < 0).then(|| (-self.b - 1) as usize)
     }
 }
@@ -568,7 +569,12 @@ pub fn cut_both(
         let mut raised = false;
         if out.report.bad_faces > 0 && rounds < MAX_ROUNDS {
             let geo = Geometry::compute(&out.mesh);
-            for (c, bad) in bad_cells(&out.mesh, &geo).into_iter().enumerate() {
+            let mut bad = bad_cells(&out.mesh, &geo);
+            for f in crate::quality::behind_centres(&out.mesh, &geo, &|c| c >= out.n_fluid) {
+                bad[out.mesh.owner[f] as usize] = true;
+                bad[out.mesh.neighbour[f] as usize] = true;
+            }
+            for (c, bad) in bad.into_iter().enumerate() {
                 if !bad {
                     continue;
                 }
@@ -1079,13 +1085,18 @@ fn cut_with(
     // 3. small cells: merge, again while a merged cell is ill-shaped; the
     // solid cells among themselves
     let mut counts = [0usize; 3];
+    let from = Parents {
+        zone: &mesh.cell_zone,
+        zones: &mesh.zones,
+        volume: &geo0.cell_volume,
+        flat: 0.0,
+    };
     let (out_faces, parent, covers, cut_cell, _) = merge_all(
-        mesh,
+        &from,
         &points,
         out_faces,
         parent,
         cut_cell,
-        geo0,
         &bnames,
         opt.min_fraction,
         &mut counts,
@@ -1122,12 +1133,11 @@ fn cut_with(
         }
         let mut sc = [0usize; 3];
         let (sf, sp, scov, scut, sgid) = merge_all(
-            mesh,
+            &from,
             &points,
             s_faces,
             s_parent,
             s_cut,
-            geo0,
             &bnames,
             opt.min_fraction,
             &mut sc,
@@ -1222,7 +1232,8 @@ fn cut_with(
     for (c, &b) in s_body.iter().enumerate() {
         report.solid_volume[b] += geo.cell_volume[n_fluid + c];
     }
-    report.bad_faces = bad_faces(&out, &geo);
+    report.bad_faces =
+        bad_faces(&out, &geo) + crate::quality::behind_centres(&out, &geo, &|c| c >= n_fluid).len();
     for (k, n) in names.iter().enumerate() {
         report.wall_area[k] = match out.boundary(n) {
             Some(b) if !skip[nb0 + k] => b.range().map(|f| norm(geo.face_area[f])).sum(),
@@ -1257,18 +1268,33 @@ fn cut_with(
     })
 }
 
+/// The cells the cells of [`merge_all`] were cut from.
+pub(crate) struct Parents<'a> {
+    /// Zone of each.
+    pub zone: &'a [u32],
+    /// Names of the zones.
+    pub zones: &'a [String],
+    /// Whole volume of each.
+    pub volume: &'a [f64],
+    /// Cells with a face to a neighbour whose normal has a smaller cosine
+    /// with the line between the two centroids are joined, where that helps
+    /// (0: only those the discretisation refuses).
+    pub flat: f64,
+}
+
 /// The small-cell merge of one side (the fluid cells, or the solid cells
 /// of [`cut_both`]) until no merged cell is ill-shaped: the faces, the
 /// parents, the input cells each cell covers, the cut flags and the new
-/// cell of every old one. `counts`: merged, failed, shared pairs.
+/// cell of every old one. `counts`: merged, without a neighbour to merge
+/// into (as the passes leave them: one that found none may be taken in by
+/// another cell later), shared pairs.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn merge_all(
-    mesh: &Mesh,
+pub(crate) fn merge_all(
+    from: &Parents<'_>,
     points: &[[f64; 3]],
     mut faces: Vec<Face>,
     mut parent: Vec<u32>,
     mut cut_cell: Vec<bool>,
-    geo0: &Geometry,
     bnames: &[String],
     min_fraction: f64,
     counts: &mut [usize; 3],
@@ -1280,20 +1306,39 @@ fn merge_all(
     }
     let mut min_fraction = min_fraction;
     let [merged, failed, shared] = counts;
-    for _ in 0..10 {
-        let (f, p, c, had_bad, gid) = merge_pass(
-            mesh,
+    // the small cells that found none in the first pass, still alone
+    let mut small: Vec<u32> = Vec::new();
+    for pass in 0..10 {
+        let (f, p, c, had_bad, gid, lone) = merge_pass(
+            from,
             points,
             &faces,
             &parent,
             &cut_cell,
-            geo0,
             bnames,
             min_fraction,
             merged,
-            failed,
             shared,
         )?;
+        // (the ill-shaped cells come up in every pass, the small ones in
+        // the first alone)
+        let mut size = vec![0u32; p.len()];
+        for &g in &gid {
+            size[g as usize] += 1;
+        }
+        small = small
+            .iter()
+            .map(|&c| gid[c as usize])
+            .filter(|&g| size[g as usize] == 1)
+            .collect();
+        let mut left = small.clone();
+        left.extend(lone.iter().map(|l| l.0));
+        left.sort_unstable();
+        left.dedup();
+        *failed = left.len();
+        if pass == 0 {
+            small = lone.iter().filter(|l| l.1).map(|l| l.0).collect();
+        }
         let changed = p.len() != parent.len();
         let mut next: Vec<Vec<u32>> = vec![Vec::new(); p.len()];
         for (old, g) in gid.iter().enumerate() {
@@ -1312,7 +1357,9 @@ fn merge_all(
         cut_cell = c;
         // later passes merge only the cells the discretisation cannot take
         min_fraction = 0.0;
-        if !had_bad && !changed {
+        // (after a pass over those alone that merged none, the next one
+        // would do the same again)
+        if !changed && (pass > 0 || !had_bad) {
             break;
         }
     }
@@ -1330,6 +1377,27 @@ fn build(
     build_named(points, n_cells, faces, bnames, bnames, zones, zone)
 }
 
+/// [`build`] with the face of `faces` that every face of the mesh is.
+pub(crate) fn build_ordered(
+    from: &Parents<'_>,
+    points: &[[f64; 3]],
+    faces: &[Face],
+    parent: &[u32],
+    bnames: &[String],
+) -> Result<(Mesh, Vec<u32>), String> {
+    let zone: Vec<u32> = parent.iter().map(|&p| from.zone[p as usize]).collect();
+    filled(
+        points,
+        parent.len(),
+        faces,
+        bnames,
+        bnames,
+        from.zones,
+        &zone,
+    )
+    .finish_with_order()
+}
+
 /// [`build`] declaring only the boundaries `declared` (in that order).
 fn build_named(
     points: &[[f64; 3]],
@@ -1340,6 +1408,18 @@ fn build_named(
     zones: &[String],
     zone: &[u32],
 ) -> Result<Mesh, String> {
+    filled(points, n_cells, faces, bnames, declared, zones, zone).finish()
+}
+
+fn filled(
+    points: &[[f64; 3]],
+    n_cells: usize,
+    faces: &[Face],
+    bnames: &[String],
+    declared: &[String],
+    zones: &[String],
+    zone: &[u32],
+) -> MeshBuilder {
     let mut b = MeshBuilder::new(points.to_vec(), n_cells);
     b.allow_shared_pairs();
     for n in declared {
@@ -1352,7 +1432,7 @@ fn build_named(
             None => b.add_interior(&f.ring, f.a, f.b as u32),
         }
     }
-    b.finish()
+    b
 }
 
 /// Cells with a face whose normal does not point from the cell centroid
@@ -1878,12 +1958,23 @@ fn folds(
 /// the summed area vector and each piece's area vector and centroid.
 type NeighbourFaces = (usize, [f64; 3], [f64; 3], Vec<([f64; 3], [f64; 3])>);
 
-/// The smallest cosine between the centroid distance d and the outward
-/// area vector S over the faces of the union of the cells `un` (from the
-/// union's centroid to the neighbour group's centroid, or to the face
-/// centroid at a boundary): positive when the union is a cell the
-/// discretisation takes; and the largest skewness of its faces to the
-/// neighbour groups as the solver measures it.
+/// How well the discretisation takes a union of cells.
+struct Score {
+    /// The smallest cosine between the centroid distance d and the outward
+    /// area vector S over its faces (from the union's centroid to the
+    /// neighbour group's centroid, or to the face centroid at a boundary):
+    /// positive when it takes the union.
+    worst: f64,
+    /// The largest skewness of its faces to the neighbour groups as the
+    /// solver measures it.
+    skew: f64,
+    /// The smallest cosine between d and the summed area vector of its faces
+    /// to one neighbour group.
+    pair: f64,
+}
+
+/// The [`Score`] of the union of the cells `un`; with `stop` only of the
+/// faces up to the first one with d · S ≤ 0.
 #[allow(clippy::too_many_arguments)]
 fn union_score(
     un: &[usize],
@@ -1893,7 +1984,8 @@ fn union_score(
     geo: &Geometry,
     members: &[Vec<usize>],
     uf: &mut Uf,
-) -> (f64, f64) {
+    stop: bool,
+) -> Score {
     let centroid = |cells: &[usize]| -> [f64; 3] {
         let mut v = 0.0;
         let mut m = [0.0; 3];
@@ -1905,26 +1997,6 @@ fn union_score(
     };
     let x = centroid(un);
     let mut worst = f64::INFINITY;
-    // a union whose members touch only along an edge is pinched there: the
-    // edge is used twice in one direction, the cell is not a polyhedron
-    let mut directed: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
-    for &m in un {
-        for &fi in &cell_faces[m] {
-            let f = &faces[fi];
-            let other = if f.a as usize == m { f.b } else { f.a as i64 };
-            if other >= 0 && un.contains(&(other as usize)) {
-                continue;
-            }
-            let k = f.ring.len();
-            for i in 0..k {
-                let (p, q) = (f.ring[i], f.ring[(i + 1) % k]);
-                let e = if f.a as usize == m { (p, q) } else { (q, p) };
-                if !directed.insert(e) {
-                    return (f64::NEG_INFINITY, f64::INFINITY);
-                }
-            }
-        }
-    }
     // the faces to each neighbour group: (group, its centroid, Σ S, the
     // pieces' S and centroids)
     let mut pairs: Vec<NeighbourFaces> = Vec::new();
@@ -1943,15 +2015,18 @@ fn union_score(
                     continue;
                 }
                 let og = uf.find(o);
-                let to = centroid(&members[og]);
                 match pairs.iter_mut().find(|p| p.0 == og) {
                     Some(p) => {
                         p.2 = add(p.2, s);
                         p.3.push((s, c0));
+                        p.1
                     }
-                    None => pairs.push((og, to, s, vec![(s, c0)])),
+                    None => {
+                        let to = centroid(&members[og]);
+                        pairs.push((og, to, s, vec![(s, c0)]));
+                        to
+                    }
                 }
-                to
             } else {
                 c0
             };
@@ -1959,16 +2034,50 @@ fn union_score(
             let den = norm(d) * norm(s);
             let cos = if den > 0.0 { dot(d, s) / den } else { -1.0 };
             worst = worst.min(cos);
+            if stop && worst <= 0.0 {
+                return Score {
+                    worst,
+                    skew: f64::INFINITY,
+                    pair: -1.0,
+                };
+            }
         }
+    }
+    // a union whose members touch only along an edge is pinched there: the
+    // edge is used twice in one direction, the cell is not a polyhedron
+    let mut directed: Vec<(u32, u32)> = Vec::with_capacity(32 * un.len());
+    for &m in un {
+        for &fi in &cell_faces[m] {
+            let f = &faces[fi];
+            let other = if f.a as usize == m { f.b } else { f.a as i64 };
+            if other >= 0 && un.contains(&(other as usize)) {
+                continue;
+            }
+            let k = f.ring.len();
+            for i in 0..k {
+                let (p, q) = (f.ring[i], f.ring[(i + 1) % k]);
+                directed.push(if f.a as usize == m { (p, q) } else { (q, p) });
+            }
+        }
+    }
+    directed.sort_unstable();
+    if directed.windows(2).any(|e| e[0] == e[1]) {
+        return Score {
+            worst: f64::NEG_INFINITY,
+            skew: f64::INFINITY,
+            pair: -1.0,
+        };
     }
     // the solver's skewness of the faces to each neighbour (the flow
     // crate's `face_skewness`, the faces of one pair as one face at the
     // centroid of the pieces projected onto its plane): how far the face
     // lies off the line between the two centroids, over their distance
     let mut skew = 0.0f64;
+    let mut pair = 1.0f64;
     for (_, to, st, pieces) in &pairs {
         let d = sub(*to, x);
         let ds = dot(d, *st);
+        pair = pair.min(ds / (norm(d) * norm(*st)).max(f64::MIN_POSITIVE));
         if ds <= 0.0 {
             continue;
         }
@@ -1986,7 +2095,7 @@ fn union_score(
         let t = dot(r, *st) / ds;
         skew = skew.max(norm(sub(scale(d, t), r)) / norm(d));
     }
-    (worst, skew)
+    Score { worst, skew, pair }
 }
 
 /// The volume a joined face moves between its two cells, over `volume`:
@@ -2102,32 +2211,147 @@ impl ImplicitBody for Sphere {
 }
 
 /// The faces, parents and cut flags of the merged cells, whether the mesh
-/// before the pass had ill-shaped cells, and the merged cell of every cell.
-type Merged = (Vec<Face>, Vec<u32>, Vec<bool>, bool, Vec<u32>);
+/// before the pass had ill-shaped cells, the merged cell of every cell, and
+/// the merged cells that found no neighbour (`true`: too small).
+type Merged = (
+    Vec<Face>,
+    Vec<u32>,
+    Vec<bool>,
+    bool,
+    Vec<u32>,
+    Vec<(u32, bool)>,
+);
 
-/// One pass of the small-cell merge (see the module docs): the faces,
-/// parents and cut flags of the merged cells, and whether the mesh before
-/// the pass had ill-shaped cells.
+/// Joins cells that lie side by side to a face they share: where the line
+/// between the centroids of two groups makes an angle with the normal of
+/// their faces whose cosine is below `flat`, one of the two takes in the
+/// neighbour that leaves the union with the best angles, if they are better
+/// than that. Returns the number of unions.
+#[allow(clippy::too_many_arguments)]
+fn join_flat(
+    flat: f64,
+    points: &[[f64; 3]],
+    m: &Mesh,
+    geo: &Geometry,
+    faces: &[Face],
+    cell_faces: &[Vec<usize>],
+    face_geo: &[([f64; 3], [f64; 3])],
+    uf: &mut Uf,
+    members: &mut [Vec<usize>],
+) -> usize {
+    let ni = m.n_interior_faces();
+    // the pairs of cells, the flattest first
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    let mut f = 0;
+    while f < ni {
+        let (o, n) = (m.owner[f], m.neighbour[f]);
+        let mut s = [0.0; 3];
+        while f < ni && (m.owner[f], m.neighbour[f]) == (o, n) {
+            s = add(s, geo.face_area[f]);
+            f += 1;
+        }
+        let (o, n) = (o as usize, n as usize);
+        let d = sub(geo.cell_centroid[n], geo.cell_centroid[o]);
+        let cos = dot(d, s) / (norm(d) * norm(s)).max(f64::MIN_POSITIVE);
+        if cos < flat {
+            pairs.push((cos, o, n));
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    let mut joined = 0;
+    for (_, o, n) in pairs {
+        let (a, b) = (uf.find(o), uf.find(n));
+        if a == b {
+            continue;
+        }
+        let score = |un: &[usize], members: &[Vec<usize>], uf: &mut Uf, stop: bool| {
+            union_score(un, cell_faces, faces, face_geo, geo, members, uf, stop)
+        };
+        let now = [a, b].map(|g| score(&members[g], members, uf, false).pair);
+        if now[0].min(now[1]) >= flat {
+            continue;
+        }
+        let volume = |g: usize, members: &[Vec<usize>]| -> f64 {
+            members[g].iter().map(|&c| geo.cell_volume[c]).sum()
+        };
+        let mut best: Option<((bool, bool), f64, [usize; 2])> = None;
+        for g in [a, b] {
+            let mut to: Vec<usize> = Vec::new();
+            for &c in &members[g] {
+                for &i in &cell_faces[c] {
+                    let f = &faces[i];
+                    if f.b >= 0 {
+                        let h = if f.a as usize == c {
+                            f.b as usize
+                        } else {
+                            f.a as usize
+                        };
+                        to.push(uf.find(h));
+                    }
+                }
+            }
+            to.sort_unstable();
+            to.dedup();
+            for h in to.into_iter().filter(|&h| h != g) {
+                let mut un = members[g].clone();
+                un.extend_from_slice(&members[h]);
+                let s = score(&un, members, uf, true);
+                if s.worst <= 0.0 || s.pair <= flat.min(now[0].min(now[1]) + 0.05) {
+                    continue;
+                }
+                let gv = |x: usize| volume(x, members);
+                let level = folds(
+                    points,
+                    &un,
+                    cell_faces,
+                    faces,
+                    uf,
+                    &[g, h],
+                    &gv,
+                    gv(g) + gv(h),
+                );
+                let rank = (level == 0, s.skew <= SKEWED);
+                if best.as_ref().is_none_or(|b| (rank, s.pair) > (b.0, b.1)) {
+                    best = Some((rank, s.pair, [g, h]));
+                }
+            }
+        }
+        if let Some((_, _, [g, h])) = best {
+            let root = uf.union(g, h);
+            let other = if root == g { h } else { g };
+            let moved = std::mem::take(&mut members[other]);
+            members[root].extend(moved);
+            members[root].sort_unstable();
+            joined += 1;
+        }
+    }
+    joined
+}
+
+/// Where flat pairs are joined ([`Parents::flat`]) a cell that no merge puts
+/// right takes in others up to this part of a background cell only: a lump
+/// that goes on growing refuses more faces than it mends.
+const LUMP: f64 = 3.0;
+
+/// One pass of the small-cell merge (see the module docs).
 #[allow(clippy::too_many_arguments)]
 fn merge_pass(
-    mesh: &Mesh,
+    from: &Parents<'_>,
     points: &[[f64; 3]],
     out_faces: &[Face],
     parent: &[u32],
     cut_cell: &[bool],
-    geo0: &Geometry,
     bnames: &[String],
     min_fraction: f64,
     merged: &mut usize,
-    failed: &mut usize,
     shared: &mut usize,
 ) -> Result<Merged, String> {
     let n_cells = parent.len();
-    let zone: Vec<u32> = parent.iter().map(|&p| mesh.cell_zone[p as usize]).collect();
-    let tmp = build(points, n_cells, out_faces, bnames, &mesh.zones, &zone)?;
+    let zone: Vec<u32> = parent.iter().map(|&p| from.zone[p as usize]).collect();
+    let tmp = build(points, n_cells, out_faces, bnames, from.zones, &zone)?;
     let geo1 = Geometry::compute(&tmp);
     let frac: Vec<f64> = (0..n_cells)
-        .map(|c| geo1.cell_volume[c] / geo0.cell_volume[parent[c] as usize])
+        .map(|c| geo1.cell_volume[c] / from.volume[parent[c] as usize])
         .collect();
     let bad1 = bad_cells(&tmp, &geo1);
     let mut small: Vec<usize> = (0..n_cells)
@@ -2150,12 +2374,14 @@ fn merge_pass(
         }
     }
     let face_geo: Vec<([f64; 3], [f64; 3])> = out_faces
-        .iter()
+        .par_iter()
         .map(|f| polygon_area_centroid(points, &f.ring))
         .collect();
     let face_area: Vec<f64> = face_geo.iter().map(|g| norm(g.0)).collect();
     let mut uf = Uf::new(n_cells);
     let mut members: Vec<Vec<usize>> = (0..n_cells).map(|c| vec![c]).collect();
+    // cells that found no neighbour, with the size of their group
+    let mut lone: Vec<(usize, usize)> = Vec::new();
     for &s in &small {
         let g = uf.find(s);
         if g != s && members[g].len() > 1 && members[g].iter().any(|&m| !is_small[m]) {
@@ -2209,6 +2435,23 @@ fn merge_pass(
             un.extend_from_slice(&members[h]);
             let gvm = |x: usize| gv(x, &members);
             let v_un = gvm(g) + gvm(h);
+            // (a faulty union of this size is not wanted, whatever its fault)
+            let large = from.flat > 0.0 && v_un > LUMP * from.volume[parent[s] as usize];
+            let Score {
+                worst: score, skew, ..
+            } = union_score(
+                &un,
+                &cell_faces,
+                out_faces,
+                &face_geo,
+                &geo1,
+                &members,
+                &mut uf,
+                large,
+            );
+            if score == f64::NEG_INFINITY {
+                continue;
+            }
             let level = folds(
                 points,
                 &un,
@@ -2219,15 +2462,6 @@ fn merge_pass(
                 &gvm,
                 v_un,
             ) as usize;
-            let (score, skew) = union_score(
-                &un,
-                &cell_faces,
-                out_faces,
-                &face_geo,
-                &geo1,
-                &members,
-                &mut uf,
-            );
             if score > 0.0 {
                 let tier = level + if skew <= SKEWED { 0 } else { 3 };
                 if valid[tier].is_none() {
@@ -2236,7 +2470,7 @@ fn merge_pass(
                 if tier == 0 {
                     break;
                 }
-            } else if score > f64::NEG_INFINITY {
+            } else if !large {
                 let fb = &mut fallback[usize::from(level == 2)];
                 if fb.as_ref().is_none_or(|f| score > f.0) {
                     *fb = Some((score, vec![g, h]));
@@ -2267,9 +2501,25 @@ fn merge_pass(
         }
         if done {
             *merged += 1;
-        } else {
-            *failed += 1;
+        } else if from.flat <= 0.0 || bad1[s] || cand.is_empty() {
+            // (else a small cell of good shape: it stays as it is rather
+            // than start a faulty lump)
+            lone.push((s, members[g].len()));
         }
+    }
+
+    if from.flat > 0.0 {
+        *merged += join_flat(
+            from.flat,
+            points,
+            &tmp,
+            &geo1,
+            out_faces,
+            &cell_faces,
+            &face_geo,
+            &mut uf,
+            &mut members,
+        );
     }
 
     // 4. the final mesh: one cell per group, the faces between two groups
@@ -2294,6 +2544,16 @@ fn merge_pass(
         gid[c] = gid[g];
     }
     let nfin = final_parent.len();
+    // (without those another cell chose later)
+    let lone = lone
+        .into_iter()
+        .filter(|&(s, n)| members[uf.find(s)].len() == n)
+        .map(|(s, _)| (gid[s], frac[s] < min_fraction))
+        .collect();
+    let mut volume = vec![0.0; nfin];
+    for (c, &g) in gid.iter().enumerate() {
+        volume[g as usize] += geo1.cell_volume[c];
+    }
     let mut pair_faces: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
     let mut order: Vec<(u32, u32)> = Vec::new();
     let mut fin_faces: Vec<Face> = Vec::new();
@@ -2335,14 +2595,8 @@ fn merge_pass(
         let joined = if rings.len() == 1 {
             Some(rings[0].clone())
         } else {
-            let vol = |g: u32| -> f64 {
-                (0..n_cells)
-                    .filter(|&c| gid[c] == g)
-                    .map(|c| geo1.cell_volume[c])
-                    .sum()
-            };
-            join(&rings)
-                .filter(|j| fold_fraction(points, &rings, j, vol(key.0).min(vol(key.1))) <= PLANAR)
+            let v = volume[key.0 as usize].min(volume[key.1 as usize]);
+            join(&rings).filter(|j| fold_fraction(points, &rings, j, v) <= PLANAR)
         };
         match joined {
             Some(ring) => fin_faces.push(Face {
@@ -2374,5 +2628,6 @@ fn merge_pass(
         fin_cut,
         bad1.iter().any(|&b| b),
         gid,
+        lone,
     ))
 }

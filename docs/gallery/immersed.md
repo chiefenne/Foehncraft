@@ -21,6 +21,7 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 | 361 | [A cylinder on a box mesh refined near it: hanging-node faces](#refine) | L13 stage 2f | `[immersed.refine]` (`levels`, `layers` or `distance`), refinement of hexahedra with hanging-node faces, 2:1 balance (IMM206) |
 | 639 | [An airfoil, a plate and a cylinder in boundary-fitted layers: the cut away from the wall](#immersed-layers) | L13 stage 3 | `[immersed] method = "layered"`, `[immersed.layers]` (`first_height`, `growth`, `count`, `total_thickness`, `core_cells`, `min_thickness`), columns that fan out at sharp edges and get thinner in gaps, IMM207 to IMM209, automatic limiter |
 | 640 | [One case file, three Reynolds numbers: the first layer height found from y⁺](#immersed-layers-y-plus) | L13 stage 3g | `[immersed.layers] y_plus` in place of `first_height`: trial runs before the run find the height at which 95 % of the wall stays at or below it; `layer_height` in `result.json`, IMM209 when the finished run ends elsewhere |
+| 643 | [A heat sink and a hot block in boundary-fitted layers: heat through the wall of an immersed solid](#immersed-layers-solid) | L13 stage 3h | `method = "layered"` with a body named in `[regions.<name>] zones`: layers in the fluid on the wall of a solid region, `[immersed.layers] solid_first_height`, `solid_count` for layers inside it |
 
 ---
 
@@ -932,9 +933,13 @@ carry: the interface is crossed by the cut, not by cell faces.
 
 | Conductivity ratio k_s / k_f | L2 error, 20 cells across | 40 | 80 | Order |
 |---|---|---|---|---|
-| 9 | 0.1210 K | 0.02717 K | 0.006960 K | 2.17, 1.98 |
-| 90 | 0.1223 K | 0.02754 K | 0.007105 K | 2.17, 1.97 |
-| 900 | 0.1225 K | 0.02758 K | 0.007117 K | 2.17, 1.97 |
+| 9 | 0.0814 K | 0.01828 K | 0.004641 K | 2.17, 2.00 |
+| 90 | 0.0802 K | 0.01796 K | 0.004583 K | 2.17, 1.99 |
+| 900 | 0.0800 K | 0.01793 K | 0.004576 K | 2.17, 1.99 |
+
+(Numbers since [gallery 643](#immersed-layers-solid), which corrected the
+heat flow through wall pieces that are not square to the line between the two
+cells; before, ratio 90 gave 0.1223, 0.02754 and 0.007105 K.)
 
 The temperature converges at second order for every ratio, and the heat
 balance closes to 10⁻¹¹ W on every mesh: the interface passes one flux per
@@ -1363,8 +1368,8 @@ cell size, which is far more than a first cell of 4 µm. Its smoothing is
 replaced by a limit on how fast the thickness may change along the wall.
 
 **What is not here yet.** (The first height can also follow from the y⁺ you
-want: [gallery 640](#immersed-layers-y-plus).) A body kept as a solid
-region for conjugate heat transfer still needs `method = "cut"`. In gaps
+want: [gallery 640](#immersed-layers-y-plus).) For a body kept as a
+solid region see [gallery 643](#immersed-layers-solid). In gaps
 narrower than about four background cells little is left of the stack; of 184
 random scenes (turned spheres, boxes, L-profiles, wedges, thin plates and gaps)
 two, both with a very narrow gap, ended in IMM207. Tetrahedral and
@@ -1479,6 +1484,179 @@ python3 -m tools.plot.immersed_layers y_plus docs/figures/gallery output/re1 out
 
 Recipe: [640](../recipes/immersed.md#immersed-layers-y-plus). Case file:
 `examples/cases/flow/immersed_layered_airfoil_y_plus.toml`.
+
+---
+
+<a id="immersed-layers-solid"></a>
+## 643. A heat sink and a hot block in boundary-fitted layers: heat through the wall of an immersed solid
+
+<img src="../figures/gallery/immersed_layers_heat_sink.png" alt="Four panels. Top left: the gaps between three grey fins seen along the fins, square cells of one millimetre coloured by the speed, one coarse cell in orange or yellow beside every fin. Top right: the same gaps with five thin layers on every fin and on the floor of the gaps, the colour goes from blue at the metal over green and yellow to dark red in the middle of the gap. Bottom left: the temperature in a horizontal plane, five red fins at an angle to the wind from the left, a warm wake in green, yellow and light blue drifting to the right. Bottom right: the speed in the same plane, red jets leave the gaps between the grey fins and a dark blue dead zone lies behind the lowest fin." width="800" height="608">
+
+A cooled part needs the fine cells twice: in the air at its wall, and
+sometimes in the solid behind it. `method = "layered"` now takes a body that
+is **kept as a solid region** (L13 stage 3h, D232). Name the body as the zone
+of a solid region, as with the cut ([gallery 359](#cut-cht)):
+
+```toml
+[regions.sink]
+kind = "solid"
+zones = ["sink"]
+material = "aluminium-6061"
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 1e-4          # in the air
+# solid_first_height = 1e-4  # optional: layers inside the solid as well
+# solid_count = 5
+```
+
+- **One wall, seen from both sides.** The layers in the fluid stand on the
+  wall. The background cells inside the body are cut there too, and take over
+  the feet of the layers as their own faces, so every wall face has a fluid
+  cell on one side and a solid cell on the other. The heat that leaves the
+  solid enters the fluid to round-off.
+- **Layers inside the body.** With `solid_first_height` the cut inside also
+  moves away from the wall, and a second stack grows inwards on the same feet.
+- **A check from both sides.** A wall face must lie ahead of the centres of
+  both cells. Where it does not, the layers retreat, on the side that fails.
+- **Corners keep their layers.** Between a fin and its base the solid cells
+  have a longer way to the wall than they are wide, and used to fold on it;
+  the layers above them then had to give way. Their points now move without
+  folding, with the energy of Garanzha, Kaporin, Kudryavtseva, Protais, Ray
+  and Sokolov (*Foldover-free maps in 50 lines of code*, ACM Trans. Graph.
+  40(4), 2021), and a cell that wraps round the inner edge is cut in two
+  there. Edges and corners of the body stay sharp in the mesh.
+
+**A plate-fin heat sink in the wind** (`immersed_layered_heat_sink_cht.toml`,
+picture above). The sink stands on the floor of a duct, turned by 20° against
+the box mesh, in air at 3 m/s; 10 W enter through its base. It is an STL
+surface and in no mesh. The box cells are 1 mm wide near it, so a fin is two
+cells thick and a gap four cells wide, and five layers from 0.1 mm lie on
+every wall (y⁺ 1.0 on average). The full stack stands on 100 % of the metal.
+
+A mesh fitted to the sink by hand (`examples/meshes/finned_heat_sink_mesh.py`,
+bricks along the fins and thin layers on every wall) tells which answer is
+right:
+
+| Heat sink, 10 W, air at 3 m/s | Cells (air, metal) | Heat in, out | Metal above the wind (mean) | Hottest spot | Pressure drop |
+|---|---|---|---|---|---|
+| cut at the wall, 1 mm | 96 297, 7 246 | 10.000, 10.000 W | 30.3 K | 31.9 K | 2.8 Pa |
+| cut at the wall, 0.5 mm | 217 582, 57 630 | 10.000, 10.000 W | 29.7 K | 31.6 K | 2.8 Pa |
+| **layers in the air, 1 mm** | 122 451, 12 972 | 10.000, 10.000 W | 36.5 K | 38.1 K | 3.0 Pa |
+| **layers in the air, 0.5 mm** | 322 000, 80 088 | 10.000, 10.006 W | 35.4 K | 36.9 K | 3.0 Pa |
+| fitted mesh, coarse | 210 520, 20 160 | 10.000, 10.000 W | 34.4 K | 36.0 K | 3.0 Pa |
+| fitted mesh, fine | 301 201, 25 900 | 10.000, 10.000 W | 34.3 K | 35.9 K | 3.1 Pa |
+
+The fitted mesh gives the same temperature on both of its cell sizes. With
+layers the metal comes closer to it as the cells get smaller: 6 % off on
+1 mm, 3 % on 0.5 mm. The cut at the wall is 12 % off on 1 mm cells, on the
+other side, and 14 % on 0.5 mm. Place by place:
+
+| Heat transfer coefficient (W/m²K) | fitted mesh, fine | layers, 1 mm | cut, 1 mm |
+|---|---|---|---|
+| sides of the fins, more than 1 mm from an edge | 39.6 | 38.7 | 55.7 |
+| sides of the fins, last millimetre before an edge | 75.7 | 78.1 | 59.9 |
+| the two ends of the fins | 116.3 | 116.7 | 101.6 |
+| tips of the fins | 71.0 | 61.9 | 60.3 |
+| floor of the gaps | 31.2 | 22.7 | 35.4 |
+
+The layers have the sides and the ends of the fins right, where four fifths of
+the heat leave; on the floor of the gaps and on the tips they stay too low.
+The cut passes 40 % too much heat through the flat sides of the fins: its
+first cells are up to a millimetre high there, y⁺ about 7, where neither the
+wall law nor a resolved wall layer holds.
+
+The pictures on top show the difference. With the cut at the wall one cell
+next to a fin holds the whole boundary layer, half a cell on one side of a gap
+and a sliver on the other. The layers follow every wall, also down in the gaps
+and around the edges. The wake behind the turned sink sways a little, so the
+pressure drop is the mean of the last 200 iterations (± 5 %). Radiation is
+left out.
+
+<img src="../figures/gallery/immersed_layers_contact.png" alt="Four panels. Top: the cells around a wall that rises steeply from right to left through a mesh of squares, hot plastic in red on the left, cold water in blue on the right. On the left picture the squares are cut at the wall and the colour jumps from red over one or two cells to blue; on the right picture six thin layers on each side of the wall carry the colour smoothly from red over yellow and green to blue. Bottom left: the temperature over the distance from the wall, a black exact curve that falls from 400 to 300 kelvin within three millimetres on each side, the blue squares of the layers on the curve, few and scattered red circles of the cut cells. Bottom right: the error of the heat flow through the wall over fifteen seconds, the red line of the cut and the yellow line of layers in the water only start 20 to 27 percent off, the blue line of layers on both sides stays within about three percent." width="800" height="737">
+
+**A hot block of plastic meets cold water**
+(`immersed_layered_contact_transient.toml`). Here the layers inside the body
+pay off. The run starts 5 s after the contact, when the temperature front is
+1.4 mm thick in the plastic and 1.7 mm in the water, and the wall lies at 25°
+across background cells of 4 mm. The exact solution of two half spaces
+(Carslaw & Jaeger 1959) is the reference:
+
+| | Temperature error (L2) after 15 s, 25 cells across | 50 | 100 | Largest error of the heat flow, 25 | 50 | 100 |
+|---|---|---|---|---|---|---|
+| cut at the wall | 1.24 K | 0.382 K | 0.077 K | 26.9 % | 7.9 % | 2.1 % |
+| layers in the water | 0.995 K | 0.324 K | 0.079 K | 20.7 % | 7.0 % | 1.9 % |
+| **layers on both sides** | **0.228 K** | **0.110 K** | **0.042 K** | **3.2 %** | **1.2 %** | **0.5 %** |
+
+Layers in the water alone hardly help: the plastic conducts worse than the
+water, so most of the resistance sits in the front inside the plastic.
+
+**The heated cylinder** of [gallery 359](#cut-cht) against its exact solution
+(`immersed_layered_cylinder_cht.toml`), solid 90 times and half as conductive
+as the fluid, on 20, 40 and 80 cells across:
+
+| L2 error of the temperature (K) | k ratio 90: 20 | 40 | 80 | k ratio 0.5: 20 | 40 | 80 |
+|---|---|---|---|---|---|---|
+| cut at the interface | 0.0802 | 0.0180 | 0.0046 | 0.1113 | 0.0269 | 0.0067 |
+| layers in the fluid | 0.0499 | 0.0161 | 0.0047 | 0.0511 | 0.0165 | 0.0048 |
+| layers on both sides | 0.0541 | 0.0161 | 0.0048 | 0.0659 | 0.0182 | 0.0051 |
+
+In a steady run the layers inside the solid gain nothing: the temperature
+there is a smooth parabola that the background cells already carry. **Leave
+them out for steady heat sinks**, and use them for short heating and cooling,
+for poor conductors with a steep front, and for heat pulses.
+
+**The energy equation wants the stronger preconditioner here.** Metal
+conducts thousands of times better than air, and the first cells are thin.
+With the default (Jacobi, 50 inner iterations) the flow of the heat sink had
+settled after 600 iterations while 8.6 of 9.7 W were still missing at the
+outlet (on a coarser box). With `preconditioner = "reduction"`,
+`relaxation = 1.0` and a tight inner tolerance in `[solver.energy]` the
+balance closes within 500.
+Judge such a run by its heat balance, not by the residuals alone.
+
+**What is not here yet.** Making the mesh of a large 3D body takes a while:
+a quarter of a minute for the heat sink on 1 mm cells, a minute on 0.5 mm.
+Where the wall meets the side of the box at an angle, the layers run out to
+nothing on the acute side, and a few cells there are badly skewed. In a box of
+tetrahedra a body with fins keeps layers on less than half of its wall; take
+box cells or polyhedra. A solid thinner than about two background cells is
+still refused (IMM205): refine there, or use the thin wall of a region
+interface (D189).
+Bodies that move and runs on several ranks stay open, as for the other layers.
+
+Reproduce (the heat sink takes about five minutes on 4 cores, the others seconds):
+
+```sh
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow
+target/release/foehn flow $C/immersed_layered_heat_sink_cht.toml --out output/sink_lay
+sed -e 's/"layered"/"cut"/' -e '/^\[immersed.layers\]/,/^$/d' $C/immersed_layered_heat_sink_cht.toml > $C/sink_cut.toml
+target/release/foehn flow $C/sink_cut.toml --out output/sink_cut; rm $C/sink_cut.toml
+# the fitted mesh (the finer one of the table: --core 1e-3)
+pip install gmsh numpy
+python3 examples/meshes/finned_heat_sink_mesh.py $C/heat_sink_fitted.msh
+sed -e '/^\[mesh.generate\]/,/^$/d' -e '/^\[\[*immersed/,/^$/d' -e 's/^\[mesh\]$/[mesh]\nfile = "heat_sink_fitted.msh"/' $C/immersed_layered_heat_sink_cht.toml > $C/sink_fitted.toml
+target/release/foehn flow $C/sink_fitted.toml --out output/sink_fitted; rm $C/sink_fitted.toml $C/heat_sink_fitted.msh
+target/release/foehn flow $C/immersed_layered_contact_transient.toml --out output/both
+sed '/^solid_/d' $C/immersed_layered_contact_transient.toml > water.toml
+sed -e 's/"layered"/"cut"/' -e '/^\[immersed.layers\]/,/^$/d' $C/immersed_layered_contact_transient.toml > cut.toml
+target/release/foehn flow water.toml --out output/water
+target/release/foehn flow cut.toml --out output/cut
+pip install matplotlib h5py numpy
+python3 -m tools.plot.immersed_layers heat_sink docs/figures/gallery output/sink_lay output/sink_cut
+python3 -m tools.plot.immersed_layers contact docs/figures/gallery output/both output/water output/cut
+```
+
+Recipe: [643](../recipes/immersed.md#immersed-layers-solid). Case files:
+`immersed_layered_heat_sink_cht.toml`,
+`immersed_layered_contact_transient.toml`,
+`immersed_layered_cylinder_cht.toml` in `examples/cases/flow/`. The heat sink
+surface comes from `examples/meshes/finned_heat_sink_surface.py`.
+
+---
 
 <a id="topology-filters"></a>
 ## 392a. Topology filters, and a bend around an obstacle (step 30, T1a)

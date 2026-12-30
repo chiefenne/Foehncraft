@@ -877,7 +877,7 @@ impl ChtTurb {
         };
         let tc = t.scalar_coupling(fl.dev.as_ref());
         let (faces, y) = t.wall_faces();
-        let (mesh, geo) = (&view.mesh, &view.geo);
+        let mesh = &view.mesh;
         let ni = mesh.n_interior_faces();
         let mut outer: Vec<(u32, usize)> = Vec::new();
         let mut iface = Vec::new();
@@ -891,17 +891,10 @@ impl ChtTurb {
             if (full as usize) >= ni {
                 outer.push((full, j));
             } else {
-                let f = full as usize;
-                let (s, _) = geo.normal_area(f);
-                let (o, n) = (mesh.owner[f] as usize, mesh.neighbour[f] as usize);
-                let dn: f64 = (0..3)
-                    .map(|k| (geo.cell_centroid[n][k] - geo.cell_centroid[o][k]) * s[k])
-                    .sum();
                 iface.push((j, fv));
                 walls.faces.push(full);
                 walls.fluid_owner.push(!view.flip[fv]);
                 walls.y.push(y[j]);
-                walls.dn.push(dn);
             }
         }
         outer.sort_unstable();

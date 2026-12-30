@@ -308,6 +308,17 @@ pub struct LayersSection {
     /// the wall is cut as with `method = "cut"` (default 0.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_thickness: Option<f64>,
+    /// Layers on the inner side of the wall too, for bodies kept as a solid
+    /// region (L13 stage 3h): the height of the first one (m); they grow by
+    /// `growth`. Without it the solid cells of the background begin at the
+    /// wall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid_first_height: Option<f64>,
+    /// Number of layers inside the solid bodies (default: until the
+    /// innermost is half as high as the background cells are wide; given
+    /// alone, the first one is as high as that outside).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid_count: Option<u32>,
 }
 
 impl LayersSection {
@@ -388,6 +399,36 @@ impl LayersSection {
                     opt.count
                 ),
             ));
+        }
+        if self.solid_first_height.is_some() || self.solid_count.is_some() {
+            let inner = self.solid_first_height.unwrap_or(first);
+            if !(inner > 0.0 && inner.is_finite()) {
+                return Err(bad(
+                    key("solid_first_height"),
+                    format!(
+                        "[immersed.layers] solid_first_height = {inner}: give a height > 0 (m)"
+                    ),
+                ));
+            }
+            let mut o = foehncraft_mesh::layers::LayerOptions {
+                first_height: size * inner,
+                ..opt
+            };
+            match self.solid_count {
+                Some(n) => o.count = n as usize,
+                None => o.count_for(h),
+            }
+            if !(1..=1000).contains(&o.count) {
+                return Err(bad(
+                    key("solid_count"),
+                    format!(
+                        "[immersed.layers] solid_count = {}: 1 to 1000 layers are possible",
+                        o.count
+                    ),
+                ));
+            }
+            opt.solid_first_height = o.first_height;
+            opt.solid_count = o.count;
         }
         Ok(opt)
     }
@@ -2239,7 +2280,18 @@ pub fn cut_mesh(
                 r.solid_cells, r.solid_merged, r.solid_min_fraction
             ),
         ));
-        thin_solids(&bs, &solid, &c, mesh)?;
+        thin_solids(
+            &bs,
+            &solid,
+            &SolidCells {
+                mesh: &c.mesh,
+                fluid: &|k| k < c.n_fluid,
+                covers: &c.covers,
+                merge_failed: r.solid_merge_failed,
+                layered: false,
+            },
+            mesh,
+        )?;
     }
     if r.simplified > 0 {
         notes.push(Diagnostic::new(
@@ -2321,19 +2373,6 @@ fn layered_mesh(
     solid: &[bool],
     size: f64,
 ) -> Result<(Mesh, Vec<Diagnostic>)> {
-    if let Some((b, _)) = bs.iter().zip(solid).find(|(_, s)| **s) {
-        return Err(diag::err(
-            Diagnostic::new(
-                diag::IMM_CUT_UNSUPPORTED,
-                format!(
-                    "the body `{}` is a solid region, which [immersed] method = \"layered\" does \
-                     not have yet; use method = \"cut\" for conjugate heat transfer",
-                    b.name
-                ),
-            )
-            .key("regions"),
-        ));
-    }
     let (lo, hi) = mesh.bounding_box();
     let body = CutBodies {
         bodies: bs,
@@ -2360,7 +2399,16 @@ fn layered_mesh(
         sec.first_height = Some(crate::layer_height::guess(case, y, bs, lo, hi).height);
     }
     let opt = sec.options(h, size)?;
-    let l = foehncraft_mesh::layers::cut_layered(mesh, &body, &names, &opt).map_err(failed)?;
+    if opt.solid_count > 0 && !solid.iter().any(|&s| s) {
+        return Err(bad(
+            "immersed.layers.solid_first_height".into(),
+            "[immersed.layers] solid_first_height and solid_count are for bodies kept as a solid \
+             region, and no [regions] entry names a body"
+                .into(),
+        ));
+    }
+    let l = foehncraft_mesh::layers::cut_layered_both(mesh, &body, &names, solid, &opt)
+        .map_err(failed)?;
     let r = &l.report;
     if r.bad_faces > 0 || r.bad_cells > 0 {
         return Err(failed(format!(
@@ -2416,13 +2464,31 @@ fn layered_mesh(
             r.rounds
         ),
     ));
-    for (b, a) in bs.iter().zip(&r.wall_area) {
-        let mut line = format!("layered body {}: wall area {a:.6e} m²", b.name);
+    for (k, (b, a)) in bs.iter().zip(&r.wall_area).enumerate() {
+        let mut line = if solid[k] {
+            format!(
+                "layered body {} (solid region {}): interface area {a:.6e} m²",
+                b.name,
+                solid_region_of(case, &b.name).unwrap_or_default()
+            )
+        } else {
+            format!("layered body {}: wall area {a:.6e} m²", b.name)
+        };
         if let Some(e) = b.exact_area(lo, hi) {
             line.push_str(&format!(
                 ", exact {e:.6e} m² ({:+.3} %)",
                 100.0 * (a - e) / e
             ));
+        }
+        if solid[k] {
+            let v = r.solid_volume[k];
+            line.push_str(&format!(", solid volume {v:.6e} m³"));
+            if let Some(e) = b.exact_volume(lo, hi) {
+                line.push_str(&format!(
+                    ", exact {e:.6e} m³ ({:+.3} %)",
+                    100.0 * (v - e) / e
+                ));
+            }
         }
         notes.push(Diagnostic::new(diag::IMM_LAYERS_REPORT, line));
     }
@@ -2458,6 +2524,53 @@ fn layered_mesh(
                 100.0 * (1.0 - r.covered)
             ),
         ));
+    }
+    if solid.iter().any(|&s| s) {
+        notes.push(Diagnostic::new(
+            diag::IMM_LAYERS_REPORT,
+            format!(
+                "layered bodies kept as a solid: {} solid cells, {} small ones merged; {}",
+                r.solid_cells,
+                r.solid_merged,
+                if opt.solid_count == 0 {
+                    "every wall face of a layer is the face of a solid cell".to_string()
+                } else {
+                    format!(
+                        "{} cells in {} layers inside from {:.3e} m at {:.1} % of their surface, \
+                         {:.1} % with the full depth",
+                        r.solid_layer_cells,
+                        opt.solid_count,
+                        opt.solid_first_height,
+                        100.0 * r.solid_covered,
+                        100.0 * r.solid_full
+                    )
+                }
+            ),
+        ));
+        if opt.solid_count > 0 && r.solid_covered < 0.5 {
+            notes.push(Diagnostic::new(
+                diag::IMM_LAYERS_QUALITY,
+                format!(
+                    "the layers inside the solid bodies are left out at {:.0} % of their surface: \
+                     the body is thin there, or its edges leave no room; make them thinner \
+                     ([immersed.layers] solid_count, solid_first_height) or refine the background \
+                     mesh",
+                    100.0 * (1.0 - r.solid_covered)
+                ),
+            ));
+        }
+        thin_solids(
+            bs,
+            solid,
+            &SolidCells {
+                mesh: &l.mesh,
+                fluid: &|c| l.solid[c].is_none(),
+                covers: &l.covers,
+                merge_failed: r.solid_merge_failed,
+                layered: true,
+            },
+            mesh,
+        )?;
     }
     let mut out = l.mesh;
     drop_gone(case, bs, &mut out, &mut notes);
@@ -2613,6 +2726,18 @@ fn split_patches(
     Ok(())
 }
 
+/// The cells of a cut mesh as [`thin_solids`] sees them.
+struct SolidCells<'a> {
+    mesh: &'a Mesh,
+    fluid: &'a dyn Fn(usize) -> bool,
+    /// The input cells in every solid cell.
+    covers: &'a [Vec<u32>],
+    merge_failed: usize,
+    /// Below layers: the cells were pressed together with the outer surface,
+    /// so their number across the body counts, not its thickness.
+    layered: bool,
+}
+
 /// The refusal of thin solids (L13 stage 2d, owner decision Q4): a body kept
 /// as solid cells must be about two cells thick. Its depth is the largest
 /// distance of a solid cell centroid to the surface, the cell width the
@@ -2621,13 +2746,8 @@ fn split_patches(
 /// is refused when the depth is below one cell width (a slab thinner than
 /// two cells, a pin thinner than two cells across) or when small solid
 /// cells found no solid neighbour to merge into.
-fn thin_solids(
-    bs: &[Body],
-    solid: &[bool],
-    c: &foehncraft_mesh::cut::CutMesh,
-    input: &Mesh,
-) -> Result<()> {
-    let m = &c.mesh;
+fn thin_solids(bs: &[Body], solid: &[bool], c: &SolidCells, input: &Mesh) -> Result<()> {
+    let m = c.mesh;
     let geo = Geometry::compute(m);
     let geo0 = Geometry::compute(input);
     let thin = |name: &str, why: String| {
@@ -2643,7 +2763,7 @@ fn thin_solids(
             .key("regions"),
         ))
     };
-    if c.report.solid_merge_failed > 0 {
+    if c.merge_failed > 0 {
         let name = bs
             .iter()
             .zip(solid)
@@ -2653,11 +2773,10 @@ fn thin_solids(
             name,
             format!(
                 "{} small solid cells found no solid neighbour to merge into",
-                c.report.solid_merge_failed
+                c.merge_failed
             ),
         );
     }
-    let nf = c.n_fluid;
     for (b, _) in bs.iter().zip(solid).filter(|(_, s)| **s) {
         // a `field` body has a level, not a distance
         if matches!(b.kind, Kind::Field(_)) {
@@ -2666,11 +2785,52 @@ fn thin_solids(
         let Some(z) = m.zones.iter().position(|z| *z == b.name) else {
             continue;
         };
-        let cells: Vec<usize> = (nf..m.n_cells)
-            .filter(|&k| m.cell_zone[k] as usize == z)
+        let cells: Vec<usize> = (0..m.n_cells)
+            .filter(|&k| !(c.fluid)(k) && m.cell_zone[k] as usize == z)
             .collect();
         if cells.is_empty() {
             return thin(&b.name, "no node of the mesh lies inside it".into());
+        }
+        // the faces of a solid cell on the surface of the body
+        let surface = |k: usize| {
+            m.cell_face_iter(k).filter(move |&(f, _)| {
+                f < m.n_interior_faces() && {
+                    let o = if m.owner[f] as usize == k {
+                        m.neighbour[f]
+                    } else {
+                        m.owner[f]
+                    };
+                    (c.fluid)(o as usize)
+                }
+            })
+        };
+        if c.layered {
+            // the part of the surface whose cell reaches through to the
+            // other side: its wall faces look in opposite directions
+            let (mut all, mut through) = (0.0, 0.0);
+            for &k in &cells {
+                let (mut a, mut s) = (0.0, [0.0; 3]);
+                for (f, nb) in surface(k) {
+                    a += norm(geo.face_area[f]);
+                    s = add3(s, scale3(geo.face_area[f], if nb { -1.0 } else { 1.0 }));
+                }
+                all += a;
+                if norm(s) < 0.4 * a {
+                    through += a;
+                }
+            }
+            if through > 0.5 * all {
+                return thin(
+                    &b.name,
+                    format!(
+                        "at {:.0} % of its surface one solid cell reaches from side to side, so \
+                         it is less than two cells thick; the solid cells come from the cut one \
+                         stack of layers away from the surface",
+                        100.0 * through / all
+                    ),
+                );
+            }
+            continue;
         }
         let depth = cells
             .iter()
@@ -2678,20 +2838,7 @@ fn thin_solids(
             .fold(0.0f64, f64::max);
         let mut widths: Vec<f64> = Vec::new();
         for &k in &cells {
-            let a: f64 = m
-                .cell_face_iter(k)
-                .filter(|&(f, _)| {
-                    f < m.n_interior_faces() && {
-                        let o = if m.owner[f] as usize == k {
-                            m.neighbour[f]
-                        } else {
-                            m.owner[f]
-                        };
-                        (o as usize) < nf
-                    }
-                })
-                .map(|(f, _)| norm(geo.face_area[f]))
-                .sum();
+            let a: f64 = surface(k).map(|(f, _)| norm(geo.face_area[f])).sum();
             if a > 0.0 {
                 let v: f64 = c.covers[k]
                     .iter()
