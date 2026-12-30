@@ -1,0 +1,119 @@
+# NACA 0012 airfoil at 10 degrees in boundary-fitted layers whose first height
+# follows from the y+ asked for (L13 stage 3g, D231).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_layered_airfoil_y_plus.toml
+#   (Re = 1e6 with --set fluid.viscosity=1e-6)
+#
+# `[immersed.layers] y_plus = 1` in place of `first_height`: short trial runs
+# before the run find the height of the first cells at which 95 % of the
+# surface stays at y+ 1 or below. One case file serves every Reynolds number.
+#
+# The case is that of immersed_layered_airfoil.toml on cells of 4 mm.
+#
+# Result: gallery entry @PR@.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [-200.0, -200.0, 0.0]
+upper = [201.0, 200.0, 0.05]
+cells = [108, 84, 1]
+
+[mesh.generate.segments]
+x = [ { to = -0.5, cells = 34, ratio = 0.00179393 }, { to = 2.0, cells = 40, ratio = 1.0 }, { to = 201.0, cells = 34, ratio = 557.436 } ]
+y = [ { to = -0.5, cells = 34, ratio = 0.00179393 }, { to = 0.5, cells = 16, ratio = 1.0 }, { to = 200.0, cells = 34, ratio = 557.436 } ]
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 1.6666666666666667e-7   # chord 1 m, speed 1 m/s: Re = 6e6
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "low-re"
+
+[initial]
+velocity = [0.984807753, 0.173648178, 0.0]
+k = 2.25e-7
+omega = 125.0
+potential_flow = true
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+y_plus = 1   # 95 % of the surface at or below; the height is searched
+growth = 1.2
+
+[immersed.refine]
+levels = 4   # 62.5 mm cells around the airfoil down to 4 mm at its surface
+layers = 16   # rings of fine cells kept around it, for the wake
+
+[[immersed.body]]
+name = "airfoil"
+shape = "stl"
+file = "immersed_naca0012.stl"
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.984807753, 0.173648178, 0.0]
+k = 2.25e-7
+omega = 125.0
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.984807753, 0.173648178, 0.0]
+k = 2.25e-7
+omega = 125.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.airfoil]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 2000
+log_every = 100
+
+# lift and drag across and along the free stream; the mesh is 0.05 m deep
+[[monitor]]
+name = "force"
+quantity = "force"
+boundaries = ["airfoil"]
+
+[[monitor]]
+name = "c_l"
+quantity = "coefficient"
+of = "force"
+direction = [-0.173648178, 0.984807753, 0.0]
+area = 0.05
+
+[[monitor]]
+name = "c_d"
+quantity = "coefficient"
+of = "force"
+direction = [0.984807753, 0.173648178, 0.0]
+area = 0.05
+
+[log]
+columns = ["residual.momentum", "residual.continuity", "residual.turbulence", "monitor.c_l", "monitor.c_d"]
+
+[verification]
+require_convergence = false
+
+[output]
+vtkhdf = true
+wall_csv = true
+reference = { velocity = 1.0 }

@@ -315,6 +315,16 @@ impl Steer {
         }
     }
 
+    /// For a trial run inside this one: its requests and its clock, no
+    /// record, the output in `out`.
+    pub(crate) fn trial(&self, out: &Path) -> Self {
+        Self {
+            interrupts: self.interrupts.clone(),
+            start: self.start,
+            ..Self::quiet(out)
+        }
+    }
+
     /// The solve now runs on `cells` cells and `gpus` GPUs (the spend of a
     /// study budget counts from here, D198 (c)).
     pub(crate) fn set_cells(&mut self, cells: usize, gpus: usize) {
@@ -1909,6 +1919,10 @@ pub struct ResultSummary {
     /// Discretisation uncertainty of a sweep (D67): per monitored quantity
     /// the observed order, the extrapolated value and the GCI.
     pub uncertainty: Vec<crate::uncertainty::Estimate>,
+    /// The search for the first layer height that gives the y⁺ asked for
+    /// (`[immersed.layers] y_plus`, L13 stage 3g).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer_height: Option<crate::layer_height::Search>,
     /// Output files with sizes and BLAKE3 hashes (D84).
     pub files: Vec<FileHash>,
     /// What the user must know before trusting the result (D199): codes
@@ -1979,6 +1993,7 @@ pub fn error_summary(
         time_orders: Vec::new(),
         scalar_orders: Vec::new(),
         uncertainty: Vec::new(),
+        layer_height: None,
         files: Vec::new(),
         limitations: Vec::new(),
     }
@@ -2299,6 +2314,7 @@ pub fn summary_of(
         time_orders: rep.time_orders.clone(),
         scalar_orders: rep.scalar_orders.clone(),
         uncertainty: rep.uncertainty.clone(),
+        layer_height: rep.layer_height.clone(),
         files: file_hashes(dir)?,
         limitations,
     })

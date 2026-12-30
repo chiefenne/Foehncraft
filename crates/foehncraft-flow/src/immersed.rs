@@ -281,6 +281,13 @@ pub struct LayersSection {
     /// `[verification] levels` it is halved with the mesh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_height: Option<f64>,
+    /// Instead of `first_height`: the y⁺ of the first cell centre that 95 %
+    /// of the area of every wall with layers stays at or below. A steady
+    /// turbulent run finds the height in a few short trials before it
+    /// starts, from the wall shear they give (L13 stage 3g); about 1 for a
+    /// resolved boundary layer, 50 to 100 for wall functions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_plus: Option<f64>,
     /// Ratio of the heights of two neighbouring layers (1 to 3, default
     /// 1.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -312,7 +319,8 @@ impl LayersSection {
             return Err(bad(
                 key("first_height"),
                 "[immersed] method = \"layered\" needs [immersed.layers] first_height, the height \
-                 of the first cell at the wall (m)"
+                 of the first cell at the wall (m), or y_plus, from which a turbulent steady run \
+                 finds it"
                     .into(),
             ));
         };
@@ -776,6 +784,31 @@ impl Body {
         }
     }
 
+    /// The largest edge of the box around the part of the shape inside the
+    /// box `lo`–`hi` (0: outside); a half-space or a `field` body: that of
+    /// the box itself.
+    pub fn extent(&self, lo: [f64; 3], hi: [f64; 3]) -> f64 {
+        let (a, b) = match &self.kind {
+            Kind::Sphere { c, r2 } => {
+                let r = r2.sqrt();
+                (c.map(|x| x - r), c.map(|x| x + r))
+            }
+            Kind::Box { lo, hi } => (*lo, *hi),
+            Kind::Stl(s) => s.surface.bounding_box(),
+            Kind::Cylinder { c, a, r2, half } => {
+                let e: [f64; 3] = std::array::from_fn(|i| {
+                    let along = if a[i] == 0.0 { 0.0 } else { a[i].abs() * half };
+                    along + (r2 * (1.0 - a[i] * a[i]).max(0.0)).sqrt()
+                });
+                (sub(*c, e), add3(*c, e))
+            }
+            Kind::Field(_) | Kind::Plane { .. } => (lo, hi),
+        };
+        (0..3)
+            .map(|i| b[i].min(hi[i]) - a[i].max(lo[i]))
+            .fold(0.0, f64::max)
+    }
+
     /// The point of the surface nearest to `x` and the unit normal there,
     /// out of the solid; `None` for a `field` body, which has a level and no
     /// distance.
@@ -1022,11 +1055,13 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
         ));
     }
     if s.is_layered() {
-        // the keys; the cell width at the wall comes with the mesh
-        s.layers
-            .clone()
-            .unwrap_or_default()
-            .options(f64::NAN, 1.0)?;
+        // the keys; the cell width at the wall comes with the mesh, and the
+        // height for `y_plus` with the run (here one that fits any stack)
+        let mut l = s.layers.clone().unwrap_or_default();
+        if l.y_plus.is_some() && l.first_height.is_none() {
+            l.first_height = Some(1e-6 * l.total_thickness.unwrap_or(1.0).abs());
+        }
+        l.options(f64::NAN, 1.0)?;
         if let Some(b) = s.body.iter().find(|b| b.shape == Shape::Field) {
             return Err(diag::err(
                 Diagnostic::new(
@@ -1456,6 +1491,7 @@ pub fn check_case(case: &crate::case::FlowCase) -> Result<()> {
         return Ok(());
     }
     bodies_of(case)?;
+    crate::layer_height::check(case)?;
     if case.immersed.is_cut() {
         let what = if case.immersed.topology.is_some() {
             Some("a topology search (it runs on the penalised density field)")
@@ -2317,12 +2353,13 @@ fn layered_mesh(
                 .into(),
         ));
     };
-    let opt = case
-        .immersed
-        .layers
-        .clone()
-        .unwrap_or_default()
-        .options(h, size)?;
+    let mut sec = case.immersed.layers.clone().unwrap_or_default();
+    // the mesh of a case whose run finds the height: with the first guess
+    let guessed = crate::layer_height::wanted(case).filter(|_| sec.first_height.is_none());
+    if let Some(y) = guessed {
+        sec.first_height = Some(crate::layer_height::guess(case, y, bs, lo, hi).height);
+    }
+    let opt = sec.options(h, size)?;
     let l = foehncraft_mesh::layers::cut_layered(mesh, &body, &names, &opt).map_err(failed)?;
     let r = &l.report;
     if r.bad_faces > 0 || r.bad_cells > 0 {
@@ -2341,6 +2378,15 @@ fn layered_mesh(
         )));
     }
     let mut notes = surface_notes(bs);
+    if let Some(y) = guessed {
+        notes.push(Diagnostic::new(
+            diag::IMM_LAYERS_REPORT,
+            format!(
+                "boundary-fitted layers: the first height is a guess from the flat plate for \
+                 y_plus = {y}; the run measures y⁺ and corrects it before it starts"
+            ),
+        ));
+    }
     let last = opt.first_height * opt.growth.powi(opt.count as i32 - 1);
     let full = opt.thickness();
     notes.push(Diagnostic::new(
@@ -2958,6 +3004,15 @@ mod tests {
                 Kind::Plane { p: c, n: a },
             ]
         };
+        // the extent inside a box: of the shape, and cut off by the box
+        let e: Vec<f64> = kinds()
+            .into_iter()
+            .map(|k| shape(k, false).extent([-1.0; 3], [1.0, 0.35, 1.0]))
+            .collect();
+        let long = |i: usize| 0.8 * a[i].abs() + 0.6 * (1.0 - a[i] * a[i]).sqrt();
+        for (e, w) in e.iter().zip([long(0).max(long(2)), 0.6, 0.5, 2.0]) {
+            assert!((e - w).abs() < 1e-12, "{e} {w}");
+        }
         // points of a Weyl sequence in a cube around the bodies
         let w = [0.819_172_513, 0.671_043_606, 0.549_700_477];
         for invert in [false, true] {

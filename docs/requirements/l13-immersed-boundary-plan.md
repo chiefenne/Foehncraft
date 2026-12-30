@@ -473,8 +473,14 @@ runs take by themselves. What the packages answered:
   wall functions and resolved to the wall, and an airfoil at Re = 6·10⁶
   ([gallery 639](../gallery/immersed.md#immersed-layers)).
 
-Open: 3g (first height from the wall shear of a finished run), 3h (layers
-inside a solid region for CHT), more of the stack on tetrahedra and
+**Status of 3g (#@PR@).** `[immersed.layers] y_plus` (the plan's
+`y_plus_target`) in place of `first_height`: a flat-plate guess, trial runs of
+100 to 600 iterations that measure y⁺ on 95 % of the wall area and correct
+the height, and a run that goes on from the last trial. NACA 0012 at Re = 1, 3
+and 6 million from one case file, tilted plates with k-ω SST and wall
+functions ([gallery @PR@](../gallery/immersed.md#immersed-layers-y-plus)).
+
+Open: 3h (layers inside a solid region for CHT), more of the stack on tetrahedra and
 polyhedra, gaps narrower than about four cells, the finned heat sink of the
 plan's gallery (needs 3h).
 
@@ -595,7 +601,7 @@ Case file keys (D77 schema, Python mirror D61):
 `[immersed] method = "penalisation" | "cut" | "layered"`, `[[immersed.body]]`
 with `surface`, `units`, `kind = "solid" | "region"`, `material`, patch tags;
 `[immersed.cut] min_volume_fraction`, `merge = "neighbour"`;
-`[immersed.layers] first_height | y_plus_target`, `growth`, `count |
+`[immersed.layers] first_height | y_plus`, `growth`, `count |
 total_thickness`, `min_layers`; `[immersed.penalisation] eta`, `interpolation`.
 Diagnostics `IMM001`… with fix hints (D78): surface not closed, self
 intersection, body outside the domain, thin solid, first-layer height below
