@@ -106,6 +106,12 @@ acceleration and one for the density rate in each step.
   neighbours. It then bears tension up to `[fluid] tension`. Not beside a
   wall that moves along its normal, as the flank of a tooth: air gets in
   behind it. No key ([findings of S6](#findings-of-s6)).
+- **D608** Foam closes (stage S6, maintainer's go of 2026-12-30): where
+  liquid lies all around a particle but leaves more than a twentieth of the
+  space empty, its density falls, and with it the pressure, until the gaps
+  are closed, within 500 passages of sound over the reach of the kernel. A
+  free surface is told apart by the gradient of the packing and is left
+  alone. No key ([findings of S6](#findings-of-s6)).
 - **D514** Wall function on turning walls (stage S7, maintainer's go of
   2026-12-25). On a wall that turns, and under a liquid that turns, the
   boundary layer stays thinner than the turning lets it grow: about 1 % of
@@ -621,6 +627,35 @@ What stays open:
   the first runs, −28 %: not met, and not settled (the last two quarters
   differ by 20 %, asked 15 %). That 1 and 0.5 mm agree within 10 % is not
   shown: 0.5 mm was not run in 3D.
+- **At 3000 rpm the oil swelled.** The torque of that run fell all the time:
+  1.24 N m at 0.1 s, 0.90 at 0.2 s, 0.57 at 0.3 s, 0.44 at 0.49 s. The
+  positions of the oil show why: counted in cells of 2 mm it took up 1.4
+  times its volume after 0.1 s, 1.8 times after 0.2 s and 2.0 times from
+  0.3 s on (1.6 times at the end of the run at 1000 rpm), and 84 % of it
+  counted as free surface. Measured gears have less than a tenth of air in
+  their oil. The density comes from the motion and is set to that of rest at
+  a free surface. Oil that is flung out and falls back so joins the rest at
+  full density whatever gaps lie between, resists every compression, and the
+  gaps stay.
+- **The problem is known.** Pilloton, Sun, Zhang & Colagrossi (2024, Comput.
+  Methods Appl. Mech. Eng. 419, 116640) follow the volume of violent flows
+  over long times. Ma et al. (2026, ibid. 452, 118756) close the gaps with
+  the difference between the packing of the particles and their density, by
+  moving the particles along the gradient of an extra pressure. Here the same
+  difference lowers the pressure (`foam` in `foehncraft_kernels::sph`, D608).
+  Flat gear, 2 mm, 3000 rpm, CPU, a short and coarse comparison:
+
+  | | Space of the oil after 0.2 s, 1 at the start | Torque, mean from 90 to 210 ms |
+  |---|---:|---:|
+  | before | 1.28 | 0.06 N m |
+  | foam closes | 1.12 | 0.16 N m |
+
+  From 180 to 250 ms it has 0.26 N m, the means of 15 ms between 0.09 and 0.35. At 1000 rpm
+  the flat gear stays at 0.03 to 0.06 N m. A water column that collapses in a
+  tank stands 6 % too high after 8 s instead of 12 %. The torque depends on
+  how fast the gaps close: 0.6 N m from 90 to 165 ms with 100 passages of
+  sound, 0.25 with 300, 0.14 with 1000 (all without the twentieth that is
+  left alone).
 - Two faults stopped the first runs with 1 mm: a particle inside a tooth
   whose density could only rise, and forces that read a tension without its
   limit ([pitfalls](../pitfalls.md#sph-inside-walls)).

@@ -163,8 +163,12 @@ Two faults of the walls had kept the oil away from the gear
   0.23 N m instead of 0.15, of which the ends give 0.11 (boundary layer
   theory: 0.12 to 0.16).
 
-At 3000 rpm the last quarter of the run differs from the one before by 20 %
-(asked: 15 %), so 0.5 s are too short to judge it. 0.5 mm has not been run in
+At 3000 rpm the torque fell through the whole run, from 1.24 N m at 0.1 s to
+0.44 at the end, so the settled value lies below the one in the table. The oil
+swelled: what fell back kept gaps between its particles, and after 0.3 s it
+took up twice its volume. Foam now closes its gaps
+([D608](../requirements/step40-sph.md#findings-of-s6)); the runs of the table
+are from before. 0.5 mm has not been run in
 3D. The runs have no air; in an earlier comparison air added 12 %
 ([gallery 556](#sph-two-fluids)). Do not take the loss of a fast gearbox from
 this case.
