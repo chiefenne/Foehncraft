@@ -216,11 +216,15 @@ iteration | bounded: residual     torque | interpolated: residual     torque
       300 |          1.73e-03      -1.11 |               1.23e-01       -177
 ```
 
-The switch is global, not per cell: treating only the cells at the
+On tetrahedra the switch is global, not per cell: treating only the cells at the
 skewed faces (first-order convection, a Gauss gradient or a damped
 correction there) did not converge on these meshes, because the error of
 the pressure gradient travels with the pressure correction through the
-whole domain. The Gauss pressure gradient keeps second order on
+whole domain. On hexahedra and polyhedra the Gauss gradient is global too,
+but the limiter and the bounded face velocity act only near faces with a
+skewness above 0.5 (D609): there a limiter in all cells is not needed, and
+it changed the pressure drop of the [quick start](../quickstart.md)
+junction by 10 %. The Gauss pressure gradient keeps second order on
 tetrahedra (observed 2.00 on the Poiseuille sweep), but it is less
 accurate than least squares on smooth meshes (the lift of the cylinder
 at Re = 20 is 3.5 % lower), so it stays a remedy for poor meshes and
