@@ -1171,6 +1171,12 @@ pub fn explain_toml_error(msg: &str) -> String {
         if let Some(c) = bc::did_you_mean(word, cands.iter().copied()) {
             out.push_str(&format!("\n  did you mean `{c}`?"));
         }
+        if word == "keep_height" {
+            out.push_str(
+                "\n  `keep_height` was removed in 2.4.4; `keep = { WALL = 0.001 }` leaves the cells \
+                 closer than 0.001 m to the boundary WALL whole",
+            );
+        }
     }
     out
 }

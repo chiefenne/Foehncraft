@@ -15,7 +15,7 @@
 
 use crate::geometry::{Geometry, dot, norm, sub};
 use crate::mesh::Mesh;
-use crate::refine::{MAX_LEVELS, RefineOptions, refine_keeping_height};
+use crate::refine::{MAX_LEVELS, RefineOptions, refine};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,10 +40,6 @@ pub struct RefineSection {
     /// level takes the better half of the volume of the level before.
     #[serde(default = "levels_default")]
     pub levels: u32,
-    /// Walls whose first cells keep their height: they are halved along the
-    /// wall only, so that y+ stays as it is.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub keep_height: Vec<String>,
     /// Cells left as they are, `boundary = distance` in m: the cells on that
     /// boundary, and those whose centre lies closer to it than the distance.
     /// `inlet = 0.025` leaves out the flow next to an opening.
@@ -96,11 +92,6 @@ pub fn refine_by_result(mesh: &Mesh, s: &RefineSection) -> anyhow::Result<(Mesh,
     }
     let geo = Geometry::compute(mesh);
     let kept = kept_cells(mesh, &geo, &s.keep)?;
-    let walls = s
-        .keep_height
-        .iter()
-        .map(|name| boundary(mesh, "keep_height", name))
-        .collect::<anyhow::Result<Vec<usize>>>()?;
 
     let fields: Vec<(&str, bool)> = s.by.iter().map(|q| quantity(q)).collect();
     let names: Vec<&str> = fields.iter().map(|&(n, _)| n).collect();
@@ -147,13 +138,12 @@ pub fn refine_by_result(mesh: &Mesh, s: &RefineSection) -> anyhow::Result<(Mesh,
         before += geo.cell_volume[c];
     }
 
-    let r = refine_keeping_height(
+    let r = refine(
         mesh,
         &RefineOptions {
             levels: s.levels,
             keep_direction: is_planar(mesh).then_some([0.0, 0.0, 1.0]),
         },
-        &walls,
         |c| c.level < halvings[c.parent],
     )
     .or_else(bad)?;
@@ -224,14 +214,14 @@ fn is_planar(mesh: &Mesh) -> bool {
         .all(|p| (p[2] - lo[2]).abs() <= tol || (p[2] - hi[2]).abs() <= tol)
 }
 
-/// The number of the boundary that the setting `key` names.
-fn boundary(mesh: &Mesh, key: &str, name: &str) -> anyhow::Result<usize> {
+/// The number of the boundary that `keep` names.
+fn boundary(mesh: &Mesh, name: &str) -> anyhow::Result<usize> {
     let at = mesh.boundaries.iter().position(|b| b.name == name);
     at.map_or_else(
         || {
             let have: Vec<&str> = mesh.boundaries.iter().map(|b| b.name.as_str()).collect();
             bad(format!(
-                "`{key}` names the boundary `{name}`; the mesh has {}",
+                "`keep` names the boundary `{name}`; the mesh has {}",
                 have.join(", ")
             ))
         },
@@ -247,7 +237,7 @@ fn kept_cells(
 ) -> anyhow::Result<Vec<bool>> {
     let mut kept = vec![false; mesh.n_cells];
     for (name, &distance) in keep {
-        let b = &mesh.boundaries[boundary(mesh, "keep", name)?];
+        let b = &mesh.boundaries[boundary(mesh, name)?];
         if !(distance.is_finite() && distance >= 0.0) {
             return bad(format!(
                 "keep.{name} must be a distance in m from 0 up, not {distance}"

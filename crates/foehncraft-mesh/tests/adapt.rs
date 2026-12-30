@@ -45,7 +45,6 @@ fn section(spec: BoxSpec, result: PathBuf, by: &[&str], share: f64) -> MeshSecti
             by: by.iter().map(|q| q.to_string()).collect(),
             share,
             levels: 1,
-            keep_height: Vec::new(),
             keep: Default::default(),
         }),
         ..Default::default()
@@ -117,32 +116,6 @@ fn kept_cells_stay_whole() {
     assert!(small.iter().all(|x| x[1] < 0.9 && x[1] > 0.7 && x[0] > 0.2));
 }
 
-/// `keep_height`: the cells on the walls are halved along the wall only, in
-/// the corner of two walls along the corner only; the centres of the first
-/// layer keep their distance from the wall.
-#[test]
-fn cells_on_walls_keep_their_height() {
-    let file = result("height", &box_of(N, 3));
-    let mut s = section(box_of(N, 3), file, &["k"], 0.3);
-    s.refine.as_mut().unwrap().keep_height = vec!["ymax".into(), "zmin".into()];
-    let (m, g) = refined(&s);
-    // three layers in y; the last lies on ymax, one row of each on zmin
-    let inside = 2 * N * (N - 1) * 8;
-    let on_a_wall = (N * (N - 1) + 2 * N) * 4;
-    let whole = 7 * N * N;
-    assert_eq!(m.n_cells, whole + inside + on_a_wall + 2 * N);
-    for (wall, axis, at) in [("ymax", 1, 1.0f64), ("zmin", 2, 0.0)] {
-        for f in m.boundary(wall).unwrap().range() {
-            let d = (g.cell_centroid[m.owner[f] as usize][axis] - at).abs();
-            assert!((d - 0.05).abs() < 1e-12, "{wall}: {d}");
-        }
-    }
-    // twice as deep, and warped cells: still closed
-    s.refine.as_mut().unwrap().levels = 3;
-    s.generate.as_mut().unwrap().perturb = 0.2;
-    refined(&s);
-}
-
 /// A result on a coarser and on a finer mesh marks the same layer, and the
 /// better half of the volume is halved twice with two levels.
 #[test]
@@ -176,7 +149,7 @@ fn bad_settings_are_refused() {
     let good = || section(box_of(4, 3), file.clone(), &["k"], 0.1);
     build_mesh(&good()).unwrap();
     type Change = fn(&mut MeshSection);
-    let cases: [(&str, Change); 10] = [
+    let cases: [(&str, Change); 9] = [
         ("names no quantity", |s| {
             s.refine.as_mut().unwrap().by.clear()
         }),
@@ -185,9 +158,6 @@ fn bad_settings_are_refused() {
         ("levels", |s| s.refine.as_mut().unwrap().levels = 7),
         ("the mesh has xmin", |s| {
             s.refine.as_mut().unwrap().keep.insert("wall".into(), 0.0);
-        }),
-        ("`keep_height` names", |s| {
-            s.refine.as_mut().unwrap().keep_height.push("wall".into());
         }),
         ("distance", |s| {
             s.refine.as_mut().unwrap().keep.insert("xmin".into(), -1.0);
