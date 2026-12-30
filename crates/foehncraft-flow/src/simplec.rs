@@ -258,6 +258,21 @@ pub struct RemediationReport {
     /// extrapolated pressure, [`wall_feedback`], is at least
     /// [`WALL_FEEDBACK_LIMIT`] there. Zero with the least-squares gradient.
     pub wall_cells: usize,
+    /// Cells whose velocities the limiter and the bounded face velocity of
+    /// `changes` act on (D609, [`limited_cells`]); in all others both are
+    /// the linear reconstruction. All cells where the case sets one of the
+    /// two itself, zero without a limiter in `changes`.
+    pub limited_cells: usize,
+}
+
+impl RemediationReport {
+    /// Where the limiter of the changes acts, for the end of their list.
+    pub(crate) fn limited(&self) -> String {
+        match self.limited_cells {
+            0 => String::new(),
+            n => format!("; the velocities are limited in {n} cells"),
+        }
+    }
 }
 
 /// The per-face convection blend of the momentum equations (D174): the
@@ -473,6 +488,62 @@ pub(crate) fn skew_counts(disc: &Discretisation, skew: &[f64], lim: f64) -> (usi
         }
     }
     (skewed_faces, poor.iter().filter(|&&p| p).count())
+}
+
+/// Skewness of a face from which its cells are limited once the remediation
+/// (D50) switches the limiter on ([`limited_cells`]).
+pub const LIMITED_SKEWNESS: f64 = 0.5;
+
+/// ε² of the Venkatakrishnan limiter that leaves a slope as it is (ψ = 1 to
+/// the last digit for any velocity).
+const UNLIMITED: f64 = 1e30;
+
+/// The cells that the limiter of the remediation acts on (D609): the
+/// cells with five faces or fewer (tetrahedra, pyramids, prisms), those
+/// beside a face with a skewness above `lim`, and the neighbours of both.
+///
+/// Limited in all cells, a handful of poor faces changed the whole flow: on
+/// the polyhedra of a pipe junction the pressure drop fell by 8 to 10 % on
+/// 87 000 and on 178 000 cells alike. Limited in the poor cells alone, the run
+/// diverges, and on raw tetrahedra also with their neighbours; hexahedra
+/// and polyhedra away from the poor faces do not need it.
+pub fn limited_cells(
+    d: &Discretisation,
+    skew: &[f64],
+    lim: f64,
+    ranks: Option<&foehncraft_mesh::decompose::Ranks>,
+) -> Vec<bool> {
+    let n = d.cell_centroid.x.len();
+    // (one number per own and halo cell, for the exchange between ranks)
+    let mut mark = vec![0.0f64; n];
+    for c in 0..d.n_cells {
+        if d.cell_ptr[c + 1] - d.cell_ptr[c] <= 5 {
+            mark[c] = 1.0;
+        }
+    }
+    let pair = |f: usize| [d.owner[f] as usize, d.neighbour[f] as usize];
+    for (f, &v) in skew.iter().enumerate() {
+        if v > lim {
+            for c in pair(f) {
+                mark[c] = 1.0;
+            }
+        }
+    }
+    let share = |mark: &mut Vec<f64>| {
+        if let Some(r) = ranks {
+            r.exchange(&mut [mark]);
+        }
+    };
+    share(&mut mark);
+    let first = mark.clone();
+    for f in 0..d.n_interior {
+        let [a, b] = pair(f);
+        if first[a] + first[b] > 0.0 {
+            (mark[a], mark[b]) = (1.0, 1.0);
+        }
+    }
+    share(&mut mark);
+    mark.iter().map(|&m| m > 0.0).collect()
 }
 
 /// The weights of the Gauss gradient in the form of the least-squares
@@ -1876,6 +1947,9 @@ pub struct Flow {
     pub(crate) source: Option<Buf3>,
     /// The cell-quality remediation (D50): the mesh check and the changes.
     pub remediation: RemediationReport,
+    /// ε² per cell of the Venkatakrishnan limiter of the velocities, as the
+    /// device holds it (empty without one), for the adjoint.
+    pub(crate) limiter_eps2: Vec<f64>,
     /// The passive scalars (D51), solved after the pressure correction of
     /// every outer iteration ([`Flow::add_scalars`]).
     pub(crate) scalars: Option<crate::scalar::Scalars>,
@@ -2273,6 +2347,10 @@ impl Flow {
             Some(r) => r.comm.max(max_skewness),
             None => max_skewness,
         };
+        // the limiter acts near poor cells only (D609) where the
+        // remediation brought it and the case sets nothing like it
+        let near_only = settings.momentum.limiter == LimiterKind::None
+            && settings.face_velocity == FaceVelocity::Interpolated;
         let (settings, changes) = settings.remedied(max_skewness);
         let mut remediation = {
             let lim = settings.skewness_limit;
@@ -2284,6 +2362,7 @@ impl Flow {
                 max_skewness,
                 changes,
                 wall_cells: 0,
+                limited_cells: 0,
             }
         };
         // the Gauss pressure gradient: its weights, every boundary pressure
@@ -2316,11 +2395,29 @@ impl Flow {
                 false
             }
         };
-        let eps2 = if venkat {
+        let mut eps2 = if venkat {
             disc.venkat_eps2(settings.momentum.limiter_k)
         } else {
             Vec::new()
         };
+        if settings.face_velocity == FaceVelocity::Bounded && !remediation.changes.is_empty() {
+            let mut limited = disc.n_cells;
+            if near_only {
+                let lim = LIMITED_SKEWNESS.min(settings.skewness_limit);
+                let near = limited_cells(&disc, &skew, lim, target.ranks.as_ref());
+                limited = near[..disc.n_cells].iter().filter(|&&l| l).count();
+                for (e, near) in eps2.iter_mut().zip(near) {
+                    if !near {
+                        *e = UNLIMITED;
+                    }
+                }
+            }
+            let mut all = [limited as i64];
+            if let Some(r) = &target.ranks {
+                r.comm.all_sum_i64(&mut all);
+            }
+            remediation.limited_cells = all[0] as usize;
+        }
         let mut dev = device::create(
             &target.device,
             &Setup {
@@ -2679,6 +2776,7 @@ impl Flow {
             conv,
             source: None,
             remediation,
+            limiter_eps2: eps2,
             scalars: None,
             cht: None,
             radiation: None,

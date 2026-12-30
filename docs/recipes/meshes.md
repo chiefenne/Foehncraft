@@ -155,8 +155,7 @@ grep "skewness above 0.9" output/tjunction_netgen/mesh_report.md
 When the mesh has such faces, the flow solver treats them itself
 (`solver.remediation = "auto"`, the default): it switches to the Gauss
 pressure gradient, the Venkatakrishnan limiter and the bounded face
-velocity of the mass flux (`solver.face_velocity = "bounded"`) for the
-whole run and
+velocity of the mass flux (`solver.face_velocity = "bounded"`) and
 says so at the start of `flow.log` and in `flow.md`, `flow.json`
 (`remediation` of each solve) and the diagnostics (`MESH001`, `MESH002`):
 
@@ -165,12 +164,18 @@ target/release/foehn flow examples/cases/flow/pipe_gmsh_raw.toml
 grep -E "mesh quality|remediation" output/pipe_gmsh_raw/flow.log
 ```
 
+The Gauss gradient then holds in the whole run. The limiter and the bounded
+face velocity act on tetrahedra, pyramids and prisms, and on hexahedra and
+polyhedra only near a face with a skewness above 0.5; the line in the log
+ends with the number of these cells (D609). A few poor faces so no longer
+change the flow in the rest of a polyhedral or hexahedral mesh.
+
 Keys (`[solver]`): `remediation = "auto"` or `"off"` (keep the schemes as
 set; the run on `pipe_gmsh_raw` then diverges and `divergence.md` names the
 skewed faces), `skewness_limit = 0.9` (a smaller value treats milder
 faces), `pressure_gradient = "least-squares"` or `"gauss"` (set by hand,
 also on a good mesh), `face_velocity = "interpolated"` or `"bounded"`.
-A limiter set in the case stays, and first-order `upwind` needs none (the
+A limiter set in the case stays and acts on all cells, and first-order `upwind` needs none (the
 bounded face velocity then takes the Venkatakrishnan limiter for itself).
 A turbulent run that still grows k in a few cells of a poor mesh can also
 take `transposed_stress = "trace-free"` (not switched automatically).
