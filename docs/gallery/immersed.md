@@ -738,14 +738,14 @@ file = "immersed_bored_sphere.step"
 
 The STEP file says that it is in millimetres. Its exact faces are cut into
 77 752 triangles within a ten-thousandth of its size, and the triangles cut
-the body out of a box mesh of 1 mm cells, halved near it (146 578 cells). The
+the body out of a box mesh with 0.5 mm cells around it (241 146 cells). The
 log says what it read, so a wrong unit shows at once:
 
 ```text
 immersed body sphere: STEP with 77752 triangles, unit from the file; its box is 1.9079e-2 by 1.9999e-2 by 2.0000e-2 m
 ```
 
-**The flow** (air, Re 40 with the diameter): the run converges in 242
+**The flow** (air, Re 40 with the diameter): the run converges in 399
 iterations and half a minute. The air creeps through the bore at about
 7.5 mm/s in its middle, a quarter of the speed outside, and is almost at rest
 behind the sphere (0.7 mm/s at the slowest place on the axis), without
