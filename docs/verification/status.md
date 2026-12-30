@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**323 features: 51 verified, 271 partial, 1 unverified.**
+**321 features: 51 verified, 269 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -37,7 +37,6 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Meshes | [Quality report and automatic remediation of skewed cells](#mesh-quality-remediation) | partial |
 | Meshes | [Operator exactness check of the velocity gradient and Hessian](#mesh-operator-check) | partial |
 | Meshes | [VTKHDF output for ParaView](#mesh-vtkhdf) | partial |
-| Meshes | [Refinement of hexahedra where a finished run asks for it (first step of L14)](#mesh-refine-by-result) | partial |
 | Numerics | [Weighted least-squares gradients](#numerics-gradient-ls) | verified |
 | Numerics | [Linear upwind and bounded central convection](#numerics-convection-schemes) | verified |
 | Numerics | [Venkatakrishnan(-Wang) limiters](#numerics-limiters) | partial |
@@ -281,7 +280,6 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Immersed bodies | [Wall functions on cut bodies: exact first-cell distance, sampled wall function, y⁺ per body (L13 stage 2c)](#immersed-cut-wall-functions) | partial |
 | Immersed bodies | [Conjugate heat transfer through cut cells: a cut body kept as a solid region (L13 stage 2d)](#immersed-cut-cht) | partial |
 | Immersed bodies | [Boundary conditions on cut bodies: named STL patches, turning walls, inverted bodies (L13 stage 2e)](#immersed-cut-boundary-conditions) | partial |
-| Immersed bodies | [Near-body refinement of hexahedra with hanging-node faces (L13 stage 2f)](#immersed-refine) | partial |
 | Immersed bodies | [STL bodies, cut out of the mesh or penalised, with sharp edges and face points (L13 stage 2)](#immersed-stl) | partial |
 | Immersed bodies | [Density-field topology search with the Brinkman penalisation, iso-surface by marching tetrahedra (L13 stage 1)](#immersed-topology) | partial |
 | Particles without a mesh | [Smoothed particle hydrodynamics of a liquid with a free surface and moving walls (L56, step 40 stages S1 to S4 and S7)](#sph-liquid) | partial |
@@ -544,26 +542,6 @@ Gaps:
 - the parallel writer (all ranks into one file) is still serial
 - ParaView reads the blocks through VTK 9.7.2 here; the maintainer's ParaView is not checked
 
-<a id="mesh-refine-by-result"></a>
-
-### Refinement of hexahedra where a finished run asks for it (first step of L14)
-
-**partial** (a model without reference data; gaps written) · id `mesh.refine-by-result` · switch `[mesh.refine] result, by, share, levels, keep_height, keep` · decisions D57, D93
-
-- exact: [`each_quantity_halves_its_layer`](../../crates/foehncraft-mesh/tests/adapt.rs): a box of 10 x 10 x 10 cells with p = x^2/2 and k = y: a tenth of the volume is the last layer in x for grad(p) and the last layer in y for k; the volume is kept to 1e-12
-- exact: [`two_quantities_share_the_volume`](../../crates/foehncraft-mesh/tests/adapt.rs): both quantities together halve parts of both layers, in all the volume of one layer
-- exact: [`cells_on_walls_keep_their_height`](../../crates/foehncraft-mesh/tests/adapt.rs): keep_height: the centres of the cells on two walls keep their distance from the wall to 1e-12, the cells along the corner of the walls are halved along it only; closed cells also with three levels on warped hexahedra
-- exact: [`walls_that_change_sides_meet_in_a_whole_face`](../../crates/foehncraft-mesh/tests/refine.rs): two neighbours on different walls keep the face between them whole; every cell closed, volume and boundary areas kept
-- consistency: [`another_mesh_steers_and_levels_nest`](../../crates/foehncraft-mesh/tests/adapt.rs): a result on a coarser and on a finer mesh marks the same layers; the second level takes the better half of the first
-- contract (diagnostics): [`bad_settings_are_refused`](../../crates/foehncraft-mesh/tests/adapt.rs): every setting out of range, an unknown boundary, a wedge, a mesh without hexahedra, a missing field and a missing result file end in an error that names the cause
-
-Gaps:
-
-- no case with an exact or measured flow yet: on the heated T-junction the refined block meshes stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, however the cells are placed; wall shape and first-cell height were ruled out, the cause is open (gallery 557)
-- the marking is a ranking, not an error estimate: nothing says when the mesh is fine enough
-- only hexahedra are halved; new wall nodes lie on the faces of the input mesh, not on the curved wall
-- between runs only: no coarsening, no refinement during a run; not tested on ranks or a GPU
-
 ## Numerics
 
 <a id="numerics-gradient-ls"></a>
@@ -622,7 +600,7 @@ Gaps:
 - ε = 0 and the per-cell ε can stall a steady run (the T-junction from the medium mesh on)
 - on a smooth manufactured solution on polyhedra the error with R3 is 2.5 times the unlimited one (second order kept)
 - bounds the reconstruction, not a stalled steady iteration: the water of the heat exchanger (application 203) falls to 15.7 °C in a few end-chamber cells, below its 20 °C inlet
-- not run on a GPU
+- on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 1e-15 of the range
 
 <a id="numerics-reproducible"></a>
 
@@ -1318,7 +1296,7 @@ Gaps:
 - β multiplies the production of k only; the production of ω or ε and the ζ-f equations take no multiplier
 - no field-inversion loop (adjoint of β, L17) is built: the fields come from outside, as expressions, a VTKHDF file or session arrays
 - a time-dependent body force overwrites a momentum correction set through a session
-- not checked on the GPU backend
+- on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 8.2e-4 of the range after 200 iterations (k, not converged; 7.6e-4 between two CPU runs one bit apart)
 
 Contracts: `bitwise`, `diagnostics`.
 
@@ -1654,7 +1632,7 @@ Gaps:
 - with the default enthalpy method the front is one cell wide for the heat and the flow, first order in the cell size; `front = "sharp"` places it inside the cell, for pure substances only
 - laminar, a solid at rest (freezing from the top of a closed volume is not covered), one rank, transient runs only
 - the density change only for a phase of [vof], checked in one dimension; the hump of the ice in a mould is not compared with a measurement
-- not run on a GPU yet
+- on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2.3e-6 of the range in four cases; 3.4 times as fast as the CPU on 12,120 cells, slower below about 1,000
 
 <a id="energy-casting"></a>
 
@@ -1679,7 +1657,7 @@ Gaps:
 - the metal is at rest: neither the filling of the mould nor the flow of the feeder; no pore size, no gas
 - the specific heat in the mush goes linearly in the temperature between solid and liquid, not with the liquid fraction
 - the gap opens by one length per interface, without the stress of the casting
-- not below a free surface, one rank, not run on a GPU
+- not below a free surface, one rank, on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 4e-10 of the range
 - a restart is the same byte for byte with one region only; where the metal touches a solid region some cells differ by 1e-12 K (melting beside a conjugate region in general, with or without this stage)
 
 <a id="energy-segregation"></a>
@@ -1802,7 +1780,7 @@ Gaps:
 
 Gaps:
 
-- the CPU = GPU check of steam_state on a GPU has not run (no GPU in this session); the PTX entry is built in CI and the device path is checked on the CPU
+- on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 5.2e-7 of the range for the superheater channel after 200 iterations
 - the viscosity has no critical enhancement (mu2 = 1, the industrial form of R12-08); near the critical point it differs by up to 2 % from the full formulation
 - the conductivity near the critical point takes the IF97 derivatives: up to 2.4 % from R15-11 with IAPWS-95 within 15 K and 4 MPa of the critical point, below 0.31 % elsewhere (a one-off comparison, not in the tests)
 - zeta at the reference temperature of the critical enhancement is a table of IAPWS-95 (CoolProp 8.1), not the release's own fit
@@ -1885,7 +1863,7 @@ Gaps:
 - no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop
 - the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case
 - laminar single-phase flows without regions, one rank, steady or implicit transient runs
-- evaluated on the host in every outer iteration; not run on a GPU yet
+- evaluated on the host in every outer iteration; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2e-9 of the range for the slit and the die; in the heated slit the viscosity in the middle, where nothing shears, swings with the last bit, there CPU and GPU differ by 0.16 of its range and two CPU runs one bit apart by 0.15
 
 <a id="flow-mould_filling"></a>
 
@@ -1905,7 +1883,7 @@ Gaps:
 - the temperatures of a filling are not checked against an exact solution, only the books of its heat
 - the front stays nearly flat across a slit: the angle at which a front meets the wall is not modelled
 - the mass balance warns because the vented air is not in it
-- one rank; evaluated on the host in every outer iteration; not run on a GPU yet
+- one rank; evaluated on the host in every outer iteration; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 5e-5 of the range
 
 <a id="flow-mould_filling_welds"></a>
 
@@ -1926,7 +1904,7 @@ Gaps:
 - a gate pressure that stands from the first step diverges in it: it has to rise over some steps
 - without a pvt table a full cavity levels its pressure out only over some hundred time steps (the corrector knows the inertia of the melt, not its friction at the walls); with one it settles at once (flow.mould_packing)
 - the weld fields come from the fill time alone: no temperature of the fronts where they met
-- the vent terms of the pressure rows are assembled on the host; not run on a GPU yet; one rank
+- the vent terms of the pressure rows are assembled on the host; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 5e-4 of the range (shear rate; 2.4e-4 between two CPU runs one bit apart); one rank
 
 <a id="flow-gas_assist"></a>
 
@@ -1972,7 +1950,7 @@ Gaps:
 Gaps:
 
 - no measured part; no air in the same run, so a mould that is not full yet cannot be computed
-- one melt only with cure, crystallisation, packing and venting; one rank; not run on a GPU yet
+- one melt only with cure, crystallisation, packing and venting; one rank; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2e-9 of the range
 
 <a id="flow-compression_moulding"></a>
 
@@ -2000,7 +1978,7 @@ Gaps:
 Gaps:
 
 - the number of bubbles is given and they are all there at the start; the melt is viscous, not elastic, and does not thin by its gas
-- one temperature, one rank; no measured part; not run on a GPU yet
+- one temperature, one rank; no measured part; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 4.2e-5 of the range
 
 <a id="flow-mould_packing"></a>
 
@@ -2027,7 +2005,7 @@ Gaps:
 - a void has the pressure of the air and no shape of its own (a volume fraction just below one where the melt is hottest)
 - a row of cells that passes the transition of the Tait law under pressure changes its volume at once: dips of 0.03 % in the weight
 - the frozen layer carries no stress (stage R2); the mould gives by one number for the whole cavity
-- the pvT law, the mobility and the sink are evaluated on the host; not run on a GPU yet; one rank
+- the pvT law, the mobility and the sink are evaluated on the host; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 5.6e-5 of the range; one rank
 - the pressure diffusion is 1.5 % off on 8 cells across; only the Newtonian law has an exact answer here
 
 <a id="flow-crystallisation"></a>
@@ -2056,7 +2034,7 @@ Gaps:
 - the heat of a step enters the energy equation one outer iteration late
 - the viscosity factor and the no-flow temperature have unit tests and the mould case, no exact flow check
 - the mould case uses round numbers, not a grade
-- the crystallinity, its heat and the viscosity factor are evaluated on the host; not run on a GPU yet; one rank
+- the crystallinity, its heat and the viscosity factor are evaluated on the host; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 5.7e-5 of the range; one rank
 
 <a id="flow-mould_cycle"></a>
 
@@ -2082,7 +2060,7 @@ Gaps:
 - the gate is a boundary at the melt temperature and never cools; the ejection rule leaves it out by a volume share
 - the ejection is a time: no ejector pins, no ejection force, no stress in the part (stage R2)
 - the mould open between cycles loses heat to the coolant only, none to the air of the open cavity
-- no restart inside a cycle; the plates are advanced on the host; not run on a GPU yet; one rank
+- no restart inside a cycle; the plates are advanced on the host; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 5.5e-5 of the range; one rank
 
 <a id="flow-fibre_orientation"></a>
 
@@ -2108,7 +2086,7 @@ Gaps:
 - the orientation does not act back on the flow (no anisotropic viscosity); no fibre length or breakage
 - the transport of the components is first order along the streamlines of the shear case (0.007 on 80 cells); no realisability fix beyond the trace
 - the skins (shear across the thickness) and the core across the flow (spreading in the plane) are shown by two cases in two planes: no three-dimensional plate with both at once
-- the turning step runs on the host (downloads and uploads per step); not run on a GPU; one rank; transient cases only
+- the turning step runs on the host (downloads and uploads per step); on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2e-10 of the range; one rank; transient cases only
 
 <a id="flow-cure"></a>
 
@@ -2136,7 +2114,7 @@ Gaps:
 - the exact checks hold the kinetics and the heat in closed boxes at rest; the mould case is judged by rules (order of the gel points, overshoot, no flow after the gel point), not by a reference
 - the heat of a step enters the next step: first order in time, the sum exact
 - no diffusion control near the glass transition (the cure always ends at 1), no specific volume by cure (cure shrinkage), the cure is unknown to the stress march of the structure solver
-- the step that cures the cells runs in a device kernel but has not been run on a GPU; one rank
+- the step that cures the cells runs in a device kernel, on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 7.1e-5 of the range (the two boxes without flow bit for bit); one rank
 
 ## Conjugate heat transfer
 
@@ -2628,7 +2606,7 @@ Gaps:
 Gaps:
 
 - no vortex correction for the lift of a subsonic airfoil in a small box; no subsonic airfoil was run
-- no real gas; not run on several ranks or a GPU
+- no real gas; not run on several ranks; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 5e-13 of the range
 
 Range: mach 0 … 2.4.
 
@@ -2855,7 +2833,7 @@ Gaps:
 - no compressibility corrections of the k equation (dilatation dissipation, pressure dilatation): layers and mixing layers above about Mach 3 are not covered
 - SIMPLEC does not converge on the plate at Mach 0.8 (the coupled algorithm does), and the coupled algorithm stops the diffuser with NaN in its fifth iteration (SIMPLEC runs it)
 - thin wall cells along a curved wall need cells along the wall of at most √(first/κ) and lines normal to the wall; vertical lines diverged in the first iterations (docs/pitfalls.md)
-- not run on several ranks or on the GPU; the shock is smeared over about six cells
+- not run on several ranks; on a GPU the Sajben diffuser ran in the sweep only, its differences printed and not judged; the shock is smeared over about six cells
 - ω at the front of a turbulent region in slow or hot laminar gas falls to its floor (k_floor/(0.01 ν)); the explicit positive cross diffusion then grew it to 10¹⁷ in one start (the fine plume); steady all-speed runs take that term by its tangent and bound the turbulence step in gas at rest (stage AS9b), transient runs and the low-Mach forms keep the explicit term; the floor itself is still reached at the head of a starting jet
 
 Range: mach 0 … 1.4.
@@ -2881,7 +2859,7 @@ Gaps:
 - the gas film takes about 30 % more outer iterations than with the global step (315 against 247 on the finest mesh)
 - SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the maintainer kept the narrower default (D452, card of 2026-12-09)
 - the first outer iteration of the jet cuts the temperature fall of about 270 cells at the inlet: the reference speed of the run is not known before it
-- not run on several ranks with a jet, nor on the GPU (the step is computed on the host)
+- not run on several ranks with a jet; on a GPU (the step is computed on the host) in 40 iterations of the jet start only (RTX 2080, 2026-12-30), printed and not judged: the eddy viscosity differs from the CPU by up to 0.52 of its range, two CPU runs one bit apart by up to 0.12
 - a fine mesh does not start from rest (the plume on 381 500 cells): at an acoustic Courant number of 20 the cores of the starting vortices empty within 400 outer iterations, with the ramp from 5 once it passes about 10, and at 5 throughout the start is calm but holds the vortex pair beside the nozzle; such meshes start from a coarser run ([initial.from], stage AS9b)
 
 Range: mach 0 … 3.
@@ -3064,7 +3042,7 @@ Gaps:
 - the energy balance books the convected enthalpy with the fluid's c_p, not the mixture's: its imbalance shows about 26 % in a flame although the temperature equation uses the mixture c_p
 - laminar flames transient only (CHM003 for steady laminar runs; turbulent flames are chemistry.turbulent, SF3), no sprays with chemistry
 - not on ranks: the variable density it needs (stage 7c) is not on ranks yet
-- GPU checked on one device only, the Tesla T4 (sm_75); one thread per cell with a dense Jacobian makes GRI-Mech 3.0 only 1.7x faster than 2 CPU cores (register spill; a block per cell or a sparse Jacobian would be needed); the flame cases themselves have not run with backend = "cuda"
+- GPU checked on one device only, the Tesla T4 (sm_75); one thread per cell with a dense Jacobian makes GRI-Mech 3.0 only 1.7x faster than 2 CPU cores (register spill; a block per cell or a sparse Jacobian would be needed); of the flame cases only the JL4 flame ran with backend = "cuda" (40 steps, RTX 2080, 2026-12-30: CPU = GPU to 8e-10 of the range, on its 200 cells 12 times slower than the CPU)
 - the burning velocity oscillates by a few per cent as the flame crosses cells (period dx/(S_L - u_inlet)); the case averages over the second half of the run
 
 <a id="chemistry-hydrogen"></a>
@@ -4157,7 +4135,8 @@ Contracts: `schema`, `equivalence`, `bitwise`.
 - consistency: [`duct_run_timing`](../../examples/cases/flow/duct_run_timing.toml): a duct with its cells in random order is told so, with the setting that helps (passes in CI (set linux), not yet in the manual) ([results](../gallery/runs.md#run-timing))
 - contract (diagnostics): [`each_cause_is_named`](../../crates/foehncraft-flow/src/run_timing.rs): every finding for a history made for it, none for a healthy one
 - contract (diagnostics): [`a_slow_iteration_names_its_phase`](../../crates/foehncraft-flow/src/run_timing.rs): RUN029 names the phase and the pressure iterations of a slow iteration
-- contract (diagnostics): [`the_clock_of_a_run_and_the_simplec_cause`](../../crates/foehncraft-flow/tests/health.rs): one row per iteration whose phases add up to the wall time, also after a divergence; DIV007 for SIMPLEC with the pressure solver at its limit
+- contract (diagnostics): [`the_clock_of_a_run`](../../crates/foehncraft-flow/tests/health.rs): one row per iteration whose phases add up to the wall time, also after a divergence
+- contract (diagnostics): [`the_simplec_cause`](../../crates/foehncraft-flow/src/divergence.rs): DIV007 for steady SIMPLEC with the pressure solver at its limit, not for SIMPLE or below the limit
 
 Gaps:
 
@@ -4509,12 +4488,13 @@ Contracts: `bitwise`.
 - contract (bitwise): [`ranks_run_sliding_couette`](../../examples/cases/flow/ranks_run_sliding_couette.toml): spin-up with a dye blob, rotor of 128 sectors, one turn on 5 ranks; every output file compared with --ranks 1 when the case was made
 - contract (bitwise): [`sliding_mesh_by_imprinting_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): a sliding rotor by imprinting (rotor of 32 sectors, stator of 48, the mesh built again every step) with a passive scalar on 2 and 3 ranks: history, ledger, probes, boundaries, forces, wall and field files byte for byte one rank
 - contract (bitwise): [`turbulent_sliding_mesh_by_imprinting_on_ranks_writes_the_files_of_one_rank`](../../crates/foehncraft-flow/tests/run_ranks.rs): the same with k-omega SST (the carried k, omega and wall distance of the turning rotor) on 4 ranks
+- contract (bitwise): [`a_sliding_mesh_by_imprinting_continues_from_its_restart_file`](../../crates/foehncraft-flow/tests/sliding.rs): 12 + 8 steps against 20 in one run, one rank and two: every dataset of the restart file
 - contract (bitwise): [`ranks_run_imprint_couette`](../../examples/cases/flow/ranks_run_imprint_couette.toml): spin-up with a dye blob through a non-matching interface (32 against 48 sectors) on 5 ranks; every output file compared with --ranks 1 when the case was made
 
 Gaps:
 
 - the [run] ranks check refuses any sliding mesh (compare --ranks N with --ranks 1 instead)
-- imprinting on ranks: every rank imprints the whole mesh and builds its part again every step, and the state is gathered and handed back every step (memory and time of the whole mesh per rank); a moving mesh writes no restart file yet, on one rank or on ranks
+- imprinting on ranks: every rank imprints the whole mesh and builds its part again every step, and the state is gathered and handed back every step (memory and time of the whole mesh per rank)
 - conformal stepping gathers the whole old levels on every rank every step (memory and time of the whole field per rank); only the rotor cells at the cuts would need to move
 - the five-blade stirred vessel of gallery 301 (16 848 cells, SST, coupled solver) was compared with --ranks 1 by hand, not in CI (its mesh needs Gmsh)
 - the reference cell's value is handed to all ranks with one all-gather per pressure solve
@@ -4845,7 +4825,6 @@ Gaps:
 - ECN Spray G (G1) since D348: the spray runs ahead early (liquid +23 %, vapour +19 % at 0.3 ms) and the liquid stays 8 to 10 % ahead from 0.6 ms (vapour on the measurement from 0.8 ms); the early lead is new with the fine children at the nozzle; cause open
 - ECN Spray G (G1): the Sauter mean diameter at 15 mm is 10.8 um with the Post collision outcomes in cubes of 0.6 mm (D378, D379; 13.0 in the flow cells, 14.5 with O'Rourke) against 7 to 10 um measured, 13 um in the plume core where the drops coalesce, 6 to 9 um at the edges; KH-ACT constants untuned
 - spray cases with KH-ACT need small time steps during the injection since D348 (G1 1 us, Spray A 0.5 us; 2 us diverges); G1 steps up to 2 us after the injection by a schedule (#347), not by an adaptive spray-limited step
-- a gas that diverges in some cells leaves its parcels spending max_substeps each, and their exchange records can fill the memory instead of stopping the run with a message (seen on the sector before the slip core, D309)
 - drop sizes not validated: the gallery spray has a Sauter mean diameter near 2 um, small next to measured diesel sprays; no collision or coalescence yet
 - the nozzle turbulence of the Huh-Gosman estimate takes the inlet loss K_c = 0.5 and the area ratio s = 0 as our own choices (the papers give no values)
 - the k-omega SST model does not build up the turbulence of a thin spray jet in a still chamber (the gallery case uses k-eps)
@@ -4965,7 +4944,7 @@ Gaps:
 - with the exchange in the own cell and a variable gas density Spray A diverges at 0.04 ms (0.5 and 0.25 mm meshes, also with eight passes); the cause beyond the high load of the cell is not studied
 - the mesh study of Spray A (two meshes) ends at 0.1 ms; the comparison with the measurements (VA.8) is one mesh and one run
 - the mixture fraction of Spray A on the axis is 15 to 24 % below the Rayleigh measurement from 25 mm on (outside its 95 % interval), and the liquid length changes too much with the gas temperature (18 % too long at 700 K, 25 % too short at 1200 K)
-- with drops far below 0.1 um (kh-rt with c_rt = 0.3 or b1 = 20 in Spray A) gas and drops diverge within one time step; the run then needs up to 100 000 sub-steps per parcel and seems to hang instead of reporting a divergence
+- with drops far below 0.1 um (kh-rt with c_rt = 0.3 or b1 = 20 in Spray A) gas and drops can diverge within one time step; the run then stops with RUN014
 - the parcels feel no pressure-gradient force and the diffusive fluxes of the gas take no share of the liquid
 - the averaged gas is formed on the CPU threads: with either key a GPU run tracks its parcels on the host
 - `spray_a_dense_injectors` has no run in the verification manual or in CI
@@ -5180,6 +5159,7 @@ Gaps:
 - consistency: [`cut_is_independent_of_threads`](../../crates/foehncraft-mesh/tests/cut.rs): the cut mesh is bitwise the same on 1 and 4 threads (D93)
 - exact: [`cut_poiseuille_converges_at_second_order`](../../crates/foehncraft-flow/tests/immersed.rs): plane Poiseuille flow between two cut walls off the cell faces: mass flow error 1.24, 0.29, 0.066 % on 16, 32, 64 cells across, order 2.1 (penalised walls: 20.5, 8.5, 2.3 %)
 - reference-data: [`immersed_cut_cylinder_re20`](../../examples/cases/flow/immersed_cut_cylinder_re20.toml): Schäfer & Turek 2D-1 on a plain box mesh (h = D/20) with the cylinder cut out: C_D 5.588 in range, C_L 1.4 % and Δp 1.0 % below the range (with face points; without: C_D 5.583, C_L 2.1 % below); the run fails beyond 5 % of the range midpoint (manual: C_D (Schäfer & Turek (1996) 2D-1, Re = 20) 5.57 – 5.59; C_L (Schäfer & Turek (1996) 2D-1, Re = 20) 0.0104 – 0.011; Δp (Pa) (Schäfer & Turek (1996) 2D-1, Re = 20) 0.1172 – 0.1176) ([results](../gallery/immersed.md#cut-cylinder))
+- reference-data: [`immersed_graded_cylinder_re20`](../../examples/cases/flow/immersed_graded_cylinder_re20.toml), [`graded_cylinder_reaches_the_reference`](../../crates/foehncraft-flow/tests/immersed.rs): the same cylinder on a box mesh graded to D/40 at the cylinder (41 398 cells): C_D 5.594, C_L 0.01046, dp 0.1171 Pa (uniform D/40, 143 088 cells: 5.595, 0.0106, 0.1171); test: C_L in its range, C_D and dp within 0.2 % of theirs ([results](../gallery/immersed.md#refine))
 - contract (diagnostics): [`cut_settings_are_refused`](../../crates/foehncraft-flow/tests/immersed.rs): IMM101 for [immersed.cut] without method = "cut", IMM201 for a threshold out of range, IMM202 for regions
 
 Gaps:
@@ -5248,27 +5228,6 @@ Gaps:
 - the patch of a face is the closest triangle to its centroid; the area-majority transfer of mesh-processing tools is not measured against it
 - omega turns the wall, not the body: exact for bodies of revolution about their axis; rigid motion of the body is stage 5 (L4)
 - a body kept as a solid region cannot turn or have patches; invert only for cylinder, sphere and box; one rank only
-
-<a id="immersed-refine"></a>
-
-### Near-body refinement of hexahedra with hanging-node faces (L13 stage 2f)
-
-**partial** (gaps written) · id `immersed.refine` · switch `[immersed.refine] levels, layers | distance` · decisions D57, D93, D229
-
-- exact: [`a_band_around_a_sphere_keeps_volume_and_area`](../../crates/foehncraft-mesh/tests/refine.rs): a band around a sphere refined twice in an 8^3 box mesh: every cell closed (validate, closure below 1e-13), no inverted face or negative volume, the cells of each input cell fill it to 1e-13, the boundary faces of every boundary add up to its area vector to 1e-12, 2:1 across faces and around every node, the same nodes and faces on a second run
-- exact: [`perturbed_hexahedra_are_refined_into_closed_cells`](../../crates/foehncraft-mesh/tests/refine.rs): the same checks on warped hexahedra (nodes moved by up to 20 %), three levels: the parts fill each input cell to 1e-12 (measured 2e-15)
-- exact: [`a_planar_mesh_is_refined_in_its_plane`](../../crates/foehncraft-mesh/tests/refine.rs): a planar mesh refined three times in its plane: every node on the two z planes, every cell with one face on each
-- exact: [`one_point_refined_three_times_is_balanced`](../../crates/foehncraft-mesh/tests/refine.rs): a point next to an input face refined three times: the 2:1 balance refines 20 more cells, across the face too
-- exact: [`immersed_refine_mms`](../../examples/cases/flow/immersed_refine_mms.toml), [`refined_mms_converges_at_second_order`](../../crates/foehncraft-flow/tests/immersed.rs): heat conduction with a manufactured solution on perturbed hexahedra refined twice near a circle (faces between levels on both sides): L2 error 5.54e-2, 1.46e-2, 3.76e-3 K on 16, 32, 64 input cells across, order 2.04 and 1.99 from the cell counts (1.93, 1.95 from the input width); test band 1.85 to 2.3; the same mesh hash on a second run ([results](../gallery/immersed.md#refine))
-- reference-data: [`immersed_refine_cylinder_re20`](../../examples/cases/flow/immersed_refine_cylinder_re20.toml), [`refined_cylinder_reaches_the_reference`](../../crates/foehncraft-flow/tests/immersed.rs): the Schaefer-Turek cylinder at Re 20 on the D/10 box mesh refined to D/40 within 0.08 m of the cylinder (19 140 cells): C_D 5.593, C_L 0.01063, dp 0.1171 Pa (uniform D/40 cut, 143 088 cells: 5.595, 0.0106, 0.1171); test: C_L in its range, C_D and dp within 0.2 % of theirs ([results](../gallery/immersed.md#refine))
-- contract (diagnostics): [`refine_settings_are_refused`](../../crates/foehncraft-flow/tests/immersed.rs): IMM101 for levels outside 1 to 6, a negative distance, layers below 1, layers and distance together; the mesh operation refuses a 3D mesh with a direction to keep (other_cells_are_kept_and_bad_settings_refused)
-
-Gaps:
-
-- only hexahedra are refined; tetrahedra, prisms, pyramids and polyhedra are kept whole (and may then meet cells two levels finer)
-- static: marked by the distance to the bodies only, before the run; no coarsening, no repartitioning (L14 on this kernel; marking by a result: feature mesh.refine-by-result)
-- the lift of the cylinder needs a fine band of about 0.8 D; with 0.2 D it is 5 % below the reference range
-- one rank only, like the cut; the GPU path is not checked on refined meshes
 
 <a id="immersed-stl"></a>
 
@@ -5643,7 +5602,7 @@ Gaps:
 - no measured reed: the published lifts of Gasche et al. 2012 leave out the reed's length, width and material, and the flow is three-dimensional and turbulent
 - linear structure: small rotations only; the lift of FSI1 is 1.2 % low and its tip moves 3 % too far along the channel because the shortening by the rotation is missing; FSI2 and FSI3 need stage MS9
 - a closed reed keeps a thin open gap: no sealing faces for a structure yet; contact is with rigid planes that the flow does not see
-- one structure, one rank, density that follows neither pressure nor temperature; the GPU path is not checked
+- one structure, one rank, density that follows neither pressure nor temperature; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 4e-11 of the range for the flag and the reed valve, no faster than the CPU below 10,000 cells
 
 <a id="structure-body_flow_block"></a>
 
@@ -5811,7 +5770,7 @@ Gaps:
 - refused with MOV001: turning zones, regions, sprays, immersed bodies, periodic boundaries, an error-controlled time step, level sweeps, the check mode [run] ranks
 - on ranks every rank moves the whole mesh and rebuilds its part every step (3 ranks about 5 times slower than 1 on 768 cells)
 - the closed-volume piston (variable density, stage 7c) neither restarts nor runs on ranks: the variable density has no restart yet
-- turbulence models and passive scalars run on the moving mesh but are not checked against a reference; the GPU backend has a Colab check (tools/notebooks/motion_colab.ipynb) that has not been run on a GPU yet
+- turbulence models and passive scalars run on the moving mesh but are not checked against a reference; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 4e-12 of the range (the piston moved by an expression)
 - the cooled piston has no reference data (no heat-transfer correlation compared yet)
 - the work of p₀ on the moving walls (first law of the internal energy, PR 453) is booked for a closed volume of the low-Mach form on one rank; on ranks the summary keeps the enthalpy form with V dp₀/dt inside the heat sources, and an open domain on a deforming mesh carries the work of p₀ in the enthalpy of its open boundaries (no wall row)
 - walls that accelerate: a volume-of-fluid case and a two-fluid case keep the zero normal pressure gradient at such a wall (their pressure force is built another way, D293, D352); the centripetal part at a curved wall that turns in its own surface is not included; the Gauss pressure gradient extrapolates the wall pressure with the cell gradient and has no such row
@@ -5840,7 +5799,7 @@ Gaps:
 
 Gaps:
 
-- the motion device has CUDA and HIP launchers and kernel entries that compile, but no run on a GPU yet (check: foehn motion replay DIR --backend cuda --check-host)
+- the motion device ran on a GPU with the piston box only (RTX 2080, 2026-12-30: foehn motion replay --backend cuda --check-host, device = host bit for bit); no AMD GPU has run it
 - the flow solver rebuilds its operators and the AMG setup on the host every step, as for [mesh_motion] displacement (the flow terms of the step run on the device, the all-speed terms too since GPU plan G3, and a GPU loads its kernels once per run); the device geometry of the bundle serves the node motion, the swept volumes and the replay so far
 - min_clearance and max_boundary_deviation of the certificate are the mesher's numbers: the replay does not compute them again
 - the mesher's own bundles are not in this repository: the agreement with them is a recorded run, the tests use the fixtures of foehn motion example
@@ -6027,7 +5986,7 @@ Gaps:
 - the dam-break front runs 5 to 17 % ahead of the measurements on meshes a/16 and a/32 alike (the early part of the gap may be the lifting time of the experiment's gate); the measured points are read from the text of the paper and still to be checked against the scan
 - the static drop keeps spurious currents of 0.18 m/s (Ca ~ 3e-3) and a Laplace jump 8 % low: the curvature is from twice-smoothed alpha, no height functions yet
 - no turbulence model with an elliptic equation, no hybrid RANS-LES, species, sprays, penalised immersed bodies, sliding meshes in conformal stepping, periodic pairs driven by a mass flow or the coupled algorithm (VOF002)
-- on a GPU (RTX 2080, 2026-12-23) the nine rows of the sweep ran 2.2 to 5.9 times as fast as the CPU above 7,000 cells; seven agree with the CPU to 1.1e-9 of the range. The drop on a wall and film boiling differed by 4.2e-3 and 4.7e-4, as much as two CPU runs one bit apart; the cause is fixed (gallery 490), the two rows have not yet run on a GPU again
+- on a GPU (RTX 2080, 2026-12-23) the nine rows of the sweep ran 2.2 to 5.9 times as fast as the CPU above 7,000 cells; seven agree with the CPU to 1.1e-9 of the range. The drop on a wall and film boiling differed by 4.2e-3 and 4.7e-4, as much as two CPU runs one bit apart; the cause is fixed (gallery 490), and on 2026-12-23 and 2026-12-30 they agreed to 2.3e-10 and 4.7e-9 of the range
 - with the default solver.rhie_chow the cell velocity at the interface of a slug that is pushed lags behind the flux by 8 % (14 % on a squeezed mesh); 0.5 to 0.8 % with "transient"
 - two sheared layers of different viscosity converge a little slower than first order (one mean viscosity at the face of the interface); with nu dt/dx^2 far above 1 and a jump of the viscosity one outer iteration per step can diverge, because the transposed stress is explicit (three are stable)
 - the kinetic-energy balance (BAL003) is not adapted to the variable density of the mixture and may warn
@@ -6113,7 +6072,7 @@ Gaps:
 - the wall peaks of the Wang pipes are about twice the measured ones (0.32 against 0.16, 0.93 against 0.42) and the core at j_G 0.1 is 40 % low: too much gas held in the wall layer; one bubble size, no bubble-induced source in k and omega; one mesh per case, no mesh study
 - the averaged model needs cells of about half a bubble or more: on a pipe mesh graded to 0.3 mm wall cells (d = 3 mm) the gas piles into the wall cells; the wall lubrication takes y at least d/2 (D353)
 - one bubble size per phase, isothermal, no mass transfer; size groups follow in MP6 to MP8 (D373 to D376); several phases are multiphase.two-fluid-phases (MP5)
-- transient BDF1 only, one process; no VOF, energy, scalars, sprays, immersed bodies, regions, moving meshes, periodic boundaries or restart (TWF002); the GPU (PTX) entries are built but not yet run on a GPU
+- transient BDF1 only, one process; no VOF, energy, scalars, sprays, immersed bodies, regions, moving meshes, periodic boundaries or restart (TWF002); on a GPU in short runs of the sweeps only (RTX 2080, 2026-12-23 and 2026-12-30: CPU = GPU checks passed)
 - the dispersion limiter alpha* = max(alpha_g, h |grad alpha_g|) (D354) is a grid-scale device, not a closure
 - the [balance] ledger (BAL001, BAL003) accounts the liquid as a single phase and warns in a two-fluid run; the check of the run is the boundary volume account of both phases
 - the turbulence is the liquid's model with the Sato viscosity only: no bubble-induced source in k and omega (Rzehak & Krepper 2013)
@@ -6141,7 +6100,7 @@ Gaps:
 - dispersed phases drag only against the liquid: no drag between dispersed phases (the general N x N drag matrix), no second continuous liquid, no phase change between dispersed phases; [two_fluid.boiling] works with one dispersed phase only (TWF002)
 - the two-size and air-steam pipes are demonstrations, not validations: the size split is chosen (Wang et al. measured about 3 mm), no measured profile of two size groups is compared; the total void in the core (0.187) is above the measured 0.118 of the single size and the large-bubble fraction forms a core blob at L/D 8 to 20 that leaves slowly
 - the liquid-advection check alpha_sum_error is 0.009 in the two-size pipe and 0.006 to 0.011 in the air-steam pipe with spikes to 0.07 and 0.045 at its last step (the face fractions of the pressure equation and of the advection are not the same upwind values, and the steam blob at the axis reaches a total fraction of 0.93); it is a health number, not a bound, and the air-steam pipe is not a converged result
-- memory and time grow with the number of phases: one full field set and one momentum solve per dispersed phase and outer iteration; at most 8 phases in one device call; one bubble size per phase until MP6; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU
+- memory and time grow with the number of phases: one full field set and one momentum solve per dispersed phase and outer iteration; at most 8 phases in one device call; one bubble size per phase until MP6; transient BDF1, one process; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 4e-13 of the range
 - the explicit alpha advection of several phases can overshoot the total fraction; where it passes 1 - 1e-5 the phases are scaled down together (sum_clipped), a limiter, not a closure
 
 <a id="multiphase-two-fluid-numerics-base"></a>
@@ -6192,7 +6151,7 @@ Gaps:
 - the blending fractions (0.3 and 0.7) and the drop size of the liquid are choices, not measured; no packed layer, phase inversion or settling time is compared with measurements; the steam core of the pipe and the settling box are demonstrations
 - with the default force of the cells spurious currents stay at a sharp interface (3 cm/s after 10 s, 9 cm/s at 30 s in the settling box); pressure_force = "face" removes them (multiphase.two-fluid-face-force); the stratified channel and the B-9 boiling case of the plan are not run
 - one velocity field per phase: the liquid's drops in a packed layer and the liquid around bubbles share one velocity; a second liquid is a dispersed phase lighter than [fluid] (TWF001 refuses a heavier one)
-- the drag between two dispersed phases uses the other phases' velocities of the start of the outer iteration (lagged in the rows, exact in the elimination); transient BDF1, one process; the GPU (PTX) entry two_fluid_blend is built but was never run on a GPU
+- the drag between two dispersed phases uses the other phases' velocities of the start of the outer iteration (lagged in the rows, exact in the elimination); transient BDF1, one process; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 3.2e-12 of the range
 
 <a id="multiphase-two-fluid-face-force"></a>
 
@@ -6217,7 +6176,7 @@ Gaps:
 - no measurement is compared (the stratified channel is not run); the wave theory holds for layers that do not slip, so the box takes 0.1 mm drops and bubbles, whose drag locks the phases in the cells of the surface; with 1 mm the wave loses more than half its height in half a swing, and a drag law for a large sharp surface is not built
 - small eddies in the air above the steps of the sloshing surface, up to about twice the speed of the main flow
 - drops that fall through more than about one cell per step break a run at the density ratio of air and water (1 mm drops, 1 ms, 2.5 mm cells); explicit transport of the fractions
-- tested on orthogonal meshes only in the runs (unequal cell heights in the kernel tests); transient BDF1, one process; the GPU (PTX) entries are built but were never run on a GPU
+- tested on orthogonal meshes only in the runs (unequal cell heights in the kernel tests); transient BDF1, one process; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 3.5e-6 of the range
 
 <a id="multiphase-two-fluid-rotating-zones"></a>
 
@@ -6234,7 +6193,7 @@ Gaps:
 Gaps:
 
 - no measurement is compared: the aerated vessel is a slab without gravity
-- sliding interfaces, a turning domain (flow.frame_rotation), driven periodic pairs and the face pressure force with a turned pair are refused (TWF002); one process; the GPU (PTX) entries are built but were never run on a GPU
+- sliding interfaces, a turning domain (flow.frame_rotation), driven periodic pairs and the face pressure force with a turned pair are refused (TWF002); one process; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 3e-14 of the range
 
 <a id="multiphase-cavitating-propeller"></a>
 
@@ -6298,7 +6257,7 @@ Gaps:
 
 - the momentum equations keep the reference densities of the phases (the buoyancy of an expanding gas is that of its reference density); the energy has no alpha Dp/Dt term and no viscous heating; the density is convected first order upwind in the volume source
 - phase change only for water and steam with IF97 phases, the interface at T_sat of the local absolute pressure, the rate lagged by one step; no wall boiling with [two_fluid.energy] (TWF002), no turbulent heat flux of the dispersed phases
-- no measured case yet: the checks are closed forms, conservation and a column against the ideal gas law; transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU
+- no measured case yet: the checks are closed forms, conservation and a column against the ideal gas law; transient BDF1, one process; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 6e-15 of the range
 
 <a id="multiphase-two-fluid-cavitation"></a>
 
@@ -6333,7 +6292,7 @@ Gaps:
 
 - water (IAPWS-IF97) and the library liquids; for a library liquid only the vapour pressure, latent heat and saturated vapour density follow the temperature (the liquid's density, viscosity, heat capacity and conductivity are the case's constants); parahydrogen has no case yet; the growth speed has inertia only (no surface tension, viscosity or wall acceleration)
 - the nuclei are not consumed and bubbles change number only by break-up at the largest size
-- the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; Rouse-McNown (V4) and NACA 66 (V7) deferred by the maintainer (2026-12-12: figures of a bulletin not reachable here; raw listings under a no-commercial-reproduction note); transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU
+- the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; Rouse-McNown (V4) and NACA 66 (V7) deferred by the maintainer (2026-12-12: figures of a bulletin not reachable here; raw listings under a no-commercial-reproduction note); transient BDF1, one process; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 7e-14 of the range; the orifice 3 times as fast as the CPU
 - dense vapour clouds need small drops: with drops of 0.1 mm in the vapour-continuous cells the vapour of a dense cloud runs away (the slot at 8 kPa breaks at 2.3 ms with k-omega SST and 3.8 ms laminar at 1 us steps); the drop size where the vapour is continuous is a case setting (10 um in the slot), not a model of the break-up of the sheet
 - the thermal delay of liquid nitrogen on Hord's ogive is about half of the measured in runs 312B, 312C and 312D (the liquid at the first thermocouple 0.67 to 0.79 K colder than the free stream against 1.5 to 2.1 K): the cell-mean liquid at the cavity surface cools less than the thin layer that gives the vapour its heat; turbulent heat diffusion and the mesh resolution (twice the cells) are ruled out (CV3)
 - Hord's hydrogen wall pressures under the cavity lie 15 to 23 kPa below the vapour pressure of his own wall temperatures; the model's cavity sits at p_v(T_l) and follows the temperatures (CV3)
@@ -6442,7 +6401,7 @@ Gaps:
 - at 6.8 MPa the void between the onset and saturation is low (B-7 0.03 against 0.17 at x_e -0.055) and high after saturation (0.61 against 0.54): bubbly-flow closures of one local bubble size; at 14.7 MPa the runs lie within the measured band
 - the near-wall void forms patches and stationary axial waves of a few centimetres between the onset and saturation (the condensation of the wall vapour is bistable at the cell scale); the averaged void then wiggles along x_e
 - the void after the phase change is capped at 0.95 (D357 (6)): no annular or mist regime, no post-CHF heat transfer; the dryout split only begins it
-- water only (IAPWS-IF97 at one system pressure), heat flux walls only (no conjugate wall), one bubble size per cell from the subcooling; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU
+- water only (IAPWS-IF97 at one system pressure), heat flux walls only (no conjugate wall), one bubble size per cell from the subcooling; transient BDF1, one process; on a GPU in 40 steps of case B5 in the sweep only (RTX 2080, 2026-12-23: CPU = GPU check passed)
 - one mesh per case (12 radial cells of 0.5 mm, about half a departure bubble), no mesh study; 0.25 mm wall cells filled with vapour and diverged
 - Bartolomei B-9 (6.8 MPa, 2 MW/m2, void beyond 0.7) has no case: it diverges after 0.5 s at 0.5 ms (backflow through the outlet into the boiling wall cells; backflow = "suppress" did not cure it) and after 1.1 s at 0.25 ms, as the flow leaves the bubbly regime of the closures; its measured points stay in the study
 
@@ -6734,7 +6693,7 @@ Gaps:
 
 - planes need cells that share their coordinates outside the homogeneous directions (structured meshes); on other meshes only lagrangian, volume or local
 - the test filter is one face-neighbour average (no second filter pass, no explicit filter of the resolved field); the Lagrangian average uses the time step of the run and one upwind sweep
-- not run on a GPU (device entries sgs_dyn_*, CPU-tested only); no dynamic Prandtl number for the subgrid heat flux; checked on uniform hexahedra and one graded channel, polyhedra only through the unit tests
+- on a GPU in a short run of the sweep only (RTX 2080, 2026-12-20: CPU = GPU check passed); no dynamic Prandtl number for the subgrid heat flux; checked on uniform hexahedra and one graded channel, polyhedra only through the unit tests
 
 <a id="les-statistics"></a>
 

@@ -253,7 +253,7 @@ FIRST = (
     ("VOF: phase change, film boiling", "vof_film_boiling", steps(15), LIMIT_TRANSIENT),
     ("all-speed: far field, pressure pulse", "pressure_pulse_far_field", steps(20), LIMIT_TRANSIENT),
     ("all-speed: local step, jet start", "underexpanded_jet_start", iterations(40), LIMIT_PRINTED),
-    ("immersed: refined at the body", "immersed_refine_cylinder_re20", iterations(200), LIMIT),
+    ("immersed: graded towards the body", "immersed_graded_cylinder_re20", iterations(200), LIMIT),
     ("structure: flag", "fsi_flag", steps(20), LIMIT_TRANSIENT),
     ("structure: reed valve", "fsi_reed_valve", steps(10), LIMIT_TRANSIENT),
     ("steam: superheater channel", "steam_superheater_channel", iterations(200), LIMIT),
