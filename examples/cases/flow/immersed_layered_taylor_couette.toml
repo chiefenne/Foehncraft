@@ -1,0 +1,90 @@
+# Taylor-Couette flow with both cylinders in boundary-fitted layers, the
+# cut away from the walls (L13 stage 3, D230 to D232).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_layered_taylor_couette.toml
+#
+# The case of immersed_cut_taylor_couette.toml (a turning cylinder in a
+# hole, both cut out of a square box of 44 x 44 cells), but the background
+# mesh is cut 10 mm away from the two walls and the space between is filled
+# with six layers of cells that follow the walls: 1 mm high at the wall,
+# each 1.2 times higher than the one below. The gap is 50 mm wide, so 30 mm
+# of plain box cells stay in its middle. In the finer levels the layers are
+# halved with the mesh.
+#
+# Error of the velocity (L2) and of the torque on the inner cylinder
+# against the exact solution, 44 / 88 / 176 cells across:
+#   cut at the wall:  1.37e-2 / 3.23e-3 / 7.17e-4   torque +5.1 / +0.97 / +0.23 %
+#   layers:           1.95e-3 / 5.68e-4 / 1.62e-4   torque TT
+# Gallery entry NNN.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [-0.11, -0.11, 0.0]
+upper = [0.11, 0.11, 0.01]
+cells = [44, 44, 1]
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 5e-4
+pressure_values = "gauge"
+
+[flow]
+convection = true
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 1e-3   # the first cell at the wall (m)
+growth = 1.2          # each layer 1.2 times higher than the one below
+count = 6
+
+[[immersed.body]]
+name = "inner"
+shape = "cylinder"
+centre = [0.0, 0.0, 0.0]
+radius = 0.05
+omega = 10.0
+
+[[immersed.body]]
+name = "outer"
+shape = "cylinder"
+centre = [0.0, 0.0, 0.0]
+radius = 0.10
+invert = true
+omega = 0.0
+
+[boundary.inner]
+type = "wall"
+[boundary.outer]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 4000
+
+[solver.momentum]
+relaxation = 0.8
+
+[analytic]
+type = "taylor-couette"
+inner_radius = 0.05
+outer_radius = 0.10
+inner_omega = 10.0
+
+[verification]
+levels = [0, 1, 2]
+require_convergence = true
+
+[output]
+wall_csv = false

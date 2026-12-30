@@ -1,0 +1,100 @@
+# NACA 0012 airfoil at 10 degrees and Re = 6e6 in boundary-fitted layers,
+# k-omega SST resolved to the wall (L13 stage 3, D230 to D232).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_layered_airfoil.toml
+#
+# The airfoil comes as a triangle surface (immersed_naca0012.stl, made by
+# examples/meshes/naca0012_surface.py) and is in no mesh: a box mesh that
+# reaches 200 chords in every direction is halved near it down to 2 mm,
+# cut 10 mm above its surface, and the space between is filled with
+# @LAYERS@ layers from 4 um up, which fan out around the sharp trailing edge.
+#
+# Result against the wind tunnel (Ladson 1988, NASA TM 4074, transition
+# fixed, alpha = 10.1): C_L @CL@ (1.07 to 1.08), C_D @CD@ (0.0118 to 0.0120).
+# @RUN@ Gallery entry NNN has the coarser and the finer background.
+#
+# Forces: the mesh is 0.05 m deep and the dynamic pressure 0.5 Pa, so the
+# coefficients are the forces over 0.025 N, turned by the angle of attack.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [-200.0, -200.0, 0.0]
+upper = [201.0, 200.0, 0.05]
+cells = [108, 84, 1]
+
+[mesh.generate.segments]
+x = [ { to = -0.5, cells = 34, ratio = 0.00179393 }, { to = 2.0, cells = 40, ratio = 1.0 }, { to = 201.0, cells = 34, ratio = 557.436 } ]
+y = [ { to = -0.5, cells = 34, ratio = 0.00179393 }, { to = 0.5, cells = 16, ratio = 1.0 }, { to = 200.0, cells = 34, ratio = 557.436 } ]
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 1.6666666666666667e-7   # chord 1 m, speed 1 m/s: Re = 6e6
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "low-re"
+
+[initial]
+velocity = [0.984807753, 0.173648178, 0.0]
+k = 2.25e-7
+omega = 125.0
+potential_flow = true
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 4e-6   # y+ about 0.5
+growth = 1.2
+
+[immersed.refine]
+levels = 5   # 62.5 mm cells around the airfoil down to 2 mm at its surface
+layers = 6
+
+[[immersed.body]]
+name = "airfoil"
+shape = "stl"
+file = "immersed_naca0012.stl"
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.984807753, 0.173648178, 0.0]
+k = 2.25e-7
+omega = 125.0
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.984807753, 0.173648178, 0.0]
+k = 2.25e-7
+omega = 125.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.airfoil]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 2000
+log_every = 100
+
+[verification]
+require_convergence = false
+
+[output]
+vtkhdf = true
+wall_csv = true
+reference = { velocity = 1.0 }

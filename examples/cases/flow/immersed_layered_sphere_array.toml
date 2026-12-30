@@ -1,0 +1,67 @@
+# Stokes flow through a simple cubic array of spheres in boundary-fitted
+# layers, the sphere a triangle surface (L13 stage 3, D230 to D232).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_layered_sphere_array.toml
+#
+# The periodic box of immersed_cut_stl_sphere_array.toml (radius 0.2, solid
+# fraction 0.0335) with 16 cells across instead of 32 and five layers
+# around the sphere.
+#
+# Drag coefficient K = F / (6 pi mu a U) with F = G L^3 and the mean speed U
+# (the mass flow of the log): @K16@, @E16@ from the series of Sangani &
+# Acrivos (1982), 2.152; on 32 cells across -0.9 %. The cut alone: -9.0 %
+# and -1.9 %. The coupled solver converges in @IT@ iterations, some seconds.
+# Gallery entry NNN.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+upper = [1.0, 1.0, 1.0]
+cells = [16, 16, 16]
+
+[fluid]
+density = 1.0
+viscosity = 1.0
+pressure_values = "gauge"
+
+[flow]
+convection = false
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 0.0125   # a fifth of a background cell
+
+[[immersed.body]]
+name = "sphere"
+shape = "stl"
+file = "immersed_sphere.stl"
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+pressure_gradient = 1.0
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+[boundary.ymax]
+type = "periodic"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+[boundary.sphere]
+type = "wall"
+
+[solver]
+algorithm = "coupled"
+tolerance = 1e-9
+max_iterations = 3000
+
+[output]
+wall_csv = false
