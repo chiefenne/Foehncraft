@@ -14,8 +14,8 @@
 # Error of the velocity (L2) and of the torque on the inner cylinder
 # against the exact solution, 44 / 88 / 176 cells across:
 #   cut at the wall:  1.37e-2 / 3.23e-3 / 7.17e-4   torque +5.1 / +0.97 / +0.23 %
-#   layers:           1.95e-3 / 5.68e-4 / 1.62e-4   torque TT
-# Gallery entry NNN.
+#   layers:           1.95e-3 / 5.68e-4 / 1.62e-4   torque +0.04 / +0.01 / +0.02 %
+# Gallery entry 639.
 
 case_format = "0.7"
 

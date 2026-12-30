@@ -3524,6 +3524,22 @@
    "range": {}
   },
   {
+   "id": "immersed.layers",
+   "title": "Boundary-fitted layers on immersed bodies, the cut away from the wall (L13 stage 3)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the drag of the airfoil is 12 % above the measurement on the mesh of the case file and still falls with the cell width: the box cells have the same size along the whole airfoil, none finer at the nose",
+    "no layers inside a body kept as a solid region (conjugate heat transfer needs method = \"cut\"); the first height is given, not found from the y+ of a run (stages 3h, 3g)",
+    "gaps narrower than about four background cells keep little of the stack; 2 of 184 random scenes, both with a very narrow gap, end in IMM207",
+    "tetrahedral and polyhedral backgrounds keep less of the stack at corners; no flow case on them yet",
+    "the body does not move; one rank only, like the cut; the GPU path is not checked on layered meshes"
+   ],
+   "range": {}
+  },
+  {
    "id": "mesh.refine-by-result",
    "title": "Refinement of hexahedra where a finished run asks for it (first step of L14)",
    "grade": "partial",

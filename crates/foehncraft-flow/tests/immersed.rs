@@ -1139,6 +1139,21 @@ fn layer_settings_are_refused() {
     assert_eq!(refused(&field), "IMM207");
 }
 
+/// Stokes flow through the array of STL spheres on 16 cells across, with
+/// layers: the drag coefficient lies within 3 % of the series, where the cut
+/// alone is 9 % low.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layered_sphere_array_comes_closer_to_the_series() {
+    let r = run_case(
+        &parse(&text("immersed_layered_sphere_array.toml")),
+        "laysphere",
+    );
+    let k = array_drag(&r) / ARRAY_K - 1.0;
+    eprintln!("layered sphere array 16³: K {:+.2} %", 100.0 * k);
+    assert!(k.abs() < 0.03, "{k}");
+}
+
 /// The tilted turbulent plate of [`cut_plate`] with layers, on the coarse
 /// mesh of that test: every wall cell has the height asked for, so the skin
 /// friction follows White's correlation without the scatter of the cut.

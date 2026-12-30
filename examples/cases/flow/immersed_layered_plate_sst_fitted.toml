@@ -1,0 +1,66 @@
+# Turbulent flat plate on a mesh made for it: the reference of
+# immersed_layered_plate_sst.toml, k-omega SST resolved to the wall.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_layered_plate_sst_fitted.toml
+#
+# The plate lies in the bottom face of the box, the cells are 5 um high there
+# and grow by 1.2 up to 1 mm; streamwise cells, fluid and free stream as in
+# the layered case.
+#
+# Result, C_f over White's correlation at 0.2-0.4, 0.4-0.6, 0.6-0.8, 0.8-1.0
+# and 1.0-1.15 m: 0.934, 0.939, 0.943, 0.946, 0.948. Gallery entry 639.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.0, 0.0]
+upper = [1.2, 1.0, 1.0]
+cells = [150, 153, 1]
+segments = { y = [ { to = 0.0028368865, cells = 26, ratio = 95.3962166 }, { to = 0.1, cells = 97, ratio = 1.0 }, { to = 1.0, cells = 30, ratio = 142.27 } ] }
+
+[fluid]
+density = 1.0
+viscosity = 2.0e-7
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "low-re"
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+k = 2.25e-7
+omega = 125.0
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+k = 2.25e-7
+omega = 125.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-7
+max_iterations = 3000
+log_every = 200
+
+[verification]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = true
+reference = { velocity = 1.0 }

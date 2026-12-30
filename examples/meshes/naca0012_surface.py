@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """The surface of the NACA 0012 airfoil as an STL file, for the immersed
 airfoil of `examples/cases/flow/immersed_layered_airfoil.toml`.
 
@@ -52,8 +51,7 @@ def main():
     with open(out, "wb") as f:
         f.write(b"NACA 0012, sharp trailing edge, chord 1 m".ljust(80))
         f.write(struct.pack("<I", len(tri)))
-        for t in tri:
-            f.write(struct.pack("<12fH", 0.0, 0.0, 0.0, *t[0], *t[1], *t[2], 0))
+        f.writelines(struct.pack("<12fH", 0.0, 0.0, 0.0, *t[0], *t[1], *t[2], 0) for t in tri)
     print(f"{out}: {len(tri)} triangles")
 
 

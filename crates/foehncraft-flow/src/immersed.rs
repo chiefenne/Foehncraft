@@ -3027,6 +3027,41 @@ mod tests {
         }
     }
 
+    /// A turbulent case on layers takes a momentum limiter and says so; one
+    /// that sets its own, a laminar one, one with the remediation off and one
+    /// that is cut keep theirs.
+    #[test]
+    fn turbulent_layers_take_a_limiter() {
+        use foehncraft_fv::solver::LimiterKind;
+        let base = "[mesh.generate]\ntype = \"hex\"\ncells = [4, 4, 1]\n\
+                    [fluid]\ndensity = 1.0\nviscosity = 1e-3\n\
+                    [turbulence]\nmodel = \"k-omega-sst\"\n\
+                    [immersed]\nmethod = \"layered\"\n[immersed.layers]\nfirst_height = 1e-3\n\
+                    [[immersed.body]]\nname = \"b\"\nshape = \"cylinder\"\ncentre = [0.5, 0.5, 0.0]\n\
+                    radius = 0.2\n";
+        let limiter = |t: &str| {
+            let c = crate::case::FlowCase::from_toml(t, std::path::Path::new(".")).expect("case");
+            let said = c
+                .notes
+                .iter()
+                .any(|n| n.contains("solver.momentum.limiter"));
+            (c.solver.momentum.limiter, said)
+        };
+        assert_eq!(limiter(base), (LimiterKind::Venkatakrishnan, true));
+        for other in [
+            base.replace("[turbulence]\nmodel = \"k-omega-sst\"\n", ""),
+            format!("{base}[solver]\nremediation = \"off\"\n"),
+            base.replace(
+                "\"layered\"\n[immersed.layers]\nfirst_height = 1e-3",
+                "\"cut\"",
+            ),
+        ] {
+            assert_eq!(limiter(&other), (LimiterKind::None, false), "{other}");
+        }
+        let own = format!("{base}[solver.momentum]\nlimiter = \"barth-jespersen\"\n");
+        assert_eq!(limiter(&own), (LimiterKind::BarthJespersen, false));
+    }
+
     /// Cells where a field is constant skip the dense sampling: the
     /// fractions have the bits of the sampling of every cell, and few cells
     /// are sampled.

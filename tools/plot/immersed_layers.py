@@ -31,7 +31,14 @@ import sys
 
 import numpy as np
 
-from tools.plot.immersed_cut_plate import ANGLE, NU, Y0, read_section, read_wall, wall_cf, white
+from tools.plot.immersed_cut_plate import (
+    ANGLE,
+    Y0,
+    read_section,
+    read_wall,
+    wall_cf,
+    white,
+)
 
 #: Pressure coefficient of the upper side of the NACA 0012 at 10°, Re = 2.88e6:
 #: Gregory & O'Reilly (1970), ARC R&M 3726, as digitised for the NASA
@@ -113,7 +120,7 @@ def airfoil(out, run):
 
     # the cells
     views = [((-0.012, 0.040, -0.026, 0.026), (0.0, 2.2), 0.35,
-              "nose: 2 mm background cells, cut\n10 mm away, layers in between"),
+              "nose: 2 mm background cells, cut\n6 mm away, 31 layers in between"),
              ((0.9835, 1.0215, -0.019, 0.019), (0.0, 1.0), 0.35,
               "sharp trailing edge: the layers\nfan out around it"),
              ((0.99985, 1.00018, -0.000165, 0.000165), (0.0, 0.25), 0.5,

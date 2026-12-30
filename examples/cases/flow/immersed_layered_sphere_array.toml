@@ -8,10 +8,10 @@
 # around the sphere.
 #
 # Drag coefficient K = F / (6 pi mu a U) with F = G L^3 and the mean speed U
-# (the mass flow of the log): @K16@, @E16@ from the series of Sangani &
+# (the mass flow of the log): 2.112, -1.8 % from the series of Sangani &
 # Acrivos (1982), 2.152; on 32 cells across -0.9 %. The cut alone: -9.0 %
-# and -1.9 %. The coupled solver converges in @IT@ iterations, some seconds.
-# Gallery entry NNN.
+# and -1.9 %. The coupled solver converges in 80 iterations, some seconds.
+# Gallery entry 639.
 
 case_format = "0.7"
 

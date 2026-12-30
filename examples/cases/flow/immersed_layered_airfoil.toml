@@ -6,12 +6,14 @@
 # The airfoil comes as a triangle surface (immersed_naca0012.stl, made by
 # examples/meshes/naca0012_surface.py) and is in no mesh: a box mesh that
 # reaches 200 chords in every direction is halved near it down to 2 mm,
-# cut 10 mm above its surface, and the space between is filled with
-# @LAYERS@ layers from 4 um up, which fan out around the sharp trailing edge.
+# cut 6 mm above its surface, and the space between is filled with
+# 31 layers from 4 um up, which fan out around the sharp trailing edge.
 #
 # Result against the wind tunnel (Ladson 1988, NASA TM 4074, transition
-# fixed, alpha = 10.1): C_L @CL@ (1.07 to 1.08), C_D @CD@ (0.0118 to 0.0120).
-# @RUN@ Gallery entry NNN has the coarser and the finer background.
+# fixed, alpha = 10.1): C_L 1.059 (1.07 to 1.08), C_D 0.0134 (0.0118 to 0.0120).
+# 2000 iterations, 16 minutes on 2 cores. The drag is 12 % high and
+# falls with the width of the cells (0.0145 with levels = 4): gallery entry
+# 639.
 #
 # Forces: the mesh is 0.05 m deep and the dynamic pressure 0.5 Pa, so the
 # coefficients are the forces over 0.025 N, turned by the angle of attack.
@@ -56,7 +58,7 @@ growth = 1.2
 
 [immersed.refine]
 levels = 5   # 62.5 mm cells around the airfoil down to 2 mm at its surface
-layers = 6
+layers = 16   # rings of fine cells kept around it, for the wake
 
 [[immersed.body]]
 name = "airfoil"

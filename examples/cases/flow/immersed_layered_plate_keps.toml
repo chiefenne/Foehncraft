@@ -10,13 +10,11 @@
 # next, so y⁺ falls smoothly along the plate (95 to 97 between 0.8 and
 # 1.0 m, the cut: 31 to 124), and so does the skin friction.
 #
-# Result (2000 iterations, about a minute on 4 cores), C_f against White's
-# correlation, mean and scatter over the wall faces: +2.7 ± 0.9 % at
-# 0.6 to 0.8 m, +0.8 ± 0.3 % at 0.8 to 1.0 m, +0.4 ± 0.1 % at 1.0 to 1.15 m
+# Result (converged in 579 iterations, half a minute on 4 cores), C_f against
+# White's correlation, mean and scatter over the wall faces: +2.4 ± 0.7 % at
+# 0.6 to 0.8 m, +0.8 ± 0.2 % at 0.8 to 1.0 m, +0.5 ± 0.05 % at 1.0 to 1.15 m
 # (cut: +7.8 ± 10, +4.7 ± 8, +3.1 ± 9 %). The boundary layer becomes
-# turbulent about 0.25 m behind the leading edge, there the k residual
-# stalls near 1e-3: judged by the skin friction, not by convergence.
-# Gallery entry NNN.
+# turbulent about 0.25 m behind the leading edge. Gallery entry 639.
 
 case_format = "0.7"
 
@@ -83,7 +81,7 @@ max_iterations = 2000
 log_every = 200
 
 [verification]
-require_convergence = false
+require_convergence = true
 
 [output]
 vtkhdf = true
