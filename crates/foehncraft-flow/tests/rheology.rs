@@ -364,6 +364,23 @@ cells = [21, 11, 1]
         assert!((weld[c] - want).abs() < 1e-6, "cell at {p:?}: {}", weld[c]);
         assert_eq!(trap[c] == 1.0, met, "cell at {p:?}");
     }
+    // head-on between two columns: both fill last, at one time up to the
+    // rounding of a run, and both are marked
+    for noise in [0.0, 1e-14, -1e-14] {
+        let t: Vec<f64> = (x.iter())
+            .map(|c| {
+                let column = (c[0] / 0.1 - 0.5).round();
+                2.0 - 0.1 * ((column - 10.5).abs() - 0.5) + if column > 10.5 { noise } else { 0.0 }
+            })
+            .collect();
+        let (weld, trap) = foehncraft_flow::derived::filling(&mesh, &geo, &t);
+        for (c, p) in x.iter().enumerate() {
+            let met = on(p[0], 1.05) || on(p[0], 1.15);
+            let want = if met { 0.0 } else { 180.0 };
+            assert!((weld[c] - want).abs() < 1e-6, "cell at {p:?}: {}", weld[c]);
+            assert_eq!(trap[c] == 1.0, met, "cell at {p:?}");
+        }
+    }
     // nothing meets where the melt has not come
     let (weld, trap) = foehncraft_flow::derived::filling(&mesh, &geo, &vec![-1.0; t.len()]);
     assert!(weld.iter().all(|w| *w == 180.0) && trap.iter().all(|a| *a == 0.0));

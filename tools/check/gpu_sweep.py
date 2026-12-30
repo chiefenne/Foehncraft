@@ -268,6 +268,10 @@ FIRST = (
 # the inputs that may be one bit larger in the noise run of a case of FIRST: the first it has
 BUMPED = ("time.time_step", "fluid.viscosity", "energy.initial", "fluid.density")
 
+# where that input leaves the flow as it is: the one that moves it (the start temperature of the
+# heated slit does not, its viscosity knows no temperature)
+BUMPED_IN = {"power_law_slit_heating": "materials.thinning.density"}
+
 # variants that `--set` cannot reach (a key in an array of tables): text replaced in a copy
 # of the case below the work folder
 VARIANTS = {
@@ -477,10 +481,11 @@ def ran(folder):
 
 
 def one_bit_off(case):
-    """`--set key=value` with one input of the case one bit larger: the one of SENSITIVE, else
-    the first of BUMPED that is a number other than zero in the case file."""
+    """`--set key=value` with one input of the case one bit larger: the one of SENSITIVE or of
+    BUMPED_IN, else the first of BUMPED that is a number other than zero in the case file."""
     settings = tomllib.loads(case_file(case).read_text())
-    for key in [SENSITIVE[case]] if case in SENSITIVE else BUMPED:
+    one = SENSITIVE.get(case) or BUMPED_IN.get(case)
+    for key in [one] if one else BUMPED:
         value = settings
         for part in key.split("."):
             value = value.get(part) if isinstance(value, dict) else None
