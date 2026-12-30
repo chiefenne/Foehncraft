@@ -136,21 +136,26 @@ is from the first version of the case, a smaller box filled a third of the
 gear's height, for which the fit gives about 0.41 N m. The boundary layer on the
 ends of the gear is about 1 mm thick, so the wall function gives its stress.
 
-**The torque matches the measurements at 1000 rpm, not at 3000 rpm.** While
+**The torque does not match the measurements yet.** While
 the gear comes up to its speed, the teeth fling the oil out of their gaps.
 After that a groove stays open where the teeth enter the oil. The check
 `tools/check/sph_gear.py` ([recipe 501](../recipes/particles.md#sph-gear-check))
 ran the rig with particles of 1 mm at the teeth on a GPU (RTX 2080), for 1 s
-at 1000 rpm and 0.5 s at 3000 rpm. Its band is 15 %: **met at 1000 rpm, just
-inside, and not met at 3000 rpm**:
+at 1000 rpm and 0.5 s at 3000 rpm. Its band is 15 %: **not met, too low at
+1000 rpm and too high at 3000 rpm**:
 
 | Speed | Mean torque of the last quarter, 1 mm | Fit of the measured torques | Difference | Hours |
 |---|---:|---:|---:|---:|
-| 1000 rpm | 0.240 N m | 0.282 N m | −15 % | 1.6 |
-| 3000 rpm, not settled | 0.532 N m | 0.741 N m | −28 % | 1.9 |
+| 1000 rpm | 0.173 N m | 0.282 N m | −39 % | 1.8 |
+| 3000 rpm | 0.918 N m | 0.741 N m | +24 % | 2.6 |
+| 1000 rpm, before #644 | 0.240 N m | 0.282 N m | −15 % | 1.6 |
+| 3000 rpm, before #644, not settled | 0.532 N m | 0.741 N m | −28 % | 1.9 |
 | 1000 rpm, before #638 | 0.166 N m | 0.282 N m | −41 % | 1.5 |
 | 1000 rpm, before #625 | 0.125 N m | 0.282 N m | −56 % | 1.2 |
 | 3000 rpm, before #625 | 0.406 N m | 0.741 N m | −45 % | 2.0 |
+
+The 15 % before #644 were two errors that cancelled, see below. With 2 mm the
+torque is 0.176 N m (−38 %) and 0.813 N m (+10 %).
 
 Two faults of the walls had kept the oil away from the gear
 ([findings of S6](../requirements/step40-sph.md#findings-of-s6)):
@@ -163,13 +168,14 @@ Two faults of the walls had kept the oil away from the gear
   0.23 N m instead of 0.15, of which the ends give 0.11 (boundary layer
   theory: 0.12 to 0.16).
 
-At 3000 rpm the torque fell through the whole run, from 1.24 N m at 0.1 s to
-0.44 at the end, so the settled value lies below the one in the table. The oil
-swelled: what fell back kept gaps between its particles, and after 0.3 s it
-took up twice its volume. Foam now closes its gaps
-([D608](../requirements/step40-sph.md#findings-of-s6)); the runs of the table
-are from before. 0.5 mm has not been run in
-3D. The runs have no air; in an earlier comparison air added 12 %
+Before #644 the oil swelled: what fell back kept gaps between its particles,
+and after 0.3 s at 3000 rpm it took up twice its volume, while the torque fell
+from 1.24 to 0.44 N m. Foam now closes its gaps (D608). The ends of the gear
+then held far too much oil, 1.73 N m with 1 mm at 3000 rpm: a thin layer bore
+28 kPa of tension, where air would get in. It now bears no more than the
+friction of the wall (D611), which leaves too little at 1000 rpm. All forms are
+in the [findings of S6](../requirements/step40-sph.md#findings-of-s6). 0.5 mm
+has not been run in 3D. The runs have no air; in an earlier comparison air added 12 %
 ([gallery 556](#sph-two-fluids)). Do not take the loss of a fast gearbox from
 this case.
 

@@ -3889,11 +3889,13 @@ mod tests {
             heft: 1.0,
             datum: 0.0,
         };
-        let div_r = |row: i32, wall: [f64; 2]| {
+        let sums = |row: i32, wall: [f64; 2], pressure: f64, viscosity2: f64| {
+            let p = Params { viscosity2, ..p };
             let mut x = [[0.0; 4]; 5];
             for (k, x) in x.iter_mut().enumerate().skip(1) {
                 x[0] = [1.0, -1.0, 2.0, -2.0][k - 1];
             }
+            x[0][3] = pressure;
             let wx: [[f64; 4]; 10] =
                 core::array::from_fn(|k| [(k % 5) as f64 - 2.0, -1.0 - (k / 5) as f64, 0.0, 1.0]);
             let n = row as usize;
@@ -3917,14 +3919,22 @@ mod tests {
                 size: 0.0,
                 stride: 0,
             };
-            continuity::<f64, false>(true, false, 0, &p, &view, 1.0).div_r
+            continuity::<f64, false>(true, false, 0, &p, &view, 1.0)
         };
+        let div_r = |row, wall| sums(row, wall, 0.0, 0.0).div_r;
         for wall in [[0.0, 0.0], [0.01, 0.0], [2.0, 2.0]] {
             assert!(div_r(4, wall) < p.surface, "{wall:?} {}", div_r(4, wall));
         }
         assert!(div_r(4, [2.0, 0.0]) >= p.surface);
         // spray is not held
         assert!(div_r(0, [2.0, 0.0]) < p.surface, "{}", div_r(0, [2.0, 0.0]));
+        // a thin layer that is drawn off harder than the friction gives way
+        // within the time of sound over the reach, one that is not keeps the
+        // rate of its pairs
+        let gives = 5.0 / (p.rho0 * p.c0) * 2.0 * p.inv_support;
+        let rate = |viscosity2| sums(4, [2.0, 0.0], -5.0, viscosity2).rate;
+        assert!(rate(0.0) >= 0.999 * gives, "{} {gives}", rate(0.0));
+        assert!(rate(100.0) < 0.7 * gives, "{} {gives}", rate(100.0));
     }
 
     #[test]

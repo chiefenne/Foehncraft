@@ -196,8 +196,9 @@ distance = 0.001
 2. The finest particles must fit between two teeth, at least three across.
 3. The torque is `gear_tz` in `sph.csv`, the mean since the row before. Leave
    out the first turn and take the mean of whole turns.
-4. Do not take the number for the loss of a gearbox: the oil leaves the
-   teeth and the torque is about a fifth to a seventh of the fit of measured ones
+4. Do not take the number for the loss of a gearbox: with 1 mm the
+   torque is 39 % below the fit of measured ones at 1000 rpm and 24 % above it
+   at 3000 rpm
    ([gallery 499a](../gallery/particles.md#sph-gear)).
 
 ```sh
@@ -265,8 +266,8 @@ python3 tools/check/sph_gear.py --sizes 2,1    # the two coarse sizes only
    of the run), how far that is from the quarter before, and its speed. The
    check passes when the finest size lies within 15 % of the fit at both
    speeds and the two finest sizes within 10 % of each other. **It does not
-   pass as a whole today**: with 1 mm the torque is 15 % low at 1000 rpm, just
-   inside, and 28 % low at 3000 rpm
+   pass as a whole today**: with 1 mm the torque is 39 % low at 1000 rpm and
+   24 % high at 3000 rpm
    ([gallery 499a](../gallery/particles.md#sph-gear)), so do not take the loss
    of a fast gearbox from these runs.
 4. The pictures are in `target/sph-gear/`: the oil and the teeth of the

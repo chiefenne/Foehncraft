@@ -112,6 +112,11 @@ acceleration and one for the density rate in each step.
   are closed, within 500 passages of sound over the reach of the kernel. A
   free surface is told apart by the gradient of the packing and is left
   alone. No key ([findings of S6](#findings-of-s6)).
+- **D611** Air gets in where a held layer is thin (stage S6, limits D607):
+  liquid that only D607 keeps from being a free surface bears no more tension
+  than the friction of the wall that drags it along. Beyond that its density
+  rises, and the tension goes, within the time of sound over the reach of the
+  kernel. No key ([findings of S6](#findings-of-s6)).
 - **D514** Wall function on turning walls (stage S7, maintainer's go of
   2026-12-25). On a wall that turns, and under a liquid that turns, the
   boundary layer stays thinner than the turning lets it grow: about 1 % of
@@ -656,6 +661,36 @@ What stays open:
   how fast the gaps close: 0.6 N m from 90 to 165 ms with 100 passages of
   sound, 0.25 with 300, 0.14 with 1000 (all without the twentieth that is
   left alone).
+- **With the oil at its volume the ends of the gear held too much.** 3D gear on
+  the GPU (RTX 2080, 2026-12-30, no particle lost), difference to the fit in
+  brackets:
+
+  | Wall and foam | Size | 1000 rpm, fit 0.282 N m | 3000 rpm, fit 0.741 N m |
+  |---|---:|---:|---:|
+  | D607, foam stays | 1 mm | 0.240 (−15 %) | 0.532 (−28 %), falls |
+  | D607, foam closes | 2 mm | 0.270 (−4 %) | 1.232 (+66 %), not settled |
+  | D607, foam closes | 1 mm | 0.328 (+16 %) | 1.734 (+134 %) |
+  | without D607, foam closes | 2 mm | 0.162 (−43 %) | 0.579 (−22 %) |
+  | D607 with the limit of D611, foam closes (taken) | 2 mm | 0.176 (−38 %) | 0.813 (+10 %) |
+  | D607 with the limit of D611, foam closes (taken) | 1 mm | 0.173 (−39 %) | 0.918 (+24 %) |
+
+  So the 15 % of the first row were two errors that cancelled: oil that had
+  swelled, and ends that held too much of it. The layer at the ends bore up to
+  28 kPa of tension at 3000 rpm and 3 kPa at 1000 rpm, and drew oil up to where
+  the oil at rest does not reach. Oil that lies thinly on a wall has air beside
+  it, which gets in first. The limit of D611, the friction of the wall, is our
+  own estimate of that and not a measured law.
+- **The check of S6 is not met at either speed with it** (last two rows: the
+  last two quarters differ by 5 % at 1000 rpm and by 14 % at 3000 rpm). 1 and
+  2 mm differ by 2 % and 13 % (asked: 10 % between 1 and 0.5 mm, which was
+  not run in 3D). Of the forms that close the foam it has the smallest
+  largest error. It was the fourth form tried on this gear, so no further one
+  was fitted to these two numbers. What the ends hold at 1000 rpm is missing.
+- **Patents** (searched 2026-12-30, web and Google Patents, after D606 to D608
+  were built; no legal clearance): nothing found on closing gaps from the
+  packing of the particles, or on when a wall holds the liquid. Seen: EP
+  2538359 A2 (walls as slab cut balls, withdrawn) and US 2015/0161810
+  (position based fluids), neither used here.
 - Two faults stopped the first runs with 1 mm: a particle inside a tooth
   whose density could only rise, and forces that read a tension without its
   limit ([pitfalls](../pitfalls.md#sph-inside-walls)).
