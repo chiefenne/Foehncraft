@@ -378,7 +378,7 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "foehncraft-adjoint"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -391,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-bench"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-circuits"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "foehncraft-kernels",
  "schemars",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-cli"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "blake3",
@@ -432,11 +432,11 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-core"
-version = "2.4.2"
+version = "2.4.3"
 
 [[package]]
 name = "foehncraft-cuda"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "cudarc",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-flow"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "blake3",
@@ -483,7 +483,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-fv"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "cc",
@@ -500,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-hip"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "foehncraft-bench",
@@ -515,14 +515,14 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-kernels"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "foehncraft-core",
 ]
 
 [[package]]
 name = "foehncraft-mesh"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "block-smoother",
@@ -545,11 +545,11 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-opt"
-version = "2.4.2"
+version = "2.4.3"
 
 [[package]]
 name = "foehncraft-parallel"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "foehncraft-core",
  "mpi",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-particles"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-radiation"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-sph"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "foehncraft-core",
  "foehncraft-kernels",
@@ -601,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-structure"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "foehncraft-core",
  "foehncraft-mesh",
@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-tools"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "anyhow",
  "foehncraft-bench",
