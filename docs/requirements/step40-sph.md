@@ -615,6 +615,12 @@ What stays open:
   The flat gear, which has no ends, has 0.050 ± 0.007 N m with 1 mm and
   0.064 ± 0.004 N m with 0.5 mm with it (0.057 for both before): no change
   beyond the scatter of these short runs.
+- **The check of S6 on the GPU with it** (RTX 2080, 2026-12-30, 1 mm, no
+  particle lost): 0.240 N m at 1000 rpm, −15 % of the fit, just inside the
+  band, the last two quarters 2 % apart: met. 0.532 N m at 3000 rpm, 0.406 in
+  the first runs, −28 %: not met, and not settled (the last two quarters
+  differ by 20 %, asked 15 %). That 1 and 0.5 mm agree within 10 % is not
+  shown: 0.5 mm was not run in 3D.
 - Two faults stopped the first runs with 1 mm: a particle inside a tooth
   whose density could only rise, and forces that read a tension without its
   limit ([pitfalls](../pitfalls.md#sph-inside-walls)).
