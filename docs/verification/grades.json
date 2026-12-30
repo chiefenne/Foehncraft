@@ -3511,6 +3511,21 @@
    "range": {}
   },
   {
+   "id": "immersed.refine",
+   "title": "Near-body refinement of hexahedra with hanging-node faces (L13 stage 2f)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "only hexahedra are refined; tetrahedra, prisms, pyramids and polyhedra are kept whole (and may then meet cells two levels finer)",
+    "static: marked by the distance to the bodies only, before the run; no coarsening, no repartitioning (L14 on this kernel; marking by a result: feature mesh.refine-by-result)",
+    "the lift of the cylinder needs a fine band of about 0.8 D; with 0.2 D it is 5 % below the reference range",
+    "one rank only, like the cut; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): after 200 iterations CPU and GPU differ as much as two CPU runs one bit apart (8.9e-2 of the range of the vorticity), 4.8 times as fast as the CPU"
+   ],
+   "range": {}
+  },
+  {
    "id": "immersed.layers",
    "title": "Boundary-fitted layers on immersed bodies, the cut away from the wall (L13 stage 3)",
    "grade": "partial",
@@ -3521,10 +3536,26 @@
     "the drag of the airfoil stays 9 to 10 % above the measurement on 1 mm cells (12 % on the mesh of the case file), 7 % above the same model on a mesh fitted to the airfoil (C_D 0.0130 against 0.0121): the friction is the same, the excess is pressure drag from a loss of 2 to 3 % in total pressure where the flow passes the nose through the cells at the outer edge of the layers",
     "making the mesh of a large 3D body takes a while: a quarter of a minute for a heat sink on 1 mm cells, a minute on 0.5 mm",
     "where the wall meets the side of the box at an angle the layers run out to nothing on the acute side, with a few badly skewed cells there",
-    "the height found from `y_plus` holds for the flow of the first few hundred iterations: on an airfoil whose lift still grows y+ ends up to 43 % above the value asked for",
+    "the height found from `y_plus` holds for the flow of the first few hundred iterations: on an airfoil whose lift still grows y+ ends up to 24 % above the value asked for",
     "gaps narrower than about four background cells keep little of the stack; 2 of 184 random scenes, both with a very narrow gap, end in IMM207",
     "polyhedral and above all tetrahedral backgrounds keep less of the stack at inner corners: on a fin on a plate, turned about two axes, the full stack stands on 91 % of the wall with polyhedra (hexahedra 99 %), and with tetrahedra less than half of the wall has layers at all; no flow case on them yet",
     "the body does not move; one rank only, like the cut; the GPU path is not checked on layered meshes"
+   ],
+   "range": {}
+  },
+  {
+   "id": "mesh.refine-by-result",
+   "title": "Refinement of hexahedra where a finished run asks for it (first step of L14)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no case with an exact or measured flow yet: on the heated T-junction the refined block meshes stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, however the cells are placed; wall shape and first-cell height were ruled out, the cause is open (gallery 557)",
+    "the marking is a ranking, not an error estimate: nothing says when the mesh is fine enough",
+    "only hexahedra are halved; new wall nodes lie on the faces of the input mesh, not on the curved wall",
+    "between runs only: no coarsening, no refinement during a run; not tested on ranks or a GPU"
    ],
    "range": {}
   },

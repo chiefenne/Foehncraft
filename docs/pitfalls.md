@@ -1490,8 +1490,9 @@ Learned while building `[immersed] method = "layered"` (L13 stage 3):
   Put lift and drag into the log and stop when they stand still.
 - **Do not end the fine cells right behind the body.** The layers can be
   perfect while the wake falls into cells a hundred times wider: the wake
-  spreads at once and the pressure behind the body drops. Let the cells of the
-  box mesh grow slowly there; it took 3 % off the drag of the airfoil.
+  spreads at once and the pressure behind the body drops. `layers` of
+  `[immersed.refine]` counts the rings of fine cells per level; 16 instead of 6
+  took 3 % off the drag of the airfoil at twice the cells.
 - **Keep a planar mesh thin.** The surfaces of a 2D case are prisms over the
   depth of the mesh. With a depth of 1 m and cells of 2 mm every rule that
   compares an area with a length squared goes wrong; a depth near the size of

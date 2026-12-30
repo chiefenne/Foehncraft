@@ -311,9 +311,7 @@ Steps:
    named surface patches (STL solids or per-triangle tags); moving wall
    velocity of a body at rest or rotating rigidly with a constant angular
    velocity (frame D55). Real body motion is L4.
-6. **2f Background refinement.** *Withdrawn 2026-12-30 (maintainer decision,
-   patents): the operation described here is removed in 2.4.4. Grade the box mesh
-   with `[mesh.generate.segments]` instead.* Owner decision Q7: **our own near-body
+6. **2f Background refinement.** Owner decision Q7: **our own near-body
    refinement operation**, not a Gmsh size field. It refines cells by
    distance to the surface (and to the layer stack of stage 3) into
    polyhedral cells with hanging-node faces (allowed by D57), steered by a
