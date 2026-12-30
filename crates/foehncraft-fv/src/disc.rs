@@ -207,6 +207,46 @@ fn inverse3(m: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
     ])
 }
 
+/// The smallest eigenvalue of a least-squares stencil matrix, relative to
+/// its trace, that is inverted as it is (see [`stencil_inverse`]). The
+/// weights w = 1/|d|² make the trace the number of points, whatever the cell
+/// size and aspect ratio, and three equal directions give 1/3 each.
+const WEAK_DIRECTION: f64 = 0.02;
+
+/// Inverse of the least-squares matrix G = Σ w d dᵀ of a cell, with every
+/// eigenvalue below [`WEAK_DIRECTION`] of the trace raised to it: where all
+/// neighbours of a cell lie in (almost) one plane through its centre, the
+/// stencil does not see the gradient across that plane, and the plain inverse
+/// makes a gradient of any size out of the small differences between them.
+/// The raised eigenvalue lowers that component towards zero and leaves the
+/// two others exact. A well placed stencil gets the plain inverse, bit for
+/// bit. `None` without any point.
+fn stencil_inverse(g: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
+    let floor = WEAK_DIRECTION * (g[0][0] + g[1][1] + g[2][2]);
+    // 1/λ_min ≤ tr G⁻¹: most cells need no eigenvalues
+    let plain = inverse3(g);
+    if let Some(v) = plain
+        && (v[0][0] + v[1][1] + v[2][2]) * floor < 1.0
+    {
+        return plain;
+    }
+    let (l, e) = foehncraft_mesh::cut::sym_eigen3(g);
+    if plain.is_some() && l.iter().all(|&l| l >= floor) {
+        return plain;
+    }
+    if floor.is_nan() || floor <= 0.0 {
+        return None;
+    }
+    let mut inv = [[0.0; 3]; 3];
+    for (r, row) in inv.iter_mut().enumerate() {
+        for (c, x) in row.iter_mut().enumerate() {
+            // (the eigenvectors are the columns of `e`)
+            *x = (0..3).map(|k| e[r][k] * e[c][k] / l[k].max(floor)).sum();
+        }
+    }
+    Some(inv)
+}
+
 impl Discretisation {
     /// The centroid of the neighbour of interior face `f` as the face sees
     /// it: moved by the period next to a periodic face (D29).
@@ -332,7 +372,13 @@ impl Discretisation {
                 let n = scale(s, 1.0 / ss.sqrt());
                 let dpf = dot(sub(geo.face_centroid[f], xc[p]), n);
                 let dfn = dot(sub(xn(f), geo.face_centroid[f]), n);
-                weight[f] = dfn / (dpf + dfn);
+                // (a bent cell can have its centre behind the plane of its
+                // face: a weight outside [0, 1] would extrapolate the
+                // velocity, D and the time term of the face flux from one
+                // side, and the negative one lets a viscous flow grow from
+                // step to step. The interpolated gradient carries the value
+                // from x_w to the face either way.)
+                weight[f] = (dfn / (dpf + dfn)).clamp(0.0, 1.0);
             } else {
                 let fb = f - ni;
                 match kind[fb] {
@@ -679,7 +725,7 @@ pub(crate) fn lsq_weights(mesh: &Mesh, geo: &Geometry, kind: &[BoundaryKind]) ->
             }
             stencil.push((d, w));
         }
-        let Some(inv) = inverse3(g) else {
+        let Some(inv) = stencil_inverse(g) else {
             bail!("cell {c}: least-squares stencil is degenerate");
         };
         for (i, (d, w)) in stencil.iter().enumerate() {
@@ -767,7 +813,7 @@ pub fn sell_structure(mesh: &Mesh) -> SellStructure {
 }
 
 #[cfg(test)]
-mod wall_piece_tests {
+mod poor_cell_tests {
     use super::*;
     use crate::problem::Boundary;
     use foehncraft_mesh::builder::MeshBuilder;
@@ -818,5 +864,118 @@ mod wall_piece_tests {
             let k = sub(s, scale(d, disc.dgeo[f]));
             assert_eq!([disc.k.x[f], disc.k.y[f], disc.k.z[f]], k);
         }
+    }
+
+    /// A bent cell (an L with legs of width 0.4 and length 3) round two
+    /// prisms: its centre (0.85, 0.85) lies beyond both of the faces that
+    /// it shares with them. The weight of these faces stays in [0, 1]; the
+    /// plain ratio of the distances along the normal is 1.35. Breaks when
+    /// the weight extrapolates again. The pairs of merged cut cells
+    /// (`faces_of_one_cell_pair_act_as_one_face`) take another branch.
+    #[test]
+    fn the_face_weight_of_a_bent_cell_does_not_extrapolate() {
+        let plan = [
+            [0.0, 0.0],
+            [3.0, 0.0],
+            [3.0, 0.4],
+            [0.4, 0.4],
+            [0.4, 3.0],
+            [0.0, 3.0],
+            [3.0, 3.0],
+        ];
+        let p: Vec<[f64; 3]> = [0.0, 1.0]
+            .iter()
+            .flat_map(|&z| plan.map(|[x, y]| [x, y, z]))
+            .collect();
+        let cells: [&[u32]; 3] = [&[0, 1, 2, 3, 4, 5], &[3, 2, 6], &[3, 6, 4]];
+        let mut b = MeshBuilder::new(p, 3);
+        for (c, n) in cells.iter().enumerate() {
+            let c = c as u32;
+            let down: Vec<u32> = n.iter().rev().copied().collect();
+            let up: Vec<u32> = n.iter().map(|i| i + 7).collect();
+            b.add_boundary(&down, c, "rest");
+            b.add_boundary(&up, c, "rest");
+            for (i, &k) in n.iter().enumerate() {
+                let l = n[(i + 1) % n.len()];
+                let side = [k, l, l + 7, k + 7];
+                let other = cells
+                    .iter()
+                    .position(|o| (0..o.len()).any(|j| o[j] == l && o[(j + 1) % o.len()] == k));
+                match other {
+                    Some(o) if o as u32 > c => b.add_interior(&side, c, o as u32),
+                    Some(_) => {}
+                    None => b.add_boundary(&side, c, "rest"),
+                }
+            }
+        }
+        let mesh = b.finish().unwrap();
+        let geo = Geometry::compute(&mesh);
+        let mut problem = Problem::default();
+        let bc = Boundary::zero_gradient();
+        problem.boundary.insert("rest".into(), bc);
+        let disc = Discretisation::new(&mesh, &geo, &problem).unwrap();
+        let mut beyond = 0;
+        for f in 0..mesh.n_interior_faces() {
+            let (s, xf) = (geo.face_area[f], geo.face_centroid[f]);
+            let xp = geo.cell_centroid[mesh.owner[f] as usize];
+            let xn = geo.cell_centroid[mesh.neighbour[f] as usize];
+            let (dp, dn) = (dot(sub(xf, xp), s), dot(sub(xn, xf), s));
+            let plain = dn / (dp + dn);
+            if (0.0..=1.0).contains(&plain) {
+                assert_eq!(disc.weight[f], plain);
+            } else {
+                beyond += 1;
+                assert_eq!(disc.weight[f], plain.clamp(0.0, 1.0), "{plain}");
+            }
+        }
+        assert_eq!(beyond, 2);
+    }
+
+    /// The least-squares matrix of neighbours that lie almost in one plane:
+    /// the gradient in the plane stays exact, the component across it is
+    /// damped instead of a small difference over a tiny distance; a stencil
+    /// with three directions is inverted as before, bit for bit.
+    #[test]
+    fn a_flat_stencil_keeps_the_gradient_in_its_plane() {
+        let matrix = |ds: &[[f64; 3]]| {
+            let mut g = [[0.0; 3]; 3];
+            for d in ds {
+                for i in 0..3 {
+                    for j in 0..3 {
+                        g[i][j] += d[i] * d[j] / dot(*d, *d);
+                    }
+                }
+            }
+            g
+        };
+        for h in [0.0, 1e-9, 1e-3, 1e-2] {
+            // the plane x = z/2, the neighbours up to h off it
+            let t = [2.0 / 5f64.sqrt(), 0.0, 1.0 / 5f64.sqrt()];
+            let n = [t[2], 0.0, -t[0]];
+            let at = |a: f64, b: f64, c: f64| [a * t[0] + c * n[0], b, a * t[2] + c * n[2]];
+            let ds = [
+                at(1.0, 0.0, h),
+                at(-1.0, 0.0, -h),
+                at(0.0, 1.0, h),
+                at(0.0, -1.0, -h),
+            ];
+            let inv = stencil_inverse(matrix(&ds)).unwrap();
+            // φ = t·x + 2 y in the plane, and a disturbance of one point
+            let slope = |phi: [f64; 4]| {
+                let mut b = [0.0; 3];
+                for (d, v) in ds.iter().zip(phi) {
+                    b = foehncraft_mesh::geometry::add(b, scale(*d, v / dot(*d, *d)));
+                }
+                inv.map(|r| dot(r, b))
+            };
+            let g = slope([1.0, -1.0, 2.0, -2.0]);
+            assert!((dot(g, t) - 1.0).abs() < 1e-3 + 10.0 * h, "{h}: {g:?}");
+            assert!((g[1] - 2.0).abs() < 1e-3 + 10.0 * h, "{h}: {g:?}");
+            let g = slope([1.0, 0.0, 0.0, 0.0]);
+            assert!(norm(g) < 1.0, "{h}: {g:?}");
+        }
+        let good = matrix(&[[1.0, 0.0, 0.1], [0.0, 2.0, 0.3], [0.2, 0.1, -1.0]]);
+        assert_eq!(stencil_inverse(good), inverse3(good));
+        assert_eq!(stencil_inverse([[0.0; 3]; 3]), None);
     }
 }

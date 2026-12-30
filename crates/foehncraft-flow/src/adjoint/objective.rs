@@ -189,6 +189,7 @@ impl Objectives {
                     }
                     None => Rule::Refused(FIELD),
                 },
+                _ if m.phase.is_some() => Rule::Refused("a phase of a two-fluid case"),
                 q @ ("volume_average" | "volume_integral") => match field(m.field.as_deref()) {
                     Some(f) => {
                         let sum = b.cells(m, f);
@@ -242,10 +243,11 @@ impl Objectives {
                         Rule::Expression(p, from)
                     }
                 }
-                "min" | "max" => Rule::Refused(
+                "min" | "max" | "volume_min" | "volume_max" => Rule::Refused(
                     "an extreme value: it jumps from face to face and has no smooth derivative \
                      (take an average)",
                 ),
+                "volume_deviation" => Rule::Refused("a standard deviation"),
                 _ => Rule::Refused("a quantity of the energy equation"),
             };
             b.push(m.name.clone(), unit, rule);

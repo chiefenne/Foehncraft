@@ -25,7 +25,15 @@
 //! | `mass_flow` | kg/s | positive out of the domain (as `boundary.<name>.mass_flow`) |
 //! | `volume_flow` | m³/s | positive out of the domain |
 //! | `area_average`, `mass_average`, `min`, `max` | of the field | over the boundary faces (mass average weighted with \|ṁ\|) |
-//! | `volume_average`, `volume_integral` | of the field (× m³) | over the cells of a zone or region |
+//! | `volume_average`, `volume_integral` | of the field (× m³) | over the cells of a zone or region, or of the whole domain |
+//! | `volume_deviation` | of the field | the standard deviation about the volume average, √(Σ V (φ − φ̄)² / Σ V): 0 in a mixed tank |
+//! | `volume_min`, `volume_max` | of the field | over the cells |
+//!
+//! With `phase = "<name>"` a volume quantity of a volume-of-fluid case is
+//! taken over that phase alone: every cell counts with the volume of the
+//! phase in it, and the extremes are those of the cells that the phase
+//! fills at least by half. A `volume_integral` of a phase without a
+//! `field` is the volume of the phase.
 //! | `coefficient` | - | of the force monitor `of` along `direction` over q A, or of the torque monitor `of` over q A `length` |
 //!
 //! Every sum is exact (`exact_sum`), so `monitors.csv` has the same bytes
@@ -54,22 +62,30 @@ pub struct MonitorSection {
     pub name: String,
     /// `force`, `torque`, `power`, `heat_flow`, `heat_flux`, `mass_flow`,
     /// `volume_flow`, `area_average`, `mass_average`, `min`, `max`,
-    /// `volume_average`, `volume_integral` or `coefficient`; leave out with
-    /// `expression`.
+    /// `volume_average`, `volume_integral`, `volume_deviation` (standard
+    /// deviation), `volume_min`, `volume_max` or `coefficient`; leave out
+    /// with `expression`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quantity: Option<String>,
     /// The boundaries of a face quantity.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub boundaries: Vec<String>,
-    /// The cell zone of a volume quantity.
+    /// The cell zone of a volume quantity (without `zone` and `region`: all
+    /// cells).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zone: Option<String>,
     /// The region (`[regions.<name>]`) of a volume quantity.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
+    /// A phase of `[[vof.phase]]`: the volume quantity is taken over this
+    /// phase alone (every cell counts with the volume of the phase in it;
+    /// `volume_min` and `volume_max`: the cells it fills at least by half).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
     /// The field of an average, extreme or integral: `pressure`,
     /// `velocity_x`, `velocity_y`, `velocity_z`, `speed`, `temperature` or
-    /// the name of a scalar.
+    /// the name of a scalar (a `volume_integral` of a `phase` without a
+    /// field: the volume of the phase).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
     /// Torque, power: the axis (any length, the positive sense by the
@@ -142,6 +158,9 @@ pub const QUANTITIES: &[&str] = &[
     "max",
     "volume_average",
     "volume_integral",
+    "volume_deviation",
+    "volume_min",
+    "volume_max",
     "coefficient",
 ];
 
@@ -183,7 +202,15 @@ fn is_face(q: &str) -> bool {
 }
 
 fn is_volume(q: &str) -> bool {
-    matches!(q, "volume_average" | "volume_integral")
+    matches!(
+        q,
+        "volume_average" | "volume_integral" | "volume_deviation" | "volume_min" | "volume_max"
+    )
+}
+
+/// The volume of a phase: a `volume_integral` of a `phase` without a field.
+fn is_phase_volume(m: &MonitorSection) -> bool {
+    quantity_of(m) == "volume_integral" && m.phase.is_some() && m.field.is_none()
 }
 
 /// The unit of a field (`None`: not a field of the case).
@@ -346,8 +373,36 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 }
             }
         }
-        if is_volume(q) && m.zone.is_some() == m.region.is_some() {
-            return Err(missing("one of `zone` and `region`"));
+        if is_volume(q) && m.zone.is_some() && m.region.is_some() {
+            return Err(missing("one of `zone` and `region`, not both"));
+        }
+        if let Some(p) = &m.phase {
+            if !is_volume(q) {
+                return Err(err(
+                    diag::MONITOR_KEY,
+                    &key,
+                    format!(
+                        "[[monitor]] {}: `phase` belongs to a volume quantity, not to `{q}`",
+                        m.name
+                    ),
+                ));
+            }
+            if !case.vof.phase.iter().any(|x| &x.name == p) {
+                let known: Vec<&str> = case.vof.phase.iter().map(|x| x.name.as_str()).collect();
+                return Err(err(
+                    diag::MONITOR_PLACE,
+                    &key,
+                    format!(
+                        "[[monitor]] {}: unknown phase `{p}`; the phases of [vof]: {}",
+                        m.name,
+                        if known.is_empty() {
+                            "none".into()
+                        } else {
+                            known.join(", ")
+                        }
+                    ),
+                ));
+            }
         }
         if let Some(r) = &m.region
             && !case.regions.contains_key(r)
@@ -365,10 +420,9 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 _ => {}
             }
         }
-        if matches!(
-            q,
-            "area_average" | "mass_average" | "min" | "max" | "volume_average" | "volume_integral"
-        ) {
+        if (matches!(q, "area_average" | "mass_average" | "min" | "max") || is_volume(q))
+            && !is_phase_volume(m)
+        {
             let f = m.field.as_deref().ok_or_else(|| missing("`field`"))?;
             if field_unit(case, f).is_none() {
                 return Err(err(
@@ -523,6 +577,8 @@ pub(crate) struct Resolved {
     pub(crate) faces: Vec<usize>,
     /// The cells of a volume quantity.
     pub(crate) cells: Vec<usize>,
+    /// The place of its phase in `[[vof.phase]]`.
+    pub(crate) phase: Option<usize>,
     pub(crate) field: Option<String>,
     pub(crate) axis: [f64; 3],
     pub(crate) origin: [f64; 3],
@@ -600,7 +656,9 @@ impl Monitors {
                 }
             }
             let mut cells = Vec::new();
-            if is_volume(&q) {
+            if is_volume(&q) && m.zone.is_none() && m.region.is_none() {
+                cells = (0..mesh.n_cells).collect();
+            } else if is_volume(&q) {
                 let zones: Vec<String> = match (&m.zone, &m.region) {
                     (Some(z), _) => vec![z.clone()],
                     (None, Some(r)) => case.regions[r].zones.clone(),
@@ -675,6 +733,7 @@ impl Monitors {
                 "volume_flow" => "m³/s".into(),
                 "coefficient" => "-".into(),
                 "expression" => m.unit.clone().unwrap_or_else(|| "-".into()),
+                "volume_integral" if is_phase_volume(m) => "m³".into(),
                 "volume_integral" => {
                     format!(
                         "{} m³",
@@ -718,6 +777,10 @@ impl Monitors {
                 quantity: q,
                 faces,
                 cells,
+                phase: m
+                    .phase
+                    .as_ref()
+                    .and_then(|p| case.vof.phase.iter().position(|x| &x.name == p)),
                 field: m.field.clone(),
                 axis,
                 origin: m.origin.unwrap_or([0.0; 3]),
@@ -976,17 +1039,45 @@ impl Monitors {
                         }
                     };
                 }
-                "volume_average" | "volume_integral" => {
-                    let field = m.field.as_deref().unwrap_or("");
-                    let vals = cell_values(sol, field, &m.cells, offsets.as_deref())?;
-                    let w: Vec<f64> = m.cells.iter().map(|&c| geo.cell_volume[c]).collect();
-                    let s = sum(vals.iter().zip(&w).map(|(v, w)| v * w).collect());
-                    row[m.column] = if m.quantity == "volume_integral" {
-                        s
-                    } else {
-                        let ws = exact_sum(&w);
-                        if ws > 0.0 { s / ws } else { 0.0 }
+                q if is_volume(q) => {
+                    let vals = match m.field.as_deref() {
+                        Some(f) => cell_values(sol, f, &m.cells, offsets.as_deref())?,
+                        None => vec![1.0; m.cells.len()],
                     };
+                    let share = phase_share(sol, m)?;
+                    let of = |i: usize| share.as_ref().map_or(1.0, |s| s[i]);
+                    if matches!(q, "volume_min" | "volume_max") {
+                        let inside = (0..vals.len()).filter(|&i| of(i) >= 0.5).map(|i| vals[i]);
+                        let v = if q == "volume_min" {
+                            inside.fold(f64::INFINITY, f64::min)
+                        } else {
+                            inside.fold(f64::NEG_INFINITY, f64::max)
+                        };
+                        // no cell holds the phase: there is no extreme
+                        row[m.column] = if v.is_finite() { v } else { 0.0 };
+                    } else {
+                        let w: Vec<f64> = m
+                            .cells
+                            .iter()
+                            .enumerate()
+                            .map(|(i, &c)| geo.cell_volume[c] * of(i))
+                            .collect();
+                        let s = sum(vals.iter().zip(&w).map(|(v, w)| v * w).collect());
+                        let ws = exact_sum(&w);
+                        let mean = if ws > 0.0 { s / ws } else { 0.0 };
+                        row[m.column] = match q {
+                            "volume_integral" => s,
+                            "volume_deviation" if ws > 0.0 => {
+                                let d = sum(vals
+                                    .iter()
+                                    .zip(&w)
+                                    .map(|(v, w)| w * (v - mean) * (v - mean))
+                                    .collect());
+                                (d / ws).max(0.0).sqrt()
+                            }
+                            _ => mean,
+                        };
+                    }
                 }
                 "coefficient" => {
                     let o = &self.list[m.of.expect("validated")];
@@ -1033,7 +1124,11 @@ fn label(m: &MonitorSection, q: &str) -> String {
         .as_ref()
         .map(|z| format!("zone {z}"))
         .or(m.region.as_ref().map(|r| format!("region {r}")))
-        .unwrap_or_default();
+        .unwrap_or_else(|| "the domain".into());
+    let place = match &m.phase {
+        Some(p) => format!("{p} in {place}"),
+        None => place,
+    };
     let f = m.field.as_deref().unwrap_or("");
     match q {
         "force" => format!("Force of the fluid on {on}"),
@@ -1048,6 +1143,10 @@ fn label(m: &MonitorSection, q: &str) -> String {
         "min" => format!("Smallest {f} on {on}"),
         "max" => format!("Largest {f} on {on}"),
         "volume_average" => format!("Volume average of {f} in {place}"),
+        "volume_integral" if is_phase_volume(m) => format!("Volume of {place}"),
+        "volume_deviation" => format!("Standard deviation of {f} in {place}"),
+        "volume_min" => format!("Smallest {f} in {place}"),
+        "volume_max" => format!("Largest {f} in {place}"),
         "volume_integral" => format!("Volume integral of {f} in {place}"),
         "coefficient" => format!("Coefficient of {}", m.of.as_deref().unwrap_or("")),
         _ => format!("= {}", m.expression.as_deref().unwrap_or("")),
@@ -1110,6 +1209,27 @@ fn face_values(
                 .collect()
         }
     })
+}
+
+/// The share of the monitor's phase in each of its cells (0 to 1); `None`
+/// for a monitor without a phase.
+fn phase_share(sol: &Solution, m: &Resolved) -> Result<Option<Vec<f64>>> {
+    let Some(p) = m.phase else {
+        return Ok(None);
+    };
+    let a = sol.phys.vof_alpha.as_deref().ok_or_else(|| {
+        err(
+            diag::MONITOR_FIELD,
+            "monitor",
+            format!("[[monitor]] {}: no volume fraction in this state", m.name),
+        )
+    })?;
+    Ok(Some(
+        m.cells
+            .iter()
+            .map(|&c| if p == 0 { a[c] } else { 1.0 - a[c] }.clamp(0.0, 1.0))
+            .collect(),
+    ))
 }
 
 /// The values of `field` in the cells `cells`.

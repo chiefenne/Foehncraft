@@ -27,6 +27,7 @@ mod gmsh_fingerprint;
 mod golden;
 mod heal;
 mod joined_boundary;
+mod layers;
 mod locate;
 mod multizone;
 mod openfoam;

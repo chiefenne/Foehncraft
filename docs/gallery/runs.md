@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): adjoint-ready kernels, runs that a
 | 181 | [An assistant runs a study: the fin pitch of a heat sink](#heat-sink-study) | 7 | four fin pitches of the heat sink of gallery 158 run through `foehn mcp` by an assistant, under run limits and a study budget, with the refusals (no limits, a folder outside the write root, a mesh over the cell cap), live status, histories read in pages, a closing report with its limitations, and the journal a person replays (L18, L19, D197, D198) |
 | 316 | [An assistant sizes a spray cooler from one question](#spray-cooler-chat) | 7 | one engineering question, answered through `foehn mcp`: the assistant writes the case and the nozzles, runs it, reads the outlet with `post.datums`, interpolates the water flow for 150 °C, checks it with a run, reports the hot layers at the walls and the limitations; the journal of the session (L18, D197, D198) |
 | 402 | [Monitors a viewer can read: torque, flows and heat as tables that grow](#monitors) | 7 | `[[monitor]]` quantities in `monitors.csv` with units in its TOML header, `monitor.<name>` log columns, tables on disk with every log line, a log a program can read, table rows through the control port; the torque of Taylor–Couette flow against the exact value (D425) |
+| 633 | [How long until a dye is mixed: the standard deviation of a scalar](#dye-mixing) | 7 | `volume_deviation`, `volume_min`, `volume_max` and `phase` of `[[monitor]]`; a dye stirred in a cavity whose lid and floor move in turns falls below 5 % after 46 s (D425) |
 | 550 | [Where the time goes: a run that says why it is slow](#run-timing) | 5 | seconds per phase of every iteration in `timing.csv`, a message for each slow iteration with its reason, findings with the settings that help, `foehn post timing` during and after the run |
 | 535 | [A search of the solver settings: the fastest settings with the same answer](#settings-search) | 7 | `foehn study settings`: candidates over case keys against a tight reference run, the Pareto front of wall time against deviation, the effect of every setting, the gain at the same stopping test, the check on a finer mesh; three searches, one confirmed, two that leave the settings as they are (D566) |
 
@@ -1022,6 +1023,62 @@ run directory of this kind for the readers.
 ```
 target/release/foehn flow examples/cases/flow/monitors_taylor_couette.toml --out output/monitors_tc
 python3 -m tools.plot.monitors_chart output/monitors_tc docs/figures/gallery/monitors_taylor_couette.png
+```
+
+[↑ back to top](#run-control-health-and-adjoint-readiness)
+
+<a id="dye-mixing"></a>
+## 633. How long until a dye is mixed: the standard deviation of a scalar
+
+<img src="../figures/gallery/cavity_dye_mixing.png" alt="The dye in a square cavity at 0, 4, 8, 16 and 32 seconds, folded into ever thinner sheets, and below it the standard deviation over the mean falling from 100 to 2 per cent" width="800" height="385">
+
+A square box of 1 m (64 × 64 cells, Re = 100) whose lid and floor move in
+turns, 4 s each. The left half starts with dye (1), the right half without
+(0). The moving walls stretch and fold the dye into thin sheets until
+diffusion (D = 5·10⁻⁵ m²/s) wipes them out. How far it is, one number says:
+the volume-weighted standard deviation of the dye over its mean.
+
+```toml
+[[monitor]]
+name = "dye_mean"
+quantity = "volume_average"
+field = "dye"
+
+[[monitor]]
+name = "dye_deviation"
+quantity = "volume_deviation"
+field = "dye"
+
+[[monitor]]
+name = "unmixed"
+expression = "100 * dye_deviation / dye_mean"
+unit = "%"
+```
+
+It is 100 % at the start (half of the fluid holds all of the dye), 44 %
+after 16 s and falls below 5 %, a usual limit of the mixing time, after
+46 s. The mean stays at 0.5: no dye gets lost. The monitors
+`dye_lowest` and `dye_highest` (`volume_min`, `volume_max`) watch the
+extremes; the dye leaves the range from 0 to 1 by at most 1 %.
+
+With a free surface (`[vof]`) the key `phase = "water"` takes all of this
+over the liquid alone. The test holds it to exact numbers: water at rest
+below air, a quarter of it dyed, gives the mean 0.25, the deviation
+√(0.25 · 0.75) and the volume of the water within 10⁻⁶.
+
+Not a validation: the sheets are as thin as two to three cells at 8 s, so
+the scheme adds diffusion of its own and the 46 s belong to this mesh.
+
+| | |
+|---|---|
+| Code | `crates/foehncraft-flow/src/monitors.rs` |
+| Test | `tests/monitors.rs` (`a_dye_in_one_phase_has_its_exact_mean_and_standard_deviation`) |
+| Case file | `flow/cavity_dye_mixing.toml` |
+| Check | `python3 tools/check/run_monitors.py --only "dye"` |
+
+```
+target/release/foehn flow examples/cases/flow/cavity_dye_mixing.toml --out output/dye_mixing
+python3 -m tools.plot.dye_mixing output/dye_mixing docs/figures/gallery/cavity_dye_mixing.png
 ```
 
 [↑ back to top](#run-control-health-and-adjoint-readiness)

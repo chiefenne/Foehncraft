@@ -145,8 +145,9 @@ at 1000 rpm and 0.5 s at 3000 rpm. **It is not met**, its band is 15 %:
 
 | Speed | Mean torque of the last quarter, 1 mm | Fit of the measured torques | Difference | Hours |
 |---|---:|---:|---:|---:|
-| 1000 rpm | 0.125 N m | 0.282 N m | −56 % | 1.2 |
-| 3000 rpm | 0.406 N m | 0.741 N m | −45 % | 2.0 |
+| 1000 rpm | 0.166 N m | 0.282 N m | −41 % | 1.5 |
+| 1000 rpm, before #625 | 0.125 N m | 0.282 N m | −56 % | 1.2 |
+| 3000 rpm, before #625 | 0.406 N m | 0.741 N m | −45 % | 2.0 |
 
 Finer particles have not brought it nearer so far: with 2 mm the torque at
 1000 rpm was 0.15 N m in the second turn and still falling. 0.5 mm has not
@@ -155,9 +156,9 @@ stays about two particles away from the passing teeth, which slide over it.
 Every tooth damped the oil as it came nearer, a push that nothing took back
 as it left. Since #625 a wall that passes fast does not damp; a flat (2D)
 gear then has twice the torque with 1 mm, and 1 and 0.5 mm agree
-([findings of S6](../requirements/step40-sph.md#findings-of-s6)). The table
-is from before that change, the runs on the GPU are to be repeated. The runs
-have no air, which adds 12 % ([gallery 556](#sph-two-fluids)). The wall
+([findings of S6](../requirements/step40-sph.md#findings-of-s6)). The gear
+in the rig gained a third at 1000 rpm; the run at 3000 rpm has not been
+repeated. The runs have no air, which adds 12 % ([gallery 556](#sph-two-fluids)). The wall
 function is no longer part of it: on a plain disc it now gives the torque within a few per cent
 ([gallery 521](#sph-disc)), and with it the torques of the gear rose from
 0.09 and 0.19 N m. Use the case to see where the oil goes, not for the loss

@@ -4529,6 +4529,9 @@ pub struct VofArgs {
     pub out2: Raw<f64>,
     /// Vector output ([`VofGradient`]).
     pub out3: Raw3,
+    /// Least-squares weights of the pressure gradient, one per cell-face
+    /// entry ([`VofReconstruct`]).
+    pub lsq: Raw3,
 }
 
 /// Face value α_f of face `f` ([`crate::vof::face_alpha`]); on a deforming
@@ -4724,6 +4727,8 @@ impl Entry for VofReconstruct {
             let v = crate::vof::reconstruct(
                 c,
                 &a.m.topo(),
+                &a.lsq.v(),
+                a.m.weight.get(),
                 &a.m.area.v(),
                 &a.m.face_centroid.v(),
                 &a.m.cell_centroid.v(),

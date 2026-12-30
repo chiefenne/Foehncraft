@@ -38,6 +38,7 @@ REPO = Path(__file__).resolve().parents[2]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
 WORK = TARGET / "run-monitors-check"
 COUETTE = "examples/cases/flow/monitors_taylor_couette.toml"
+DYE = "examples/cases/flow/cavity_dye_mixing.toml"
 FIXTURES = "tests/fixtures/run-output"
 # Taylor-Couette: mu, omega, R1, R2, depth of the example
 MU, OMEGA, R1, R2, DEPTH = 5e-4, 10.0, 0.05, 0.10, 0.01
@@ -270,6 +271,27 @@ def transient_fixture(folder):
     return judge
 
 
+def dye_mixing(folder):
+    def judge(status, out, err):
+        if status != 0:
+            return False, f"exit {status}: " + last_line(out + err)
+        _, names, rows = table(folder / "monitors.csv")
+        col = names.index
+        mean = [r[col("dye_mean")] for r in rows]
+        unmixed = [r[col("unmixed")] for r in rows]
+        late = [r[col("time")] for r in rows if r[col("unmixed")] >= 5.0]
+        ok, missed = all_of(
+            [
+                ("the dye stays", max(abs(m - 0.5) for m in mean) < 0.002),
+                ("half dyed: 100 % at the start", abs(unmixed[0] - 100.0) < 1.0),
+                ("mixed at the end", unmixed[-1] < 5.0),
+            ]
+        )
+        return ok, f"below 5 % after {late[-1]:.1f} s, {unmixed[-1]:.2f} % at the end" + missed
+
+    return judge
+
+
 def picture(path):
     def judge(status, out, err):
         if status != 0:
@@ -364,6 +386,24 @@ def main():
         ],
         picture(WORK / "monitors_taylor_couette.png"),
         needs=["couette"],
+    )
+    step(
+        "dye mixing case",
+        [FOEHN, "flow", DYE, "--out", out("dye")],
+        dye_mixing(WORK / "dye"),
+        fresh=["dye"],
+    )
+    step(
+        "picture of the dye",
+        [
+            sys.executable,
+            "-m",
+            "tools.plot.dye_mixing",
+            out("dye"),
+            out("cavity_dye_mixing.png"),
+        ],
+        picture(WORK / "cavity_dye_mixing.png"),
+        needs=["dye"],
     )
     failed = [name for name, passed, _ in results if not passed]
     print()

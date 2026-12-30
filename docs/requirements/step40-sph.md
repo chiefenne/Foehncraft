@@ -577,8 +577,11 @@ What stays open:
   empty at this size, as in the flat gear. The oil also leaves the ends of
   the gear: the first 2 mm beside them are a fifth full, and the ends give
   0.04 N m of the torque.
-- The check of S6 has not been run with it yet. It stays not met until a GPU
-  run with 1 mm says otherwise.
+- **The check of S6 with it is still not met** (RTX 2080, 2026-12-29, 1 mm,
+  1000 rpm, 1 s, no particle lost): 0.166 N m, 0.125 before, 0.282 of the
+  fit (−41 %, band 15 %). The last two quarters differ by 1 %, so the run has
+  settled. 3000 rpm was not repeated. Where the rest is missing is not
+  shown; the oil that leaves the ends of the gear is the next place to look.
 - Two faults stopped the first runs with 1 mm: a particle inside a tooth
   whose density could only rise, and forces that read a tension without its
   limit ([pitfalls](../pitfalls.md#sph-inside-walls)).

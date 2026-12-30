@@ -1,0 +1,86 @@
+# How long until a dye is mixed? The standard deviation of a scalar as a
+# monitor.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cavity_dye_mixing.toml
+#
+# A square box of 1 m whose lid and floor move in turns with 1 m/s, 4 s each
+# (Re = 100), which folds the dye into ever thinner sheets. At the start
+# the left half holds dye (1), the right half none (0). `unmixed` is the
+# standard deviation of the dye over its mean in per cent: 100 at the start,
+# 0 when the box is mixed. The mixing time is the time at which it falls
+# below a limit, often 5 %.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 1.0, 0.02]
+cells = [64, 64, 1]
+
+[fluid]
+density = 1000.0
+viscosity = 10.0
+
+[scalars.dye]
+diffusivity = 5.0e-5
+initial = "if(x < 0.5, 1, 0)"
+bounds = [0.0, 1.0]
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+velocity = ["if(sin(0.25*pi*t) < 0, 1, 0)", 0.0, 0.0]
+[boundary.ymax]
+type = "wall"
+velocity = ["if(sin(0.25*pi*t) >= 0, 1, 0)", 0.0, 0.0]
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+log_every = 100
+
+[time]
+scheme = "bdf2"
+time_step = 0.02
+end_time = 60.0
+
+[[monitor]]
+name = "dye_mean"
+quantity = "volume_average"
+field = "dye"
+[[monitor]]
+name = "dye_deviation"
+quantity = "volume_deviation"
+field = "dye"
+[[monitor]]
+name = "unmixed"
+expression = "100 * dye_deviation / dye_mean"
+unit = "%"
+[[monitor]]
+name = "dye_lowest"
+quantity = "volume_min"
+field = "dye"
+[[monitor]]
+name = "dye_highest"
+quantity = "volume_max"
+field = "dye"
+
+[monitors]
+every = 10
+
+[log]
+columns = ["time.simulated", "residual.continuity", "monitor.unmixed", "monitor.dye_lowest", "monitor.dye_highest"]
+
+[output]
+fields_times = [4.0, 8.0, 16.0, 32.0]
+wall_csv = false
+
+[verification]
+require_convergence = false
