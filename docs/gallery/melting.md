@@ -635,6 +635,26 @@ explain it: with the heat flux that the same group measured down the face of
 such an ingot later (Drezet & Rappaz 1996), water from 65 mm on and hardly
 any cooling above, the pool is 334 mm deep at 50 mm/min.
 
+**Do the measured depths agree with each other?** Not to 15 %. For the same
+alloy, the same ingot and 60 mm/min the later paper also shows what a
+thermocouple 249 mm from the face felt on its way down, 6 mm from the middle:
+read off its Figure 3, the metal there freezes near 415 mm. The table above
+says 480 mm. That paper also measured the alloy itself: it conducts about
+10 W/(m K) less than pure aluminium. Runs with its values (density 2650 kg/m³,
+latent heat 9.5 · 10⁸ J/m³, its heat capacity and conductivity):
+
+| Casting speed | Table of 1995 | Thermocouple | Handbook values | Values of the alloy |
+|---|---|---|---|---|
+| 50 mm/min | 425 mm | – | 353 mm | 329 mm |
+| 60 mm/min | 480 mm | about 415 mm | 438 mm | 409 mm |
+| 80 mm/min | 580 mm | – | 598 mm | 561 mm |
+
+With the values of the alloy the run meets the thermocouple within 2 % and
+misses the table by 23, 15 and 3 %. So the material is not why the slow ingot
+is off, and no fault was found in the program. What is left is the cooling
+at 50 mm/min, which nobody has published. The case keeps the handbook values
+it had before the first run, and the limit stays missed.
+
 **The exact front.** In `strand_front_exact.toml` melt enters on one side at
 973 K and solid leaves on the other at 500 K. The front stands where the
 latent heat and the heat of the melt balance what the solid conducts away:
