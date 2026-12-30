@@ -1708,19 +1708,20 @@ Gaps:
 
 ### Melt pools below a moving beam: laser, losses, flow by surface tension on a flat surface (step 41, stage M4)
 
-**partial** (gaps written) · id `energy.melt_pool` · switch `[energy.melting.pool]` · decisions D597
+**partial** (gaps written) · id `energy.melt_pool` · switch `[energy.melting.pool]` · decisions D597, D610
 
 - exact: [`melt_pool_conduction`](../../examples/cases/flow/melt_pool_conduction.toml), [`a_beam_heats_a_plate_as_the_exact_solution_says`](../../crates/foehncraft-flow/tests/melt_pool.rs): a Gaussian beam over a plate that does not melt: 32 000 cells within 0.3 % of the peak of the exact temperature after 1.6 ms ([results](../gallery/melting.md#melt-pool))
 - exact: [`melt_pool_layer`](../../examples/cases/flow/melt_pool_layer.toml), [`a_layer_flows_as_its_surface_tension_pulls`](../../crates/foehncraft-flow/tests/melt_pool.rs): a layer that its surface tension drives: the profile of Sen & Davis (1982) within 0.2 % of the surface speed ([results](../gallery/melting.md#melt-pool))
-- reference-data: [`melt_pool_in625`](../../examples/cases/flow/melt_pool_in625.toml): three laser tracks on alloy 625 (NIST AMB2018-02), absorptivity and slope of the surface tension fitted on track B: tracks A and C within 11 % in length and 10 % in width (bands 25 and 10 %), depth 12 % off on C and 27 % on A, which misses the band of 20 % (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#melt-pool))
+- reference-data: [`melt_pool_in625`](../../examples/cases/flow/melt_pool_in625.toml): three laser tracks on alloy 625 (NIST AMB2018-02), absorptivity and sulphur fitted on track B: tracks A and C within 5 % in length and 14 % in depth (bands 25 and 20 %), width 3 % off on C and 12 % on A, which misses the band of 10 % (D610) (passes in CI (set long), not yet in the manual) ([results](../gallery/melting.md#melt-pool))
 - exact: [`the_losses_have_their_slope`](../../crates/foehncraft-flow/src/melt_pool.rs): evaporation and radiation by hand, their slope with the temperature
+- exact: [`a_surface_active_element_turns_the_slope`](../../crates/foehncraft-flow/src/melt_pool.rs): the slope that sulphur adds is the derivative of its share of the surface tension, from 300 to 3000 K (D610)
 - contract (diagnostics): [`a_melt_pool_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/melt_pool.rs): a surface that is no boundary, a no-slip surface, a second heat condition and values out of range end in MEL001
 
 Gaps:
 
 - the surface stays flat: no recoil pressure, no keyhole, no powder
-- the pool of the slowest laser track is 27 % too deep (band 20 %, not met)
-- the slope of the surface tension is one number, not a function of temperature and sulphur
+- the pool of the slowest laser track is 12 % too narrow (band 10 %, not met)
+- the values of sulphur in pure nickel stand for alloy 625, and the sulphur of the measured plate is fitted, not known
 - the losses follow the cell temperature, not that of the face
 - evaporation takes heat, not mass
 
