@@ -3532,7 +3532,8 @@
    ],
    "gaps": [
     "the drag of the airfoil stays 9 to 10 % above the measurement as the cells get finer (12 % on the mesh of the case file), cause not found; it was not compared with a mesh fitted to the airfoil yet",
-    "no layers inside a body kept as a solid region (conjugate heat transfer needs method = \"cut\"); the first height is given, not found from the y+ of a run (stages 3h, 3g)",
+    "no layers inside a body kept as a solid region (conjugate heat transfer needs method = \"cut\"); stage 3h)",
+    "the height found from `y_plus` holds for the flow of the first few hundred iterations: on an airfoil whose lift still grows y+ ends up to 24 % above the value asked for",
     "gaps narrower than about four background cells keep little of the stack; 2 of 184 random scenes, both with a very narrow gap, end in IMM207",
     "tetrahedral and polyhedral backgrounds keep less of the stack at corners; no flow case on them yet",
     "the body does not move; one rank only, like the cut; the GPU path is not checked on layered meshes"
