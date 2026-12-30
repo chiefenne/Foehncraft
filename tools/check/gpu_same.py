@@ -76,21 +76,31 @@ def flipped(a, b):
                if k in a and k in b and a[k].shape == b[k].shape)
 
 
-def largest(a, b):
-    """The largest difference of a field relative to its size (`scale_of`),
-    and the field; the switch fields are left out (`flipped`)."""
+def differences(a, b):
+    """The largest difference of every field of `a` relative to its size (`scale_of`); the
+    switch fields are left out (`flipped`), a field missing in `b` is infinitely far."""
     import numpy as np
 
-    worst, name = 0.0, ""
+    out = {}
     for k, va in a.items():
         if k in SWITCHES:
             continue
         vb = b.get(k)
         if vb is None or va.shape != vb.shape:
-            return float("inf"), k
-        d = float(np.abs(va - vb).max()) / scale_of(k, va, a)
+            out[k] = float("inf")
+        else:
+            out[k] = float(np.abs(va - vb).max()) / scale_of(k, va, a)
+    return out
+
+
+def largest(a, b):
+    """The largest of `differences`, and its field."""
+    worst, name = 0.0, ""
+    for k, d in differences(a, b).items():
         if not d <= worst:  # (a NaN is the largest)
             worst, name = d, k
+        if d == float("inf"):
+            break
     return worst, name
 
 
