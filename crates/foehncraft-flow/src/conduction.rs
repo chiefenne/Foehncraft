@@ -26,7 +26,7 @@
 //! temperatures and the fluxes are then exact on any mesh and at any
 //! conductivity ratio. The face temperature depends on the gradient of the
 //! own cell and on that of the cell across: the first part goes into the
-//! least squares ([`Conduction::own_side`]), the gradient across comes from
+//! least squares (`Conduction::own_side`), the gradient across comes from
 //! the last pass, a few passes per sweep (deferred), and converges with the
 //! outer iterations.
 //!
