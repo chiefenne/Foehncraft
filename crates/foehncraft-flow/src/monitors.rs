@@ -625,6 +625,25 @@ impl Monitors {
         if case.monitors.is_empty() {
             return Ok(None);
         }
+        // (the flow runs on its own part of the mesh, without the solids)
+        if let Some(view) = &case.fluid_view
+            && let Some((i, m, r)) = case.monitors.iter().enumerate().find_map(|(i, m)| {
+                let r = m.region.as_ref()?;
+                let solid = view.full_case.regions.contains_key(r) && !case.regions.contains_key(r);
+                solid.then_some((i, m, r))
+            })
+        {
+            return Err(err(
+                diag::MONITOR_PLACE,
+                &format!("monitor[{i}]"),
+                format!(
+                    "[[monitor]] {}: the region `{r}` is a solid, and a monitor sees the cells of \
+                     the flow only; watch the heat flow through its walls or the temperature at \
+                     the outlet",
+                    m.name
+                ),
+            ));
+        }
         validate(case)?;
         let rotors = crate::rotor::rotors(case, mesh);
         let mut list = Vec::new();

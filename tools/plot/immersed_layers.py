@@ -32,8 +32,32 @@ cut and in layers, and the wall shear stress around it.
 immersed_layers_y_plus.png: one case file with `y_plus = 1` at three Reynolds
 numbers: the layers it got, and y⁺ along the airfoil.
 
+    C=examples/cases/flow/immersed_layered_contact_transient.toml
+    sed '/^solid_/d' $C > water.toml
+    sed -e 's/"layered"/"cut"/' -e '/^\\[immersed.layers\\]/,/^$/d' $C > cut.toml
+    target/release/foehn flow $C --out BOTH
+    target/release/foehn flow water.toml --out WATER
+    target/release/foehn flow cut.toml --out CUT
+    python3 -m tools.plot.immersed_layers contact OUT_DIR BOTH WATER CUT
+
+immersed_layers_contact.png: hot plastic in contact with cold water: the
+temperature of the cells at the wall with and without layers, and the heat
+flow through the wall over time.
+
+    C=examples/cases/flow
+    sed -e 's/"layered"/"cut"/' -e '/^\\[immersed.layers\\]/,/^$/d' \\
+        $C/immersed_layered_heat_sink_cht.toml > $C/sink_cut.toml
+    target/release/foehn flow $C/immersed_layered_heat_sink_cht.toml --out LAY
+    target/release/foehn flow $C/sink_cut.toml --out CUT
+    python3 -m tools.plot.immersed_layers heat_sink OUT_DIR LAY CUT
+
+immersed_layers_heat_sink.png: a plate-fin heat sink in the wind: the cells and
+the speed between its fins, cut and in layers, and the temperature and the
+speed in a plane through all fins.
+
     pip install matplotlib h5py numpy
 """
+import csv
 import math
 import os
 import sys
@@ -59,6 +83,7 @@ GREGORY = np.array([
     (0.5153, -0.543), (0.5764, -0.433), (0.6376, -0.344), (0.7009, -0.255), (0.7664, -0.166),
     (0.8319, -0.099), (0.8930, -0.010), (0.9585, 0.079), (1.0, 0.124)])
 BLUE, RED, SAND, GREY = "#30638e", "#d1495b", "#edae49", "0.35"
+erf = np.vectorize(math.erf)
 
 
 def section(path):
@@ -66,6 +91,90 @@ def section(path):
     lo = np.array([q.min(axis=0) for q in polys])
     hi = np.array([q.max(axis=0) for q in polys])
     return polys, cells, data, lo, hi
+
+
+def cut_section(path, origin, u, v, names):
+    """The cells of a 3D run cut by the plane through `origin` with the axes
+    `u` and `v`: polygons in plane coordinates, the cell of each and the cell
+    data. Every face of a cell gives the segment in which it meets the plane,
+    and the segments of a cell are chained into closed loops."""
+    import h5py
+    u, v = np.asarray(u, float), np.asarray(v, float)
+    n = np.cross(u, v)
+    with h5py.File(os.path.join(path, "fields.vtkhdf"), "r") as f:
+        g = f["VTKHDF"]["internal"]
+        data = {k: g["CellData"][k][:] for k in names}
+        a = {k: g[k][:] for k in g if isinstance(g[k], h5py.Dataset)}
+        ghost = g["CellData"]["vtkGhostType"][:] if "vtkGhostType" in g["CellData"] else None
+    # faces of a hexahedron and of a wedge in VTK's order of the nodes
+    hexa = np.array([[0, 4, 7, 3], [1, 2, 6, 5], [0, 1, 5, 4], [3, 7, 6, 2], [0, 3, 2, 1], [4, 5, 6, 7]])
+    wedge = [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [1, 4, 5, 2], [2, 5, 3, 0]]
+    polys, cells = [], []
+    at = dict.fromkeys(("Points", "Types", "Offsets", "Connectivity", "FaceOffsets", "FaceConnectivity",
+                        "PolyhedronToFaces"), 0)
+
+    def block(name, k, ends=0):
+        part = a[name][at[name]:at[name] + k + ends]
+        at[name] += k + ends
+        return part
+
+    for b, k in enumerate(a["NumberOfCells"]):
+        first = at["Types"]
+        poff = a["PolyhedronOffsets"][at["Offsets"]:at["Offsets"] + k + 1]
+        off, types = block("Offsets", k, 1), block("Types", k)
+        pts = block("Points", a["NumberOfPoints"][b])
+        conn = block("Connectivity", a["NumberOfConnectivityIds"][b])
+        foff = block("FaceOffsets", a["NumberOfFaces"][b], 1)
+        fconn = block("FaceConnectivity", a["NumberOfFaceConnectivityIds"][b])
+        p2f = block("PolyhedronToFaces", a["NumberOfPolyhedronToFaceIds"][b])
+        r = pts - origin
+        # a node on the plane counts as above it
+        s = r @ n
+        s[np.abs(s) < 1e-12] = 1e-12
+        q = np.column_stack([r @ u, r @ v])
+        above = s > 0.0
+        lo = np.minimum.reduceat(above[conn], off[:-1])
+        hi = np.maximum.reduceat(above[conn], off[:-1])
+        for c in np.flatnonzero(lo != hi):
+            if ghost is not None and ghost[first + c]:
+                continue
+            if types[c] == 42:
+                rings = [fconn[foff[j]:foff[j + 1]] for j in p2f[poff[c]:poff[c + 1]]]
+            elif types[c] == 12:
+                rings = conn[off[c]:off[c + 1]][hexa]
+            elif types[c] == 13:
+                nodes = conn[off[c]:off[c + 1]]
+                rings = [nodes[i] for i in wedge]
+            else:
+                raise SystemExit(f"cell type {types[c]} is not drawn")
+            link = {}
+            for ring in rings:
+                m = np.roll(ring, -1)
+                cross = np.flatnonzero(above[ring] != above[m])
+                if len(cross) == 0:
+                    continue
+                keys = [(min(ring[i], m[i]), max(ring[i], m[i])) for i in cross]
+                for i in range(0, len(keys), 2):
+                    link.setdefault(keys[i], []).append(keys[i + 1])
+                    link.setdefault(keys[i + 1], []).append(keys[i])
+            left = set(link)
+            while left:
+                start = here = left.pop()
+                loop = [start]
+                while True:
+                    nxt = [w for w in link[here] if w in left]
+                    if not nxt:
+                        break
+                    here = nxt[0]
+                    left.discard(here)
+                    loop.append(here)
+                e = np.array(loop)
+                w = s[e[:, 0]] / (s[e[:, 0]] - s[e[:, 1]])
+                polys.append(q[e[:, 0]] + w[:, None] * (q[e[:, 1]] - q[e[:, 0]]))
+                cells.append(first + c)
+    lo = np.array([p.min(axis=0) for p in polys])
+    hi = np.array([p.max(axis=0) for p in polys])
+    return polys, np.array(cells), data, lo, hi
 
 
 def field(ax, sec, values, box, clim, lines, cmap=None):
@@ -265,6 +374,133 @@ def y_plus(out, *runs):
     save(fig, out, "immersed_layers_y_plus.png")
 
 
+def centroids(polys, cells):
+    """The centroid of every cell of a section (a merged cell has several
+    polygons) and the cell it belongs to."""
+    own, back = np.unique(cells, return_inverse=True)
+    area, first = np.zeros(len(own)), np.zeros((len(own), 2))
+    for q, i in zip(polys, back):
+        r = q - q[0]
+        s = np.roll(r, -1, axis=0)
+        c = 0.5 * (r[:, 0] * s[:, 1] - s[:, 0] * r[:, 1])
+        area[i] += abs(c.sum())
+        first[i] += np.sign(c.sum()) * (q[0] * c.sum() + ((r + s) * c[:, None]).sum(axis=0) / 3.0)
+    return first / area[:, None], own
+
+
+def heat_sink(out, lay, cut):
+    import matplotlib.pyplot as plt
+    turn = math.radians(20.0)
+    along = np.array([math.cos(turn), math.sin(turn), 0.0])
+    across = np.array([-math.sin(turn), math.cos(turn), 0.0])
+    up = np.array([0.0, 0.0, 1.0])
+    fig = plt.figure(figsize=(15.0, 11.4), constrained_layout=True)
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.0, 0.95])
+
+    def frame(ax, title):
+        ax.set_aspect("equal")
+        ax.set_title(title, fontsize=13)
+        ax.set_xticks([])
+        ax.set_yticks([])
+
+    def metal(sec):
+        return sec[2]["zone"] == sec[2]["zone"].max()
+
+    # the air between the fins, seen along them
+    middle = 0.004 * along
+    for i, (run, name) in enumerate(((cut, "cut at the wall"), (lay, "layers on the fins"))):
+        ax = fig.add_subplot(gs[0, i])
+        sec = cut_section(run, middle, across, up, ["speed", "zone"])
+        pc = field(ax, sec, np.where(metal(sec), np.nan, sec[2]["speed"]), (-0.0155, 0.0015, 0.0, 0.0215), (0.0, 4.0), 0.4)
+        frame(ax, f"{name}: speed between the fins")
+        ax.set_facecolor(GREY)
+    fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.01, label="speed (m/s)")
+
+    sec = cut_section(lay, np.array([0.0, 0.0, 0.0101]), [1.0, 0.0, 0.0], [0.0, 1.0, 0.0],
+                      ["speed", "temperature", "zone"])
+    air = np.where(metal(sec), np.nan, 1.0)
+    for i, (values, top, more, title, label) in enumerate((
+            (sec[2]["temperature"] - 300.0, 25.0, "max", "temperature in a plane 10 mm above the floor",
+             "temperature above the wind (K)"),
+            (sec[2]["speed"] * air, 4.5, "neither", "speed in the same plane", "speed (m/s)"))):
+        ax = fig.add_subplot(gs[1, i])
+        pc = field(ax, sec, values, (-0.03, 0.06, -0.03, 0.03), (0.0, top), 0)
+        pc.set_linewidth(0.6)
+        ax.set_facecolor(GREY)
+        frame(ax, title)
+        fig.colorbar(pc, ax=ax, shrink=0.8, pad=0.01, extend=more, label=label)
+    save(fig, out, "immersed_layers_heat_sink.png")
+
+
+def contact(out, both, water, cut):
+    import matplotlib.pyplot as plt
+
+    # the case file: normal of the wall, start time, diffusion lengths, effusivities
+    n = np.array([0.9063077870366499, 0.42261826174069944])
+    t0, a1, a2 = 5.0, 2.0 * math.sqrt(1e-7), 2.0 * math.sqrt(1.5e-7)
+    e1, e2 = math.sqrt(0.2 * 2e6), math.sqrt(0.6 * 4e6)
+    wall = (e1 * 400.0 + e2 * 300.0) / (e1 + e2)
+    end = 15.0
+
+    def exact(s, t):
+        return np.where(s < 0.0, wall - (400.0 - wall) * erf(s / (a1 * math.sqrt(t + t0))),
+                        wall + (300.0 - wall) * erf(s / (a2 * math.sqrt(t + t0))))
+
+    fig, axes = plt.subplots(2, 2, figsize=(12.6, 11.6), constrained_layout=True)
+    box = (0.036, 0.064, 0.036, 0.064)
+    secs = {}
+    for ax, run, title in ((axes[0, 0], cut, "cut at the wall"),
+                           (axes[0, 1], both, "layers on both sides of the wall")):
+        sec = secs[run] = section(run)
+        pc = field(ax, sec, sec[2]["temperature"], box, (300.0, 400.0), 0.5)
+        ends = np.array([0.05, 0.05]) + np.outer([-0.03, 0.03], [-n[1], n[0]])
+        ax.plot(ends[:, 0], ends[:, 1], "-", color="k", lw=2.0)
+        ax.set_aspect("equal")
+        ax.set_title(title, fontsize=12)
+        ax.set_xticks(np.arange(0.04, 0.0601, 0.01), ["40", "50", "60"])
+        ax.set_yticks(np.arange(0.04, 0.0601, 0.01), ["40", "50", "60"])
+        ax.set_xlabel("x (mm)")
+        ax.set_ylabel("y (mm)")
+    fig.colorbar(pc, ax=axes[0, :], shrink=0.85, pad=0.01, label="temperature (K)")
+    secs[water] = section(water)
+
+    ax = axes[1, 0]
+    s = np.linspace(-0.012, 0.012, 600)
+    ax.plot(1e3 * s, exact(s, end), "-", color="k", lw=1.6, label="exact")
+    for run, c, m, name in ((cut, RED, "o", "cut at the wall"), (both, BLUE, "s", "layers on both sides")):
+        polys, cells, data, lo, hi = secs[run]
+        x, own = centroids(polys, cells)
+        d = (x - 0.05) @ n
+        far = np.abs((x - 0.05) @ np.array([-n[1], n[0]]))
+        keep = (np.abs(d) < 0.012) & (far < 0.02)
+        ax.plot(1e3 * d[keep], data["temperature"][own[keep]], m, color=c, ms=5 if m == "o" else 3.5,
+                mfc="none", label=name)
+    ax.set_xlabel("distance from the wall (mm): plastic left, water right")
+    ax.set_ylabel("temperature (K)")
+    ax.set_title("cells within 12 mm of the wall, 15 s after the start", fontsize=12)
+    ax.legend(fontsize=10)
+    ax.grid(True, alpha=0.3)
+
+    ax = axes[1, 1]
+    area = 0.1 / n[0] * 0.004
+    for run, c, name in ((cut, RED, "cut at the wall"), (water, SAND, "layers in the water only"),
+                         (both, BLUE, "layers on both sides")):
+        with open(os.path.join(run, "heat.csv"), encoding="utf-8") as f:
+            rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
+        t = np.array([float(r["time"]) for r in rows])
+        q = np.array([float(r["interface-block_heat"]) for r in rows])
+        true = e1 * e2 / (e1 + e2) * 100.0 / np.sqrt(math.pi * (t + t0)) * area
+        ax.plot(t, 100.0 * (q / true - 1.0), "-", color=c, lw=2.0, label=name)
+    ax.axhline(0.0, color="k", lw=1.0)
+    ax.set_xlim(0.0, end)
+    ax.set_xlabel("time (s)")
+    ax.set_ylabel("heat flow through the wall: off the exact one (%)")
+    ax.set_title("the same 4 mm background cells", fontsize=12)
+    ax.legend(fontsize=10, loc="lower right")
+    ax.grid(True, alpha=0.3)
+    save(fig, out, "immersed_layers_contact.png")
+
+
 def first_height(run):
     """The height of the first layer a run was made with (m)."""
     for line in open(os.path.join(run, "case.resolved.toml"), encoding="utf-8"):
@@ -281,7 +517,8 @@ def save(fig, out, name):
 
 def main(argv):
     runs = {"airfoil": (airfoil, 1), "plate": (plate, 5), "cylinder": (cylinder, 2),
-            "y_plus": (y_plus, 3)}
+            "y_plus": (y_plus, 3), "contact": (contact, 3),
+            "heat_sink": (heat_sink, 2)}
     if len(argv) < 2 or argv[1] not in runs or len(argv) != 3 + runs[argv[1]][1]:
         sys.exit(__doc__)
     import matplotlib

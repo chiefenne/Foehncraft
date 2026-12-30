@@ -3,12 +3,15 @@ stage 3, D230 to D232) on this machine.
 
     python3 tools/check/immersed_layers.py
 
-It builds foehn, runs the tests of the mesh builder, and runs four of the
-cases of gallery 639 against what is known about them: Taylor-Couette flow
-(exact solution), Stokes flow through an array of spheres (series), the
-cylinder at Re 20 (published range) and a turbulent plate (the correlation of
-White and the scatter from face to face). One line per step: PASS or FAIL and
-the numbers that matter. The whole output of a step is kept in
+It builds foehn, runs the tests of the mesh builder, and runs cases of
+galleries 639, 640 and 643 against what is known about them: Taylor-Couette
+flow (exact solution), Stokes flow through an array of spheres (series), the
+cylinder at Re 20 (published range), a turbulent plate (the correlation of
+White and the scatter from face to face), a heated cylinder and a hot block in
+contact with cold water (exact solutions, layers around and inside a solid
+region), and an airfoil whose first layer height is found from y+ (about seven
+minutes; the other cases take two together). One line per step: PASS or FAIL
+and the numbers that matter. The whole output of a step is kept in
 target/immersed-layers-check/. The last line says whether every step passed;
 the exit status is 0 only then. It writes only below target/. Needs Python 3
 and cargo. The tests of the flow crate (long to build) run with
@@ -138,6 +141,32 @@ def first_height(_, out):
     )
 
 
+def heated_cylinder(solves, _):
+    errors = [s["scalars"][0]["l2"] for s in solves]
+    heat = [s["scalars"][0]["energy"] for s in solves]
+    lost = max(abs(h["source"] + h["conduction"] + h["convection"]) / h["source"] for h in heat)
+    passed = errors[0] < 0.055 and errors[1] < 0.0175 and lost < 1e-9
+    return passed, f"error {errors[0]:.4f}, {errors[1]:.4f} K (cut: 0.0802, 0.0180), heat balance {lost:.0e}"
+
+
+def contact(solves, out):
+    error = solves[0]["scalars"][0]["l2"]
+    with open(out / "heat.csv", encoding="utf-8") as f:
+        rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
+    e1, e2 = math.sqrt(0.2 * 2e6), math.sqrt(0.6 * 4e6)
+    area = 0.1 / math.cos(math.radians(25.0)) * 0.004
+    off = max(
+        abs(
+            float(r["interface-block_heat"])
+            / (e1 * e2 / (e1 + e2) * 100.0 * area / math.sqrt(math.pi * (float(r["time"]) + 5.0)))
+            - 1.0
+        )
+        for r in rows
+    )
+    passed = error < 0.3 and off < 0.045 and len(rows) > 100
+    return passed, f"error {error:.3f} K (cut: 1.24), heat flow within {100 * off:.1f} % (cut: 27 %)"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--flow-tests", action="store_true", help="also the tests of the flow crate")
@@ -147,13 +176,15 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     test = ["cargo", "test", "--profile", "ci", "--locked", "-p"]
     if step("build foehn", ["cargo", "build", "--profile", "ci", "--locked", "-p", "foehncraft-cli"], built):
-        step("tests of the mesh builder", [*test, "foehncraft-mesh", "--test", "mesh", "layers::"], tests(8))
+        step("tests of the mesh builder", [*test, "foehncraft-mesh", "--test", "mesh", "layers::"], tests(12))
         if args.flow_tests:
-            step("tests of the flow crate", [*test, "foehncraft-flow", "--test", "flow", "immersed::layer"], tests(4))
+            step("tests of the flow crate", [*test, "foehncraft-flow", "--test", "flow", "immersed::layer"], tests(6))
         step("Taylor-Couette flow", *case("immersed_layered_taylor_couette", taylor_couette, "verification.levels=[0,1]"))
         step("sphere array, Stokes flow", *case("immersed_layered_sphere_array", sphere_array))
         step("cylinder at Re 20", *case("immersed_layered_cylinder_re20", cylinder))
         step("turbulent plate", *case("immersed_layered_plate_keps", plate))
+        step("heated cylinder", *case("immersed_layered_cylinder_cht", heated_cylinder, "verification.levels=[0,1]"))
+        step("hot block in cold water", *case("immersed_layered_contact_transient", contact))
         step("first height from y+", *case(
             "immersed_layered_airfoil_y_plus", first_height, "solver.max_iterations=600",
             "verification.require_convergence=false"))

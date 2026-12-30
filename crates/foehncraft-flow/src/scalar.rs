@@ -1362,8 +1362,6 @@ pub struct InterfaceWall {
     /// The wall distance y_P of the fluid cell (that of the wall
     /// treatment).
     pub y: Vec<f64>,
-    /// The distance of the two centroids normal to the face.
-    pub dn: Vec<f64>,
     /// y* of the thermal law per face (the fluid view's wall data).
     pub y_star: Vec<f64>,
     /// The laminar viscosity per face (the fluid view's).
@@ -7897,7 +7895,8 @@ fn refresh_energy(
                 let of = metal(o, mo).or_else(|| metal(n, mn));
                 cd.specs[i].at(tt(mo, 0.5 * (tv[o] + tv[n])), of)
             });
-            let (mut r_p, mut r_n) = ((1.0 - w) * dn / kp, w * dn / kn);
+            let (mut d_p, mut d_n) = ((1.0 - w) * dn, w * dn);
+            let (mut r_p, mut r_n) = (d_p / kp, d_n / kn);
             // (a thin wall between two fluids has one on each side)
             for i in e.iface.as_ref().map_or([u32::MAX; 2], |(_, slot)| slot[f]) {
                 if let (true, Some((iw, _))) = (i != u32::MAX, e.iface.as_ref()) {
@@ -7920,17 +7919,21 @@ fn refresh_energy(
                         muc / kf,
                         e.prt_cell.as_ref().map_or(e.iface_law.1, |p| p[cf]),
                     );
-                    let g = gw / iw.y[i] * iw.dn[i];
-                    iface_g[i] = g;
-                    if iw.fluid_owner[i] {
-                        r_p = dn / g;
+                    // (with the distance `dn` of the matrix: along the
+                    // normal of one piece of a bent wall it can be negative)
+                    iface_g[i] = gw / iw.y[i] * dn;
+                    let (d, r) = if iw.fluid_owner[i] {
+                        (&mut d_p, &mut r_p)
                     } else {
-                        r_n = dn / g;
-                    }
+                        (&mut d_n, &mut r_n)
+                    };
+                    *d = iw.y[i];
+                    *r = iw.y[i] / gw;
                 }
             }
             k_face[f] = dn / (r_p + rc + r_n);
             let fa = &mut cd.faces[slot];
+            fa.stand_off(d_p, d_n);
             fa.r_p = r_p;
             fa.r_c = rc;
             fa.r_n = r_n;

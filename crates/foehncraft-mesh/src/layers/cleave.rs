@@ -26,25 +26,27 @@ pub(super) struct Plane {
 /// nodes from `mesh.points.len()` on are the new points.
 #[derive(Debug, Clone)]
 pub(super) struct Halves {
-    cell: usize,
-    /// Edge (lower node first), fraction from its lower node, position.
-    new: Vec<((u32, u32), P3)>,
+    pub cell: usize,
+    /// Edge (lower node first) and position.
+    pub new: Vec<((u32, u32), P3)>,
     /// (face of the mesh, ring) of the two halves.
-    part: [Vec<(u32, Vec<u32>)>; 2],
+    pub part: [Vec<(u32, Vec<u32>)>; 2],
     /// The face between them, out of the first half.
-    section: Vec<u32>,
+    pub section: Vec<u32>,
     /// Smallest cosine between the tops of a half and the line to them from
     /// its centroid.
     pub quality: f64,
 }
 
 /// Cuts cell `c` with `plane`; `None` when that does not give two simple
-/// polyhedra. `top` tells the faces of the outer surface.
+/// polyhedra. `top` tells the faces of the outer surface. Those of a half
+/// count as one for its quality, or each on its own (`apart`).
 pub(super) fn halves(
     mesh: &Mesh,
     c: usize,
     plane: &Plane,
     top: &dyn Fn(usize) -> bool,
+    apart: bool,
 ) -> Option<Halves> {
     let np = mesh.points.len() as u32;
     let mut size = 0.0f64;
@@ -186,9 +188,12 @@ pub(super) fn halves(
         all += v;
         let m = scale(m, 1.0 / v);
         let (mut s, mut t, mut w) = ([0.0; 3], [0.0; 3], 0.0);
+        let cos = |d: P3, s: P3| dot(d, s) / (norm(d) * norm(s)).max(f64::MIN_POSITIVE);
         for (a, c, is_top) in &faces {
             let d = sub(*c, m);
-            if *is_top {
+            if *is_top && apart {
+                quality = quality.min(cos(d, *a));
+            } else if *is_top {
                 s = add(s, *a);
                 t = add(t, scale(*c, norm(*a)));
                 w += norm(*a);
@@ -197,8 +202,7 @@ pub(super) fn halves(
             }
         }
         if w > 0.0 {
-            let d = sub(scale(t, 1.0 / w), m);
-            quality = quality.min(dot(d, s) / (norm(d) * norm(s)).max(f64::MIN_POSITIVE));
+            quality = quality.min(cos(sub(scale(t, 1.0 / w), m), s));
         }
     }
     if volume[0].min(volume[1]) < 1e-3 * all {
@@ -213,11 +217,20 @@ pub(super) fn halves(
     })
 }
 
+/// A mesh with cells cut in two.
+pub(super) struct Cleft {
+    pub mesh: Mesh,
+    /// The cell each new cell (they follow the others) was cut from.
+    pub from: Vec<u32>,
+    /// The new point on every edge that was cut (lower point first).
+    pub inserted: HashMap<(u32, u32), u32>,
+}
+
 /// The mesh with the cells of `cut` in two halves: the first keeps the
 /// number of the cell, the second is added at the end. Cells next to one
 /// that is cut wait for the next pass. Also the cell of `mesh` every added
 /// cell comes from.
-pub(super) fn cleave(mesh: &Mesh, cut: Vec<Halves>) -> Result<(Mesh, Vec<u32>), String> {
+pub(super) fn cleave(mesh: &Mesh, cut: Vec<Halves>) -> Result<Cleft, String> {
     let mut busy: HashSet<usize> = HashSet::new();
     let mut points = mesh.points.clone();
     let mut inserted: HashMap<(u32, u32), u32> = HashMap::new();
@@ -325,7 +338,11 @@ pub(super) fn cleave(mesh: &Mesh, cut: Vec<Halves>) -> Result<(Mesh, Vec<u32>), 
             .collect();
         b.add_interior(&r, h.cell as u32, (nc + k) as u32);
     }
-    Ok((b.finish()?, from))
+    Ok(Cleft {
+        mesh: b.finish()?,
+        from,
+        inserted,
+    })
 }
 
 /// The plane through the points `u` and `v` of the edge between two tops

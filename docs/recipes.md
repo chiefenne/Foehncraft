@@ -28,7 +28,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
-| [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 392a, 392b, 392c, 639, 640 |
+| [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 392a, 392b, 392c, 639, 640, 643 |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 593, 606, 610, 611, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
 | [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p, 507, 522 |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u, 540, 538 |
@@ -442,6 +442,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="first-mesh"></a>636 | [Build from source, make a small mesh and check it with VTK](recipes/meshes.md#first-mesh) | [Meshes](recipes/meshes.md) |
 | <a id="immersed-layers"></a>639 | [Grow boundary-fitted layers on a body](recipes/immersed.md#immersed-layers) | [Immersed bodies](recipes/immersed.md) |
 | <a id="immersed-layers-y-plus"></a>640 | [Let the solver find the first layer height from y⁺](recipes/immersed.md#immersed-layers-y-plus) | [Immersed bodies](recipes/immersed.md) |
+| <a id="immersed-layers-solid"></a>643 | [Cool a solid body in boundary-fitted layers (conjugate heat transfer)](recipes/immersed.md#immersed-layers-solid) | [Immersed bodies](recipes/immersed.md) |
 
 ## Adding a feature
 

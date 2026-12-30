@@ -5,11 +5,15 @@ use super::WallBody;
 use super::thickness::Thickness;
 use crate::cut::{ImplicitBody, edge_root};
 use crate::geometry::{add, cross, dot, norm, scale, sub};
+use std::sync::OnceLock;
 
 /// The body grown by its layers.
 pub(super) struct OffsetBody<'a> {
     pub body: &'a dyn WallBody,
     pub thickness: &'a Thickness,
+    /// The distance of the nodes of the background from the wall, the same
+    /// in every round.
+    pub nodes: &'a OnceLock<Vec<f64>>,
 }
 
 impl OffsetBody<'_> {
@@ -34,12 +38,15 @@ impl ImplicitBody for OffsetBody<'_> {
     fn values(&self, points: &[[f64; 3]], reach: &[f64]) -> Vec<f64> {
         use rayon::prelude::*;
         let full = self.thickness.full;
-        let wide: Vec<f64> = reach.iter().map(|&r| r + full).collect();
-        let phi = self.body.values(points, &wide);
+        let of = || {
+            let wide: Vec<f64> = reach.iter().map(|&r| r + full).collect();
+            self.body.values(points, &wide)
+        };
+        let phi = self.nodes.get_or_init(of);
         points
             .par_iter()
             .zip(phi)
-            .map(|(&x, v)| v - self.thickness.at(x))
+            .map(|(&x, &v)| v - self.thickness.at(x))
             .collect()
     }
 

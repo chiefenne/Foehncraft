@@ -20,12 +20,12 @@ case_format = "0.8"
 type = "hex"
 lower = [-0.025, -0.02, -0.02]
 upper = [0.045, 0.02, 0.02]
-cells = [94, 68, 68]
+cells = [80, 58, 58]
 
 [mesh.generate.segments]
-x = [ { to = -0.012, cells = 15, ratio = 0.333333 }, { to = 0.012, cells = 48, ratio = 1 }, { to = 0.045, cells = 31, ratio = 4 } ]
-y = [ { to = -0.012, cells = 10, ratio = 0.333333 }, { to = 0.012, cells = 48, ratio = 1 }, { to = 0.02, cells = 10, ratio = 3 } ]
-z = [ { to = -0.012, cells = 10, ratio = 0.333333 }, { to = 0.012, cells = 48, ratio = 1 }, { to = 0.02, cells = 10, ratio = 3 } ]
+x = [ { to = -0.011, cells = 11, ratio = 0.166667 }, { to = 0.011, cells = 44, ratio = 1 }, { to = 0.045, cells = 25, ratio = 6 } ]
+y = [ { to = -0.011, cells = 7, ratio = 0.166667 }, { to = 0.011, cells = 44, ratio = 1 }, { to = 0.02, cells = 7, ratio = 6 } ]
+z = [ { to = -0.011, cells = 7, ratio = 0.166667 }, { to = 0.011, cells = 44, ratio = 1 }, { to = 0.02, cells = 7, ratio = 6 } ]
 
 [mesh]
 renumber = "rcm"

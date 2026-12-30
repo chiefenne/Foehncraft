@@ -21,6 +21,7 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 | 361 | [Refine the mesh near a body](#refine) |
 | 639 | [Grow boundary-fitted layers on a body](#immersed-layers) |
 | 640 | [Let the solver find the first layer height from y⁺](#immersed-layers-y-plus) |
+| 643 | [Cool a solid body in boundary-fitted layers (conjugate heat transfer)](#immersed-layers-solid) |
 
 ---
 
@@ -571,7 +572,7 @@ The first run tells the truth: the log ends with the smallest, mean and largest 
 
 **When it does not work.** IMM207 names the reason: no surface crosses the mesh (check the position and the units of the body), or faces are left that the solver refuses, mostly in gaps narrower than about four background cells. A finer background near the body ([recipe 361](#refine)) or a thinner stack cures most of these. A body thinner than a cell is no obstacle: the layers see it even where the background does not.
 
-**Limits.** Hexahedral backgrounds are the best checked; tetrahedra and polyhedra work but lose more of the stack at corners. No layers inside a body kept as a solid region (conjugate heat transfer needs `method = "cut"`), none on a `field` body. The wall does not move. One rank only.
+**Limits.** Hexahedral backgrounds are the best checked; tetrahedra and polyhedra work but lose more of the stack at corners. None on a `field` body. A body kept as a solid region: [recipe 643](#immersed-layers-solid). The wall does not move. One rank only.
 
 <a id="immersed-layers-y-plus"></a>
 ## 640. Let the solver find the first layer height from y⁺
@@ -601,3 +602,72 @@ growth = 1.2
 **When the finished run is off.** IMM209 compares y⁺ at the end with the value asked for. More than a factor 1.4 means that the wall shear changed after the search, for example because a separation moved. Take the height the message names as `first_height` and run once more.
 
 Gallery: [640](../gallery/immersed.md#immersed-layers-y-plus). Case file: `examples/cases/flow/immersed_layered_airfoil_y_plus.toml`.
+
+---
+
+<a id="immersed-layers-solid"></a>
+## 643. Cool a solid body in boundary-fitted layers (conjugate heat transfer)
+
+**Keep the body as a solid region and grow layers on it.** Name the body in `zones` of a solid region; `method = "layered"` then keeps the cells inside it, cut at the same wall that the layers stand on.
+
+```toml
+[materials.aluminium-6061]
+kind = "solid"
+density = 2700.0
+specific_heat = 896.0
+conductivity = 167.0
+
+[regions.sink]
+kind = "solid"
+zones = ["sink"]             # the name of the body
+material = "aluminium-6061"
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 1e-4          # in the fluid (m), or y_plus
+growth = 1.3
+count = 5                    # at least two box cells across the thinnest part of the solid
+
+[[immersed.body]]
+name = "sink"
+shape = "stl"
+file = "immersed_heat_sink.stl"
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-8
+max_iter = 300
+preconditioner = "reduction" # metal next to thin air cells
+```
+
+**Give the energy equation enough to do.** Metal conducts thousands of times better than air and the first cells are thin; with the default inner solver the heat balance lags hundreds of iterations behind the flow. The four keys of `[solver.energy]` above cure that. Check the line `heat balance` at the end of the log: the imbalance must be far below the heat you put in.
+
+**Layers inside the solid, only when a thin temperature front runs through it:**
+
+```toml
+[immersed.layers]
+first_height = 8e-4
+count = 6
+solid_first_height = 8e-4    # layers inside the body (m)
+solid_count = 6              # default: until the last layer is half a background cell high
+```
+
+| Case | Layers inside |
+|---|---|
+| steady heat sink, pipe wall, any good conductor | no: the cells of the box carry the smooth temperature |
+| a contact, a heat pulse, short heating or cooling | yes, when the front √(α t) is thinner than two background cells |
+| poor conductor (plastic, ceramic, wood) with a steep front | yes |
+
+A start height for both sides: a tenth to a fifth of the front thickness √(α t) at the first time that matters.
+
+**Heat into the solid.** A body that reaches through the side of the box gives the box boundary solid faces there: put the heat on that boundary, as `heat_flux` with a formula for the patch (see `[boundary.zmin.energy]` in the case file), or use `[[energy.sources]] region = "sink"` for heat made in the volume.
+
+**Watch the run.** The interface is the wall `interface-<region>`: the log and `result.json` give its heat flow, mean temperature, force and y⁺. A `[[monitor]]` sees the fluid, not a solid region; take a pressure or a temperature at a fluid boundary (MON003 says so otherwise).
+
+**When the mesh is refused.** IMM205: the solid is thinner than about two background cells, so make the box mesh finer there ([recipe 361](#refine)) or model a thin sheet as `[interfaces.<name>] thin_wall`. IMM207 as in [recipe 639](#immersed-layers).
+
+**Limits.** One rank, bodies at rest. `y_plus` works with a solid region too and sets the height in the fluid only.
+
+Gallery: [643](../gallery/immersed.md#immersed-layers-solid). Case files: `immersed_layered_heat_sink_cht.toml`, `immersed_layered_contact_transient.toml`, `immersed_layered_cylinder_cht.toml` in `examples/cases/flow/`.

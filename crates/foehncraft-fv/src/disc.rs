@@ -355,10 +355,23 @@ impl Discretisation {
             };
             let whole = f.checked_sub(ni).and_then(|fb| joined.distance(fb));
             let ds = whole.map_or_else(|| dot(d, s), |y| y * norm(s));
-            ensure!(
-                ds > 0.0,
-                "face {f}: cell centre distance not along the face normal"
-            );
+            if ds.is_nan() || ds <= 0.0 {
+                // (one of several faces of the same two cells may look
+                // back: their sum counts, below)
+                let twin = |g: usize| {
+                    g < periodic
+                        && mesh.owner[g] == mesh.owner[f]
+                        && mesh.neighbour[g] == mesh.neighbour[f]
+                };
+                ensure!(
+                    f < periodic && (twin(f + 1) || (f > 0 && twin(f - 1))),
+                    "face {f}: cell centre distance not along the face normal at ({:.6}, {:.6}, {:.6})",
+                    geo.face_centroid[f][0],
+                    geo.face_centroid[f][1],
+                    geo.face_centroid[f][2]
+                );
+                continue;
+            }
             let ss = dot(s, s);
             dgeo[f] = ss / ds;
             k.set(f, sub(s, scale(d, ss / ds)));
@@ -418,6 +431,11 @@ impl Discretisation {
                     area += norm(*a);
                 }
                 let (ds, ss) = (dot(d, s), dot(s, s));
+                ensure!(
+                    ds > 0.0,
+                    "faces {f} to {}: cell centre distance not along their normal",
+                    e - 1
+                );
                 let pair = ss / ds;
                 // the interpolation weight of the pair, along its normal from
                 // the centroid of the pieces projected onto its plane

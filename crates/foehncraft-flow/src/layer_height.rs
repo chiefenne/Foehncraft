@@ -219,8 +219,17 @@ fn look(case: &FlowCase, rep: &FlowReport, h: f64, bodies: &[String]) -> Option<
     (l.p95 > 0.0 && l.p95.is_finite()).then_some(l)
 }
 
-/// True if the wall `boundary` belongs to one of the bodies: it has the name
-/// of the body, or that of one of its patches, `<body>-<patch>`.
+/// The name of the wall of a body: that of the body, or `interface-<region>`
+/// when it is kept as a solid region.
+fn wall_of(case: &FlowCase, body: &str) -> String {
+    match crate::immersed::solid_region_of(case, body) {
+        Some(region) => format!("{}{region}", crate::cht::INTERFACE),
+        None => body.to_string(),
+    }
+}
+
+/// True if the wall `boundary` belongs to one of the bodies: it has a name of
+/// [`wall_of`], or that of one of the patches of a body, `<body>-<patch>`.
 fn is_of(boundary: &str, bodies: &[String]) -> bool {
     bodies.iter().any(|b| {
         boundary
@@ -306,7 +315,7 @@ pub(crate) fn search(
         anyhow::bail!("[immersed.layers] y_plus is not given");
     };
     let bs = crate::immersed::bodies_of(case)?;
-    let names: Vec<String> = bs.iter().map(|b| b.name.clone()).collect();
+    let names: Vec<String> = bs.iter().map(|b| wall_of(case, &b.name)).collect();
     let (base, _, _) = foehncraft_mesh::case::build_mesh(&case.mesh)?;
     let (lo, hi) = base.bounding_box();
     drop(base);
@@ -517,5 +526,15 @@ mod tests {
         let b = ["wing".to_string()];
         assert!(is_of("wing", &b) && is_of("wing-flap", &b));
         assert!(!is_of("wings", &b) && !is_of("ymin", &b));
+    }
+
+    /// A body kept as a solid region has the interface as its wall.
+    #[test]
+    fn wall_of_a_solid_body() {
+        let dir = Path::new("../../examples/cases/flow");
+        let text = std::fs::read_to_string(dir.join("immersed_layered_cylinder_cht.toml")).unwrap();
+        let case = FlowCase::from_toml(&text, dir).unwrap();
+        assert_eq!(wall_of(&case, "core"), "interface-core");
+        assert_eq!(wall_of(&case, "wing"), "wing");
     }
 }
