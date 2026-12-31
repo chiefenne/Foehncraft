@@ -84,13 +84,15 @@ for a release and after a change of a scheme:
 
 ```
 cargo build --release -p foehncraft-cli
-for s in linux-1 linux-2 linux-3 long; do python3 -m tools.check.ci_cases $s target/release/foehn; done
+for s in linux-1 linux-2 linux-3 long-1 long-2 long-3 long-4; do python3 -m tools.check.ci_cases $s target/release/foehn; done
 python3 tools/release/verification_manual.py output
 git diff --stat docs/verification docs/figures/verification
 ```
 
-The script exits with 1 when a case failed and lists the cases without a
-report (for example when the `long` set was not run). It writes no dates
+The script exits with 1 when a case failed. It lists the cases that the
+catalogue runs in a short form with the settings it uses, and the cases
+without a report (for example when a `long` set was not run). For runs of a
+commit that is not published, name the version with `--runs-of`. It writes no dates
 and no timings, so the same reports give the same files.
 
 ---
