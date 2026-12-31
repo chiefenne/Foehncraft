@@ -28,7 +28,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](gallery/plastics.md) | melts whose viscosity follows the shear rate, the temperature and the pressure: a slit die, exact power-law profiles | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604 |
 | [Structures](gallery/structure.md) | the linear structural solver for reeds and other parts the flow moves: beams, MITC shells and quadratic solids, clamp springs and their fit to a measured frequency, contact with a seat and a stop, static, modal and transient analyses, thermal loads, temperatures mapped from a flow case (MS5, MS6) | 295, 297, 299, 300, 302, 308, 515, 532 |
-| [Immersed bodies](gallery/immersed.md) | bodies in the flow without a body-fitted mesh: Brinkman penalisation of primitive bodies (L13 stage 1) | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 639, 640, 643, 392a, 392b, 392c |
+| [Immersed bodies](gallery/immersed.md) | bodies in the flow without a body-fitted mesh: Brinkman penalisation of primitive bodies (L13 stage 1) | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 639, 640, 643, 656, 392a, 392b, 392c |
 | [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307, 593, 606, 610, 611, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
 | [Large-eddy simulation](gallery/les.md) | the numerics of scale-resolving simulation: kinetic-energy-preserving convection, the transient Rhie–Chow form, the ledger as the measure of numerical dissipation | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p, 507, 522 |
 | [Species and reacting flows](gallery/species.md) | species transport of ideal-gas mixtures on the variable density: mixture properties from kinetic theory, the closure species, the element ledger (steam furnace path, SF1) | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406t, 406u, 540, 538 |
@@ -211,7 +211,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="vof-phase-change"></a>358 | [Water evaporates and a vapour film boils, against exact solutions and Berenson](gallery/multiphase.md#vof-phase-change) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="cut-cht"></a>359 | [A heated pin cut out of a box mesh: conjugate heat transfer through cut cells](gallery/immersed.md#cut-cht) | [Immersed bodies](gallery/immersed.md) |
 | <a id="cut-patches"></a>360 | [A cylinder that blows through a slot, and Taylor–Couette flow cut out of a box: conditions on cut bodies](gallery/immersed.md#cut-patches) | [Immersed bodies](gallery/immersed.md) |
-| <a id="refine"></a>361 | [A cylinder on a graded box mesh: fine cells only where the body is](gallery/immersed.md#refine) | [Immersed bodies](gallery/immersed.md) |
+| <a id="refine"></a>361 | [A cylinder on a box mesh refined near it: hanging-node faces](gallery/immersed.md#refine) | [Immersed bodies](gallery/immersed.md) |
 | <a id="spray-collision-post"></a>363 | [Bouncing drops in ECN Spray G (Post collision outcomes)](gallery/sprays.md#spray-collision-post) | [Lagrangian sprays](gallery/sprays.md) |
 | <a id="two-fluid-pipe"></a>368 | [Bubbly up-flow in a pipe with the two-fluid model, against Wang et al. (1987)](gallery/multiphase.md#two-fluid-pipe) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="spray-collision-cells"></a>369 | [Collision cells of their own in ECN Spray G](gallery/sprays.md#spray-collision-cells) | [Lagrangian sprays](gallery/sprays.md) |
@@ -395,7 +395,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="cavitation-erosion"></a>554 | [Where a cavitating flow erodes its walls](gallery/multiphase.md#cavitation-erosion) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="packing-holding"></a>555 | [Packing and holding: a melt that can be compressed](gallery/plastics.md#packing-holding) | [Plastics: melts and moulding](gallery/plastics.md) |
 | <a id="sph-two-fluids"></a>556 | [Two fluids as particles: water under air, and a gear in oil and air](gallery/particles.md#sph-two-fluids) | [Particles without a mesh](gallery/particles.md) |
-| <a id="refine-by-result"></a>557 | [Cells where the last run asks for them: a new mesh from a size field](gallery/meshes.md#refine-by-result) | [Meshes](gallery/meshes.md) |
+| <a id="refine-by-result"></a>557 | [Cells where the last run asks for them: a block mesh refined by pressure gradient and turbulent kinetic energy](gallery/meshes.md#refine-by-result) | [Meshes](gallery/meshes.md) |
 | <a id="cavitation-nuclei"></a>558 | [The nuclei decide which water cavitates](gallery/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 | <a id="crystallisation"></a>560 | [Crystallisation by cooling rate: a crystalline skin, a core kept warm by its own heat](gallery/plastics.md#crystallisation) | [Plastics: melts and moulding](gallery/plastics.md) |
 | <a id="cavitating-propeller"></a>561 | [A propeller that cavitates](gallery/multiphase.md#cavitating-propeller) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
@@ -433,6 +433,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="immersed-layers"></a>639 | [An airfoil, a plate and a cylinder in boundary-fitted layers: the cut away from the wall](gallery/immersed.md#immersed-layers) | [Immersed bodies](gallery/immersed.md) |
 | <a id="immersed-layers-y-plus"></a>640 | [One case file, three Reynolds numbers: the first layer height found from y⁺](gallery/immersed.md#immersed-layers-y-plus) | [Immersed bodies](gallery/immersed.md) |
 | <a id="immersed-layers-solid"></a>643 | [A heat sink and a hot block in boundary-fitted layers: heat through the wall of an immersed solid](gallery/immersed.md#immersed-layers-solid) | [Immersed bodies](gallery/immersed.md) |
+| <a id="graded-box"></a>656 | [A cylinder on a graded box mesh: fine cells only where the body is](gallery/immersed.md#graded-box) | [Immersed bodies](gallery/immersed.md) |
 
 ## Adding a feature
 

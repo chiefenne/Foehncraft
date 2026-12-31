@@ -28,7 +28,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
-| [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 392a, 392b, 392c, 639, 640, 643 |
+| [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 392a, 392b, 392c, 639, 640, 643, 656 |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 593, 606, 610, 611, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
 | [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p, 507, 522 |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u, 540, 538 |
@@ -223,7 +223,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="vof-phase-change"></a>358 | [Let a liquid evaporate or boil](recipes/multiphase.md#vof-phase-change) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="cut-cht"></a>359 | [Keep a cut body as a solid region (conjugate heat transfer)](recipes/immersed.md#cut-cht) | [Immersed bodies](recipes/immersed.md) |
 | <a id="cut-patches"></a>360 | [Give a cut body inlets, outlets and a turning wall](recipes/immersed.md#cut-patches) | [Immersed bodies](recipes/immersed.md) |
-| <a id="refine"></a>361 | [Make the box mesh fine at the body](recipes/immersed.md#refine) | [Immersed bodies](recipes/immersed.md) |
+| <a id="refine"></a>361 | [Refine the mesh near a body](recipes/immersed.md#refine) | [Immersed bodies](recipes/immersed.md) |
 | <a id="spray-collision-post"></a>363 | [Let colliding drops bounce (Post outcomes)](recipes/sprays.md#spray-collision-post) | [Lagrangian sprays](recipes/sprays.md) |
 | <a id="two-fluid"></a>368 | [Put dispersed bubbles into a liquid (two-fluid model)](recipes/multiphase.md#two-fluid) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="spray-collision-cells"></a>369 | [Let the drops meet in collision cells of their own](recipes/sprays.md#spray-collision-cells) | [Lagrangian sprays](recipes/sprays.md) |
@@ -404,7 +404,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="cavitation-erosion"></a>554 | [Where a cavitating flow erodes its walls](recipes/multiphase.md#cavitation-erosion) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="packing-holding"></a>555 | [Pack and hold: give the melt its pvT law](recipes/plastics.md#packing-holding) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="sph-two-fluids"></a>556 | [Put air or a second liquid into a particle run](recipes/particles.md#sph-two-fluids) | [Particles without a mesh](recipes/particles.md) |
-| <a id="refine-by-result"></a>557 | [Refine where a finished run asks for it: make a new mesh](recipes/meshes.md#refine-by-result) | [Meshes](recipes/meshes.md) |
+| <a id="refine-by-result"></a>557 | [Refine a hexahedral mesh where a finished run asks for it](recipes/meshes.md#refine-by-result) | [Meshes](recipes/meshes.md) |
 | <a id="cavitation-nuclei"></a>558 | [Follow the nuclei of cavitation one by one](recipes/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="crystallisation"></a>560 | [Let the melt crystallise](recipes/plastics.md#crystallisation) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="cavitating-propeller"></a>561 | [Let a propeller cavitate](recipes/multiphase.md#cavitating-propeller) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
@@ -443,6 +443,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="immersed-layers"></a>639 | [Grow boundary-fitted layers on a body](recipes/immersed.md#immersed-layers) | [Immersed bodies](recipes/immersed.md) |
 | <a id="immersed-layers-y-plus"></a>640 | [Let the solver find the first layer height from y⁺](recipes/immersed.md#immersed-layers-y-plus) | [Immersed bodies](recipes/immersed.md) |
 | <a id="immersed-layers-solid"></a>643 | [Cool a solid body in boundary-fitted layers (conjugate heat transfer)](recipes/immersed.md#immersed-layers-solid) | [Immersed bodies](recipes/immersed.md) |
+| <a id="graded-box"></a>656 | [Make the box mesh fine at the body without splitting cells](recipes/immersed.md#graded-box) | [Immersed bodies](recipes/immersed.md) |
 
 ## Adding a feature
 
