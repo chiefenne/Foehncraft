@@ -28,6 +28,7 @@ Part of the [Recipes](../recipes.md): generate, read (Gmsh, SU2, CGNS, OpenFOAM,
 | 304 | [Run a sliding rotor in conformal stepping on ranks](#run-ranks-sliding) |
 | 305 | [Run a sliding rotor by imprinting on ranks](#run-ranks-imprint) |
 | 557 | [Refine a hexahedral mesh where a finished run asks for it](#refine-by-result) |
+| 636 | [Build from source, make a small mesh and check it with VTK](#first-mesh) |
 
 ---
 
@@ -155,8 +156,7 @@ grep "skewness above 0.9" output/tjunction_netgen/mesh_report.md
 When the mesh has such faces, the flow solver treats them itself
 (`solver.remediation = "auto"`, the default): it switches to the Gauss
 pressure gradient, the Venkatakrishnan limiter and the bounded face
-velocity of the mass flux (`solver.face_velocity = "bounded"`) for the
-whole run and
+velocity of the mass flux (`solver.face_velocity = "bounded"`) and
 says so at the start of `flow.log` and in `flow.md`, `flow.json`
 (`remediation` of each solve) and the diagnostics (`MESH001`, `MESH002`):
 
@@ -165,12 +165,18 @@ target/release/foehn flow examples/cases/flow/pipe_gmsh_raw.toml
 grep -E "mesh quality|remediation" output/pipe_gmsh_raw/flow.log
 ```
 
+The Gauss gradient then holds in the whole run. The limiter and the bounded
+face velocity act on tetrahedra, pyramids and prisms, and on hexahedra and
+polyhedra only near a face with a skewness above 0.5; the line in the log
+ends with the number of these cells (D609). A few poor faces so no longer
+change the flow in the rest of a polyhedral or hexahedral mesh.
+
 Keys (`[solver]`): `remediation = "auto"` or `"off"` (keep the schemes as
 set; the run on `pipe_gmsh_raw` then diverges and `divergence.md` names the
 skewed faces), `skewness_limit = 0.9` (a smaller value treats milder
 faces), `pressure_gradient = "least-squares"` or `"gauss"` (set by hand,
 also on a good mesh), `face_velocity = "interpolated"` or `"bounded"`.
-A limiter set in the case stays, and first-order `upwind` needs none (the
+A limiter set in the case stays and acts on all cells, and first-order `upwind` needs none (the
 bounded face velocity then takes the Venkatakrishnan limiter for itself).
 A turbulent run that still grows k in a few cells of a poor mesh can also
 take `transposed_stress = "trace-free"` (not switched automatically).
@@ -985,9 +991,9 @@ result = "output/first/fields.vtkhdf"  # the finished run
 by = ["grad(pressure)", "k"]           # fields, or the size of their gradients
 share = 0.06                           # of the volume, for all quantities together
 levels = 2                             # the better half of it is split twice
-keep_height = ["walls"]                # split these cells along the wall only
 
 [mesh.refine.keep]                     # leave whole what is closer than this (m)
+walls = 0.003                          # the two cells on the wall, for wall functions
 inlet = 0.025
 outlet = 0.025
 ```
@@ -1000,18 +1006,76 @@ its quality report without a run.
   split and a whole cell becomes four faces.
 - **How many cells.** Every split makes 8 cells of one, a second one 64. On
   the block mesh of the T-junction 6 % of the volume with two levels turned
-  22 672 cells into 83 714.
+  22 672 cells into 84 223.
 - **Which quantity.** The gradient of the pressure finds edges where the flow
   turns or leaves the wall, `k` finds the mixing layers. A wrong field name
   is answered with the list of the fields in the file.
-- **Wall functions.** Name the walls in `keep_height`. Without it y⁺ of the
-  split wall cells halves, and 30 becomes 15, between the two wall laws. With
-  a mesh that resolves the wall it does no harm to leave it out.
+- **Wall functions.** Leave the cells on the wall whole: name the wall in
+  `keep` with a distance that covers its first cells, as many as `levels`. A
+  split wall cell has half the height, so its y⁺ falls from 30 to 15,
+  between the two wall laws, and beside it a whole cell still has 30. On the
+  T-junction the steady run did not settle with such cells (its residuals
+  stayed near 1e-3 from iteration 75 to 250, where it was stopped) and
+  converges in 133 iterations without them. With a mesh that resolves the
+  wall it does no harm to split them.
+- **`keep` and the 2:1 rule.** A kept cell is still split where its
+  neighbour is two levels finer, so that no cell is more than twice as wide
+  as the next. To leave the first cell on a wall whole, keep as many cells
+  from the wall as `levels`: two here.
 - **Another round.** Give the second run as `result` and keep `mesh.file`: the
   marks may come from any mesh of the same body. Raise `levels` to go deeper.
 - **It ranks, it does not estimate an error.** Compare two rounds, or a mesh
   that is finer everywhere, before you trust the answer.
+- **Or make a new mesh.** For a mesh without hexahedra, or without faces
+  between two levels, let the result choose the cell sizes of a new KoflCraft
+  mesh ([quick start, step 11](../quickstart.md#7-refine-only-where-it-matters)).
+  A box mesh of `[mesh.generate]` can be made fine in one place from the
+  start ([recipe 656](immersed.md#graded-box)).
 
 Example: [gallery 557](../gallery/meshes.md#refine-by-result).
+
+[↑ back to top](#meshes)
+
+---
+
+<a id="first-mesh"></a>
+## 636. Build from source, make a small mesh and check it with VTK
+
+For work on the code itself, or to see whether a build from source is
+sound. It takes about ten minutes. To compute a flow, take the
+[quick start](../quickstart.md); it needs no build.
+
+You need Rust 1.89 or newer, a C compiler and CMake
+([recipe 1](benchmarks.md#g1-cpu)).
+
+```
+git clone https://github.com/chiefenne/Foehncraft.git && cd Foehncraft
+cargo build --release -p foehncraft-cli
+target/release/foehn info
+target/release/foehn mesh examples/cases/mesh/poly_partition.toml
+```
+
+This makes a polyhedral mesh of the unit cube (2 197 cells), splits it into
+four parts with METIS and writes the report to
+`output/poly_partition/mesh_report.md`. The verdict there should say
+**valid**, and the total volume should be 1.
+
+Then read the file with VTK, the library ParaView uses:
+
+```
+pip install vtk numpy
+python3 -m tools.check.vtkhdf output/poly_partition/mesh.vtkhdf
+```
+
+The check compares the cell volumes with those written by Foehncraft. A
+relative difference near 1e-15 means the file is right.
+
+To look at it, open `output/poly_partition/mesh.vtkhdf` in ParaView 5.13 or
+newer. Colour the cells by `rank` to see the four parts, or by `volume`.
+Use the `internal` block for the cells and the boundary blocks for the walls.
+
+Then change the mesh in `examples/cases/mesh/poly_partition.toml`, for
+example `perturb` or `cells`, and run again, or try the other mesh types
+([recipe 7](#mesh-generate)) or a Gmsh file ([recipe 8](#mesh-gmsh)).
 
 [↑ back to top](#meshes)

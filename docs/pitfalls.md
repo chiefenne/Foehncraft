@@ -34,11 +34,17 @@ instead.
 - [Wall functions on cut cells](#cut-wall-functions)
 - [Wall functions of particles on turning walls](#sph-turning-walls)
 - [A pair of gears as particle walls](#sph-gear-pair)
+- [Two fluids as particles, one of them a gas](#sph-two-fluids)
+- [Surface tension of particles](#sph-surface-tension)
+- [Making a particle run faster with the same numbers](#sph-speed)
+- [Two fluids of particles that shear: the pressure level and the start](#sph-reference-density)
+- [A surface tension between particles of two fluids](#sph-gas-surface)
 - [A particle inside a wall](#sph-inside-walls)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
 - [Near-body refinement](#refine)
+- [Boundary-fitted layers on immersed bodies](#immersed-layers)
 - [Shocks in the all-speed form](#all-speed-shocks)
 - [Moving meshes with the all-speed form](#all-speed-moving-mesh)
 - [Restart and time steps of the all-speed form](#all-speed-restart)
@@ -107,6 +113,27 @@ instead.
   started with the inflow speed everywhere) upsets the first SIMPLEC
   iterations. This is an open finding; until it is fixed, start such cases
   from rest, as the heat-sink case does.
+- **A start from rest needs the net inflow of a cell on its diagonal.** In
+  the first iteration only the inlet has a flux. The conservative momentum
+  row leaves the net outflow in a_P, so the first cells had the inflow
+  momentum on the right-hand side and nothing but the viscous terms on the
+  diagonal: u* was 10⁵ m/s behind a 5 m/s inlet, and every algorithm
+  (SIMPLE, SIMPLEC, PISO with large steps) blew up within five iterations at
+  a high Reynolds number. The row now carries the part of the net inflow that
+  the diagonal cannot hold on both sides (`momentum_row`), and D^C has a floor
+  measured on the balanced cell. The floor takes the net outflow of all faces,
+  not of the interior ones: with the interior ones a cell at the outlet looks
+  far from balanced, and time steps of Courant number 1000 wobbled. The first
+  small case to try when a large run fails at the start: a plain box of 40 x 40
+  cells at the same Reynolds number.
+  With a variable density the net inflow is no error by itself: the cell gains
+  the mass. What counts is Σ ±ṁ_f + ∂(ρV)/∂t; with the net inflow alone a
+  water drop fell through air too slowly.
+- **A diagonal that bounds the velocity hides a divergence.** Before, a run
+  that blew up reached values that are not finite within a few iterations. Now
+  the raw Gmsh pipe without its remediation went on at 10¹⁴ m/s with residuals
+  of 0.2. A velocity above the speed of light therefore ends the run
+  (`stop_a_runaway`).
 
 <a id="periodic-unit-bodies"></a>
 ## Bodies in a periodic unit: the drive, the start and the average
@@ -196,12 +223,23 @@ maintainer before starting more.
   (`Mesh.OptimizeNetgen = 1;` or `gmsh -optimize_netgen`); `Algorithm3D`
   alone does not help. Grading the mesh from the boundary
   (`Mesh.MeshSizeExtendFromBoundary = 1`) also lowers the worst skewness.
-- **Local fixes do not converge.** First order, local Green-Gauss or
-  damping at the skewed cells alone were tried and failed; the cure is
-  global. `solver.remediation = "auto"` (D50, the default) switches to the
-  Gauss pressure gradient with a limiter and to the bounded Rhie-Chow face
-  velocity (`solver.face_velocity = "bounded"`) when a face is skewed
-  beyond `solver.skewness_limit`.
+- **On tetrahedra, local fixes do not converge.** First order, local
+  Green-Gauss or damping at the skewed cells alone were tried and failed;
+  the cure is global. `solver.remediation = "auto"` (D50, the default)
+  switches to the Gauss pressure gradient with a limiter and to the bounded
+  Rhie-Chow face velocity (`solver.face_velocity = "bounded"`) when a face
+  is skewed beyond `solver.skewness_limit`.
+- **On polyhedra, a global limiter changes the answer (D609).** Five poor
+  faces among 177 668 cells of the quick start junction switched the limiter
+  on everywhere: the pressure drop fell by 10 % and the temperature behind
+  the branch moved by up to 4 K, on the fine and the finest mesh alike, so a
+  grid study did not show it. A mesh of blocks without poor faces disagreed,
+  and looked like the wrong one. The Gauss gradient is harmless there; the
+  limiter and the bounded velocity each do it alone. They now act on
+  polyhedra and hexahedra only near a face with a skewness above 0.5, with
+  one layer of neighbours (without that layer the raw Gmsh pipe diverges).
+  Raw tetrahedra keep them everywhere: a stirred tank on three raw Gmsh
+  meshes ran away with the local form.
 - **The Gauss gradient can feed on its own wall pressure (D478).** It takes
   the wall and inlet pressure extrapolated with the gradient of the last
   iteration, p_b = p_P + ∇p_P·r_b. In a thin, folded or merged polyhedron
@@ -222,6 +260,22 @@ maintainer before starting more.
 - **A home-made mini mixer with thin baffles** had more than 300 faces
   above 70 degrees non-orthogonality and diverged for another reason; it is
   not a representative test.
+- **Keep the weight of a face in [0, 1].** A bent cell (joined pieces round a
+  corner) can have its centre beyond the plane of its own face. The ratio of
+  the two distances along the normal is then outside [0, 1] and one side
+  gets a negative weight. On a box of 108 such cells and a liquid of 88 Pa s
+  the speed grew fourfold per step, or the pressure matrix was refused.
+  Solver tolerances, outer iterations, limiters and the non-orthogonal
+  correction only change the rate.
+- **Cut the spot out and calculate one step a second time.** A few hundred
+  cells around the fault, closed with walls, show the same growth in a
+  second. A small dense model of one step, compared with `restart.h5` term
+  by term (gradients, momentum, pressure), points at the number that
+  differs. Switching settings on and off does not.
+- **A least-squares stencil can be flat.** Where all neighbours of a cell lie
+  in one plane through its centre, the gradient across it is undefined. The
+  weights damp that direction (D24); do not refuse the mesh, and do not
+  invert the matrix as it is.
 
 <a id="observers"></a>
 ### Wall faces written in pieces
@@ -239,9 +293,22 @@ not read such a count as poor cells, and do not ask the mesher to merge
 the pieces. Since #518 the quality report judges the pieces of one cell
 that lie side by side on a smooth wall as one face
 (`quality::JoinedBoundary`), and its line "boundary faces that are pieces
-of one wall face" says how many there are. The fluxes need no such care:
-the coefficient of a piece is its area over its distance along the normal,
-and the corrections along the wall cancel over the pieces of a face.
+of one wall face" says how many there are.
+
+The fluxes need the same care. The pieces of a curved wall lie at
+different heights below the cell centre, by as much as a thin first layer
+is high. With a distance of its own for each piece, the wall heat of a
+ring gap (radii 50 and 100 mm, first layer 0.1 mm, edges of 8 mm,
+conduction with an exact answer) came out in the wall tables as 4.74 times
+the exact one on the inner wall and 0.64 times on the outer, although the
+temperature in the gap was right, and a finer mesh of the gap diverged
+after 70 iterations. Since #616 the pieces of a bent wall face share the
+distance of the face they form (`JoinedBoundary::distance`, in the
+diffusion coefficient and in y of the wall treatment): both walls give
+1.02 of the exact heat, single faces scatter by 0.02, and the finer mesh
+converges. Give them the distance only. With the area vector and the centroid of the joined
+face as well, the Gauss gradient of the pressure no longer fits the cell,
+and the finer mesh does not converge.
 
 ### Polyhedra from Netgen tetrahedra
 
@@ -712,6 +779,9 @@ Found with the porous regions of D270 (#273):
   per cell and face: 10 s per time step for 53 species on 200 cells. The pair
   factors that depend only on the molar masses are computed once
   (`wilke_pairs`) and the per-species √μ once per cell: 0.3 s per step.
+  Since then a CPU takes its own instruction, and an NVIDIA GPU
+  `sqrt.rn.f64` (#632): both are correctly rounded, so the bits are those
+  of the integer routine. Only AMD GPUs still run the routine.
 
 **A rank does not know the cell zone of its halo cells (turning zones on
 ranks, #301).** `extract` gives the local mesh the zones of the own cells
@@ -964,7 +1034,7 @@ Found while adding STL bodies to the cut (L13 stage 2, #322):
   were the first to diverge once the plumes drew gas to the axis (12
   angular cells failed sooner). The parcels in the diverging gas then spent
   `max_substeps` each and their exchange records filled the memory, so the
-  run died without a message. A slip core of 0.3 mm (`ymin` symmetry) with
+  run died without a message (since 2.4.3 it stops with `RUN014`). A slip core of 0.3 mm (`ymin` symmetry) with
   three graded cells next to it has no skewed face and runs clean; the gas
   on the axis of a symmetric injector moves only along it anyway.
 - **Do not blame the breakup before comparing a second model.** G1 ran
@@ -1061,9 +1131,10 @@ A disc in a housing had a third too little torque with the particle solver
   the edge of the layer; the difference is the displacement thickness over
   the size of the particle, 5 to 25 % of the slip here.
 - **The exact root of the `Real` numbers does not belong into a pair
-  loop.** `sqrt_of` is the correctly rounded root in software, an integer
-  root with divisions, so that case-file expressions give the same bits
-  everywhere. The law of the wall took it for every wall particle in reach,
+  loop.** `sqrt_of` was the correctly rounded root in software everywhere,
+  an integer root with divisions, so that case-file expressions give the
+  same bits (since #632 only AMD GPUs run it, the others take their
+  instruction, which rounds the same way). The law of the wall took it for every wall particle in reach,
   and with the new layer on top it was half the time of a run. In a pair
   loop take the root from `PairReal::rsqrt`, and work out what is the same
   for all the particles of a wall once. A profile shows it in a minute
@@ -1104,6 +1175,230 @@ From the second measured gear rig of the particle solver
   a wall of even width lie on both sides of its middle plane, so a cut of
   "nearer than half a size to the plane" shows a few stray particles and no
   gear. Take one layer beside the plane.
+
+<a id="sph-two-fluids"></a>
+## Two fluids as particles, one of them a gas
+
+Found with air as particles
+([step 40](requirements/step40-sph.md#findings-of-s8), #556):
+
+- **A weight that is right between two fluids can halve the stable time
+  step.** The pressure difference of a pair evens out in the density rate
+  with 2 ρ_i/(ρ_i + ρ_j): 1 between two particles of one fluid, 2 for water
+  beside air. The top row of the water swung odd against even and blew up
+  after 0.08 s; with a Courant number of 0.35 it did not. Cap the weight at
+  that of one fluid.
+- **The force on a particle is its own pressure over its density times the
+  error of its kernel sum.** For a liquid that is noise. For a gas with a
+  thousandth of the density it is the whole motion as soon as the pressure
+  is of the size of ρ_gas c₀²: at rest under a start pressure of 0.3 of
+  that, the air reached the speed of sound of the run within half a second.
+  Keep the pressure of a gas near zero: on top of the liquid, no start
+  pressure.
+- **A gas under tension is pulled into the next wall.** Behind a tooth the
+  oil is under tension, and the air beside it, soft as it is with the speed
+  of sound of the run, is stretched to its limit and attracted by all its
+  neighbours. Let a gas bear no tension; it leaves a gap, as the liquid
+  alone does at its surface.
+- **Trace one particle before changing the method.** The run stopped with a
+  particle at the speed of sound. A restart from the last file with a
+  particle file every 0.1 ms, and the pressure, density, mass and nearest
+  wall of the fastest particle through the frames before, showed all of the
+  above in ten minutes.
+- **Squeezed air is far faster than what squeezes it.** A tooth that enters
+  the oil shuts air in against it, and the air breaks out at up to
+  √(ρ_liquid/ρ_gas) times the speed of the liquid, 27 times for oil and air.
+  A speed of sound of ten times the speed of the teeth does not hold that:
+  single particles reached 49 m/s in two turns of the gear, 74 m/s on a
+  flat wheel in 2D, where the air cannot leave to the side; with twice the
+  `max_speed` it was 101 m/s. Look at the largest speed in the monitor file
+  of a run with a gas, not only at its particle files, which miss the
+  moments.
+- **A case of seconds shows what a run of hours hides.** The fast particles
+  of the gear came once in a hundred minutes. A flat wheel with teeth in a
+  box of oil and air, 20 000 particles and 2.5 minutes, had them at a fixed
+  time; a particle file every 0.1 ms around it showed the air between tooth
+  and oil at twice its density before it broke out.
+- **Particles lose energy where their lattice is sheared under pressure.**
+  The first sloshing mode under a gas a fifth as heavy as the water lost
+  28 % of its height in a period, 38 % with 1000 Pa more everywhere, and
+  12 % under air, where the pressure at the surface is small. It was not
+  the stabilisation, the shifting or the walls. A check with a light gas
+  alone does not see it.
+
+<a id="sph-surface-tension"></a>
+## Surface tension of particles
+
+Found with drops as particles
+([step 40](requirements/step40-sph.md#findings-of-s9), #571):
+
+- **A form that keeps the momentum puts the surface row under tension.**
+  The surface stress, a film of pair pulls and an energy of the surface all
+  carry the tension γ over the thickness of one row of particles, about
+  1.2 kPa for water at 50 µm against 72 Pa in the drop, and a row of
+  particles under tension clumps within a fraction of a millisecond unless
+  a gas as particles presses on it. Do not try them again for a liquid
+  alone. The surface force as a pressure on the surface has no tension; its
+  forces add up to zero only within about 1 %, and a free drop wanders.
+- **A curvature added to the pressure of every pair does nothing.** It is
+  the gradient of a field, and the pressure of the liquid takes it up at
+  once. The force must act on the particle with what its own kernel lacks.
+- **Take the curvature from the first row only.** The divergence of unit
+  normals over a kernel that the surface cuts is a third short and noisy,
+  and it is worst in the second and third row, whose normals are those of
+  noise. A least-squares line through the directions of the first row over
+  their places along the surface gave the pressure in a drop within 1 %.
+- **A round surface on a lattice is a stair.** Its curvature is noise of
+  the size of the curvature. Relax the particles (`start = "packed"`).
+- **Measure a period where the run is still the run.** A swinging drop in
+  no gravity is the same on threads and device code for two periods and
+  then parts, as the drop begins to wander: periods fitted over 30 to 40 ms
+  differed by 1.7 points between two builds of one code. Fit the shape of
+  all particles, the mean of x² less that of y², over the first two
+  periods, and take the radius from the volume of the particles.
+- **At a contact line, give the surface its direction, not a force.** A
+  force of Young along the wall overshot (133° to 144° for 120°) and made
+  drops slide. The direction of the contact angle in the row of particles
+  on the wall, in full, with an advancing and a receding angle that hold
+  the edge, gave 60°, 105° and 120° within 3°.
+- **Look at the load on the wall of a body at rest.** A drop on a wall
+  loaded it with seven times its weight: the wall felt the pressure of the
+  drop through the pair forces, but the pull of the surface at the edge,
+  which balances it, acts on no pair. A force on the liquid that is not a
+  pair force needs its reaction on the wall written by hand; here the
+  stress of the surface on the wall particles.
+- **Try the next combination before the documentation promises it.** The
+  kernels had the surface tension between two fluids, by the same sums. A
+  drop of water in air as particles then had 15 to 50 % too much pressure
+  and did not come to rest. A five-minute run decided that the case is
+  refused.
+
+<a id="sph-speed"></a>
+## Making a particle run faster with the same numbers
+
+Found with the gear and its fine particles
+([step 40](requirements/step40-sph.md#findings-of-s10), #576):
+
+- **Count what a method can save before building it.** A time step of its
+  own for every size of particles saves at most the share of the particles
+  that are not of the finest size, weighted by their steps. In a short run
+  of the gear 62 to 69 % of the particles were of the finest size with
+  1 mm at the teeth and 80 % with 0.5 mm: a quarter and an eighth of the
+  work at best, for a change in every pass. The count took minutes.
+- **Time the passes before choosing one.** The neighbour lists took 35 to
+  37 % of the steps with 1 mm, more than any pair sum, and 13 % with 2 mm. A
+  timer around every pass (on a device after a wait for the stream, in one
+  step of 16) shows it in one run; a profiler that stops the run every
+  second does not.
+- **Never time against a profiled run.** A run with a debugger attached
+  every 1.5 s took twice its time, and a change looked 1.95 times as fast
+  that gained 1 %. Time two fresh builds back to back on a quiet machine,
+  and expect 10 % between two runs in the cloud.
+- **A search through bins looks by direction first.** With search cells
+  cut into bins for particles of several sizes, every particle tested
+  every bin of its 27 cells, 729 or 1728 of them, to find the 25 it
+  reaches: the tests were two thirds of the time of a list. Leave out the
+  rows of bins that are out of reach in one direction, with the reach of
+  the largest particle of the run, and keep the exact test for the rest:
+  the lists are then the same entry by entry. Test one direction at a
+  time; a sum of two squares may be fused with a product on a GPU and
+  round the other way than in the exact test.
+- **Do not run a sum twice to read a part of it.** The loads on the walls
+  were the pair sums of the forces again, with a callback for the wall
+  particles. The callback fits into the pass of the forces.
+- **In a run that splits and merges, the same results are the same bits.**
+  A form of a root that agreed within 1e-12 moved the kinetic energy of
+  the gear by 0.5 % and its torque by 0.7 % within 700 steps. A change
+  that must not change results is checked byte by byte against the build
+  before (`tools/check/sph_speed.py --before REF`); one that may is checked
+  on means over turns.
+- **Test a search with the bins it will have.** The tests with several
+  sizes had one and two bins per cell and direction; the gear has three
+  with 1 mm and four with 0.5 mm. The lists are now tested against a plain
+  search with one to four.
+- **A restart takes every sum the way the steps take it.** The device code
+  took the mean density from the sum of the host after a restart and from
+  its own block sums in the steps. The two had the same bits until another
+  change moved a last bit.
+
+<a id="sph-reference-density"></a>
+## Two fluids of particles that shear: the pressure level and the start
+
+Found with water that sloshes under a heavy gas
+([step 40](requirements/step40-sph.md#findings-of-s11), #580):
+
+- **Split a loss into its parts before curing it.** "The wave loses 28 % in
+  a period" was two losses: 7.4 % from every turning point to the next,
+  and 22 % in the first half period alone. Read the height at every
+  turning point, not only after one period; the two parts have different
+  causes and different cures, and one cure alone missed the band by a
+  point.
+- **The pressure level where two fluids shear costs their motion.** The
+  force on a particle is its pressure over its density times what the
+  kernel sum of its neighbours lacks of zero, and particles that slide
+  past each other never settle that sum. Take the level out of the
+  pressure: count it from the weight of the lightest fluid
+  (`reference_density`), so that the fluids shear under the start pressure
+  of the container. More start pressure than needed costs again (300 Pa:
+  three points of 84).
+- **A fluid without weight needs a pressure to stand under.** At the
+  reference density a fluid feels no gravity. Without a start pressure it
+  comes under tension where the flow pulls, and a fluid of particles under
+  tension tears: late with coarse particles (after two periods), at once
+  with fine ones. Some 100 Pa cure it. A run that looks good for one
+  period is not yet a stable run.
+- **A lattice in a full box is at rest under the packing.** The packing
+  moves particles by the error of their kernel sums, which is zero on a
+  lattice between walls on the lattice: `start = "packed"` returns the
+  lattice. Its rows break in the first shear, at the cost of 13 % of the
+  wave where a later half period costs 4 %. Shake the particles by a fifth
+  of a spacing first, with the same numbers in every run.
+- **A reference pressure needs the place of the particle, not its place
+  in its cell.** The pair sums take positions relative to the search cell
+  of a particle. A pressure that is linear in space, taken from those,
+  jumps from cell to cell: the tank carried −90 % of the weight of its
+  fluids. Work out such a term from the 64-bit position in the caller and
+  pass it in.
+- **Check the loads at rest when the weight is taken out of the forces.**
+  Without a reference density the weight on a closed tank is exact by the
+  balance of the pair forces, whatever the pressure does. With one, the
+  weight of the reference reaches the walls through a sum of its own, so
+  two layers at rest are the test of it: the weight on the tank, and the
+  whole pressure in the files with the start pressure added to the exact
+  one.
+- **Switch a suspect off before blaming it.** The density diffusion, the
+  limiter of the Riemann dissipation and the shifting each looked like
+  the cause of the rest of the loss; each moved the height by less than
+  two points when switched alone.
+- **A text replace in a case file finds the comment first.** A test
+  replaced `density = 200.0` and `"shaken"` in a case file whose head
+  comment names both: the run was the unchanged case, twice. Replace a
+  whole line with its line end, or the key below its table header, and
+  assert in the test that the case has the value.
+
+<a id="sph-gas-surface"></a>
+## A surface tension between particles of two fluids
+
+Found with a drop in air and water on walls, both fluids as particles
+([step 40](requirements/step40-sph.md#findings-of-s12), #596):
+
+- **A surface stress needs the other fluid around it, and a weight that
+  pushes apart close up.** The stress pairs particles with the tension, and
+  particles that are only pulled together clump. Let the weight of a pair
+  grow with the distance where the stress pulls, and keep a gas around the
+  surface.
+- **Weak false surfaces make pressure.** The colour gradient inside a
+  moving fluid is not zero. Count a particle as surface only above a
+  threshold, and a higher one where no other fluid is within reach. A flat
+  surface at rest is the test: its pressure jump must be zero (it was
+  -10 Pa).
+- **Put Young's force at the edge, not a stress along the wall.** A stress
+  along the wall pushed particles in the corners and the meniscus did not
+  come to rest.
+- **A closed tank under tension drifts.** A liquid that wets a wall in a
+  full container sits under tension. Give a start pressure and a speed of
+  sound that keeps the gas nearly incompressible; judge a long run, not
+  the first 20 ms.
 
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall
@@ -1171,6 +1466,12 @@ Found with the circuits behind the walls (SF7c, #356):
   gives a condition (older cases list conditions for them, and BC002 then
   refused the missing boundary).
 
+- **A closed surface with a positive volume can still be wrong.** A cavity
+  wound like the outside only makes the enclosed volume larger, and every
+  edge has its two triangles in opposite directions. Its winding number is 2,
+  so inside ≥ ½ takes it as solid. Judge every closed piece for itself: how
+  many others hold it (#589).
+
 <a id="refine"></a>
 ## Near-body refinement
 
@@ -1189,6 +1490,57 @@ Found with the circuits behind the walls (SF7c, #356):
   drag reached its range with a fine band of 0.2 D, the lift stayed 5 %
   below it until the band was 0.8 D wide: the lift comes from the whole
   near field, not from the wall cells.
+- **Split cells on a wall with wall functions keep a steady run from
+  settling.** `[mesh.refine]` halves a cell in all three directions, so the
+  y⁺ of a split wall cell falls from 30 to 15 while the whole cell beside it
+  keeps 30. On the T-junction of the quick start the run then did not settle
+  (its residuals stayed near 1e-3 from iteration 75 to 250, where it was
+  stopped); with the two cells on the wall left whole
+  (`keep = { walls = 0.003 }`) it converges in 133 iterations. One kept
+  cell is not enough: the 2:1 rule still splits it once where the cell above
+  it was split twice. Keep as many cells from the wall as `levels` (#656).
+
+<a id="immersed-layers"></a>
+## Boundary-fitted layers on immersed bodies
+
+Learned while building `[immersed] method = "layered"` (L13 stage 3):
+
+- **Thin wall cells need a gradient limiter.** First cells are hundreds of
+  times wider than high. On an SST plate the unlimited second-order scheme
+  put waves into the skin friction behind the leading edge, and the run
+  stalled at a k residual of 10⁻³. On an airfoil it is worse: where the wall
+  turns by a degree between two cells 4 µm high and 2 mm long, the
+  neighbour's centre lies several cell heights off the plane of the cell, and
+  the run diverged. With the limiter of Venkatakrishnan both converge, and a
+  turbulent case with layers sets it by itself. Laminar runs do not need it:
+  on the coarsest Taylor–Couette mesh it raises the velocity error from
+  1.95·10⁻³ to 2.70·10⁻³.
+- **A box of 20 chords is too small for an airfoil's drag.** At 10° the
+  lift bends the stream at the boundary, and a fixed inflow direction there
+  turns part of the lift into drag. At 200 chords the
+  drag was 11 % lower on the same cells. Compare two box sizes before you
+  blame the wall.
+- **Lift settles last.** In a box of 200 chords the residuals of the airfoil
+  were below 3·10⁻⁵ after 2000 iterations on 1 mm cells, and the lift still
+  rose by 2 % in the next 1500 (1.044 to 1.065) and the drag fell by 5 %. Read
+  against the coarser mesh the first numbers said that a finer mesh is worse.
+  Put lift and drag into the log and stop when they stand still.
+- **Do not end the fine cells right behind the body.** The layers can be
+  perfect while the wake falls into cells a hundred times wider: the wake
+  spreads at once and the pressure behind the body drops. `layers` of
+  `[immersed.refine]` counts the rings of fine cells per level; 16 instead of 6
+  took 3 % off the drag of the airfoil at twice the cells.
+- **Keep a planar mesh thin.** The surfaces of a 2D case are prisms over the
+  depth of the mesh. With a depth of 1 m and cells of 2 mm every rule that
+  compares an area with a length squared goes wrong; a depth near the size of
+  the refined cells is safe. The builder now measures in the plane, but other
+  tools may not.
+- **A narrow strip is not a line.** Slivers of the outer cut were closed when
+  their area was a small share of the faces around them. At a sharp trailing
+  edge the fan has a strip a third of a millimetre wide that belongs there;
+  closing it folded the cells next to it (skewness 93) and the run diverged in
+  its first iteration. Look at the skewness line of the log before you change
+  a scheme.
 
 ## Two-fluid bubbly flow
 
@@ -2128,7 +2480,9 @@ jet on meshes of 171 400 and 381 500 cells.
   residual looked settled: the first law stayed open by 14 % of its
   largest term (BAL004), 0.4 % after 4000 iterations. With 1.0 it closes
   to 0.1 % in 1000. A BAL004 at the end of a steady run is a reason
-  to look, not a property of jets.
+  to look, not a property of jets. A run that converges closes with 0.9
+  too, and 1.0 is not safe everywhere: the lit afterburner diverges
+  with it from a cold start. Start such a case with the default.
 - **One value after 1000 iterations is not a result** (stage AS9, check V17).
   The flow of a slot stood at one value for 700 iterations, then moved by 1.3 %, and
   on a finer mesh never settled: the edge of the jet had next to no
@@ -3003,7 +3357,24 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   filling 7 % low and a cold slit diverged; with one layer of melt
   around a cell 5 % low; with three layers the fillings give the numbers
   they gave. And it is on only for a phase with a `pvt` table, so that
-  nothing else moves.
+  nothing else moves. (*2026-12-30:* the front needed the viscosity of a
+  face from the fractions of its cells, see the next item; with that a
+  phase without `pvt` takes the mobility up to the front.)
+- **A cell that is thin, at a wall and half full of gas runs ahead of a
+  thick liquid.** A syrup of 88 Pa s pushed into a channel at 1 m/s had up
+  to 4.2 m/s beside its front (1.5 m/s is exact), and with `[energy]` such
+  shear comes back as friction heat. Two causes, and one alone does not cure
+  it. (1) The corrector
+  moved it with Δt/ρ of the light mixture, although its neighbours hold it.
+  Now the melt takes D = A⁻¹V and the gas Δt/ρ, in a cell of both
+  1/D = α/D_melt + (1 − α)/D_gas. A switch at a small fraction gave bursts
+  when the front crossed it, and D = A⁻¹V in the gas as well let a filling
+  channel run away. (2) The viscosity of a face used the volume fraction that
+  its flux carries, which is 0 or 1 beside a front: a mixed cell between two
+  "gas" faces felt no friction. Now it takes the fraction interpolated from
+  the two cells. The channel then has 1.5 m/s. The gate pressure of a filled slit rises as exactly as
+  before (−2.7 % instead of −2.9 % on 8 cells). Without (2), (1) gives
+  −4.9 %. More outer iterations do not help.
 - **A sink of the melt belongs in the advance of the volume fraction
   too.** The volume a compressible melt gives up is taken out of the
   pressure rows; left out of the advance of α, the fraction of full
@@ -3343,6 +3714,13 @@ held at the temperature of the change.
   transposed part of the viscous stress is explicit within an outer
   iteration, and a short periodic box diverged with one of them. Three are
   stable.
+- **A slope across a face, Δp/(d·n̂), has no bound on a slanted face.** The
+  pressure force of a cell in `[vof]` came from such slopes. On faces that
+  stand almost edge-on to the line between the centres, and in flat layer
+  cells, the velocity then grew from step to step although the same mesh ran
+  with one fluid. The fix is the least-squares weights of the pressure
+  gradient, which one fluid uses as well. Test for it with two fluids of the
+  same properties: they must flow as one.
 - **Take the growth rate of an interface wave from the full viscous
   dispersion relation** (Chandrasekhar 1961, eq. X(113)). A common
   approximation was 7 % off at the viscosity of the test, which looked like
@@ -3578,6 +3956,28 @@ than sound. One particle of oil had got into a tooth.
   liquid turn a tension into a push, against clumping, so it pulled away
   faster still. The output files showed -90 kPa; printing each force of the
   fastest particle inside the step found it.
+- **A one-sided wall force is a pump beside passing teeth.** With the runs
+  stable the gear had half the measured torque: no oil got between the teeth.
+  The wall damped an approach and not what left. That is right
+  for a floor, but a tooth that passes comes nearer and leaves 880 times a
+  second, and the pushes added up: the oil stayed two spacings away at every
+  size of the particles.
+- **A void one particle thick at a wall is no free surface.** The ends of the
+  same gear lost their oil within two turns: the first row of particles was
+  flung out, the rest of the row counted as free surface, a free surface
+  bears no tension, and nothing drew oil after it. The mean over the whole
+  bath hid it; the fill by distance from the wall showed it, together with
+  the friction that the theory of the boundary layer gives for the ends.
+- **A switch for a test belongs where both solvers read it.** The CPU solver
+  and the GPU step each find the free surface on their own. A trial written
+  into one of them ran for half an hour with the bits of the run before.
+- **Try a cure on the real geometry too.** The first one passed every test
+  and gave a flat gear the same torque at two sizes; the gear in 3D then had
+  five times the measured torque.
+- **Two sizes that agree can both be wrong.** 1 and 2 mm gave nearly the same
+  torque, and that was taken for "fine enough". A simpler case that must lie
+  below, a smooth wheel of the same radius, had more torque than the gear and
+  showed the fault in minutes.
 
 <a id="real-gas-and-dense-sprays"></a>
 ## Supercritical jets and dense sprays

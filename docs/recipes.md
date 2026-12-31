@@ -11,7 +11,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 |---|---|---|
 | [Kernel benchmark G1](recipes/benchmarks.md) | build and run gate G1 on a CPU, on Windows and on an NVIDIA GPU, and rerun it on unstructured meshes | 1, 2, 3, 10, 393b |
 | [Development: tests, CI and releases](recipes/development.md) | MPI tests, checking a change the way CI does, releases, derivative checks of the kernels, manufactured solutions of the turbulence models | 4, 5, 6, 25, 184, 350 |
-| [Meshes](recipes/meshes.md) | generate, read, convert and partition meshes, update the mesher's golden values, run flows on poor Gmsh meshes, the operator exactness check, the canonical local mesh and exact reductions | 7, 8, 9, 11, 36, 127, 129, 134, 138, 189, 200, 219, 230, 231, 234, 244, 262, 279, 290, 301, 303, 304, 305, 557 |
+| [Meshes](recipes/meshes.md) | generate, read, convert and partition meshes, update the mesher's golden values, run flows on poor Gmsh meshes, the operator exactness check, the canonical local mesh and exact reductions | 7, 8, 9, 11, 36, 127, 129, 134, 138, 189, 200, 219, 230, 231, 234, 244, 262, 279, 290, 301, 303, 304, 305, 557, 636 |
 | [Scalar transport and the pressure solver](recipes/scalar-pressure.md) | order of accuracy of the scalar operators, convection schemes, pressure-solver studies, hypre | 12, 13, 15, 17 |
 | [GPU runs](recipes/gpu.md) | scalar operators, pressure solver and flow cases on an NVIDIA GPU (also a free Colab T4) | 14, 16, 24, 416, 418, 423, 431, 434, 435, 438, 440, 442, 448, 464, 444, 457, 447, 446, 449, 445, 451, 455, 460, 461 |
 | [Incompressible flow](recipes/flow.md) | Couette, Poiseuille, cavity and cylinder runs, boundary conditions, transient runs, time-step control, the coupled algorithm, heat transfer in turbulent flow, rotating machinery, the T-junction mixing study | 18, 19, 20, 21, 23, 28, 78, 80, 81, 83, 85, 86, 87, 94, 95, 96, 98, 99, 100, 101, 102, 225, 103, 196 |
@@ -24,12 +24,12 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
 | [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526, 558, 554, 551, 561 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
-| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 521 |
-| [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592 |
-| [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590 |
+| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 521, 556, 571, 576, 580, 596 |
+| [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
+| [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
-| [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
-| [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
+| [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 392a, 392b, 392c, 639, 640, 643, 656 |
+| [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 593, 606, 610, 611, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
 | [Large-eddy simulation](recipes/les.md) | low-dissipation transient flow: `kinetic_energy_preserving`, `rhie_chow = "transient"`, reading the numerical dissipation from the ledger | 479a, 479b, 479c, 479d, 479e, 479f, 479g, 479h, 479i, 479j, 479k, 479l, 479m, 479n, 479o, 479p, 507, 522 |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351, 406d, 406e, 406g, 406k, 406o, 406u, 540, 538 |
 | [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d, 407x, 407y, 407z, 450, 504, 523, 569 |
@@ -39,7 +39,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
 | [Post-processing](recipes/post-processing.md) | derived fields with the output and from restart files (`foehn post derive`) | 30, 108, 110 |
 | [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 203, 396e |
-| [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316, 402, 550, 535 |
+| [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 535 |
 
 ## All recipes by number
 
@@ -358,6 +358,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="sph-refine"></a>497 | [Put fine particles where they are needed](recipes/particles.md#sph-refine) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-gear"></a>499a | [Get the churning torque of a gear](recipes/particles.md#sph-gear) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-in-a-flow"></a>499b | [Put particles into a finite-volume flow](recipes/particles.md#sph-in-a-flow) | [Particles without a mesh](recipes/particles.md) |
+| <a id="sph-gear-check"></a>501 | [Check the torque of a gear against a measured one, on a GPU](recipes/particles.md#sph-gear-check) | [Particles without a mesh](recipes/particles.md) |
 | <a id="injector-nozzle-handover"></a>502 | [From the hole of an injector to its spray](recipes/multiphase.md#injector-nozzle-handover) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="fog-drift"></a>504 | [Let fog droplets merge, settle and deposit on the walls](recipes/fog.md#fog-drift) | [Fog in the gas](recipes/fog.md) |
 | <a id="les-vof"></a>507 | [Run a large-eddy simulation of two fluids](recipes/les.md#les-vof) | [Large-eddy simulation](recipes/les.md) |
@@ -402,6 +403,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="exhaust-valve"></a>552 | [Compute the flow through a poppet valve, at a fixed lift and while it opens](recipes/energy.md#exhaust-valve) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="cavitation-erosion"></a>554 | [Where a cavitating flow erodes its walls](recipes/multiphase.md#cavitation-erosion) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="packing-holding"></a>555 | [Pack and hold: give the melt its pvT law](recipes/plastics.md#packing-holding) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="sph-two-fluids"></a>556 | [Put air or a second liquid into a particle run](recipes/particles.md#sph-two-fluids) | [Particles without a mesh](recipes/particles.md) |
 | <a id="refine-by-result"></a>557 | [Refine a hexahedral mesh where a finished run asks for it](recipes/meshes.md#refine-by-result) | [Meshes](recipes/meshes.md) |
 | <a id="cavitation-nuclei"></a>558 | [Follow the nuclei of cavitation one by one](recipes/multiphase.md#cavitation-nuclei) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="crystallisation"></a>560 | [Let the melt crystallise](recipes/plastics.md#crystallisation) | [Plastics: melts and moulding](recipes/plastics.md) |
@@ -411,12 +413,37 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="fibre-orientation"></a>566 | [Follow the orientation of short fibres](recipes/plastics.md#fibre-orientation) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="fibre-warpage"></a>568 | [Find out whether a fibre-filled part buckles when it cools](recipes/plastics.md#fibre-warpage) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="fog-towers"></a>569 | [Predict the visible plume of a cooling tower or stack](recipes/fog.md#fog-towers) | [Fog in the gas](recipes/fog.md) |
+| <a id="sph-surface-tension"></a>571 | [Give a liquid its surface tension and a wall its contact angle](recipes/particles.md#sph-surface-tension) | [Particles without a mesh](recipes/particles.md) |
 | <a id="cure"></a>572 | [Cure a thermoset, a rubber or a casting resin in its mould](recipes/plastics.md#cure) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="sph-speed"></a>576 | [See where the time of a particle run goes, and keep its numbers when you make it faster](recipes/particles.md#sph-speed) | [Particles without a mesh](recipes/particles.md) |
+| <a id="sph-reference-density"></a>580 | [Keep the waves in a full tank of two fluids: a reference density and a shaken start](recipes/particles.md#sph-reference-density) | [Particles without a mesh](recipes/particles.md) |
 | <a id="casting"></a>584 | [Freeze a casting: alloy, mould gap, hot spots](recipes/melting.md#casting) | [Melting and solidification](recipes/melting.md) |
 | <a id="container-hero-video"></a>588 | [Render a run of the loaded container as a video](recipes/moving-solids.md#container-hero-video) | [Moving meshes and solids](recipes/moving-solids.md) |
+| <a id="surface-repair"></a>589 | [Repair a broken STL surface](recipes/immersed.md#surface-repair) | [Immersed bodies](recipes/immersed.md) |
 | <a id="measured-moulding"></a>590 | [Compare a moulding with cavity transducers and measured stress](recipes/plastics.md#measured-moulding) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="segregation"></a>592 | [Let the melt carry the solute: segregation](recipes/melting.md#segregation) | [Melting and solidification](recipes/melting.md) |
+| <a id="engine-valve-closure"></a>593 | [Close and open a valve during a run](recipes/moving-solids.md#engine-valve-closure) | [Moving meshes and solids](recipes/moving-solids.md) |
+| <a id="microstructure"></a>594 | [Get arm spacing, grain size and the risk of hot tears](recipes/melting.md#microstructure) | [Melting and solidification](recipes/melting.md) |
+| <a id="step-body"></a>595 | [Put a STEP part or a MurmelCraft surface file into the flow](recipes/immersed.md#step-body) | [Immersed bodies](recipes/immersed.md) |
+| <a id="sph-gas-surface"></a>596 | [Give a liquid its surface tension against a gas](recipes/particles.md#sph-gas-surface) | [Particles without a mesh](recipes/particles.md) |
+| <a id="melt-pool"></a>597 | [Size the melt pool of a laser track](recipes/melting.md#melt-pool) | [Melting and solidification](recipes/melting.md) |
+| <a id="continuous-casting"></a>598 | [Draw a strand: continuous casting](recipes/melting.md#continuous-casting) | [Melting and solidification](recipes/melting.md) |
+| <a id="gas-assist"></a>599 | [Blow gas into a melt and read the skin](recipes/plastics.md#gas-assist) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="resin-infusion"></a>600 | [Find where the resin leaves dry fibres](recipes/plastics.md#resin-infusion) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="sharp-edged-orifice"></a>601 | [Compute the flow through a sharp-edged orifice or slot](recipes/energy.md#sharp-edged-orifice) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="two-melts"></a>602 | [See how far a core melt runs](recipes/plastics.md#two-melts) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="compression-moulding"></a>603 | [Press a charge and read the force](recipes/plastics.md#compression-moulding) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="foam-moulding"></a>604 | [Let a melt foam](recipes/plastics.md#foam-moulding) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="casting-stress"></a>605 | [Get the stress of a cast strand](recipes/melting.md#casting-stress) | [Melting and solidification](recipes/melting.md) |
+| <a id="engine-crank-angle"></a>606 | [Run, estimate and report an engine in degrees of crank angle](recipes/moving-solids.md#engine-crank-angle) | [Moving meshes and solids](recipes/moving-solids.md) |
+| <a id="engine-blowdown"></a>610 | [Blow a cylinder down through an opening valve, and run a gas of any speed through mesh changes](recipes/moving-solids.md#engine-blowdown) | [Moving meshes and solids](recipes/moving-solids.md) |
+| <a id="engine-measurements"></a>611 | [Hold an engine flow against a measurement: tumble in a square chamber, jet around a fixed valve](recipes/moving-solids.md#engine-measurements) | [Moving meshes and solids](recipes/moving-solids.md) |
+| <a id="dye-mixing"></a>633 | [Measure how long it takes to mix something](recipes/runs.md#dye-mixing) | [Run control and health](recipes/runs.md) |
+| <a id="first-mesh"></a>636 | [Build from source, make a small mesh and check it with VTK](recipes/meshes.md#first-mesh) | [Meshes](recipes/meshes.md) |
+| <a id="immersed-layers"></a>639 | [Grow boundary-fitted layers on a body](recipes/immersed.md#immersed-layers) | [Immersed bodies](recipes/immersed.md) |
+| <a id="immersed-layers-y-plus"></a>640 | [Let the solver find the first layer height from y⁺](recipes/immersed.md#immersed-layers-y-plus) | [Immersed bodies](recipes/immersed.md) |
+| <a id="immersed-layers-solid"></a>643 | [Cool a solid body in boundary-fitted layers (conjugate heat transfer)](recipes/immersed.md#immersed-layers-solid) | [Immersed bodies](recipes/immersed.md) |
+| <a id="graded-box"></a>656 | [Make the box mesh fine at the body without splitting cells](recipes/immersed.md#graded-box) | [Immersed bodies](recipes/immersed.md) |
 
 ## Adding a feature
 

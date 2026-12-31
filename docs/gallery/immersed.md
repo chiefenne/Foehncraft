@@ -1,6 +1,6 @@
 # Immersed bodies
 
-Part of the [Example gallery](../gallery.md): bodies in the flow without a body-fitted mesh (L13; [staged plan](../requirements/l13-immersed-boundary-plan.md), D225 to D234).
+Part of the [Example gallery](../gallery.md): bodies in the flow without a body-fitted mesh (L13; [staged plan](../requirements/l13-immersed-boundary-plan.md), D225 to D234, D589).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
@@ -11,12 +11,18 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 | 392c | [Topology search of an extruded part: one cross-section along an axis](#topology-extrusion) | step 30 T1c | `extrusion_axis` |
 | 313 | [A cylinder cut out of a box mesh: sharp walls on cut cells](#cut-cylinder) | L13 stage 2 | `[immersed] method = "cut"`, `[immersed.cut]`, cut and merged cells, body walls as boundaries, cut benchmark (marching cubes, exact crossings, dual-contouring wall point) |
 | 310 | [A dirty STL body: surface check, winding number and signed distance](#dirty-stl-winding) | L13 stage 0 | `mesh.surface`, IMM001 to IMM009, `foehncraft_mesh::surface` (winding number, signed distance, crossings) |
+| 589 | [A dirty STL body repaired](#surface-heal) | L13 stage 0 | `mesh.heal`, IMM008 for wrongly wound cavities, crates `mesh-query` and `mesh-features` shared with KoflCraft and MurmelCraft |
 | 315 | [Signed distance by three methods, and a sphere cut exactly out of a mesh](#sdf-benchmark-cut) | L13 stage 0 | signed-distance benchmark (ours, fast sweeping, heat method), `Surface::cut_moments` (volume fractions, apertures, wall pieces) |
 | 322 | [STL bodies cut out of a mesh: sharp edges, face points and the Stokes sphere array](#stl-cut) | L13 stage 2 | `shape = "stl"` (`file`, `scale`), `[immersed.cut] face_point`, dual-contouring wall points on sharp edges, the per-cell fallback, STL cut benchmark against the exact moments |
+| 595 | [A bored sphere straight from its STEP file](#step-body) | L13 stage 2 | `shape = "surface"` with STEP and MurmelCraft's surface file, `resolution`, millimetres by default (case format 0.8), IMM010 |
 | 357 | [A turbulent plate tilted against the mesh: wall functions on cut cells](#cut-plate) | L13 stage 2c | `shape = "plane"` (`normal`), wall functions with the exact first-cell distance, `[immersed.cut] wall_sample`, y⁺ per body (LIM011) |
 | 359 | [A heated pin cut out of a box mesh: conjugate heat transfer through cut cells](#cut-cht) | L13 stage 2d | `[regions.<name>] zones = ["<body>"]` on a cut body, solid cut cells, the cut faces as region interface, thin solids refused (IMM205) |
 | 360 | [A cylinder that blows through a slot, and Taylor–Couette flow cut out of a box: conditions on cut bodies](#cut-patches) | L13 stage 2e | `patches` of an STL body (ASCII solids, binary attribute tags), `[boundary.<body>-<patch>]`, `omega` (turning wall, torque), `invert` |
 | 361 | [A cylinder on a box mesh refined near it: hanging-node faces](#refine) | L13 stage 2f | `[immersed.refine]` (`levels`, `layers` or `distance`), refinement of hexahedra with hanging-node faces, 2:1 balance (IMM206) |
+| 639 | [An airfoil, a plate and a cylinder in boundary-fitted layers: the cut away from the wall](#immersed-layers) | L13 stage 3 | `[immersed] method = "layered"`, `[immersed.layers]` (`first_height`, `growth`, `count`, `total_thickness`, `core_cells`, `min_thickness`), columns that fan out at sharp edges and get thinner in gaps, IMM207 to IMM209, automatic limiter |
+| 640 | [One case file, three Reynolds numbers: the first layer height found from y⁺](#immersed-layers-y-plus) | L13 stage 3g | `[immersed.layers] y_plus` in place of `first_height`: trial runs before the run find the height at which 95 % of the wall stays at or below it; `layer_height` in `result.json`, IMM209 when the finished run ends elsewhere |
+| 643 | [A heat sink and a hot block in boundary-fitted layers: heat through the wall of an immersed solid](#immersed-layers-solid) | L13 stage 3h | `method = "layered"` with a body named in `[regions.<name>] zones`: layers in the fluid on the wall of a solid region, `[immersed.layers] solid_first_height`, `solid_count` for layers inside it |
+| 656 | [A cylinder on a graded box mesh: fine cells only where the body is](#graded-box) | L13 stage 2 | `[mesh.generate.segments]` with `[immersed]`: a box mesh that is fine at the body from the start, without split cells |
 
 ---
 
@@ -378,6 +384,61 @@ echo '{"input": "output/surface/body.stl"}' | target/release/foehn call mesh.sur
 
 Recipe: [310](../recipes/immersed.md#surface-check).
 
+<a id="surface-heal"></a>
+## 589. A dirty STL body repaired
+
+<img src="../figures/gallery/immersed_surface_heal.png" alt="Four panels of a slice through the lumpy body of example 310, above as given, below after mesh.heal. Left: the winding number; above it is two (red) where the second lump overlaps, and it dips at the hole in the top and at the flipped triangles on the lower left; below it is one everywhere inside and zero outside. Right: the signed distance; above its zero line also runs through the body along the buried lump and bends around the flipped patch; below its contour lines follow the outer skin only, down to 0.9 m inside." width="800" height="625">
+
+The body of [example 310](#dirty-stl-winding) (hole, flipped triangles, a
+second lump that overlaps it) after `mesh.heal` with `all`:
+
+```text
+Wound every shell outward.
+Filled holes smoothly with 147 triangles.
+Cut the surface along its crossings: 25590 triangles before, 22588 after (1 places cut, 0 filled, 0 left).
+wrote healed.stl: 22588 triangles, a clean solid
+```
+
+**What the solver sees** changes in two ways. The winding number is 1 in all
+of the body, also at the former hole and flips, so inside and outside no
+longer depend on how gracefully it degrades. And the buried part of the
+second lump is gone, so the signed distance inside (right) is the distance to
+the outer skin, not to a triangle in the middle of the solid.
+
+**The same list in three programs.** The checks and repairs are those of
+KoflCraft's `kofl heal` and MurmelCraft's Heal step (crate `mesh-features`),
+and the search tree, exact tests, winding number and signed distance, first
+written here, are the crate `mesh-query` that all three use. The move changed
+no bit that was compared: the 118 400 points of the slice of example 310 and
+the residuals and forces of the Stokes sphere array of
+[example 322](#stl-cut) are the same files byte for byte, so are our signed
+distances of the benchmark of example 315 (12 grids), and the cut benchmark
+of example 322 gives the same errors.
+
+**A fault it uncovered.** A cavity whose triangles are wound like those of
+the outside passed the check before: every edge is closed and the enclosed
+volume is positive, only too large. The winding number in it is 2, so the
+solver took the cavity as solid. The check now asks for each closed piece
+whether it lies in another one (IMM008), and `mesh.heal` turns it.
+
+Verification (`crates/foehncraft-mesh/tests/heal.rs`): ten made-up broken
+files that KoflCraft and MurmelCraft are tested with too, each with its IMM
+codes, its list and a clean solid after the default repairs, judged on the
+written file; the cavity is solid before and open after; the solids of a file
+survive a repair and a flat cap is a solid of its own.
+
+Reproduce:
+
+```sh
+cargo run --release -p foehncraft-mesh --example surface_slice -- output/surface
+echo '{"input": "output/surface/body.stl", "output": "output/healed.stl", "all": true}' | target/release/foehn call mesh.heal --input -
+cargo run --release -p foehncraft-mesh --example surface_slice -- output/healed output/healed.stl
+python3 -m tools.plot.surface_heal output/surface output/healed docs/figures/gallery/immersed_surface_heal.png
+python3 tools/check/surface_repair.py      # all of it with one command
+```
+
+Recipe: [589](../recipes/immersed.md#surface-repair).
+
 <a id="sdf-benchmark-cut"></a>
 ## 315. Signed distance by three methods, and a sphere cut exactly out of a mesh
 
@@ -487,7 +548,7 @@ Recipe: [315](../recipes/immersed.md#cut-moments).
 
 <img src="../figures/gallery/immersed_stl_sphere_array.png" alt="Three panels of Stokes flow through a simple cubic array of spheres, the sphere a triangle surface cut out of a hexahedral mesh of 32 cubed cells. Left: the cut sphere wall seen from the side, coloured by the pressure, red on the upstream side, blue on the downstream side, the fan triangles of the cut wall faces visible. Middle: the speed in the plane through the sphere's centre, upper half, slow (blue) next to the sphere and fastest (red) midway between the spheres, the square cells meeting the dashed exact circle. Right: log-log chart of the error of the drag coefficient against the series of Hasimoto and Sangani and Acrivos over the cell width: the cut sphere on hexahedra falls along the slope-2 line from 9 to 0.9 percent, tetrahedra rise from 1.7 to 4.8 percent, polyhedra fall from 6.1 to 4.0 percent, the penalised sphere stays between 3.9 and 6.2 percent along slope 1." width="800" height="267">
 
-`[[immersed.body]] shape = "stl"` reads a triangle surface (ASCII or binary
+`[[immersed.body]] shape = "surface"` (`"stl"` before #595) reads a triangle surface (ASCII or binary
 STL, `file` relative to the case file, `scale` for its unit) and makes it a
 body for both methods of L13 (D227): penalised, with the exact cut volumes
 of `Surface::cut_moments` as solid fractions ([gallery 315](#sdf-benchmark-cut)),
@@ -661,6 +722,79 @@ The tetrahedral and polyhedral runs take `--set 'mesh.generate.type="tet"'`
 
 ---
 
+<a id="step-body"></a>
+## 595. A bored sphere straight from its STEP file
+
+<img src="../figures/gallery/immersed_step_body.png" alt="Two panels. Left: the speed of air on the plane through the middle of a sphere of 20 mm with a bore of 6 mm along the flow; the flow comes from the left at 30 mm/s, speeds up to 43 mm/s beside the sphere, creeps through the bore at about 7 mm/s and leaves a long slow wake. Right: the sphere seen from upstream, coloured by the pressure on its wall: highest in a ring around the mouth of the bore, falling in bands to a slight suction at the widest place and behind it; the wall of the bore is visible through its mouth." width="800" height="327">
+
+`immersed_bored_sphere.toml` puts a CAD part into the flow with nothing in
+between: no export to STL, no unit to remember, no mesh of the body.
+
+```toml
+[[immersed.body]]
+name = "sphere"
+shape = "surface"
+file = "immersed_bored_sphere.step"
+```
+
+The STEP file says that it is in millimetres. Its exact faces are cut into
+77 752 triangles within a ten-thousandth of its size, and the triangles cut
+the body out of a box mesh of 1 mm cells, halved near it (146 578 cells). The
+log says what it read, so a wrong unit shows at once:
+
+```text
+immersed body sphere: STEP with 77752 triangles, unit from the file; its box is 1.9079e-2 by 1.9999e-2 by 2.0000e-2 m
+```
+
+**The flow** (air, Re 40 with the diameter): the run converges in 242
+iterations and half a minute. The air creeps through the bore at about
+7.5 mm/s in its middle, a quarter of the speed outside, and is almost at rest
+behind the sphere (0.7 mm/s at the slowest place on the axis), without
+flowing back. The body and the mesh are symmetric, and the force shows it:
+5.04·10⁻⁷ N along the flow, less than 10⁻⁴ of that across it.
+
+**The same part from MurmelCraft.** MurmelCraft opens the STEP file with the
+same reader and saves it as a surface file, here with its coarser standard
+resolution (18 544 triangles). That file is in metres and says so. A run with
+it as the body:
+
+| Body | Triangles | Wall area (exact 1558.4 mm²) | Drag |
+|---|---|---|---|
+| STEP file | 77 752 | 1554.5 mm² | 5.037·10⁻⁷ N |
+| surface file of MurmelCraft | 18 544 | 1552.9 mm² | 5.033·10⁻⁷ N |
+
+The missing quarter of a percent of the wall is at the two sharp rims of the
+bore, where a cell of 0.5 mm cannot follow the edge everywhere.
+
+**Millimetres.** An STL does not say its unit. From case format 0.8 on it is
+taken as millimetres, the usual unit of such files; a case file of an older
+format keeps metres and the log says that it does.
+
+Verification: the STEP reader gives the exact volume of a box with a bubble
+and of a sphere within the chosen resolution; a surface file gives the
+triangles and patches of the file it was made from; the blown cylinder of
+[example 360](#cut-patches) has the same flow from MurmelCraft's surface file
+as from its STL; the Stokes sphere array of [example 322](#stl-cut) has the
+same drag within 0.1 % with a STEP sphere on 16³ cells
+(`crates/foehncraft-mesh/tests/surface_file.rs`,
+`crates/foehncraft-flow/tests/immersed.rs`).
+
+**Limits.** All solids of a STEP file are one body. Single small wall cells
+stand out in the pressure on the wall (one is visible at the upper right of
+the sphere); the force does not feel them.
+
+Reproduce:
+
+```sh
+target/release/foehn flow examples/cases/flow/immersed_bored_sphere.toml --out output/bored
+python3 -m tools.plot.step_body output/bored docs/figures/gallery/immersed_step_body.png
+python3 tools/check/body_files.py      # the tests, the run and the picture with one command
+```
+
+Recipe: [595](../recipes/immersed.md#step-body).
+
+---
+
 <a id="cut-plate"></a>
 ## 357. A turbulent plate tilted against the mesh: wall functions on cut cells
 
@@ -784,7 +918,7 @@ Pr = 1 entering at 300 K, adiabatic channel walls. The cut keeps 332 solid
 cells (12 small ones merged); the interface area is 0.012 % below the
 circumference, the solid volume 0.047 % below πR². The flow converges in
 1 627 iterations, the heat made in the pin leaves with the flow to
-8.6·10⁻¹² W (5·10⁻¹³ of the flow). The drag of the pin, now an interface
+1.3·10⁻¹¹ W (8·10⁻¹³ of the flow). The drag of the pin, now an interface
 wall, is C_D = 5.588 (reference range 5.57–5.59), C_L = 0.0103 (0.0104–0.0110),
 as for the cut cylinder of gallery 313. The pin is at 438 to 440 K.
 
@@ -800,9 +934,13 @@ carry: the interface is crossed by the cut, not by cell faces.
 
 | Conductivity ratio k_s / k_f | L2 error, 20 cells across | 40 | 80 | Order |
 |---|---|---|---|---|
-| 9 | 0.1210 K | 0.02717 K | 0.006960 K | 2.17, 1.98 |
-| 90 | 0.1223 K | 0.02754 K | 0.007105 K | 2.17, 1.97 |
-| 900 | 0.1225 K | 0.02758 K | 0.007117 K | 2.17, 1.97 |
+| 9 | 0.0814 K | 0.01828 K | 0.004641 K | 2.17, 2.00 |
+| 90 | 0.0802 K | 0.01796 K | 0.004583 K | 2.17, 1.99 |
+| 900 | 0.0800 K | 0.01793 K | 0.004576 K | 2.17, 1.99 |
+
+(Numbers since [gallery 643](#immersed-layers-solid), which corrected the
+heat flow through wall pieces that are not square to the line between the two
+cells; before, ratio 90 gave 0.1223, 0.02754 and 0.007105 K.)
 
 The temperature converges at second order for every ratio, and the heat
 balance closes to 10⁻¹¹ W on every mesh: the interface passes one flux per
@@ -1058,6 +1196,513 @@ python3 -m tools.plot.immersed_refine docs/figures/gallery output/ref_cyl output
 Recipe: [361](../recipes/immersed.md#refine). Case files:
 `examples/cases/flow/immersed_refine_cylinder_re20.toml`,
 `examples/cases/flow/immersed_refine_mms.toml`.
+
+---
+
+<a id="immersed-layers"></a>
+## 639. An airfoil, a plate and a cylinder in boundary-fitted layers: the cut away from the wall
+
+<img src="../figures/gallery/immersed_layers_airfoil.png" alt="Six panels. Top left: the speed around an airfoil at an angle of attack, red over the nose, blue at the stagnation point below it, a thin dark layer on the upper side that thickens to the trailing edge and leaves as a wake. Top right: the pressure coefficient over the chord, the red line of the upper side through the open circles of the wind tunnel from a suction peak of minus 5.5 down to the trailing edge, the lower side in blue. Bottom left: the cells at the nose, square cells outside, then a band of layers that get thinner and thinner towards the grey airfoil. Bottom middle: the sharp trailing edge, the layers of both sides turning around it in a fan. Bottom right: the same edge a hundred times closer, the fan of the first cells meeting in the edge." width="800" height="501">
+
+A cut cell puts the wall where it belongs, but it is as high as the cut
+leaves it: next to a full cell sits a sliver, y⁺ jumps from face to face, and
+a boundary layer with a first cell a few micrometres high is out of reach.
+`method = "layered"` (L13 stage 3, D230 to D232) moves the cut away from the
+surface of interest. The background is cut at a distance of one stack of
+layers from the body, and the space between that cut and the wall is filled
+with **prisms that follow the wall**, the first one as high as you ask for:
+
+- **The outer surface.** The mesh is cut where the exact distance to the body
+  equals the local thickness of the stack. The cut faces there become the
+  tops of the columns, so the layers and the background share their faces
+  one to one: nothing is interpolated and nothing is imprinted.
+- **The columns.** Every top face is carried to its closest points on the
+  wall, those feet are slid and snapped onto the sharp edges, and the prism
+  between top and feet is cut into layers with the growth you give. At a
+  sharp convex edge the columns **fan out**; where slivers of the outer cut
+  would make thin columns, neighbours are joined, but never across a bend of
+  the wall. A plate far thinner than a background cell, which no cut would
+  see, gets its layers on both sides.
+- **Gaps and inner corners.** The stack gets thinner where another wall or
+  the end of the box is near, smoothly along the wall, and leaves
+  `core_cells` background cells in the middle. Below `min_thickness` the wall
+  is cut as in [gallery 313](#cut-cylinder). The log (IMM208) says which part
+  of the wall has layers and which part the full stack.
+- **A checked mesh.** Volumes, areas and closure are verified; where a column
+  fails, the outer surface retreats there and the mesh is made again. The
+  result is the same on every run (D93).
+
+**The airfoil** (`immersed_layered_airfoil.toml`, picture above): NACA 0012 at
+10° and Re = 6·10⁶, k-ω SST resolved to the wall. The airfoil is a triangle
+surface and in no mesh. A box mesh that reaches 200 chords in every direction
+is halved near it, and 31 layers from 4 µm up (y⁺ about 0.5) wrap it, around
+the nose and around the sharp trailing edge.
+
+| NACA 0012, Re 6·10⁶, α ≈ 10° | Cells | C_L | C_D |
+|---|---|---|---|
+| 4 mm along the airfoil (`levels = 4`) | 70 305 | 1.054 | 0.0145 |
+| **2 mm** (`levels = 5`, the case file) | 107 588 | 1.061 | 0.0133 |
+| 1 mm (`levels = 6`, `layers = 12`), after 3500 iterations | 181 332 | 1.065 | 0.0130 |
+| wind tunnel, transition fixed (Ladson 1988), α = 10.1 to 10.2° | | 1.071 – 1.081 | 0.0117 – 0.0120 |
+
+The pressure coefficient lies on the measurements of Gregory & O'Reilly
+(1970) from the suction peak to the trailing edge. The lift is 1 to 2 % low.
+The drag is 12 % high on the cells of the case file and still 9 to 10 % on
+cells half as wide.
+
+**Where the rest of the drag comes from.** We ran the same model on a mesh
+fitted to the airfoil (the 225 × 65 C-mesh of the NASA Turbulence Modeling
+Resource, 14 336 cells, and the same halved once):
+
+| Same case, same model | Cells | C_L | C_D | pressure part | friction part |
+|---|---|---|---|---|---|
+| layers in a box mesh, 1 mm | 181 332 | 1.065 | 0.0130 | 0.0068 | 0.0062 |
+| fitted C-mesh | 14 336 | 1.073 | 0.0127 | | |
+| fitted C-mesh, halved | 57 344 | 1.073 | 0.0121 | 0.0059 | 0.0062 |
+
+The friction is the same. The excess of 0.0009 is pressure drag, and it starts
+at the nose: where the flow, twice as fast as the stream there, passes through
+the cells at the outer edge of the layers (1 to 10 mm off the wall), it loses 2
+to 3 % of the dynamic pressure of the stream in total pressure. The layers end
+there in cut cells of a square mesh that the flow crosses at an angle. On an
+airfoil that lives from the suction at its nose this costs drag; a mesh that
+follows the flow has less of it. From 2 mm to 1 mm the excess shrank by a
+quarter, so finer background cells around the nose should help and more layers
+should not; a zone of its own for the nose is not tried yet.
+
+Two things about the setup count as well (both seen at 4 mm): with the outer boundary 20
+chords away in place of 200 the drag was 11 % higher, and with fine cells only
+close to the airfoil, so that the wake falls into coarse ones, 3 %. Lift and
+drag settle long after the residuals look good: on 1 mm cells the lift rose by
+another 2 % between 2000 and 3500 iterations. The case file logs both.
+
+<img src="../figures/gallery/immersed_layers_plate.png" alt="Four panels. Top: the cells above a plate that rises to the right against a box mesh, coloured by the speed, the height stretched. On the left, cut at the wall, the wall cells have every height from slivers to full cells and the colour jumps from cell to cell; on the right six layers follow the plate with even bands of colour, and the box cells begin above them. Bottom left: the skin friction with wall functions along the plate, yellow points of the cut scattered by up to a third around the dashed correlation, red points of the layers on a smooth line next to the blue line of the fitted mesh. Bottom right: the skin friction resolved to the wall, red points of the layers on the blue line of the fitted mesh, both 5 to 6 % below the dashed correlation." width="800" height="501">
+
+**Flat plate, tilted by 2° against the mesh**, the case of
+[gallery 357](#cut-plate). With wall functions
+(`immersed_layered_plate_keps.toml`) every wall cell now has the same height
+and the skin friction is a smooth line:
+
+| Skin friction over White's correlation | 0.6 – 0.8 m | 0.8 – 1.0 m | 1.0 – 1.15 m | y⁺ |
+|---|---|---|---|---|
+| k-ε, cut at the wall | 1.08 ± 0.10 | 1.05 ± 0.08 | 1.03 ± 0.09 | 28 – 128 |
+| k-ε, layers | 1.024 ± 0.007 | 1.008 ± 0.002 | 1.005 ± 0.0005 | 94 – 100 |
+
+(± is the scatter over the wall faces.) Resolved to the wall with k-ω SST and
+a first cell of 5 µm (`immersed_layered_plate_sst.toml`) the plate agrees with
+a mesh made for it (`immersed_layered_plate_sst_fitted.toml`) to 0.2 % from
+0.2 m on, with about as many iterations:
+
+| SST, y⁺ ≈ 0.5, over White | 0.2 – 0.4 m | 0.4 – 0.6 m | 0.6 – 0.8 m | 0.8 – 1.0 m | 1.0 – 1.15 m | Iterations |
+|---|---|---|---|---|---|---|
+| layers on the tilted plate | 0.935 | 0.937 | 0.942 | 0.946 | 0.950 | 850 |
+| body-fitted mesh | 0.934 | 0.939 | 0.943 | 0.946 | 0.948 | 829 |
+
+(The last wall face before the outlet is off by 60 % on the tilted plate: the
+layers meet the outlet at an angle there.)
+
+<img src="../figures/gallery/immersed_layers_cylinder.png" alt="Three panels. Left: the speed around a grey cylinder cut out of a square mesh, blue at the front, at the wall and in the wake, red beside it; the cells at the wall are slivers and corners of squares. Middle: the same flow with six rings of cells around the cylinder, thin at the wall and thicker outwards, the square cells cut where the rings end. Right: the wall shear stress over the angle from the front, a wave between minus 41 and plus 41 mPa: a smooth red line for the layers, yellow points of the cut scattered around it at the two peaks." width="800" height="267">
+
+**The four ways side by side** (the comparison D232 asks for): the cylinder at
+Re 20 of Schäfer & Turek on the same box mesh, h = D/20.
+
+| Cylinder, Re 20 | Cells | C_D | C_L |
+|---|---|---|---|
+| penalised ([270](#penalised-cylinder)) | 36 080 | 5.581 | 0.0147 |
+| cut ([313](#cut-cylinder)) | 35 780 | 5.588 | 0.01024 |
+| **layers** (`immersed_layered_cylinder_re20.toml`) | 36 096 | 5.573 | 0.01069 |
+| body-fitted ([15](flow.md#cylinder)) | 24 576 | 5.581 | 0.0104 |
+| published range | | 5.57 – 5.59 | 0.0104 – 0.0110 |
+
+The wall result does not hang on where the cut goes: with the cut one
+background cell further out (eight layers in 15 mm in place of six in 10 mm)
+C_D is 5.576 and C_L 0.01047, a change of 0.06 % and 2 %, both still in the
+published range.
+
+**Against exact solutions**, layers and cut on the same boxes:
+
+| | Cells across | Cut | Layers |
+|---|---|---|---|
+| Taylor–Couette, velocity error (L2) | 44 | 1.37·10⁻² | 1.95·10⁻³ |
+| | 88 | 3.23·10⁻³ | 5.68·10⁻⁴ |
+| | 176 | 7.17·10⁻⁴ | 1.62·10⁻⁴ |
+| Taylor–Couette, torque on the inner cylinder | 44 | +5.1 % | +0.04 % |
+| | 88 | +0.98 % | +0.01 % |
+| | 176 | +0.23 % | +0.02 % |
+| Stokes flow through an array of spheres, drag | 16 | −9.0 % | −1.8 % |
+| | 32 | −1.9 % | −0.9 % |
+
+The layers add cells at the wall, so compare at equal cell count too: the
+Taylor–Couette flow with layers on 44 cells across has 1 748 cells and a
+smaller error than the cut on 88 across with 3 840.
+
+**Heat** (`immersed_layered_annulus_convection.toml`): natural convection
+between two horizontal cylinders at Ra = 10⁴, the equivalent conductivity.
+
+| | 44 across | 88 across |
+|---|---|---|
+| cut | 2.049 | 1.996 |
+| layers | 1.974 | 1.982 |
+| body-fitted, 96 × 16 and 192 × 32 cells | 1.981 | 1.979 |
+
+Kuehn & Goldstein (1976) computed 2.010 at the inner and 2.005 at the outer
+cylinder; our own fitted meshes and the layers agree with each other to
+0.2 % and lie 1.4 % below that.
+
+**Turbulent runs take a gradient limiter by themselves.** The first cells are
+hundreds of times wider than high. Without a limiter the second-order scheme
+put waves into the skin friction of the SST plate and its residuals stalled;
+on the airfoil, where the wall also bends from cell to cell by more than a
+cell height, the run diverged. A turbulent case with layers and no limiter
+therefore gets `solver.momentum.limiter = "venkatakrishnan"` with a note in
+the log. Laminar runs stay as they are: on the coarsest Taylor–Couette mesh
+the limiter would raise the error from 1.95·10⁻³ to 2.70·10⁻³.
+
+**Benchmark with the computer-graphics methods (maintainer rule).** The plan
+asked for the outer surface by marching cubes, dual contouring and marching
+tetrahedra. The cut of stage 2 won that comparison before
+([gallery 313](#cut-cylinder)), and it has a second advantage here: its faces
+are already faces of the background, so no second surface mesh has to be
+joined to it. The growth directions come from the exact closest point, not
+from a heat field: the heat method answers with an error of the order of the
+cell size, which is far more than a first cell of 4 µm. Its smoothing is
+replaced by a limit on how fast the thickness may change along the wall.
+
+**What is not here yet.** (The first height can also follow from the y⁺ you
+want: [gallery 640](#immersed-layers-y-plus).) For a body kept as a
+solid region see [gallery 643](#immersed-layers-solid). In gaps
+narrower than about four background cells little is left of the stack; of 184
+random scenes (turned spheres, boxes, L-profiles, wedges, thin plates and gaps)
+two, both with a very narrow gap, ended in IMM207. Tetrahedral and
+polyhedral backgrounds work but keep less of the stack at corners. One rank
+only, like the cut.
+
+Reproduce (the airfoil takes 20 minutes on 2 cores, the others one or two):
+
+```sh
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow
+target/release/foehn flow $C/immersed_layered_airfoil.toml --out output/lay_air
+target/release/foehn flow $C/immersed_layered_plate_keps.toml --out output/lay_keps
+target/release/foehn flow $C/immersed_cut_plate_keps.toml --out output/cut_keps
+target/release/foehn flow $C/immersed_cut_plate_fitted.toml --out output/fit_keps
+target/release/foehn flow $C/immersed_layered_plate_sst.toml --out output/lay_sst
+target/release/foehn flow $C/immersed_layered_plate_sst_fitted.toml --out output/fit_sst
+target/release/foehn flow $C/immersed_layered_cylinder_re20.toml --out output/lay_cyl --set output.wall_csv=true
+target/release/foehn flow $C/immersed_cut_cylinder_re20.toml --out output/cut_cyl --set output.wall_csv=true
+pip install matplotlib h5py numpy
+python3 -m tools.plot.immersed_layers airfoil docs/figures/gallery output/lay_air
+python3 -m tools.plot.immersed_layers plate docs/figures/gallery output/lay_keps output/cut_keps output/fit_keps output/lay_sst output/fit_sst
+python3 -m tools.plot.immersed_layers cylinder docs/figures/gallery output/cut_cyl output/lay_cyl
+```
+
+Recipe: [639](../recipes/immersed.md#immersed-layers). Case files:
+`immersed_layered_airfoil.toml`, `immersed_layered_plate_keps.toml`,
+`immersed_layered_plate_sst.toml`, `immersed_layered_plate_sst_fitted.toml`,
+`immersed_layered_cylinder_re20.toml`,
+`immersed_layered_taylor_couette.toml`,
+`immersed_layered_sphere_array.toml`,
+`immersed_layered_annulus_convection.toml` in `examples/cases/flow/`. One
+command checks the feature: `python3 tools/check/immersed_layers.py`.
+
+---
+
+<a id="immersed-layers-y-plus"></a>
+## 640. One case file, three Reynolds numbers: the first layer height found from y⁺
+
+<img src="../figures/gallery/immersed_layers_y_plus.png" alt="Four panels. Top, from left to right: the same piece of the upper side of an airfoil at Reynolds numbers of one, three and six million, coloured by the speed from blue at the wall over green and yellow to red outside; the layers of cells get thinner towards the grey airfoil, and the first ones are 30.3, 12.2 and 6.8 micrometres high. Bottom: y plus of the first cell along the airfoil for the three runs; on the upper side it falls from a peak of 2.5 to 3 at the nose through 1 at a tenth to a fifth of the chord to 0.2 at the trailing edge, on the lower side it stays near 0.7; the three curves lie close together, and a dotted line at 1 marks the value asked for." width="800" height="501">
+
+The height of the first cell follows from the y⁺ you want, but y⁺ follows
+from the wall shear stress, which only the run knows. The usual way is a
+flat-plate formula, a run, a look at y⁺, a new mesh and a second run. With
+layers grown at the start of the run the solver can do that itself (L13
+stage 3g, D231):
+
+```toml
+[immersed.layers]
+y_plus = 1        # in place of first_height
+```
+
+`y_plus` is the value that **95 % of the wall stays at or below**: the area of
+every layered wall counts, not its faces, and the small spot of the highest
+shear (the nose here) does not drive the whole mesh. y⁺ is that of the centre
+of the first cell, as in the log and in `wall_*.csv`.
+
+**What happens before the run.** The flat-plate formula
+c_f = 0.026 / Re^(1/7) with the length of the body and the largest speed of
+the case gives a first height. The run starts with it and looks at y⁺ every
+100 iterations. Far off (more than a factor 2), it corrects the height at
+once and starts again on a new mesh; near the target it waits until y⁺ stands
+still to 5 %, at most 600 iterations, and accepts a deviation of 15 %. The iterations of the last trial are
+not lost: the run goes on from its restart file. The trials are kept in
+`first_height/` with their own log, and `result.json` holds every look
+(`layer_height`).
+
+**The airfoil at three Reynolds numbers** (`immersed_layered_airfoil_y_plus.toml`,
+the NACA 0012 at 10° of [gallery 639](#immersed-layers) on 4 mm cells): one
+file, only the viscosity changes.
+
+| Re | Flat plate says | Found | Looks before the run | Layers | y⁺ at the end: 95 % below | mean | C_L |
+|---|---|---|---|---|---|---|---|
+| 1·10⁶ | 47.1 µm | **30.3 µm** | 2 heights, 1000 iterations | 24 | 1.06 | 0.63 | 1.005 |
+| 3·10⁶ | 17.0 µm | **12.2 µm** | 2 heights, 800 iterations | 29 | 1.16 | 0.70 | 1.020 |
+| 6·10⁶ | 8.9 µm | **6.8 µm** | 2 heights, 600 iterations | 32 | 1.24 | 0.76 | 1.051 |
+
+The flat plate is 31 to 55 % too high here, because the flow over the nose is
+twice as fast as the stream. The y⁺ at the end lies above the target all the
+same, by 6 to 24 %: the lift of an airfoil, and with it the speed over its
+nose, keeps growing for a thousand iterations after y⁺ seemed to stand
+still. If 95 % must stay below 1, ask for 0.8.
+
+**The plates** of gallery 639, tilted by 2°: k-ω SST with `y_plus = 1` finds
+8.45 µm (flat plate 10.7 µm) and ends at 0.98; k-ε with wall functions and
+`y_plus = 60` finds 0.535 mm (0.642 mm) and ends at 58.8. With wall
+functions the lower end matters too: 15 % of that plate, near its leading
+edge, lies below y⁺ 30, and the log says so. Ask for a value in the
+hundreds there, not for 30.
+
+**When the run ends elsewhere.** If y⁺ of the finished run is off by more
+than a factor 1.4, IMM209 says so and names the height for the next run. The
+height found is written into `case.resolved.toml` as `first_height`, so a
+repeat, a restart or a run on another machine needs no search.
+
+**Not with** laminar cases (y⁺ means nothing there), transient cases (search
+on a steady run first), `[run] restart` and `[run] ranks`: IMM101 says so
+before anything is computed. In a sweep over `[verification] levels` the
+search runs on the first level, and the height is halved with the mesh.
+
+Reproduce (about 9 minutes each on one core, the search takes 2 to 4 of them):
+
+```sh
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow/immersed_layered_airfoil_y_plus.toml
+target/release/foehn flow $C --out output/re1 --set fluid.viscosity=1e-6
+target/release/foehn flow $C --out output/re3 --set fluid.viscosity=3.333333e-7
+target/release/foehn flow $C --out output/re6
+pip install matplotlib h5py numpy
+python3 -m tools.plot.immersed_layers y_plus docs/figures/gallery output/re1 output/re3 output/re6
+```
+
+Recipe: [640](../recipes/immersed.md#immersed-layers-y-plus). Case file:
+`examples/cases/flow/immersed_layered_airfoil_y_plus.toml`.
+
+---
+
+<a id="immersed-layers-solid"></a>
+## 643. A heat sink and a hot block in boundary-fitted layers: heat through the wall of an immersed solid
+
+<img src="../figures/gallery/immersed_layers_heat_sink.png" alt="Four panels. Top left: the gaps between three grey fins seen along the fins, square cells of one millimetre coloured by the speed, one coarse cell in orange or yellow beside every fin. Top right: the same gaps with five thin layers on every fin and on the floor of the gaps, the colour goes from blue at the metal over green and yellow to dark red in the middle of the gap. Bottom left: the temperature in a horizontal plane, five red fins at an angle to the wind from the left, a warm wake in green, yellow and light blue drifting to the right. Bottom right: the speed in the same plane, red jets leave the gaps between the grey fins and a dark blue dead zone lies behind the lowest fin." width="800" height="608">
+
+A cooled part needs the fine cells twice: in the air at its wall, and
+sometimes in the solid behind it. `method = "layered"` now takes a body that
+is **kept as a solid region** (L13 stage 3h, D232). Name the body as the zone
+of a solid region, as with the cut ([gallery 359](#cut-cht)):
+
+```toml
+[regions.sink]
+kind = "solid"
+zones = ["sink"]
+material = "aluminium-6061"
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 1e-4          # in the air
+# solid_first_height = 1e-4  # optional: layers inside the solid as well
+# solid_count = 5
+```
+
+- **One wall, seen from both sides.** The layers in the fluid stand on the
+  wall. The background cells inside the body are cut there too, and take over
+  the feet of the layers as their own faces, so every wall face has a fluid
+  cell on one side and a solid cell on the other. The heat that leaves the
+  solid enters the fluid to round-off.
+- **Layers inside the body.** With `solid_first_height` the cut inside also
+  moves away from the wall, and a second stack grows inwards on the same feet.
+- **A check from both sides.** A wall face must lie ahead of the centres of
+  both cells. Where it does not, the layers retreat, on the side that fails.
+- **Corners keep their layers.** Between a fin and its base the solid cells
+  have a longer way to the wall than they are wide, and used to fold on it;
+  the layers above them then had to give way. Their points now move without
+  folding, with the energy of Garanzha, Kaporin, Kudryavtseva, Protais, Ray
+  and Sokolov (*Foldover-free maps in 50 lines of code*, ACM Trans. Graph.
+  40(4), 2021), and a cell that wraps round the inner edge is cut in two
+  there. Edges and corners of the body stay sharp in the mesh.
+
+**A plate-fin heat sink in the wind** (`immersed_layered_heat_sink_cht.toml`,
+picture above). The sink stands on the floor of a duct, turned by 20° against
+the box mesh, in air at 3 m/s; 10 W enter through its base. It is an STL
+surface and in no mesh. The box cells are 1 mm wide near it, so a fin is two
+cells thick and a gap four cells wide, and five layers from 0.1 mm lie on
+every wall (y⁺ 1.0 on average). The full stack stands on 100 % of the metal.
+
+A mesh fitted to the sink by hand (`examples/meshes/finned_heat_sink_mesh.py`,
+bricks along the fins and thin layers on every wall) tells which answer is
+right:
+
+| Heat sink, 10 W, air at 3 m/s | Cells (air, metal) | Heat in, out | Metal above the wind (mean) | Hottest spot | Pressure drop |
+|---|---|---|---|---|---|
+| cut at the wall, 1 mm | 96 297, 7 246 | 10.000, 10.000 W | 30.3 K | 31.9 K | 2.8 Pa |
+| cut at the wall, 0.5 mm | 217 582, 57 630 | 10.000, 10.000 W | 29.7 K | 31.6 K | 2.8 Pa |
+| **layers in the air, 1 mm** | 122 451, 12 972 | 10.000, 10.000 W | 36.5 K | 38.1 K | 3.0 Pa |
+| **layers in the air, 0.5 mm** | 322 000, 80 088 | 10.000, 10.006 W | 35.4 K | 36.9 K | 3.0 Pa |
+| fitted mesh, coarse | 210 520, 20 160 | 10.000, 10.000 W | 34.4 K | 36.0 K | 3.0 Pa |
+| fitted mesh, fine | 301 201, 25 900 | 10.000, 10.000 W | 34.3 K | 35.9 K | 3.1 Pa |
+
+The fitted mesh gives the same temperature on both of its cell sizes. With
+layers the metal comes closer to it as the cells get smaller: 6 % off on
+1 mm, 3 % on 0.5 mm. The cut at the wall is 12 % off on 1 mm cells, on the
+other side, and 14 % on 0.5 mm. Place by place:
+
+| Heat transfer coefficient (W/m²K) | fitted mesh, fine | layers, 1 mm | cut, 1 mm |
+|---|---|---|---|
+| sides of the fins, more than 1 mm from an edge | 39.6 | 38.7 | 55.7 |
+| sides of the fins, last millimetre before an edge | 75.7 | 78.1 | 59.9 |
+| the two ends of the fins | 116.3 | 116.7 | 101.6 |
+| tips of the fins | 71.0 | 61.9 | 60.3 |
+| floor of the gaps | 31.2 | 22.7 | 35.4 |
+
+The layers have the sides and the ends of the fins right, where four fifths of
+the heat leave; on the floor of the gaps and on the tips they stay too low.
+The cut passes 40 % too much heat through the flat sides of the fins: its
+first cells are up to a millimetre high there, y⁺ about 7, where neither the
+wall law nor a resolved wall layer holds.
+
+The pictures on top show the difference. With the cut at the wall one cell
+next to a fin holds the whole boundary layer, half a cell on one side of a gap
+and a sliver on the other. The layers follow every wall, also down in the gaps
+and around the edges. The wake behind the turned sink sways a little, so the
+pressure drop is the mean of the last 200 iterations (± 5 %). Radiation is
+left out.
+
+<img src="../figures/gallery/immersed_layers_contact.png" alt="Four panels. Top: the cells around a wall that rises steeply from right to left through a mesh of squares, hot plastic in red on the left, cold water in blue on the right. On the left picture the squares are cut at the wall and the colour jumps from red over one or two cells to blue; on the right picture six thin layers on each side of the wall carry the colour smoothly from red over yellow and green to blue. Bottom left: the temperature over the distance from the wall, a black exact curve that falls from 400 to 300 kelvin within three millimetres on each side, the blue squares of the layers on the curve, few and scattered red circles of the cut cells. Bottom right: the error of the heat flow through the wall over fifteen seconds, the red line of the cut and the yellow line of layers in the water only start 20 to 27 percent off, the blue line of layers on both sides stays within about three percent." width="800" height="737">
+
+**A hot block of plastic meets cold water**
+(`immersed_layered_contact_transient.toml`). Here the layers inside the body
+pay off. The run starts 5 s after the contact, when the temperature front is
+1.4 mm thick in the plastic and 1.7 mm in the water, and the wall lies at 25°
+across background cells of 4 mm. The exact solution of two half spaces
+(Carslaw & Jaeger 1959) is the reference:
+
+| | Temperature error (L2) after 15 s, 25 cells across | 50 | 100 | Largest error of the heat flow, 25 | 50 | 100 |
+|---|---|---|---|---|---|---|
+| cut at the wall | 1.24 K | 0.382 K | 0.077 K | 26.9 % | 7.9 % | 2.1 % |
+| layers in the water | 0.995 K | 0.324 K | 0.079 K | 20.7 % | 7.0 % | 1.9 % |
+| **layers on both sides** | **0.228 K** | **0.110 K** | **0.042 K** | **3.2 %** | **1.2 %** | **0.5 %** |
+
+Layers in the water alone hardly help: the plastic conducts worse than the
+water, so most of the resistance sits in the front inside the plastic.
+
+**The heated cylinder** of [gallery 359](#cut-cht) against its exact solution
+(`immersed_layered_cylinder_cht.toml`), solid 90 times and half as conductive
+as the fluid, on 20, 40 and 80 cells across:
+
+| L2 error of the temperature (K) | k ratio 90: 20 | 40 | 80 | k ratio 0.5: 20 | 40 | 80 |
+|---|---|---|---|---|---|---|
+| cut at the interface | 0.0802 | 0.0180 | 0.0046 | 0.1113 | 0.0269 | 0.0067 |
+| layers in the fluid | 0.0499 | 0.0161 | 0.0047 | 0.0511 | 0.0165 | 0.0048 |
+| layers on both sides | 0.0541 | 0.0161 | 0.0048 | 0.0659 | 0.0182 | 0.0051 |
+
+In a steady run the layers inside the solid gain nothing: the temperature
+there is a smooth parabola that the background cells already carry. **Leave
+them out for steady heat sinks**, and use them for short heating and cooling,
+for poor conductors with a steep front, and for heat pulses.
+
+**The energy equation wants the stronger preconditioner here.** Metal
+conducts thousands of times better than air, and the first cells are thin.
+With the default (Jacobi, 50 inner iterations) the flow of the heat sink had
+settled after 600 iterations while 8.6 of 9.7 W were still missing at the
+outlet (on a coarser box). With `preconditioner = "reduction"`,
+`relaxation = 1.0` and a tight inner tolerance in `[solver.energy]` the
+balance closes within 500.
+Judge such a run by its heat balance, not by the residuals alone.
+
+**What is not here yet.** Making the mesh of a large 3D body takes a while:
+a quarter of a minute for the heat sink on 1 mm cells, a minute on 0.5 mm.
+Where the wall meets the side of the box at an angle, the layers run out to
+nothing on the acute side, and a few cells there are badly skewed. In a box of
+tetrahedra a body with fins keeps layers on less than half of its wall; take
+box cells or polyhedra. A solid thinner than about two background cells is
+still refused (IMM205): refine there, or use the thin wall of a region
+interface (D189).
+Bodies that move and runs on several ranks stay open, as for the other layers.
+
+Reproduce (the heat sink takes about five minutes on 4 cores, the others seconds):
+
+```sh
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow
+target/release/foehn flow $C/immersed_layered_heat_sink_cht.toml --out output/sink_lay
+sed -e 's/"layered"/"cut"/' -e '/^\[immersed.layers\]/,/^$/d' $C/immersed_layered_heat_sink_cht.toml > $C/sink_cut.toml
+target/release/foehn flow $C/sink_cut.toml --out output/sink_cut; rm $C/sink_cut.toml
+# the fitted mesh (the finer one of the table: --core 1e-3)
+pip install gmsh numpy
+python3 examples/meshes/finned_heat_sink_mesh.py $C/heat_sink_fitted.msh
+sed -e '/^\[mesh.generate\]/,/^$/d' -e '/^\[\[*immersed/,/^$/d' -e 's/^\[mesh\]$/[mesh]\nfile = "heat_sink_fitted.msh"/' $C/immersed_layered_heat_sink_cht.toml > $C/sink_fitted.toml
+target/release/foehn flow $C/sink_fitted.toml --out output/sink_fitted; rm $C/sink_fitted.toml $C/heat_sink_fitted.msh
+target/release/foehn flow $C/immersed_layered_contact_transient.toml --out output/both
+sed '/^solid_/d' $C/immersed_layered_contact_transient.toml > water.toml
+sed -e 's/"layered"/"cut"/' -e '/^\[immersed.layers\]/,/^$/d' $C/immersed_layered_contact_transient.toml > cut.toml
+target/release/foehn flow water.toml --out output/water
+target/release/foehn flow cut.toml --out output/cut
+pip install matplotlib h5py numpy
+python3 -m tools.plot.immersed_layers heat_sink docs/figures/gallery output/sink_lay output/sink_cut
+python3 -m tools.plot.immersed_layers contact docs/figures/gallery output/both output/water output/cut
+```
+
+Recipe: [643](../recipes/immersed.md#immersed-layers-solid). Case files:
+`immersed_layered_heat_sink_cht.toml`,
+`immersed_layered_contact_transient.toml`,
+`immersed_layered_cylinder_cht.toml` in `examples/cases/flow/`. The heat sink
+surface comes from `examples/meshes/finned_heat_sink_surface.py`.
+
+---
+
+<a id="graded-box"></a>
+## 656. A cylinder on a graded box mesh: fine cells only where the body is
+
+<img src="../figures/gallery/immersed_graded.png" alt="Two panels. Left: the speed around a grey cylinder in a channel, blue in the wake and red beside the cylinder, the cells outlined: small square cells around the cylinder that grow towards the walls, the inlet and the outlet. Right: the lift coefficient against the number of cells on a log axis: blue points for uniform meshes rise from 0.0078 to 0.0106, a red square for the graded mesh at about 41 000 cells lies inside the grey reference band." width="1400" height="480">
+
+Cut cells resolve a body only as well as the cells it crosses; a box mesh
+fine enough everywhere wastes cells far from the body.
+`[mesh.generate.segments]` makes the box mesh fine at the body from the
+start and lets the cells grow away from it. This is the second way beside
+`[immersed.refine]` ([gallery 361](#refine)): every cell has one neighbour
+across each face, and no face lies between two levels.
+
+**The cylinder at Re 20** (`immersed_graded_cylinder_re20.toml`): the
+Schäfer–Turek channel of [gallery 313](#cut-cylinder) with square cells of
+2.5 mm (D/40) within 0.08 m of the cylinder, growing to 8 mm at the inlet,
+5 mm at the walls and 30 mm at the outlet.
+
+| Mesh | Cells | C_D | C_L | Δp (Pa) |
+|---|---|---|---|---|
+| uniform box, h = D/10, cut | 8 944 | 5.554 | 0.0078 | 0.1140 |
+| uniform box, h = D/40, cut | 143 088 | 5.595 | 0.0106 | 0.1171 |
+| graded box, D/40 at the cylinder | 41 398 | 5.594 | 0.01046 | 0.1171 |
+| reference range | | 5.57 – 5.59 | 0.0104 – 0.0110 | 0.1172 – 0.1176 |
+
+The graded mesh gives the values of the uniform D/40 mesh with less than a
+third of its cells (2 472 SIMPLEC iterations instead of more than 4 000).
+
+**What it costs.** The fine rows and columns of a box mesh run through the
+whole domain. Split cells ([gallery 361](#refine)) or a KoflCraft mesh with a
+size source are fine only around the body and need fewer cells.
+
+Reproduce (three and a half minutes on 2 cores):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/immersed_graded_cylinder_re20.toml --out output/graded_cyl
+pip install matplotlib h5py numpy
+python3 -m tools.plot.immersed_graded docs/figures/gallery output/graded_cyl
+```
+
+Recipe: [656](../recipes/immersed.md#graded-box). Case file:
+`examples/cases/flow/immersed_graded_cylinder_re20.toml`. Test:
+`graded_cylinder_reaches_the_reference` in
+`crates/foehncraft-flow/tests/immersed.rs`.
 
 ---
 

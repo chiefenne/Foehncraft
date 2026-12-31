@@ -1,21 +1,22 @@
 # Quick start: hot water mixes into cold water
 
-You compute the flow and the temperature in a pipe junction: hot water
-(60 °C) enters a pipe of cold water (20 °C) through a side branch. The run
-takes about 40 seconds on a normal computer. Then you do it again on a finer
-mesh and see what changes.
+You take a pipe junction from its STL file to a picture of the flow. Hot
+water (60 °C) enters a pipe of cold water (20 °C) through a side branch. You
+name the openings, make the mesh, compute the flow and the temperature, and
+look at the result. This takes about half an hour; the computation itself
+about 40 seconds. Then you do it again on finer meshes and see what changes.
 
 <p align="center"><img src="figures/quickstart/mixing.jpg" width="800" height="481" alt="Streamlines of the hot water, coloured by temperature: they enter through the branch, bend into the pipe and mix"></p>
 
-This page is the third step of a chain of three programs. You can also start
-here, because the first two steps are only two commands.
+The whole way is on this page. Three programs work one after the other:
 
-| Step | Program | What happens | Page |
-|---|---|---|---|
-| 1 | MurmelCraft | names the openings and walls of the STL | [MurmelCraft quick start](https://github.com/chiefenne/MurmelCraft/blob/main/docs/quickstart.md) |
-| 2 | KoflCraft | fills the pipe with cells | [KoflCraft quick start](https://github.com/chiefenne/KoflCraft/blob/main/docs/quickstart.md) |
-| 3 | **Foehncraft** | computes flow and temperature | this page |
-| 4 | MurmelCraft | shows the result | [MurmelCraft quick start](https://github.com/chiefenne/MurmelCraft/blob/main/docs/quickstart.md#3-look-at-the-result) |
+| Step | Program | What happens |
+|---|---|---|
+| [1](#1-name-the-openings-murmelcraft) | MurmelCraft | you name the openings and walls of the STL |
+| [2](#2-make-the-mesh-koflcraft) | KoflCraft | fills the pipe with cells |
+| [3](#3-read-the-case-file) to [6](#6-look-at-the-numbers) | **Foehncraft** | computes flow and temperature |
+| [7](#7-look-at-the-result-murmelcraft) and [8](#8-look-closer-and-get-to-know-the-window) | MurmelCraft | you look at the result and get to know the window |
+| [9](#9-the-finer-mesh) to [12](#12-split-the-hexahedra) | all three | finer meshes, blocks and local refinement |
 
 [Part A](#part-a-by-hand) does it by hand, [Part B](#part-b-with-an-ai-assistant)
 with an AI assistant. If a step does not work, look at
@@ -23,10 +24,11 @@ with an AI assistant. If a step does not work, look at
 
 ## Before you start
 
-Install the programs with the installer
-[Kraxn](https://github.com/chiefenne/MurmelCraft/blob/main/docs/kraxn.md), or
-as described in the [README](../README.md#install). A graphics card for
-computing is not needed. Then get the input files and make the mesh:
+Install the three programs with the installer
+[Kraxn](https://github.com/chiefenne/MurmelCraft/blob/main/docs/kraxn.md): tick MurmelCraft, KoflCraft and
+FoehnCraft. The other ways are in the [README](../README.md#install). A
+graphics card for computing is not needed. Then make a folder and get the
+input files (macOS, Linux, or Git Bash on Windows):
 
 ```sh
 mkdir -p ~/t-junction && cd ~/t-junction
@@ -34,22 +36,129 @@ base=https://raw.githubusercontent.com/chiefenne/Foehncraft/main/examples/quicks
 for f in t_junction.stl patches_ready.json mesh_coarse.json mesh_fine.json t_junction.toml compare.py; do
   curl -fLO $base/$f
 done
-kofl mesh t_junction.stl mesh_coarse --patches patches_ready.json --settings mesh_coarse.json
 ```
 
-If you come from the KoflCraft page, you have the folder and the mesh
-already. The files are also in [examples/quickstart](../examples/quickstart).
+Without a terminal, download them one by one from
+[examples/quickstart](../examples/quickstart).
+
+The geometry is one half of the junction, because the other half is its
+mirror image. That halves the computing time. The main pipe has a diameter of
+50 mm, the branch 28 mm. The STL is in millimetres.
 
 # Part A: by hand
 
-## 1. Read the case file
+## 1. Name the openings (MurmelCraft)
+
+The STL is only a skin of 9 008 triangles. The solver has to know where the
+water enters, where it leaves, and what is wall. You click each opening and
+give it a name.
+
+1. Start MurmelCraft and choose **File ▸ Import ▸ STL surface…**. Pick
+    `t_junction.stl`. The panel **Prepare for meshing** opens on the right, at
+    its step **Patches**.
+2. Click **Define patches**. Move the pointer over the big flat face at the
+    front. MurmelCraft outlines the triangle under the pointer and, after a
+    moment, the whole flat face that a click will take.
+
+    ![The pointer rests on the flat face of the half pipe and the whole face is outlined](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/01-hover-the-plane.png)
+
+3. Click. A small window asks for the name. Type `symmetry` and press Enter.
+    The role changes to Symmetry by itself, because the name says so.
+
+    ![The name window with the name symmetry and the role Symmetry](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/02-name-the-patch.png)
+
+4. Do the same for the three openings. Use exactly these names, because the
+    case file of the solver uses them too:
+
+    | Face | Name | Role |
+    |---|---|---|
+    | the half circle at the near end of the long pipe | `inlet_cold` | Inlet |
+    | the half circle on top of the branch | `inlet_hot` | Inlet |
+    | the half circle at the far end of the long pipe | `outlet` | Outlet |
+
+    The far end is hidden at first. Click a corner of the view cube at the top
+    right to turn the model until you see it, or drag with the mouse.
+
+5. Click **Auto** next to the heading Patches. Everything that has no name
+    yet becomes `walls`.
+
+    ![Five patches in five colours: symmetry, inlet_cold, inlet_hot, outlet and walls](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/03-five-patches.png)
+
+6. Compare the list with this one. The numbers are the triangles of each
+    patch:
+
+    | symmetry | inlet_cold | inlet_hot | outlet | walls |
+    |---|---|---|---|---|
+    | 129 | 56 | 41 | 56 | 8 726 |
+
+    A wrong click is no problem: Ctrl + Z (Cmd + Z on a Mac) takes it back,
+    and a double-click on a name in the list changes it.
+
+7. Choose **Prepare ▸ Save surface file as…** and save as `t_junction.vtkhdf`
+    in the same folder. This file holds the triangles together with your
+    names.
+
+More about naming, also for openings that are not flat:
+[Boundary patches of a surface model](https://github.com/chiefenne/MurmelCraft/blob/main/docs/patches.md).
+
+You can skip this step on a first try: the file `patches_ready.json` from the
+download holds the same names, and step 2 shows the command that uses it.
+
+## 2. Make the mesh (KoflCraft)
+
+The solver computes on cells that fill the inside of the pipe. KoflCraft makes
+them. `mesh_coarse.json` says how:
+
+| Setting | What it does |
+|---|---|
+| `units` | the numbers of the STL and of this file are millimetres |
+| `size` | the cells are between 2 and 5 mm; small ones at the rounded edge of the branch, large ones in the pipe |
+| `layers` | two flat layers of cells along the wall, the first 1.2 mm thick, the second 1.2 times that |
+| `advanced` | how far the mesh may be from the STL |
+
+If you named the openings in step 1 and saved `t_junction.vtkhdf`:
+
+```sh
+cd ~/t-junction
+kofl mesh t_junction.vtkhdf mesh_coarse --settings mesh_coarse.json
+```
+
+If you skipped step 1, take the STL and the names from the download:
+
+```sh
+kofl mesh t_junction.stl mesh_coarse --patches patches_ready.json --settings mesh_coarse.json
+```
+
+Both give the same mesh. It takes about half a minute. (The numbers on this
+page are from the day it was written; another version of the programs gives
+a few percent more or fewer cells and iterations.) The mesh is in the folder
+`mesh_coarse`, and it is in metres, the unit of the solver.
+
+**Is it good?** Look at `mesh_coarse/mesh-evidence.json`:
+
+| Entry | Coarse mesh | What it should be |
+|---|---|---|
+| `cells` | 27 198 | what your computer can handle |
+| `inverted_faces`, `tangled_cells` | 0 and 0 | always 0 |
+| `patches` | five, with their roles | every opening is there and has the right role |
+
+Then look at it: open `mesh_coarse/foehncraft.vtkhdf` in MurmelCraft and click
+**Right** on the view cube.
+
+![The mesh in MurmelCraft, seen on the mirror plane](https://raw.githubusercontent.com/chiefenne/KoflCraft/main/docs/figures/quickstart/mesh-window.png)
+
+You see polyhedral cells inside and flat layers along the wall. The
+[KoflCraft quick start](https://github.com/chiefenne/KoflCraft/blob/main/docs/quickstart.md) explains every
+setting, the report and why the first layer is 1.2 mm thick.
+
+## 3. Read the case file
 
 Everything the solver needs to know is in one text file, `t_junction.toml`.
 Open it in an editor. These are its main parts:
 
 | Part | What it says |
 |---|---|
-| `[mesh]` | which mesh, and `scale = 0.001`, because the mesh is in millimetres and the solver works in metres |
+| `[mesh]` | which mesh. It is in metres, as the solver needs it |
 | `[fluid]` | water, with its properties at 30 °C |
 | `[turbulence]` | the k-ω SST model. The flow is turbulent: the Reynolds number is 31 000 |
 | `[energy]` | the temperature is computed too |
@@ -72,7 +181,7 @@ T = (V̇₁ T₁ + V̇₂ T₂) / (V̇₁ + V̇₂) = **306.5 K** (33.4 °C),
 with the volume flows V̇ = velocity × opening area. A run that does not give
 this at the outlet is wrong.
 
-## 2. Check the case
+## 4. Check the case
 
 ```sh
 cd ~/t-junction
@@ -83,7 +192,7 @@ The check reads the case and the mesh and computes nothing. It ends with
 `the case can be run` and an estimate of memory and disk space. A typing
 error in the case file shows up here, with the line and a suggestion.
 
-## 3. Run it
+## 5. Run it
 
 ```sh
 foehn flow t_junction.toml --out run_coarse
@@ -94,21 +203,21 @@ Every 25 iterations one line appears:
 ```
       -- scaled residuals ----------------------------------- -- linear iterations -
  Iter      ResU     ResV     ResW     ResM     ResK    ResOm      U    V    W     P
-    1  3.43E-02 4.14E-02 3.51E-02 7.09E-03 2.73E-01 8.88E-01      5    6    6     7
-   25  6.93E-04 2.44E-03 1.65E-03 9.82E-04 1.98E-02 3.39E-03      6    5    5     3
-   50  2.17E-04 1.11E-03 4.47E-04 1.63E-04 5.04E-03 1.23E-03      4    5    4     6
+    1  3.43E-02 4.41E-02 3.37E-02 7.39E-03 3.01E-01 8.97E-01      4    5    5     8
+   25  1.49E-03 5.01E-03 2.90E-03 1.74E-03 3.59E-02 4.77E-03      5    4    6     3
+   50  5.05E-04 1.96E-03 8.83E-04 2.23E-04 4.47E-03 1.90E-03      4    4    5     3
   ...
-  153  2.43E-07 1.61E-06 4.46E-07 5.34E-07 9.95E-06 3.29E-06      5    4    4     3
+  145  7.27E-07 2.62E-06 1.11E-06 1.10E-06 9.65E-06 3.85E-06      4    4    4     3
 ```
 
 The columns are the residuals: how far the equations are from being
 fulfilled. They must fall. The run stops when the first six are below 10⁻⁵,
-here after 153 iterations and 37 s on four cores of a small server.
+here after 145 iterations and about 40 s on four cores of a small server.
 
 At the end look for the line **Exit code**. `0` means that the run converged
 and every built-in check passed.
 
-## 4. Look at the numbers
+## 6. Look at the numbers
 
 The folder `run_coarse` holds the result. Three files are enough to start:
 
@@ -128,7 +237,7 @@ inlet:
 | | Coarse mesh | Expected |
 |---|---|---|
 | Outlet temperature | 306.51 K | 306.51 K |
-| Pressure drop from the cold inlet to the outlet | 298 Pa | |
+| Pressure drop from the cold inlet to the outlet | 314 Pa | |
 
 The outlet temperature is right. It shows that no heat is lost, but it does
 not show that the temperature is right in every place. That is what the finer
@@ -139,11 +248,178 @@ the end of the output (`LIM001` and so on). They say what has not been shown
 for this case. The most important one here is `LIM004`: with one mesh only,
 nobody knows how much the mesh changes the result.
 
-For pictures of the flow go to
-[MurmelCraft, step 3](https://github.com/chiefenne/MurmelCraft/blob/main/docs/quickstart.md#3-look-at-the-result)
-and open `run_coarse/fields.vtkhdf`.
+## 7. Look at the result (MurmelCraft)
 
-## 5. The finer mesh
+**The temperature on the mirror plane**
+
+1. **File ▸ Open…** and pick `run_coarse/fields.vtkhdf`. The names of the
+    openings and walls are in the list on the left, under Patches.
+2. Press `2` for the shaded look without cell edges.
+3. The result opens coloured by its velocity (up to version 1.1.0 by patch).
+    Open the list **Colour by** in the toolbar, go to the fields and
+    choose **temperature**.
+4. Click the face **Right** of the view cube. You now look straight at the
+    mirror plane, that is, into the middle of the pipe.
+
+    ![The temperature on the mirror plane: the hot jet from the branch bends into the pipe and mixes on the way to the outlet](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/04-temperature.png)
+
+    The scale is in kelvin: 293 K is 20 °C and 333 K is 60 °C. The hot jet
+    does not reach the opposite wall. The cold water pushes it back up and
+    carries it along the middle of the pipe.
+
+**The way of the hot water**
+
+1. Under RESULTS on the left, click the **+** of *Slices and surfaces* and
+    choose **Add streamlines ▸ From a patch ▸ inlet_hot**. The pipe turns
+    see-through and lines show the way of the water.
+2. Right-click the new row *Streamlines 1* for its look: **Shaded tubes**,
+    and **Colour by** temperature. Click a corner of the view cube for a view
+    in perspective.
+
+    ![Tubes follow the hot water from the branch into the pipe](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/05-streamlines.png)
+
+**A number at a point**
+
+1. Hide the streamlines with the eye in front of their row, and click
+    **Right** on the view cube again.
+2. Press Shift + P and click two pipe diameters behind the branch, in the
+    middle of the pipe. The probe shows the temperature there, about 320 K
+    (47 °C). It depends a little on where you click.
+
+    ![A probe behind the branch reads 320.5 K](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/06-probe.png)
+
+**A check of the mesh at the wall**
+
+1. Choose **y_plus** in the list Colour by. It says how thick the first cell
+    at the wall is, measured in the scale of the turbulence there. This mesh
+    uses wall functions, which work best with values of about 30 and more. The
+    average here is 33. It is lower where the water is slow, in front of the
+    branch.
+
+    ![y+ on the pipe wall: mostly between 20 and 45, higher where the jet speeds up the water](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/07-y-plus.png)
+
+**Keep it**
+
+1. **File ▸ Export ▸ Export image…** writes a picture.
+    **File ▸ Save session as…** keeps the whole view (colours, streamlines,
+    probe, camera), so you can go on tomorrow.
+
+## 8. Look closer and get to know the window
+
+You have a first picture. These steps show more of the flow, and on the way
+you meet the parts of the window you will use every day. You cannot break
+anything: Ctrl + Z takes back every step, also a turn of the camera. On a Mac,
+read Cmd for Ctrl and Option for Alt.
+
+![The window with numbers on its parts](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/08-the-window.png)
+
+| | Part | What it is for |
+|---|---|---|
+| 1 | **Menus** | every command, sorted by topic, with its key beside it |
+| 2 | **Search** (`S`) | finds every command, field and patch by its name |
+| 3 | **Toolbar** | what you need most: fit, view, look, Colour by |
+| 4 | **Model tree** (`T`) | everything in the scene. The eye hides a row, a right-click shows what you can do with it, the **+** adds something new |
+| 5 | **View cube** | click a face, an edge or a corner to look from there |
+| 6 | **Colour bar** | the scale; its title opens the settings of the colours |
+| 7 | **Properties** (`P`) | the numbers of the row you selected in the tree |
+| 8 | **Status bar** | hints for the mouse, the number of cells, messages in red if something fails |
+
+**Switch between quantities**
+
+1. Click the name of the quantity on top of the colour bar. A menu opens. Its
+    first row holds the list of all quantities. Choose **speed**, then
+    **pressure**, then **k** (the energy of the turbulence). The menu stays
+    open, so you can go through them one by one.
+
+    ![The menu of the colour bar with the list of quantities; speed is shown in bands](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/09-quantities.png)
+
+    The water is fastest in the jet, where it bends round the corner into the
+    pipe. Right behind the branch it nearly stands still, and the pressure is
+    lowest there. The turbulence is strongest between the two.
+
+2. In the same menu, click **Banded** and **Contour lines**. Bands make it
+    easier to read a value from a picture. The keys `B` and `L` do the same.
+3. Go back to **temperature** and to **Smooth**. Close the menu with Esc.
+
+**Cut through the pipe**
+
+1. Click the house above the view cube, or press `R`, for the home view. Then
+    press Shift + Y. A slice cuts the pipe in the middle, three pipe diameters
+    behind the branch. Drag the white arrow to move it, and the orange and blue
+    ones to tilt it. Then take the moves back with Ctrl + Z.
+2. Right-click the row *Slice 1* in the tree and choose **Arrows on this
+    slice**. Right-click the new row *Arrows: velocity* and choose **Only the
+    part in the slice**. The arrows now show how the water turns, without its
+    way along the pipe.
+3. Hide the pipe with the eye in front of `fields.vtkhdf`, press Alt + 1 to
+    look from the front and zoom in with the mouse wheel. Shift + H hides the
+    handles of the slice.
+
+    ![The slice from the front: warm in the middle, arrows go up along the wall and down in the middle](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/10-swirl.png)
+
+    The water goes up along the wall and comes down in the middle. The other
+    half of the pipe does the same in the mirror, so the jet makes a pair of
+    vortices. They stir the hot water into the cold.
+
+4. Show the pipe again with its eye and press `R`. Right-click *Slice 1* and
+    choose **Slice: a series of 5 through the mesh**. You see how the hot core
+    grows wider and cooler on its way.
+
+    ![Five slices through the see-through pipe, coloured by temperature](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/11-slices.png)
+
+**Where is it hotter than …?**
+
+1. Hide the slice and the arrows with their eyes. Press Alt + I. A surface
+    appears on which the temperature has one value everywhere, an iso-surface.
+    A small mark on the colour bar shows the value.
+2. Press `S`, type `iso temperature 320` and press Enter. Inside this surface
+    the water is hotter than 320 K (47 °C). Now try 310: that surface reaches
+    the outlet.
+
+    ![The surface of 320 K ends less than three pipe diameters behind the branch](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/12-hot-core.png)
+
+**Find any command with the search**
+
+You just used it: `S` opens the search, and it is the fastest way to
+everything in MurmelCraft.
+
+1. Press `S` and type `vortcity`, with the typing error. **Derive vorticity**
+    is still the first hit. Press Enter. MurmelCraft computes the vorticity
+    and adds it at the end of the list of quantities of the colour bar.
+
+    ![The search finds Derive vorticity although the word has a typing error](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/13-search.png)
+
+2. The search also takes a command with its values in one line:
+
+    | Type | What happens |
+    |---|---|
+    | `colour field pressure` | colours by pressure |
+    | `slice y 0.1` | moves the slice 0.1 m from the middle of the model towards the branch |
+    | `iso temperature 310` | sets the iso-surface to 310 K |
+    | `undo` | finds the undo and shows its key |
+
+    A grey hit does not fit at the moment. **Tab** opens a small form
+    for the values of a hit, **F1** opens its page in the manual, and the arrow
+    up brings back what you typed before.
+
+**Good to know**
+
+- **Ctrl + B** saves the view with its camera. It gets a row under *Saved
+  views*; `V` goes from one to the next.
+- **Ctrl + F** filters the tree. Type `inlet` and only the two inlets are left
+  under Patches.
+- **Ctrl + /** lists all keys, and **F1** opens the manual.
+- The small moon beside the search changes between dark and light. Light is
+  often better for a report.
+- **Alt + T** makes the pipe see-through or solid.
+
+What else MurmelCraft can show of a result (charts, regions, your own
+formulas, movies) is in its
+[post-processing guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/post-processing.md).
+
+<a id="5-the-finer-mesh"></a>
+
+## 9. The finer mesh
 
 Make a mesh with half the cell size inside the pipe and run the same case on
 it. The case file stays as it is; `--set` changes the one line with the mesh:
@@ -159,17 +435,22 @@ file instead; the quotes of `--set` work differently there.
 
 | | Coarse | Finer |
 |---|---|---|
-| Cells | 26 434 | 87 055 |
-| Iterations | 153 | 196 |
-| Time on four cores | 37 s | 2 min |
+| Cells | 27 198 | 87 644 |
+| Iterations | 145 | 252 |
+| Time on four cores | about 40 s | about 2½ min |
 | Outlet temperature | 306.51 K | 306.51 K |
-| Pressure drop | 298 Pa | 291 Pa |
+| Pressure drop | 314 Pa | 316 Pa |
+
+(FoehnCraft before version 2.4.5 gives 298 Pa and 291 Pa, because it smoothed
+the speeds in all cells when a mesh had a few badly shaped ones.)
 
 The two numbers hardly change. The field does:
 
 <p align="center"><img src="figures/quickstart/coarse-and-finer.jpg" width="800" height="475" alt="The temperature behind the branch on both meshes with the cells drawn in: on the finer mesh the layer between hot and cold water is thinner and the hot core reaches further"></p>
 
-On the finer mesh the layer between hot and cold water is thinner. The coarse
+You can see it yourself: open `run_fine/fields.vtkhdf` in MurmelCraft, colour
+it by temperature and press `1` for the cell edges. On the finer mesh the
+layer between hot and cold water is thinner. The coarse
 mesh smears it out, because the temperature changes by 30 K across two or
 three cells. The two curves across the pipe show the same:
 
@@ -181,7 +462,7 @@ python3 compare.py run_coarse run_fine
 <p align="center"><img src="figures/quickstart/profiles.png" width="800" height="373" alt="Temperature over the height of the pipe, two and six diameters behind the branch, on both meshes"></p>
 
 Two diameters behind the branch the meshes differ by 2.3 K on average and by
-up to 5.5 K. Six diameters behind it, 0.9 K and 1.6 K remain. So the coarse
+up to 5.8 K. Six diameters behind it, 0.8 K and 1.9 K remain. So the coarse
 mesh is good enough for the pressure drop and for the picture of the flow. It
 is not good enough for the exact temperature close to the branch.
 
@@ -191,11 +472,13 @@ meshes you can estimate the remaining error, the grid convergence index
 and [the T-junction study](recipes/flow.md#tjunction-mixing) does it for a laminar
 junction.
 
-## 6. A mesh of blocks
+<a id="6-a-mesh-of-blocks"></a>
+
+## 10. A mesh of blocks
 
 KoflCraft can also fill the junction with hexahedra in blocks. It finds the
 two pipes in the STL by itself and proposes 27 blocks. You look at them, and
-only then it builds the mesh. (This step needs a KoflCraft newer than 1.0.0.)
+only then it builds the mesh. (This step needs KoflCraft 1.1.0 or newer.)
 Get the files for this step and the next one:
 
 ```sh
@@ -218,9 +501,11 @@ iterations. `solver.algorithm=coupled` solves speed and pressure together.
 Without it, this mesh does not converge in 1 000 iterations. The result does
 not depend on it.
 
-## 7. Refine only where it matters
+<a id="7-refine-only-where-it-matters"></a>
 
-The finer mesh of step 5 is finer everywhere, also where nothing happens. The
+## 11. Refine only where it matters
+
+The finer mesh of step 9 is finer everywhere, also where nothing happens. The
 script `refine.py` reads the finished coarse run, finds the tenth of the pipe
 where a quantity is largest, and asks KoflCraft for cells of 1.4 mm there. Do
 it once with the pressure gradient and once with the turbulence intensity:
@@ -243,7 +528,7 @@ disturbs the flow a little.
 
 <p align="center"><img src="figures/quickstart/blocks-and-refined.jpg" width="800" height="400" alt="The temperature behind the branch with the cells drawn in, four times: the coarse mesh, the blocks, the mesh refined by the pressure gradient with small cells where the hot jet enters the pipe, and the mesh refined by the turbulence intensity with small cells along the jet behind the branch"></p>
 
-**Which mesh is best?** A fifth mesh with 177 232 cells is the measure. It
+**Which mesh is best?** A fifth mesh with 177 668 cells is the measure. It
 takes 2 minutes to make and 5 minutes to run:
 
 ```sh
@@ -254,76 +539,81 @@ python3 judge.py run_reference run_coarse run_block run_p run_ti run_fine
 
 | Mesh | Cells | Mean error of the temperature up to 3 D behind the branch | from 3 D to 8 D | Pressure drop |
 |---|---|---|---|---|
-| Coarse | 26 434 | 2.6 K | 1.4 K | 298 Pa |
-| Blocks | 22 672 | 2.4 K | 1.2 K | 314 Pa |
-| Refined by pressure gradient | 55 173 | 1.3 K | 1.7 K | 293 Pa |
-| Refined by turbulence intensity | 60 069 | 1.1 K | 1.4 K | 295 Pa |
-| Finer everywhere | 87 055 | 0.9 K | 0.6 K | 291 Pa |
-| Reference | 177 232 | – | – | 288 Pa |
+| Coarse | 27 198 | 2.8 K | 1.8 K | 314 Pa |
+| Blocks | 22 672 | 2.2 K | 1.1 K | 314 Pa |
+| Refined by pressure gradient | 56 599 | 1.0 K | 0.8 K | 319 Pa |
+| Refined by turbulence intensity | 58 258 | 1.0 K | 0.6 K | 320 Pa |
+| Finer everywhere | 87 644 | 1.4 K | 1.0 K | 316 Pa |
+| Reference | 177 668 | – | – | 318 Pa |
 
-- **Blocks** give about the temperature of the coarse mesh with 14 % fewer
-  cells, but the pressure drop is too high.
+- **The pressure drop** is the same on all of them within 2 %.
+- **Blocks** are closer to the reference than the coarse mesh with 17 % fewer
+  cells.
 - **The pressure gradient** is largest where the jet hits the main flow and
   turns. The cells go there and into the mouth of the branch.
 - **The turbulence intensity** is largest in the layer between the jet and
   the cold water. The cells follow the jet, which is where the two waters mix.
-- **Both refined meshes** halve the error near the branch with a third fewer
-  cells than the finer mesh. Further behind, where they added no cells, they
-  are no better than the coarse mesh. So refine where you need the answer:
-  for the temperature at the outlet of a long pipe, these two quantities
-  alone do not lead you to the right place.
+- **Both refined meshes** are closer to the reference than the finer mesh,
+  with a third fewer cells. Their cells of 1.4 mm sit where the two waters
+  meet, and what happens there decides the temperature further behind too.
 
 The reference is itself a computation on a finite mesh, so the errors are
 differences between meshes, not distances from the truth.
 
-## 8. Split the hexahedra
+<a id="8-split-the-hexahedra"></a>
+
+## 12. Split the hexahedra
 
 Blocks can be refined without a new mesh. Foehncraft reads the finished run
 and splits the hexahedra into eight where a quantity is large. It can use
 several quantities at once, here the pressure gradient and the turbulent
-kinetic energy `k`. (This step needs a Foehncraft newer than 2.3.0.)
+kinetic energy `k`. (This step needs Foehncraft 2.4.5 or newer.)
 
 ```sh
-foehn flow t_junction.toml --set 'mesh.file="mesh_block/foehncraft.vtkhdf"' --set solver.algorithm=coupled --set 'mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep_height=["walls"], keep={inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}' --out run_hex
+foehn flow t_junction.toml --set 'mesh.file="mesh_block/foehncraft.vtkhdf"' --set solver.algorithm=coupled --set 'mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep={walls=0.003, inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}' --out run_hex
 python3 judge.py run_reference run_block run_hex
 ```
 
-The run takes 1 minute and 40 seconds. What the settings mean:
+The run takes about 1½ minutes. What the settings mean:
 
 - `by`: each quantity ranks the cells from the largest value down, and a cell
   counts with its better rank. So both have the same say, whatever their unit.
 - `share`: 6 % of the volume is refined, for both together.
 - `levels`: the better half of it is split twice.
-- `keep_height`: the cells on the wall are split along the wall only. They
-  keep their height, so y⁺ stays at 30 and the wall functions still fit.
-- `keep`: nothing changes within 25 mm of the inlets and the outlet.
+- `keep`: nothing changes within 25 mm of the inlets and the outlet, and
+  within 3 mm of the wall. That leaves the two cells on the wall whole, so
+  y⁺ stays at 30 and the wall functions still fit. With split cells on the
+  wall this run does not settle.
 
 <p align="center"><img src="figures/quickstart/hex-refined.jpg" width="800" height="448" alt="The temperature behind the branch with the cells drawn in, four times: the blocks, the blocks refined by the pressure gradient around the mouth of the branch, by the turbulent kinetic energy along the jet, and by both, with small cells in both places"></p>
 
 For the other two pictures, write only one quantity into `by`. (`k` alone
-marks the same cells as the turbulence intensity of step 7, because one
+marks the same cells as the turbulence intensity of step 11, because one
 follows from the other.)
 
-| Mesh | Cells | Mean error of the temperature up to 3 D behind the branch | from 3 D to 8 D |
-|---|---|---|---|
-| Blocks | 22 672 | 2.4 K | 1.2 K |
-| Split by pressure gradient | 89 297 | 2.8 K | 0.7 K |
-| Split by turbulent kinetic energy | 72 149 | 2.8 K | 1.3 K |
-| Split by both | 83 714 | 2.1 K | 0.6 K |
+| Mesh | Cells | Mean error of the temperature up to 3 D behind the branch | from 3 D to 8 D | Pressure drop |
+|---|---|---|---|---|
+| Blocks | 22 672 | 2.2 K | 1.1 K | 314 Pa |
+| Split by pressure gradient | 90 775 | 1.9 K | 1.5 K | 315 Pa |
+| Split by turbulent kinetic energy | 72 092 | 2.3 K | 1.1 K | 319 Pa |
+| Split by both | 84 223 | 2.5 K | 1.8 K | 311 Pa |
 
-- **Both together** are the best of the three for the same refined volume.
-  The error further behind is halved, although few cells were added there:
-  it depends on how the jet leaves the edge of the mouth.
-- **Near the branch little is gained.** All block meshes of this case stay
-  about 2 K from the reference, which is made of polyhedra. Splitting every
-  cell once (157 168 cells) gives 2.5 K, and a block mesh with twice the cells
-  around the pipe 3.2 K. Neither the shape of the wall nor the height of the
-  wall cells explains it; we do not know the cause yet.
+- **The small cells sit where each quantity is large:** around the mouth of
+  the branch for the pressure gradient, along the jet for `k`, in both places
+  for both. The refined volume is the same each time.
+- **The answer does not come closer to the reference.** All block meshes of
+  this case stay about 2 K from it near the branch, also with every cell
+  outside `keep` split once (134 273 cells: 1.7 K and 1.1 K). On blocks the
+  hot jet stays together for longer than on the polyhedra of the reference.
+  This case has no measurement that could say which is right.
+- **Among the block meshes the pressure gradient does most.** Measured
+  against the blocks with every cell split once, it is 1.2 K away near the
+  branch and the blocks themselves 1.8 K, with two thirds of the cells.
 - **Do not read too much into half a kelvin.** With `share=0.03` the pressure
-  gradient alone gives 1.9 K and 0.6 K with 58 402 cells. The flow behind the
+  gradient alone gives 2.5 K and 1.9 K with 58 890 cells. The flow behind the
   mouth reacts strongly to where exactly the cells are.
 
-## 9. What this case leaves out
+## 13. What this case leaves out
 
 - **Buoyancy.** Warm water is lighter and rises a little. At these speeds the
   effect is small (Richardson number about 0.03), so the case has no gravity.
@@ -343,27 +633,47 @@ same.
 
 # Part B: with an AI assistant
 
-An AI assistant can check the case, run it and explain the result. It uses
-the same functions as the commands above, and you decide what it may do.
+An AI assistant can do the same steps for you: name the openings, make the
+mesh, run the case and look at the result. It uses the same functions as the
+commands and buttons above, and you decide what it may do.
 
 ## 1. Connect it once
 
-This is the entry for Claude Code. Other assistants are in
-[agents.md](agents.md#3-register-it-with-the-assistant).
+This is the entry for Claude Code, one line for each program. Other
+assistants are in [agents.md](agents.md#3-register-it-with-the-assistant).
 
 ```sh
 cd ~/t-junction && mkdir -p runs
+claude mcp add murmelcraft-live -- /full/path/to/murmel mcp --live --root ~/t-junction
+claude mcp add koflcraft -- /full/path/to/kofl mcp --read-root ~/t-junction --write-root ~/t-junction
 claude mcp add foehn -- /full/path/to/foehn mcp --read-root ~/t-junction --write-root ~/t-junction/runs
 claude mcp list
 ```
 
-The assistant may read the folder and write only into `runs`. Before each run
-it has to ask you. If your assistant cannot show such a question, the run is
-refused; [the action table](agents.md#4-the-action-table) allows it.
+`murmel` lies beside `murmelcraft` in the installed folder. With `--live` it
+works in your open window, so you see every step (macOS and Linux; on Windows
+leave `--live` out). For FoehnCraft the assistant may read the folder and write
+only into `runs`. Before each run it has to ask you. If your assistant cannot
+show such a question, the run is refused;
+[the action table](agents.md#4-the-action-table) allows it.
 
-## 2. Ask for the run
+## 2. Name the openings and make the mesh
 
-Start the assistant in `~/t-junction` and write:
+Start MurmelCraft, start the assistant in `~/t-junction` and write:
+
+> *"Open t_junction.stl. It is half of a T-junction with a mirror plane at
+> x = 0. Name the patches: inlet_cold is the pipe end at the smallest y,
+> outlet the end at the largest y, inlet_hot the top of the branch, symmetry
+> the mirror plane, all the rest walls. Show me a picture and save it as
+> t_junction.vtkhdf. Then mesh it with KoflCraft and the settings in
+> mesh_coarse.json into mesh_coarse, and tell me whether the mesh is good."*
+
+**Check it yourself.** The two ends of the long pipe must have the same area,
+and the picture must show the names where you expect them.
+
+## 3. Ask for the run
+
+Then write:
 
 > *"Check t_junction.toml and run it into runs/coarse. Does the outlet
 > temperature fit the heat balance? What should I not trust in this result?"*
@@ -373,32 +683,40 @@ beforehand):
 
 | # | Call | What came back |
 |---|---|---|
-| 1 | `case.check` | the case can be run; 26 434 cells, about 250 MB of memory and 50 MB of files |
+| 1 | `case.check` | the case can be run; 27 198 cells, about 250 MB of memory and 50 MB of files |
 | 2 | `flow.run` | exit code 0; the last monitor row and eight limitations |
 | 3 | `result.read` | the same summary again, from the folder |
 
 `[run.limits]` in the case file allows a run of at most 30 minutes and 2 GB.
 Without such limits an assistant cannot start a run at all.
 
-A good answer from these numbers: *"The run converged after 153 iterations.
+A good answer from these numbers: *"The run converged after 145 iterations.
 The outlet is at 306.51 K, and the heat balance of the two inlets gives
 306.51 K, so no heat is lost. Do not trust the exact temperature near the
 branch yet: this is one mesh only (LIM004), and the wall functions are only
 partly validated (LIM001, LIM002)."*
 
 **Check it yourself.** Ask for the numbers of the heat balance and compare
-them with [step 1](#1-read-the-case-file). Open `flow.md` in the run folder:
+them with [step 3](#3-read-the-case-file). Open `flow.md` in the run folder:
 the numbers of the answer must be in it.
 
-## 3. Ask for the finer mesh
+## 4. Look at the result
+
+> *"Open runs/coarse/fields.vtkhdf in MurmelCraft. Show me the way of the hot
+> water, coloured by temperature. Is the water well mixed at the outlet?"*
+
+It is not yet: completely mixed water would have 306.5 K everywhere, and the
+rest of the hot jet is still warmer than that in the middle of the pipe.
+
+**Check it yourself.** Ask the assistant for the points where it read a
+number, and place a probe there in the window.
+
+## 5. Ask for the finer mesh
 
 > *"Mesh the junction with mesh_fine.json and run the case on that mesh.
 > Compare both runs."*
 
-For the mesh the assistant needs KoflCraft's server too, see
-[the KoflCraft page](https://github.com/chiefenne/KoflCraft/blob/main/docs/quickstart.md#part-b-with-an-ai-assistant).
-
-## 4. Ask for blocks and for a local refinement
+## 6. Ask for blocks and for a local refinement
 
 > *"Propose blocks for t_junction.stl with the settings in mesh_block.json and
 > show me the picture. Wait for my yes before you build the mesh."*
@@ -416,9 +734,15 @@ terminal. Ask it how many cells it added and where.
 |---|---|
 | `command not found: foehn` or `kofl` | Open a new terminal, or use the full path of the program. See [install.md](install.md). |
 | macOS or Windows warns about an unknown program | [README](../README.md#install) shows how to allow it. |
+| The MurmelCraft window does not open, or closes at once | It needs a graphics driver: Metal on macOS, Vulkan on Linux, DirectX 12 on Windows. |
+| The STL opens but no panel is on the right | **Prepare ▸ Define patches** opens it. |
+| A click takes only a part of a face, or nothing | The tool **Flat** must be on. The pointer must be on the face itself, not on its edge. |
+| The mesher stops with `PATCH001` … has no role | A patch still has the role Unspecified. Choose the role in the list, or click **Auto**, and save again. |
+| The result opens without colours | Up to version 1.1.0 of MurmelCraft a result opens in the colours of its patches. Choose a field in Colour by; the list has to be scrolled. |
+| The pressure drop is thousands of pascals, not about 300 | The mesh is 1 000 times too small: your `t_junction.toml` or `mesh_coarse.json` is an older copy. Download the input files again and make the mesh into a new folder. |
 | `MESH003` … No such file or directory | Paths in the case file start in the folder of the case file. Start the commands in `~/t-junction` and look whether `mesh_coarse/foehncraft.vtkhdf` is there. |
 | `BC001` … no boundary condition, `BC002` … the mesh has no such boundary | A name in the case file differs from the patch name in the mesh. The message lists the names of the mesh. |
-| The run diverged (`RUN014`) | The report `divergence.md` in the run folder names the place and the likely causes. Check first that `scale = 0.001` is there. On your own mesh, try `--set solver.momentum.relaxation=0.5`. |
+| The run diverged (`RUN014`) | The report `divergence.md` in the run folder names the place and the likely causes. Check first the size of the mesh: a mesh of KoflCraft is in metres, so its case needs no `scale`. On your own mesh, try `--set solver.momentum.relaxation=0.5`. |
 | The run stops at 1 000 iterations | It did not converge, and the exit code is not 0. Look at `residuals.svg`. Curves that still fall need more iterations: `--set solver.max_iterations=2000`. |
 | `MESH006` … for a mesh from `refine.py` | KoflCraft refuses a few combinations of sizes. Run `refine.py` again with a slightly different size, for example `--size 1.7`. |
 | `MESH007` … `[mesh.refine]` | The message names the setting. Only hexahedra can be split, so use the block mesh, not the coarse one. |

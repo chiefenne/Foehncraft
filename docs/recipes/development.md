@@ -158,6 +158,13 @@ A release is a Git tag `v<version>` (D46; `v0.1` to `v0.7`, then `v1.0.0`, `v1.0
 2. After the merge: GitHub, Actions, **Release**, *Run workflow*, version
    `1.3.0` (the number without the `v`), first with *dry run* checked (prints the notes), then without.
 
+A subrelease such as 2.4.1 holds only fixes and is made from the branch
+`release-2-4`, which starts at the commit of release 2.4.0. Each fix is merged to main
+first and copied to the branch with `git cherry-pick -x <commit>`; the
+changelog section and the version go through steps 1 and 2 there, with
+*Use workflow from* and the input `branch` both set to `release-2-4`. The
+section is then copied to `CHANGELOG.md` on main.
+
 The workflow refuses a version without a changelog section, and creates
 only the release if the tag already exists. The assistant starts it through
 the GitHub API in the same way.
@@ -189,6 +196,58 @@ badge still shows the old version, run that purge by hand:
 ```
 curl -s https://github.com/chiefenne/Foehncraft | grep -oE 'https://camo\.githubusercontent\.com/[0-9a-f]+/[0-9a-f]+' | sort -u | xargs -n1 curl -s -X PURGE
 ```
+
+<a id="withdraw-release"></a>
+### Withdraw a release
+
+For something that must not have been published: a method we may not use, a
+file with a restrictive licence, private data. Each step from 3 on needs the
+maintainer's go, because it changes what others see.
+
+0. **A password or key?** Replace it first, within minutes. Everything below
+   comes after; deleting it does not make it safe again.
+1. **Stop.** Remove it from main and hold every other release until step 3 is
+   done. Find the affected versions:
+   `for t in $(git tag -l 'v2.*'); do git grep -q PATTERN $t && echo $t; done`
+2. **Replace.** Make a subrelease from the newest release with only this
+   change, and wait until its program files are up and checked. The install
+   commands and the links in the README take the latest release, so this order
+   leaves no gap. Private data does not wait: do step 3 first.
+3. **Withdraw** every affected release: turn it back into a draft. The
+   downloads disappear for the public, nothing is lost, and
+   `-F draft=false` undoes it.
+
+   ```sh
+   id=$(gh api repos/chiefenne/Foehncraft/releases/tags/v2.4.0 --jq .id)
+   gh api -X PATCH repos/chiefenne/Foehncraft/releases/$id -F draft=true
+   ```
+
+   `gh release edit v2.4.0 --repo chiefenne/Foehncraft --draft=true` does the
+   same. Both need a token that may write the contents of the repository;
+   with a read-only token GitHub answers `Resource not accessible by personal
+   access token` (for a fine-grained token set Contents to "Read and write").
+   Check from outside that a program file of the release now answers 404.
+   The page of the tag stays, with the source archives only.
+4. **Remove the tags**, if the source of the version must go from the downloads
+   too: GitHub offers the source of every tag as an archive. Write down the
+   commit of each tag first (`git rev-list -n1 v2.4.0`), then
+   `git push origin --delete v2.4.0`. Delete the tag in every clone as well
+   (`git tag -d v2.4.0`), or the next `git push --tags` brings it back. A
+   draft whose tag is gone must not be published again: GitHub would make
+   the tag anew on today's main.
+5. **Tell the users** in the notes of the new release and in `CHANGELOG.md`:
+   which versions are withdrawn, what to install instead, what changes for
+   them. Stay neutral about legal reasons and let a lawyer read the text when
+   rights of others are concerned.
+6. **Write it down**: what, since when, which versions, how many downloads, and
+   the check that would have found it. Add that check.
+
+What this cannot do: copies that were downloaded, cloned or forked stay where
+they are, and the old code stays in the history of the repository. Rewriting
+the history changes every later commit, breaks all clones and does not reach
+forks; old commits stay reachable until GitHub Support removes them
+([GitHub Docs](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)).
+Do it only for private data, or when a lawyer asks for it.
 
 ---
 

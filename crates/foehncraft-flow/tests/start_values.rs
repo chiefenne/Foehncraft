@@ -103,3 +103,85 @@ fn region_tables_are_checked() {
     let _ = std::fs::remove_dir_all(out("inlet"));
     assert_eq!(diag::of_error(&e).code, "REG009", "{e:#}");
 }
+
+/// A start from rest at a high Reynolds number (Re 5·10⁶, cell Reynolds
+/// number 10⁵): in the first iteration the inlet is the only face with a
+/// flux. The first cells took in its momentum with nothing but the viscous
+/// terms on their diagonal, u* came out at 10⁵ m/s, and SIMPLE and SIMPLEC
+/// diverged in three iterations; a PISO step of Courant number 1000 ended
+/// at 10⁴ times the inflow speed.
+#[test]
+fn a_start_from_rest_at_a_high_reynolds_number() {
+    let text = r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 1.0, 0.1]
+cells = [40, 40, 1]
+[fluid]
+pressure_values = "gauge"
+density = 1000.0
+viscosity = 1.0e-3
+[initial]
+velocity = [0.0, 0.0, 0.0]
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [5.0, 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[output]
+vtkhdf = false
+wall_csv = false
+[verification]
+require_convergence = false
+"#;
+    for algorithm in ["simple", "simplec"] {
+        let c = FlowCase::from_toml(
+            &format!("{text}[solver]\nalgorithm = \"{algorithm}\"\nmax_iterations = 30\n"),
+            Path::new("."),
+        )
+        .unwrap();
+        let d = out(&format!("rest_{algorithm}"));
+        let r = run(&c, "rest", &d, |_| {}).unwrap();
+        let continuity = r.solves[0].residuals.continuity;
+        assert!(continuity < 1e-3, "{algorithm}: continuity {continuity:e}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    for corrector in ["issa", "simplec"] {
+        let c = FlowCase::from_toml(
+            &format!(
+                "{text}[time]\nscheme = \"bdf1\"\ntime_step = 10.0\nsteps = 2\n\
+                 [solver]\nouter_iterations = 4\ncorrector = \"{corrector}\"\nlog_every = 1\n"
+            ),
+            Path::new("."),
+        )
+        .unwrap();
+        let d = out(&format!("rest_piso_{corrector}"));
+        run(&c, "rest", &d, |_| {}).unwrap();
+        // the largest Courant number of each step; 1000 at the inflow speed
+        let table = std::fs::read_to_string(d.join("history.csv")).unwrap();
+        let mut lines = table.lines().filter(|l| !l.starts_with('#'));
+        let at = lines
+            .next()
+            .unwrap()
+            .split(',')
+            .position(|h| h == "cfl")
+            .unwrap();
+        let cfl: Vec<f64> = lines
+            .map(|l| l.split(',').nth(at).unwrap().parse().unwrap())
+            .collect();
+        assert_eq!(cfl.len(), 2);
+        assert!(cfl.iter().all(|c| *c < 1100.0), "{corrector}: {cfl:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

@@ -10,6 +10,8 @@
 
 use foehncraft_flow::case::{FlowCase, run};
 use foehncraft_flow::diag;
+#[cfg(feature = "hdf5")]
+use foehncraft_mesh::builder::MeshBuilder;
 use std::path::{Path, PathBuf};
 
 fn out(name: &str) -> PathBuf {
@@ -238,6 +240,49 @@ fn the_remediation_changes_only_what_the_case_does_not_set() {
         ..Settings::default()
     };
     assert_eq!(strict.remedied(0.6).1.len(), 3);
+}
+
+/// The limiter of the remediation (D609): everywhere on tetrahedra, on
+/// hexahedra only in the cells beside a poor face and their neighbours.
+#[test]
+fn the_remediation_limits_tetrahedra_and_the_surroundings_of_poor_faces() {
+    use foehncraft_flow::simplec::{LIMITED_SKEWNESS, face_skewness, limited_cells};
+    use foehncraft_fv::problem::{Boundary, Problem};
+    use foehncraft_mesh::Geometry;
+    use foehncraft_mesh::generate::{BoxSpec, Kind};
+    let d = raw_pipe();
+    let near = limited_cells(&d, &face_skewness(&d), LIMITED_SKEWNESS, None);
+    assert!(near.iter().all(|&l| l));
+
+    let spec = BoxSpec {
+        kind: Kind::Hex,
+        cells: [6, 5, 4],
+        ..Default::default()
+    };
+    let m = spec.generate().unwrap();
+    let g = Geometry::compute(&m);
+    let mut prob = Problem::default();
+    for p in &m.boundaries {
+        (prob.boundary).insert(p.name.clone(), Boundary::zero_gradient());
+    }
+    let d = foehncraft_fv::Discretisation::new(&m, &g, &prob).unwrap();
+    let mut skew = vec![0.0; d.n_interior];
+    let count = |skew: &[f64]| {
+        let near = limited_cells(&d, skew, LIMITED_SKEWNESS, None);
+        near.iter().filter(|&&l| l).count()
+    };
+    assert_eq!(count(&skew), 0);
+    // a face between two cells inside: these two and their ten neighbours
+    let inside = |c: u32| {
+        let c = c as usize;
+        (d.cell_ptr[c] as usize..d.cell_ptr[c + 1] as usize)
+            .all(|k| foehncraft_kernels::unpack_face(d.cell_faces[k]).0 < d.n_interior)
+    };
+    let f = (0..d.n_interior)
+        .find(|&f| inside(d.owner[f]) && inside(d.neighbour[f]))
+        .unwrap();
+    skew[f] = 0.6;
+    assert_eq!(count(&skew), 12);
 }
 
 /// The discretisation of the raw Gmsh pipe (faces with a skewness up to
@@ -670,4 +715,121 @@ fn the_lagged_gauss_gradient_settles_once_strong_wall_feedback_takes_the_cell_va
         .map(|c| apart(&g0, &g1, c))
         .fold(0.0, f64::max);
     assert!(worst < 1e-8, "{worst}");
+}
+
+/// One layer of 6 × 6 blocks of 3 mm × 3 mm × 1 mm, each a bent cell (an L
+/// with legs of 0.4 mm) round two prisms.
+#[cfg(feature = "hdf5")]
+fn bent_cells(path: &Path) {
+    let n = 6u32;
+    let m = 2 * n + 1;
+    let x = |i: u32| 3e-3 * f64::from(i / 2) + 0.4e-3 * f64::from(i % 2);
+    let mut p = Vec::new();
+    for z in [0.0, 1e-3] {
+        for j in 0..m {
+            for i in 0..m {
+                p.push([x(i), x(j), z]);
+            }
+        }
+    }
+    let block: [&[[u32; 2]]; 3] = [
+        &[
+            [0, 0],
+            [1, 0],
+            [2, 0],
+            [2, 1],
+            [1, 1],
+            [1, 2],
+            [0, 2],
+            [0, 1],
+        ],
+        &[[1, 1], [2, 1], [2, 2]],
+        &[[1, 1], [2, 2], [1, 2]],
+    ];
+    let mut cells: Vec<Vec<u32>> = Vec::new();
+    for j in 0..n {
+        for i in 0..n {
+            for c in block {
+                cells.push(c.iter().map(|[a, b]| (2 * j + b) * m + 2 * i + a).collect());
+            }
+        }
+    }
+    // the cell on the left of each directed edge
+    let mut edge = std::collections::HashMap::new();
+    for (c, q) in cells.iter().enumerate() {
+        for (k, &a) in q.iter().enumerate() {
+            edge.insert((a, q[(k + 1) % q.len()]), c as u32);
+        }
+    }
+    let top = m * m;
+    let mut b = MeshBuilder::new(p, cells.len());
+    for (c, q) in cells.iter().enumerate() {
+        let c = c as u32;
+        let down: Vec<u32> = q.iter().rev().copied().collect();
+        let up: Vec<u32> = q.iter().map(|k| k + top).collect();
+        b.add_boundary(&down, c, "walls");
+        b.add_boundary(&up, c, "walls");
+        for (k, &a) in q.iter().enumerate() {
+            let e = q[(k + 1) % q.len()];
+            let side = [a, e, e + top, a + top];
+            match edge.get(&(e, a)) {
+                Some(&o) if o > c => b.add_interior(&side, c, o),
+                Some(_) => {}
+                None => b.add_boundary(&side, c, "walls"),
+            }
+        }
+    }
+    foehncraft_mesh::vtkhdf::write(path, &b.finish().unwrap(), &[]).unwrap();
+}
+
+/// A thick liquid (88 Pa s) in a closed box of bent cells, whose centres lie
+/// beyond the faces they share with the prisms: stirred once, it comes to
+/// rest within a few steps. With a face weight outside [0, 1] the pressure
+/// matrix got negative coefficients (the run stopped in step 1), and with one
+/// correction per step the speed grew fourfold in every step.
+#[cfg(feature = "hdf5")]
+#[test]
+fn a_thick_liquid_comes_to_rest_on_bent_cells() {
+    let d = out("bent");
+    std::fs::create_dir_all(&d).unwrap();
+    bent_cells(&d.join("bent.vtkhdf"));
+    let c = FlowCase::from_toml(
+        r#"
+[mesh]
+file = "bent.vtkhdf"
+[fluid]
+density = 1410.0
+viscosity = 88.0
+[boundary.walls]
+type = "wall"
+[initial]
+velocity = ["sin(700*x + 300*y)", "cos(500*x)", 0.0]
+[solver]
+algorithm = "piso"
+[time]
+scheme = "bdf1"
+time_step = 1e-4
+steps = 14
+[[monitor]]
+name = "fastest"
+quantity = "volume_max"
+field = "speed"
+[verification]
+require_convergence = false
+[output]
+wall_csv = false
+"#,
+        &d,
+    )
+    .unwrap();
+    let o = d.join("run");
+    run(&c, "bent", &o, |_| {}).unwrap();
+    let t = std::fs::read_to_string(o.join("monitors.csv")).unwrap();
+    let speed: Vec<f64> = t
+        .lines()
+        .filter_map(|l| l.split(',').nth(2)?.parse().ok())
+        .collect();
+    assert_eq!(speed.len(), 14, "{t}");
+    assert!(speed[13] < 1e-2 * speed[0], "{speed:?}");
+    let _ = std::fs::remove_dir_all(&d);
 }

@@ -9,7 +9,7 @@ use foehncraft_mesh::generate::{BoxSpec, Kind};
 use foehncraft_mesh::locate::Locator;
 use foehncraft_particles::{
     BoundaryMode, BoundaryRule, CouplingMode, Dispersion, Env, Gas, GasState, Injector,
-    MAX_EDDIES_PER_STEP, Parcels, Spray, SpraySection,
+    MAX_EDDIES_PER_STEP, Parcels, Runaway, Spray, SpraySection,
 };
 
 struct Swirl;
@@ -404,4 +404,68 @@ fn a_parcel_enters_at_most_a_set_number_of_eddies_in_a_step() {
             assert_eq!(t.held_eddies, 0, "{t:?}");
         }
     }
+}
+
+/// A gas that a spray has blown up: a swirl at 10⁹ m/s.
+struct BlownUp;
+
+impl Gas for BlownUp {
+    fn at(&self, _cell: usize, x: [f64; 3]) -> GasState {
+        GasState::isothermal([1e9 * (0.5 - x[1]), 1e9 * (x[0] - 0.5), 0.0], 1.2, 1.8e-5)
+    }
+}
+
+/// Invariant: a two-way pass in which many parcels use up `max_substeps`
+/// ends with the error [`Runaway`]; with
+/// one-way coupling these parcels are lost and counted. Breaks when the
+/// parcels are only counted: 2000 of them take minutes, and the run seems
+/// to hang.
+#[test]
+fn a_blown_up_gas_ends_the_pass_instead_of_holding_every_parcel() {
+    let mut s = BoxSpec::new(Kind::Hex, 3, [8, 8, 2]);
+    s.lower = [0.0; 3];
+    s.upper = [1.0; 3];
+    let m = s.generate().unwrap();
+    let geo = Geometry::compute(&m);
+    let loc = Locator::new(&m, &geo);
+    let env = Env {
+        mesh: &m,
+        geo: &geo,
+        loc: &loc,
+    };
+    let run = |mode, parcels_per_second, max_substeps| {
+        let mut cfg = SpraySection {
+            injectors: vec![Injector {
+                name: "a".into(),
+                position: [0.4, 0.5, 0.5],
+                direction: [1.0, 0.0, 0.0],
+                speed: 5.0,
+                half_angle: 0.0,
+                mass_flow: 1e-5,
+                diameter: 1e-7,
+                size: None,
+                parcels_per_second,
+                start: 0.0,
+                end: None,
+                temperature: None,
+                ..Default::default()
+            }],
+            max_substeps,
+            ..SpraySection::default()
+        };
+        cfg.coupling.mode = mode;
+        let mut sp = Spray::new(&cfg, &env, sp_rules(&m), [0.0; 3]).unwrap();
+        let r = sp.advance(&env, &BlownUp, 0.0, 0.01);
+        (r, sp.tally.lost_parcels)
+    };
+    let (r, _) = run(CouplingMode::TwoWay, 200_000.0, 20_000);
+    let e = *r.unwrap_err().downcast_ref::<Runaway>().unwrap();
+    assert_eq!((e.parcels, e.max_substeps), (500, 20_000));
+    // a few such parcels are lost, and the run goes on
+    let (r, lost) = run(CouplingMode::TwoWay, 2_000.0, 2_000);
+    r.unwrap();
+    assert!(lost > 0, "{lost}");
+    let (r, lost) = run(CouplingMode::OneWay, 2_000.0, 2_000);
+    r.unwrap();
+    assert!(lost > 0, "{lost}");
 }

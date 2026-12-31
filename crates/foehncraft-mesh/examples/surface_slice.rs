@@ -6,6 +6,9 @@
 //! python3 -m tools.plot.surface_slice output/surface docs/figures/gallery/immersed_surface_winding.png
 //! ```
 //!
+//! With an STL file as second argument the same slice goes through that
+//! surface instead, for example the body as `mesh.heal` repaired it.
+//!
 //! The body is a lumpy ball (an icosphere with a smooth radial bump field)
 //! with three defects: a hole in its top, a patch of flipped triangles and a
 //! second, smaller lump that overlaps it (self-intersections). Written: the
@@ -13,7 +16,7 @@
 //! (`slice.csv`: x, z, fast and exact winding number, signed distance) and
 //! the trace of the surface in the slice plane (`trace.csv`).
 
-use foehncraft_mesh::format::stl::{Triangle, to_binary};
+use foehncraft_mesh::format::stl::{Triangle, read, to_binary};
 use foehncraft_mesh::surface::{Surface, check};
 use std::io::Write;
 use std::time::Instant;
@@ -101,19 +104,12 @@ fn lump(c: [f64; 3], r: f64, levels: usize, phase: f64) -> Vec<Triangle> {
     f.iter().map(|t| t.map(|i| p[i])).collect()
 }
 
-fn main() {
-    let out = std::path::PathBuf::from(
-        std::env::args()
-            .nth(1)
-            .unwrap_or_else(|| "output/surface".into()),
-    );
-    std::fs::create_dir_all(&out).expect("output directory");
-
-    let main_body = lump([0.0; 3], 1.0, 5, 0.0);
+/// The lumpy ball with its three defects.
+fn dirty_body() -> Vec<Triangle> {
     let centroid = |t: &Triangle| [0, 1, 2].map(|d| (t[0][d] + t[1][d] + t[2][d]) / 3.0);
     // hole: a cap around the direction h
     let h = [0.35, 0.0, 0.94];
-    let mut tris: Vec<Triangle> = main_body
+    let mut tris: Vec<Triangle> = lump([0.0; 3], 1.0, 5, 0.0)
         .into_iter()
         .filter(|t| {
             let c = centroid(t);
@@ -130,7 +126,26 @@ fn main() {
     }
     // an overlapping second lump on the right
     tris.extend(lump([0.95, 0.05, -0.35], 0.48, 4, 1.3));
-    std::fs::write(out.join("body.stl"), to_binary(&tris)).expect("body.stl");
+    tris
+}
+
+fn main() {
+    let out = std::path::PathBuf::from(
+        std::env::args()
+            .nth(1)
+            .unwrap_or_else(|| "output/surface".into()),
+    );
+    std::fs::create_dir_all(&out).expect("output directory");
+
+    let given = std::env::args().nth(2);
+    let centroid = |t: &Triangle| [0, 1, 2].map(|d| (t[0][d] + t[1][d] + t[2][d]) / 3.0);
+    let tris = match &given {
+        Some(file) => read(file.as_ref()).expect("the STL file"),
+        None => dirty_body(),
+    };
+    if given.is_none() {
+        std::fs::write(out.join("body.stl"), to_binary(&tris)).expect("body.stl");
+    }
 
     let t0 = Instant::now();
     let s = Surface::new(&tris);
@@ -183,7 +198,7 @@ fn main() {
     // trace of the triangles in the plane y = 0
     let mut g = std::io::BufWriter::new(std::fs::File::create(out.join("trace.csv")).unwrap());
     writeln!(g, "x0,z0,x1,z1,flipped").unwrap();
-    for (ti, t) in tris.iter().enumerate() {
+    for t in &tris {
         let mut ends = Vec::new();
         for k in 0..3 {
             let (a, b) = (t[k], t[(k + 1) % 3]);
@@ -194,7 +209,7 @@ fn main() {
         }
         if ends.len() == 2 {
             let c = centroid(t);
-            let flipped = ti < tris.len() && c[0] < -0.55 && c[2] < -0.45 && c[0] > -1.6;
+            let flipped = given.is_none() && c[0] < -0.55 && c[2] < -0.45 && c[0] > -1.6;
             writeln!(
                 g,
                 "{},{},{},{},{}",

@@ -43,6 +43,8 @@ ROOT = Path(__file__).resolve().parents[2]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
 WORK = TARGET / "sph-gear"
 CASE = ROOT / "examples/cases/sph/gear_in_oil.toml"
+# the same rig with the rest of the housing full of air (stage S8, tools/check/sph_fluids.py)
+AIR_CASE = ROOT / "examples/cases/sph/gear_in_oil_and_air.toml"
 FOEHN = TARGET / "release" / ("foehn.exe" if os.name == "nt" else "foehn")
 
 # Speeds (rpm) and the length of their runs (s): the oil that the teeth throw
@@ -117,11 +119,11 @@ def step(name, command, judge):
     return report(ok, name, text, time.time() - t0)
 
 
-def case_text(size, rpm, end, backend):
+def case_text(size, rpm, end, backend, air=False):
     """The case of the catalogue with another size at the gear and speed."""
     w = rpm * math.pi / 30
     tip = w * (MODULE * TEETH / 2 + MODULE)
-    text = CASE.read_text(encoding="utf-8").replace("\r\n", "\n")
+    text = (AIR_CASE if air else CASE).read_text(encoding="utf-8").replace("\r\n", "\n")
     stl = (CASE.parent / "spur_gear_m3_z53.stl").as_posix()
     for pattern, value in (
         (r"(?m)^max_speed = .*$", f"max_speed = {1.5 * tip:.4f}"),
@@ -167,15 +169,15 @@ def summary(out):
     return json.loads((out / "result.json").read_text(encoding="utf-8"))["summary"]
 
 
-def run(backend, size, rpm, end, fresh):
+def run(backend, size, rpm, end, fresh, air=False):
     """A run of the gear, from its start, from its restart file, or kept."""
-    name = f"{size * 1e3:g} mm, {rpm} rpm"
-    key = f"{backend}-{size * 1e3:g}mm-{rpm}rpm" + ("" if end == SPEEDS[rpm] else f"-{end:g}s")
-    r = run_case(name, key, case_text(size, rpm, end, backend), end, end == SPEEDS[rpm], fresh)
+    name = f"{size * 1e3:g} mm, {rpm} rpm" + (", with air" if air else "")
+    key = f"{backend}-{size * 1e3:g}mm-{rpm}rpm" + ("" if end == SPEEDS[rpm] else f"-{end:g}s") + ("-air" if air else "")
+    r = run_case(name, key, case_text(size, rpm, end, backend, air), end, end == SPEEDS[rpm], fresh, liquid="oil and air" if air else "oil")
     return r and r | {"size": size, "rpm": rpm}
 
 
-def run_case(name, key, text, end, whole, fresh, loss=lambda row: -float(row["gear_tz"]), window=None, settled=None):
+def run_case(name, key, text, end, whole, fresh, loss=lambda row: -float(row["gear_tz"]), window=None, settled=None, liquid="oil"):
     """A run of a case text, from its start, from its restart file, or kept.
 
     `loss` takes the loss torque from a row of the monitor file. Its mean
@@ -258,7 +260,7 @@ def run_case(name, key, text, end, whole, fresh, loss=lambda row: -float(row["ge
     else:
         told = f"torque {before:.3f} and then {torque:.3f} N m in the two halves of the averaged time"
     text = (
-        f"{s['particles']:,} particles of oil and {s['wall_particles']:,} of the walls, {s['steps']:,} steps, {s['lost']} lost, "
+        f"{s['particles']:,} particles of {liquid} and {s['wall_particles']:,} of the walls, {s['steps']:,} steps, {s['lost']} lost, "
         f"{told}, {speed:.2f} million particle steps per second ({share:.0f} % of the time for the lists and the sizes), {s['device']}, {how}"
     )
     report(ok, name, text, time.time() - t0)

@@ -1316,27 +1316,19 @@ pub fn validate(case: &FlowCase) -> Result<()> {
     Ok(())
 }
 
-/// The all-speed form on a motion bundle with `epochs` epoch meshes: one
-/// epoch only (CMP001). At an event the state is handed over to the mesh
-/// of the next epoch (engine stage EN1), and that hand-over carries the
-/// density levels of the low-Mach form, not the pressure and the kinetic
-/// energy of the old time level.
-pub fn validate_bundle(case: &FlowCase, epochs: usize) -> Result<()> {
-    if !wanted(case) || epochs <= 1 {
-        return Ok(());
+/// What the hand-over between two epoch meshes of a motion bundle does not
+/// carry of the all-speed form, when `case` has it: a gas whose energy is
+/// not a function of the temperature alone, and the explicit method.
+pub fn not_carried(case: &FlowCase) -> Option<&'static str> {
+    if crate::explicit::wanted(case) {
+        Some("the explicit method of the all-speed form ([compressible])")
+    } else if case.species.is_some() {
+        Some("the all-speed form with species ([species])")
+    } else if crate::density::fluid_curve(case).is_ok_and(|(c, _)| c.cubic().is_some()) {
+        Some("a real gas in the all-speed form (a cubic equation of state)")
+    } else {
+        None
     }
-    Err(diag::err(
-        Diagnostic::new(
-            diag::CMP_UNSUPPORTED,
-            format!(
-                "[energy] density = \"compressible\" (the all-speed form, step 33) does not run \
-                 with a motion bundle of {epochs} epochs yet: the hand-over at an event does not \
-                 carry the time levels of the form (the engine track); a bundle of one epoch \
-                 runs"
-            ),
-        )
-        .key("mesh_motion.bundle"),
-    ))
 }
 
 /// The checks of the keys of the all-speed form that hold for every case:
@@ -1518,6 +1510,8 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
     if fl.transient {
         fl.reference_cell = None;
         fl.reference_rank = None;
+        // (nor has a region behind closed valves, engine stage EN2)
+        fl.part_references.clear();
     }
     let enthalpy = crate::energy::Enthalpy::of(d.specific_heat());
     // the boundaries of stage AS3
@@ -1852,6 +1846,28 @@ fn slope(d: &Discretisation, grad: &[[f64; 3]], c: usize, f: usize) -> f64 {
 }
 
 impl Flow {
+    /// The hint of a run that fails after pressure solves of the all-speed
+    /// form which had not converged at their cap; empty without them.
+    pub(crate) fn unfinished_solves(&self) -> String {
+        let limit = self.settings.pressure.max_iter;
+        let stopped = self
+            .compressible
+            .as_deref()
+            .map_or(0, |st| st.solves_at_limit);
+        if stopped > 0 {
+            format!(
+                ". {stopped} pressure solve{} of the run had not converged after {} \
+                 iterations ({SOLVE_ROUNDS} times [solver.pressure] max_iter = {limit}): \
+                 where the flow is supersonic a solve needs about as many iterations as \
+                 there are cells along the flow; raise max_iter",
+                if stopped == 1 { "" } else { "s" },
+                SOLVE_ROUNDS * limit.max(1),
+            )
+        } else {
+            String::new()
+        }
+    }
+
     /// The factor (p_op + p)/p_op of the all-speed form per cell (with the
     /// halo) and per boundary face, from the current pressure (`None` in
     /// the incompressible and low-Mach forms). A pressure that is not
@@ -1914,23 +1930,7 @@ impl Flow {
         }
         // pressure solves that had not converged at their cap are a
         // likelier cause than the settings the message names otherwise
-        let limit = self.settings.pressure.max_iter;
-        let stopped = self
-            .compressible
-            .as_deref()
-            .map_or(0, |st| st.solves_at_limit);
-        let solve = if stopped > 0 {
-            format!(
-                ". {stopped} pressure solve{} of the run had not converged after {} \
-                 iterations ({SOLVE_ROUNDS} times [solver.pressure] max_iter = {limit}): \
-                 where the flow is supersonic a solve needs about as many iterations as \
-                 there are cells along the flow; raise max_iter",
-                if stopped == 1 { "" } else { "s" },
-                SOLVE_ROUNDS * limit.max(1),
-            )
-        } else {
-            String::new()
-        };
+        let solve = self.unfinished_solves();
         if bad.is_none()
             && let Some((c, v)) = t_bad
         {
@@ -2308,14 +2308,13 @@ impl Flow {
     /// After [`Flow::load`] of the fields of a restart file (stage AS4c):
     /// the boundary coefficients of the energy equation as its last solve
     /// left them, which the next density refresh reads
-    /// ([`crate::scalar::Scalars::load_boundary`]). Nothing without the
-    /// all-speed form.
+    /// ([`crate::scalar::Scalars::load_boundary`]). Without the all-speed
+    /// form only those of the convection walls, whose conductivity is that
+    /// at the wall temperature of the last solve.
     pub(crate) fn compressible_loaded(&mut self, s: &crate::simplec::State) -> Result<()> {
-        if self.compressible.is_none() {
-            return Ok(());
-        }
+        let all = self.compressible.is_some();
         match self.scalars.as_mut() {
-            Some(sc) => sc.load_boundary(self.dev.as_mut(), &s.scalars),
+            Some(sc) => sc.load_boundary(self.dev.as_mut(), &s.scalars, all),
             None => Ok(()),
         }
     }

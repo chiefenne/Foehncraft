@@ -34,6 +34,8 @@ pub trait Exec {
     fn device(&self) -> String;
     /// A new buffer of `n` zeros.
     fn alloc(&mut self, n: usize) -> Result<Buf>;
+    /// [`FlowDevice::release`].
+    fn release(&mut self) {}
     /// A new buffer of `n` zeros that is neither a cell nor a face field
     /// (on ranks every entry is the rank's own).
     fn alloc_plain(&mut self, n: usize) -> Result<Buf> {
@@ -1048,6 +1050,10 @@ struct BoilSlots {
 }
 
 impl<E: Exec> FlowDevice for KernelFlow<E> {
+    fn release(&mut self) {
+        self.x.release();
+    }
+
     fn name(&self) -> String {
         self.x.name()
     }
@@ -3011,6 +3017,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             out: o(b.out),
             out2: o(b.out2),
             out3: b.out3.map_or(Raw3::default(), |g| self.r3(g)),
+            lsq: self.lsq_p,
         };
         let need = |x: bool, what: &str| -> Result<()> {
             ensure!(
@@ -3114,6 +3121,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                 relax,
                 limit,
                 mixed,
+                both,
                 last,
                 cells,
                 rate,
@@ -3123,18 +3131,37 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     .chain(u.all())
                     .chain(ub.all())
                     .chain(
-                        [t.0, p.0, grown, cured, mixed.map(|m| m.0)]
-                            .into_iter()
-                            .flatten(),
+                        [
+                            t.0,
+                            p.0,
+                            grown,
+                            cured,
+                            mixed.map(|m| m.0[0]),
+                            mixed.map(|m| m.0[1]),
+                        ]
+                        .into_iter()
+                        .flatten(),
                     )
                     .collect();
                 check(&[out, last, cells, rate], &ins)?;
                 sized(
                     self,
                     self.nc,
-                    &[t.0, p.0, grown, cured, Some(cells), Some(rate)],
+                    &[
+                        t.0,
+                        p.0,
+                        grown,
+                        cured,
+                        mixed.map(|m| m.0[1]),
+                        Some(cells),
+                        Some(rate),
+                    ],
                 )?;
-                sized(self, self.nf, &[mixed.map(|m| m.0), Some(last), Some(out)])?;
+                sized(
+                    self,
+                    self.nf,
+                    &[mixed.map(|m| m.0[0]), Some(last), Some(out)],
+                )?;
                 let mut args = e::MeltViscosityArgs {
                     m: self.m,
                     op: pl::VISCOSITY_CELLS,
@@ -3151,9 +3178,12 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     relax,
                     limit,
                     last: self.r(last),
-                    alpha: o(self, mixed.map(|m| m.0)),
+                    alpha: o(self, mixed.map(|m| m.0[0])),
                     phase: mixed.map_or(0, |m| m.1 as u64),
                     other: mixed.map_or(0.0, |m| m.2),
+                    both: u64::from(both.is_some()),
+                    other_law: both.unwrap_or(law),
+                    share: o(self, mixed.map(|m| m.0[1])),
                     out: self.r(cells),
                     rate: self.r(rate),
                 };
@@ -3307,6 +3337,52 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     rhs: o(self, rows.map(|r| r.1)),
                 };
                 self.go::<e::MeltVolume>(self.nc, &args)
+            }
+            PlasticsOp::Foam {
+                op,
+                law,
+                dt,
+                phase,
+                operating,
+                alpha,
+                p,
+                bubbles,
+                gas,
+                rate,
+                rows,
+            } => {
+                ensure!(
+                    rows.is_some() == (op == pl::FOAM_ROWS),
+                    "flow device: the foam operation {op} has the wrong arrays"
+                );
+                let mut outs = vec![rate[0], rate[1]];
+                let mut ins = vec![alpha];
+                ins.push(p);
+                outs.extend(rows.into_iter().flat_map(|r| [r.0, r.1]));
+                match op {
+                    pl::FOAM_GROW => outs.extend([bubbles, gas]),
+                    _ => ins.extend([bubbles, gas]),
+                }
+                check(&outs, &ins)?;
+                let all: Vec<Option<Buf>> = outs.iter().chain(&ins).copied().map(Some).collect();
+                sized(self, self.nc, &all)?;
+                let args = e::FoamStepArgs {
+                    m: self.m,
+                    op,
+                    law,
+                    dt,
+                    phase: phase as u64,
+                    operating,
+                    alpha: self.r(alpha),
+                    p: self.r(p),
+                    bubbles: self.r(bubbles),
+                    gas: self.r(gas),
+                    rate: self.r(rate[0]),
+                    slope: self.r(rate[1]),
+                    val: o(self, rows.map(|r| r.0)),
+                    rhs: o(self, rows.map(|r| r.1)),
+                };
+                self.go::<e::FoamStep>(self.nc, &args)
             }
             PlasticsOp::Mobility { op, step, x, d } => {
                 let need = match op {

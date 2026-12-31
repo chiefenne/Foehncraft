@@ -34,9 +34,11 @@ cells() {
 run() {
   local name="$1"; shift
   fresh "run_$name" && "$FOEHN" flow t_junction.toml --set "mesh.file=\"mesh_$name/foehncraft.vtkhdf\"" "$@" --out "run_$name" || return 1
-  # the outlet temperature must be that of the heat balance, 306.51 K
+  # the outlet temperature must be that of the heat balance, 306.51 K, and the
+  # pressure drop about 300 Pa: a mesh in the wrong unit keeps the temperature
   tail -n 1 "run_$name/monitors.csv" | awk -F, '{ d = $2 - 306.51; if (d < 0) d = -d
-    printf "%d iterations, outlet %.2f K, pressure drop %.0f Pa\n", $1, $2, $3 - 101325; exit !(d < 0.05) }'
+    p = $3 - 101325
+    printf "%d iterations, outlet %.2f K, pressure drop %.0f Pa\n", $1, $2, p; exit !(d < 0.05 && p > 250 && p < 350) }'
 }
 plan() {
   fresh plan_block && "$KOFL" mesh t_junction.vtkhdf plan_block --mesher block --plan --settings mesh_block.json || return 1
@@ -47,7 +49,8 @@ refine() { fresh "mesh_$1" && python3 refine.py run_coarse mesh_coarse.json "mes
 run_split() {  # the block mesh again, its cells split where run_block asks for it
   fresh run_hex && "$FOEHN" flow t_junction.toml --set 'mesh.file="mesh_block/foehncraft.vtkhdf"' $coupled --set "$refine_hex" --out run_hex || return 1
   tail -n 1 run_hex/monitors.csv | awk -F, '{ d = $2 - 306.51; if (d < 0) d = -d
-    printf "%d iterations, outlet %.2f K, pressure drop %.0f Pa\n", $1, $2, $3 - 101325; exit !(d < 0.05) }'
+    p = $3 - 101325
+    printf "%d iterations, outlet %.2f K, pressure drop %.0f Pa\n", $1, $2, p; exit !(d < 0.05 && p > 250 && p < 350) }'
 }
 look() { "$MURMEL" run --script look.json && [ -s temperature.png ] && [ -s streamlines.png ] && echo "temperature.png, streamlines.png"; }
 
@@ -65,7 +68,7 @@ step "refine by pressure gradient (KoflCraft)" mesh_p.log refine p pressure-grad
 step "its run (Foehncraft)" run_p.log run p $coupled
 step "refine by turbulence intensity (KoflCraft)" mesh_ti.log refine ti turbulence-intensity
 step "its run (Foehncraft)" run_ti.log run ti $coupled
-refine_hex='mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep_height=["walls"], keep={inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}'
+refine_hex='mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep={walls=0.003, inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}'
 step "split the hexahedra by both, run (Foehncraft)" run_hex.log run_split
 echo "logs and results: $work"
 if [ "$failed" -eq 0 ]; then echo "ALL $steps STEPS PASSED"; else echo "$failed OF $steps STEPS FAILED"; exit 1; fi

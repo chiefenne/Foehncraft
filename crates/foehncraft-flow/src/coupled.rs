@@ -1418,6 +1418,7 @@ impl Flow {
         self.drive_mass_flow()?;
         self.dev.sync()?;
         self.timings.pressure_assembly += tm.elapsed().as_secs_f64();
+        self.stop_a_runaway(&res)?;
         if !res.finite() || !n.reduction.is_finite() {
             self.diverged = Some(res.clone());
             return Err(crate::diag::err(crate::diag::Diagnostic::new(

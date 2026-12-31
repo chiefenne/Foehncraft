@@ -50,10 +50,10 @@ spacing, no resolved grains.
 |---|---|---|
 | M1 | freezing paths of alloys, the gap to the mould, solidification times, feeding | implemented (#584, [gallery 584](../gallery/melting.md#casting)) |
 | M2 | the solute that the melt carries: segregation | implemented (#592, [gallery 592](../gallery/melting.md#segregation)) |
-| M3 | grain size, dendrite spacing, hot-tear risk | go given |
-| R3 | creep and hardening by temperature | go given |
-| M4 | melt pools of welding and additive manufacturing | go given |
-| M5 | continuous casting | go given |
+| M3 | grain size, dendrite spacing, hot-tear risk | implemented (#594, [gallery 594](../gallery/melting.md#microstructure)) |
+| R3 | creep and hardening by temperature | implemented (#605, [gallery 605](../gallery/melting.md#casting-stress)): laws of Ludwik, Norton and Garofalo, a slice that travels through a continuous casting; quenching left out |
+| M4 | melt pools of welding and additive manufacturing | implemented for a flat surface (#597, [gallery 597](../gallery/melting.md#melt-pool)); keyholes open |
+| M5 | continuous casting | implemented (#598, [gallery 598](../gallery/melting.md#continuous-casting)) |
 
 What M1 does:
 
@@ -147,6 +147,24 @@ the user's: the material database has no polymer grades yet.
   sub-steps, with the mass fluxes of the flow: conservative to round-off,
   first order in time. Enriched melt drives the flow through one expansion
   coefficient. One density: shrinkage does not feed the mush by itself.
+- **D594** The structure of a casting comes from laws over the cooling
+  curve of each cell, no grain is resolved (maintainer card 10): arms by
+  their ripening time, grains by growth restriction and cooling rate, hot
+  tears by the ratio of times of Clyne and Davies. The numbers of the alloy
+  are given by the user; the index knows no strain.
+- **D597** A melt pool lies below a flat boundary: a moving Gaussian beam and
+  the losses as linear sources of the surface cells, the pull of the surface
+  tension as a force on their melt. No recoil pressure, no keyhole, and no
+  control of a machine from the result.
+- **D598** A strand is a solid with one given velocity on a fixed mesh. The
+  drag of the mush pulls the melt to it, and the solid that crosses a face
+  carries no latent heat: a cell gains ρL Σ (1 − f) **v**·**S**, taken with f
+  of the cell the solid comes from.
+- **D605** The stress of a strand comes from one steady flow result: a slice
+  travels through it with the metal. The metal flows by one law of strain and
+  rate (Ludwik) or creeps beside a yield stress (Norton, Garofalo). A point
+  keeps the place at which it set, so the change of shape of the casting is
+  the displacement since then. The stress does not act back on the cooling.
 - **D549** The residual stress is computed after the flow, on the mesh of the
   structure: a march through the field files of the run. A point carries no
   stress above the solidus and starts with its shape of the moment it falls
@@ -179,7 +197,12 @@ the user's: the material database has no polymer grades yet.
   answer of the momentum rows to a unit pressure gradient, as mobility
   (summed over a gap the conductance H³/(12 η) of a melt that sticks to
   the walls) in place of the row-sum form Δt/ρ, from three cells behind
-  the front on. The convective part of the density change is left out.
+  the front on. *2026-12-30:* a phase with a viscosity law and
+  without `pvt` or foam takes this mobility too, up to the front: in a
+  cell of melt and gas 1/D = α/D_melt + (1 − α)/D_gas. The viscosity
+  of a face between two cells takes the volume fraction interpolated from
+  the two cells, no longer the one its flux carries. The convective part of
+  the density change is left out.
   The pressure coefficient of the viscosity stays the constant of P1
   (the shear-dependent form of a commercial code is under patent and is
   not used). Fields `melt_density`, `volumetric_shrinkage`
@@ -322,3 +345,25 @@ been run on a GPU yet.
   elastic mould, no cores that shift. A face whose viscosity is at half of
   its cap or above makes no heat of friction. The stress march takes the
   temperatures of flat cells with distances in units of the cell.
+- **D599** Gas assist (stage P8): gas that runs through a thick melt is the
+  two-phase flow of P2 with the whole viscous stress (`[vof] full_stress`).
+  Without the transposed part the skin is far too thick. Judged on the film
+  between plates (Halpern & Gaver 1994) and in a tube (Taylor 1961).
+- **D600** Resin infusion (stage P8): `[vof.preform]` puts one preform of dry
+  fibres into the whole mesh. The drag μ/K stands in the momentum rows, with
+  the volume mean of the two viscosities, which is exact for a front across
+  the flow; the surface moves with the step Δt/φ. No heat, no cure, no
+  capillary pull, no direction in the permeability yet.
+- **D602** Two melts (stage P8): both phases of `[vof]` may carry a viscosity
+  law. Not together with cure, crystallisation, packing or venting, which
+  know one melt; no third fluid, so no air in front of the two melts.
+- **D603** Compression moulding (stage P8): a mesh in given motion closes the
+  mould, the free surface and the venting walls do the rest. Judged on the
+  force of a thin charge (Stefan 1874, Scott 1931). A press with a given
+  force is left for later.
+- **D604** Foam (stage P8): `[vof.phase.foam]` gives one melt dissolved gas
+  and a number of equal bubbles, each in its shell of melt. The bubbles grow
+  against the viscosity of the shell and are fed by diffusion; their growth
+  is a source of volume in the pressure rows. Judged on the growth law solved
+  by itself, on the balance of the gas, on Scriven's exact growth and on the
+  bubbles that Han & Yoo (1981) filmed. Nucleation is left for later.

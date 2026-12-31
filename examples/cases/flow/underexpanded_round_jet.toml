@@ -5,22 +5,28 @@
 # it closes in a normal shock, the Mach disk, whose distance from the exit
 # was measured: x/D = 0.67 sqrt(p0/pa) (Ashkenas & Sherman 1966), 2.595
 # here. Axisymmetric on a wedge of 2 degrees, k-ω SST, steady; the
-# residuals fall below 1e-7.
+# residuals fall to 1e-6 or below, but see the last point.
 #
 # Other ratios: --set boundary.nozzle_inlet.total_pressure=1013250.0 (10)
 # or 2026500.0 (20). `python3 -m tools.plot.round_jet --disk RUN` prints
 # the position of the disk and the measured one.
 #
-# Two settings matter:
+# Three settings matter:
 # - `k` and `omega` of the outside boundaries: the jet draws air in through
 #   them. Without the two values the air that enters has the turbulence of
 #   the cell behind the face, which feeds itself: the eddy viscosity of the
 #   still air grew to 1 m2/s (60 000 times the viscosity of air) and moved
 #   the disk 10 to 19 % downstream.
-# - `blending_threshold` 0.001 instead of 0.005: the shock flux also acts
+# - `blending_threshold` 0.0003 instead of 0.005: the shock flux also acts
 #   where the pressure bends less sharply, ahead of the disk and on the
 #   weak shocks at the edge of the jet. With 0.005 the gas ahead of the
 #   disk ripples and the run does not settle.
+# - `courant_acoustic` 5 instead of 20: smaller steps where the flow is
+#   supersonic. Open: a few cells on the axis ahead of the disk can still
+#   disturb a settled run, and the residuals jump from 1e-6 back to some
+#   1e-4 (in three of five runs that differ by 1e-6 in the reservoir). With
+#   20 and a threshold of 0.001 they returned to 1e-3, and the last
+#   iteration could miss the mass balance of 1e-6. The disk does not move.
 #
 # Mesh: python3 examples/meshes/round_jet.py examples/meshes/round_jet.su2 --cells 40
 # (21 280 cells, 40 across the exit; the box is 16 D long and 8 D high).
@@ -64,7 +70,7 @@ density = "compressible"
 
 [compressible]
 flux = "hybrid"
-blending_threshold = 0.001
+blending_threshold = 0.0003
 limiter = "venkatakrishnan"
 
 [boundary.nozzle_inlet]
@@ -109,6 +115,9 @@ algorithm = "coupled"
 max_iterations = 3000
 tolerance = 1e-8
 log_every = 50
+
+[solver.pseudo_time]
+courant_acoustic = 5.0
 
 [solver.momentum]
 limiter = "venkatakrishnan"

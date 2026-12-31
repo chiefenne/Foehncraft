@@ -127,3 +127,33 @@ fn faces_on_two_sides_of_an_edge_of_the_wall_stay_apart() {
         q.non_orthogonality.max
     );
 }
+
+/// The pieces of a bent wall face take the distance of the face they form;
+/// pieces in one plane, and faces that stand alone, keep their own to the
+/// last bit. Breaks when the distance is taken from a single piece (the
+/// four planes pass the centre at 0.96 of the distance of the joined face),
+/// or when flat pieces are touched, which would change the last digits of
+/// every mesh with two coplanar faces on one cell.
+#[test]
+fn the_pieces_of_a_bent_wall_face_have_one_distance() {
+    let mesh = thin_cell(0.0, true, false);
+    let geo = Geometry::compute(&mesh);
+    let joined = JoinedBoundary::of(&mesh, &geo);
+    // the joined face lies at the mean height of the pyramid, -0.02/3 at
+    // the centroids of its pieces, and faces straight down
+    let y = geo.cell_centroid[0][2] + 0.02 / 3.0;
+    for fb in 0..4 {
+        let d = joined.distance(fb).expect("a piece of the wall face");
+        assert!((d - y).abs() < 1e-12, "{d} {y}");
+        let s = geo.face_area[fb];
+        let own = dot(s, sub(geo.face_centroid[fb], geo.cell_centroid[0])) / norm(s);
+        assert!((own - y).abs() > 1e-5, "{own} {y}");
+    }
+    assert!((4..9).all(|fb| joined.distance(fb).is_none()));
+    // the same four pieces in one plane
+    let mut flat = mesh.clone();
+    flat.points[8][2] = 0.0;
+    let joined = JoinedBoundary::of(&flat, &Geometry::compute(&flat));
+    assert_eq!(joined.pieces, 4);
+    assert!((0..9).all(|fb| joined.distance(fb).is_none()));
+}

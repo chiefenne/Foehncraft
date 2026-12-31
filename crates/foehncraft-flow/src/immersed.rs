@@ -51,9 +51,9 @@
 //!
 //! [[immersed.body]]
 //! name = "part"
-//! shape = "stl"              # a triangle surface (L13 stage 2)
-//! file = "part.stl"          # ASCII or binary, relative to the case file
-//! scale = 1e-3               # factor on the coordinates (a file in mm)
+//! shape = "surface"          # a surface from a file (L13 stage 2, D589)
+//! file = "part.stl"          # STL, surface file of MurmelCraft or STEP
+//! scale = 1e-3               # to metres (default: a file in mm; STEP knows)
 //! ```
 //!
 //! **STL bodies.** The surface is checked when the case is read (IMM001 to
@@ -67,6 +67,8 @@
 
 use crate::diag::{self, Diagnostic};
 use anyhow::Result;
+use foehncraft_mesh::surface::file;
+pub use foehncraft_mesh::surface::file::Resolution;
 use foehncraft_mesh::{Geometry, Mesh};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -86,8 +88,10 @@ pub enum Shape {
     /// expression, D53): a smooth density, as in the manufactured solution
     /// of the penalised equations or a design density.
     Field,
-    /// A closed triangle surface from an STL file (`file`, `scale`).
-    Stl,
+    /// A closed surface from a file (`file`, `scale`, `resolution`): STL, a
+    /// surface file of MurmelCraft or STEP. `stl` is its older name.
+    #[serde(alias = "stl")]
+    Surface,
     /// A half-space: the solid lies behind the plane through `centre`
     /// with the unit `normal` pointing into the fluid (an inclined wall
     /// across the mesh, L13 stage 2c).
@@ -129,14 +133,22 @@ pub struct BodySection {
     /// x, y, z and the case constants, clipped to [0, 1]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fraction: Option<crate::expr::Scalar>,
-    /// The STL file of an `stl` body (ASCII or binary), relative to the
-    /// case file.
+    /// The file of a `surface` body, relative to the case file: STL (ASCII
+    /// or binary), a surface file of MurmelCraft (`.vtkhdf`) or STEP, told
+    /// apart by the content.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<std::path::PathBuf>,
-    /// Factor on the coordinates of the STL file (default 1; 1e-3 for a
-    /// file in millimetres).
+    /// Factor from the coordinates of the file to metres (default 1e-3, a
+    /// file in millimetres; 1 for a file in metres, the default before case
+    /// format 0.8). STEP states its unit, the factor comes on top (default
+    /// 1); so does a surface file that MurmelCraft made from STEP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<f64>,
+    /// How finely the faces of a STEP file are cut into triangles: `coarse`,
+    /// `normal` or `fine` (default), within 1/500, 1/2000 or 1/10000 of the
+    /// diagonal of its box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<Resolution>,
     /// The fluid lies inside the shape and the solid outside it: a pipe or
     /// the outer cylinder of a gap cut out of a box mesh (cylinder, sphere
     /// and box; L13 stage 2e).
@@ -150,9 +162,11 @@ pub struct BodySection {
     /// stage 2e).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omega: Option<f64>,
-    /// Named surface patches of an `stl` body (L13 stage 2e): `"solids"`
-    /// takes the solids of an ASCII file, a table `{ <patch> = <tag> }` the
-    /// 16-bit attributes of a binary file. The wall faces of the cut become
+    /// Named surface patches of a `surface` body (L13 stage 2e): `"solids"`
+    /// takes the names in the file (the solids of an ASCII STL, the patches
+    /// of a surface file, the named faces of STEP, other faces after their
+    /// part), a table `{ <patch> = <tag> }` the 16-bit attributes of a
+    /// binary STL. The wall faces of the cut become
     /// one boundary per patch, `<body>-<patch>`, each with any condition of
     /// `[boundary.<name>]`; faces of triangles of no listed tag stay in the
     /// boundary `<body>`. A face takes the patch of the triangle closest to
@@ -161,21 +175,21 @@ pub struct BodySection {
     pub patches: Option<Patches>,
 }
 
-/// The named surface patches of an `stl` body.
+/// The named surface patches of a `surface` body.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum Patches {
-    /// `"solids"`: one patch per solid of an ASCII file, named after it.
+    /// `"solids"`: one patch per name in the file.
     Solids(PatchSource),
-    /// The patches of a binary file: patch name to attribute value.
+    /// The patches of a binary STL: patch name to attribute value.
     Tags(std::collections::BTreeMap<String, u16>),
 }
 
-/// Where the patches of an `stl` body come from.
+/// Where the patches of a `surface` body come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PatchSource {
-    /// The solids of an ASCII STL file.
+    /// The names in the file.
     Solids,
 }
 
@@ -191,6 +205,10 @@ pub enum Method {
     /// Conservative cut cells: the bodies are cut out of the mesh and their
     /// surfaces become wall boundaries named after them (stage 2, D227).
     Cut,
+    /// The cut a stack of layers away from the bodies, the space between
+    /// filled with boundary-fitted layers of a controlled height (stage 3,
+    /// D230 to D232); walls named as with `cut`.
+    Layered,
 }
 
 /// How a cut puts the crossing point on a mesh edge.
@@ -254,16 +272,182 @@ impl CutSection {
     }
 }
 
-/// `[immersed]`: bodies in the flow by Brinkman penalisation or cut cells.
+/// `[immersed.layers]`: the boundary-fitted layers of `method = "layered"`
+/// (L13 stage 3).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LayersSection {
+    /// Height of the first cell at the wall (m). In a sweep over
+    /// `[verification] levels` it is halved with the mesh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_height: Option<f64>,
+    /// Instead of `first_height`: the y⁺ of the first cell centre that 95 %
+    /// of the area of every wall with layers stays at or below. A steady
+    /// turbulent run finds the height in a few short trials before it
+    /// starts, from the wall shear they give (L13 stage 3g); about 1 for a
+    /// resolved boundary layer, 50 to 100 for wall functions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_plus: Option<f64>,
+    /// Ratio of the heights of two neighbouring layers (1 to 3, default
+    /// 1.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub growth: Option<f64>,
+    /// Number of layers (default: until the outermost layer is half as high
+    /// as the cells of the background mesh at the wall are wide).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    /// Thickness of the whole stack (m), instead of `count`: the number of
+    /// layers follows, and `growth` is adjusted so that they fill it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_thickness: Option<f64>,
+    /// Background cells to keep in the middle of a gap between two walls
+    /// (default 2); the stacks get thinner there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_cells: Option<f64>,
+    /// A stack thinner than this fraction of the full one is left out and
+    /// the wall is cut as with `method = "cut"` (default 0.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_thickness: Option<f64>,
+    /// Layers on the inner side of the wall too, for bodies kept as a solid
+    /// region (L13 stage 3h): the height of the first one (m); they grow by
+    /// `growth`. Without it the solid cells of the background begin at the
+    /// wall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid_first_height: Option<f64>,
+    /// Number of layers inside the solid bodies (default: until the
+    /// innermost is half as high as the background cells are wide; given
+    /// alone, the first one is as high as that outside).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid_count: Option<u32>,
+}
+
+impl LayersSection {
+    /// The options for background cells of the width `h` at the wall (m);
+    /// `size` scales the heights of the case file (a sweep over levels).
+    fn options(&self, h: f64, size: f64) -> Result<foehncraft_mesh::layers::LayerOptions> {
+        let key = |k: &str| format!("immersed.layers.{k}");
+        let Some(first) = self.first_height else {
+            return Err(bad(
+                key("first_height"),
+                "[immersed] method = \"layered\" needs [immersed.layers] first_height, the height \
+                 of the first cell at the wall (m), or y_plus, from which a turbulent steady run \
+                 finds it"
+                    .into(),
+            ));
+        };
+        if !(first > 0.0 && first.is_finite()) {
+            return Err(bad(
+                key("first_height"),
+                format!("[immersed.layers] first_height = {first}: give a height > 0 (m)"),
+            ));
+        }
+        let growth = self.growth.unwrap_or(1.2);
+        if !(1.0..=3.0).contains(&growth) {
+            return Err(bad(
+                key("growth"),
+                format!("[immersed.layers] growth = {growth}: give 1 to 3"),
+            ));
+        }
+        if self.count.is_some() && self.total_thickness.is_some() {
+            return Err(bad(
+                key("count"),
+                "[immersed.layers]: give `count` or `total_thickness`, not both".into(),
+            ));
+        }
+        let core_cells = self.core_cells.unwrap_or(2.0);
+        if !(0.0..=100.0).contains(&core_cells) {
+            return Err(bad(
+                key("core_cells"),
+                format!("[immersed.layers] core_cells = {core_cells}: give 0 to 100"),
+            ));
+        }
+        let min_thickness = self.min_thickness.unwrap_or(0.1);
+        if !(0.0..1.0).contains(&min_thickness) {
+            return Err(bad(
+                key("min_thickness"),
+                format!("[immersed.layers] min_thickness = {min_thickness}: give 0 to below 1"),
+            ));
+        }
+        let mut opt = foehncraft_mesh::layers::LayerOptions {
+            first_height: size * first,
+            growth,
+            core_cells,
+            min_thickness,
+            ..Default::default()
+        };
+        if let Some(t) = self.total_thickness {
+            if !(t >= first && t.is_finite()) {
+                return Err(bad(
+                    key("total_thickness"),
+                    format!(
+                        "[immersed.layers] total_thickness = {t}: give at least the first height \
+                         ({first} m)"
+                    ),
+                ));
+            }
+            opt.fill(size * t);
+        } else if let Some(n) = self.count {
+            opt.count = n as usize;
+        } else {
+            opt.count_for(h);
+        }
+        if !(1..=1000).contains(&opt.count) {
+            return Err(bad(
+                key("count"),
+                format!(
+                    "[immersed.layers] count = {}: 1 to 1000 layers are possible",
+                    opt.count
+                ),
+            ));
+        }
+        if self.solid_first_height.is_some() || self.solid_count.is_some() {
+            let inner = self.solid_first_height.unwrap_or(first);
+            if !(inner > 0.0 && inner.is_finite()) {
+                return Err(bad(
+                    key("solid_first_height"),
+                    format!(
+                        "[immersed.layers] solid_first_height = {inner}: give a height > 0 (m)"
+                    ),
+                ));
+            }
+            let mut o = foehncraft_mesh::layers::LayerOptions {
+                first_height: size * inner,
+                ..opt
+            };
+            match self.solid_count {
+                Some(n) => o.count = n as usize,
+                None => o.count_for(h),
+            }
+            if !(1..=1000).contains(&o.count) {
+                return Err(bad(
+                    key("solid_count"),
+                    format!(
+                        "[immersed.layers] solid_count = {}: 1 to 1000 layers are possible",
+                        o.count
+                    ),
+                ));
+            }
+            opt.solid_first_height = o.first_height;
+            opt.solid_count = o.count;
+        }
+        Ok(opt)
+    }
+}
+
+/// `[immersed]`: bodies in the flow by Brinkman penalisation, cut cells or
+/// boundary-fitted layers.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImmersedSection {
-    /// `penalisation` (default) or `cut`.
+    /// `penalisation` (default), `cut` or `layered`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub method: Option<Method>,
     /// The settings of the cut cells, `[immersed.cut]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut: Option<CutSection>,
+    /// The boundary-fitted layers, `[immersed.layers]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layers: Option<LayersSection>,
     /// Permeability K (m²) of the Brinkman term μ χ / K; smaller is closer
     /// to a no-slip wall and stiffer. No default: the error depends on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -412,12 +596,37 @@ pub fn refine_mesh(case: &crate::case::FlowCase, mesh: &Mesh) -> Result<(Mesh, V
     Ok((r.mesh, vec![note]))
 }
 
-/// Resolves the STL files of the bodies against the case directory.
+/// Resolves the surface files of the bodies against the case directory.
 pub fn resolve_paths(s: &mut ImmersedSection, dir: &std::path::Path) {
     for b in &mut s.body {
         if let Some(f) = &mut b.file {
             *f = dir.join(&*f);
         }
+    }
+}
+
+/// The momentum limiter of a turbulent run on boundary-fitted layers: with
+/// `solver.remediation = "auto"` (D50) linear upwind without a limiter takes
+/// Venkatakrishnan's. The first cells are far wider than high; where the
+/// wall bends between two columns, or where the stack meets the background,
+/// the linear extrapolation along the steep gradient of the boundary layer
+/// overshoots the wall value and the run diverges or stalls.
+pub fn declare(c: &mut crate::case::FlowCase) {
+    use crate::simplec::Remediation;
+    use foehncraft_fv::solver::{LimiterKind, Scheme};
+    let s = &mut c.solver;
+    if c.immersed.is_layered()
+        && !c.turbulence.is_laminar()
+        && s.remediation == Remediation::Auto
+        && s.momentum.scheme == Scheme::LinearUpwind
+        && s.momentum.limiter == LimiterKind::None
+    {
+        s.momentum.limiter = LimiterKind::Venkatakrishnan;
+        c.notes.push(
+            "solver.momentum.limiter: \"none\" -> \"venkatakrishnan\", since the first cells of \
+             boundary-fitted layers are far wider than high (solver.remediation = \"auto\")"
+                .into(),
+        );
     }
 }
 
@@ -427,9 +636,15 @@ impl ImmersedSection {
         self == &Self::default()
     }
 
-    /// True with `method = "cut"`.
+    /// True if the bodies are cut out of the mesh and their surfaces are
+    /// walls: `method = "cut"` or `"layered"`.
     pub fn is_cut(&self) -> bool {
-        self.method == Some(Method::Cut)
+        matches!(self.method, Some(Method::Cut | Method::Layered))
+    }
+
+    /// True with `method = "layered"`.
+    pub fn is_layered(&self) -> bool {
+        self.method == Some(Method::Layered)
     }
 
     /// Samples per direction.
@@ -499,7 +714,9 @@ impl Rotation {
 #[derive(Debug, Clone)]
 struct StlBody {
     surface: std::sync::Arc<foehncraft_mesh::surface::Surface>,
-    /// The tag of every triangle and the solid names of an ASCII file.
+    /// What was read, in words.
+    origin: std::sync::Arc<str>,
+    /// The tag of every triangle and the patch names of the file.
     tags: std::sync::Arc<(Vec<u32>, Vec<String>)>,
     /// Closed, oriented outward and free of self-intersections: its
     /// enclosed volume and area are exact references.
@@ -605,6 +822,115 @@ impl Body {
             }
             Kind::Stl(s) => s.surface.signed_distance(x),
             Kind::Plane { p, n } => dot(sub(x, *p), *n),
+        }
+    }
+
+    /// The largest edge of the box around the part of the shape inside the
+    /// box `lo`–`hi` (0: outside); a half-space or a `field` body: that of
+    /// the box itself.
+    pub fn extent(&self, lo: [f64; 3], hi: [f64; 3]) -> f64 {
+        let (a, b) = match &self.kind {
+            Kind::Sphere { c, r2 } => {
+                let r = r2.sqrt();
+                (c.map(|x| x - r), c.map(|x| x + r))
+            }
+            Kind::Box { lo, hi } => (*lo, *hi),
+            Kind::Stl(s) => s.surface.bounding_box(),
+            Kind::Cylinder { c, a, r2, half } => {
+                let e: [f64; 3] = std::array::from_fn(|i| {
+                    let along = if a[i] == 0.0 { 0.0 } else { a[i].abs() * half };
+                    along + (r2 * (1.0 - a[i] * a[i]).max(0.0)).sqrt()
+                });
+                (sub(*c, e), add3(*c, e))
+            }
+            Kind::Field(_) | Kind::Plane { .. } => (lo, hi),
+        };
+        (0..3)
+            .map(|i| b[i].min(hi[i]) - a[i].max(lo[i]))
+            .fold(0.0, f64::max)
+    }
+
+    /// The point of the surface nearest to `x` and the unit normal there,
+    /// out of the solid; `None` for a `field` body, which has a level and no
+    /// distance.
+    pub fn foot(&self, x: [f64; 3]) -> Option<foehncraft_mesh::layers::Foot> {
+        let (point, n) = self.shape_foot(x)?;
+        let normal = if self.invert { scale3(n, -1.0) } else { n };
+        Some(foehncraft_mesh::layers::Foot { point, normal })
+    }
+
+    /// The nearest point of the shape's surface and its normal, before
+    /// `invert`.
+    fn shape_foot(&self, x: [f64; 3]) -> Option<([f64; 3], [f64; 3])> {
+        // any unit vector across `a`
+        let across = |a: [f64; 3]| {
+            let e = if a[0].abs() < 0.6 {
+                [1.0, 0.0, 0.0]
+            } else {
+                [0.0, 1.0, 0.0]
+            };
+            let v = cross(a, e);
+            scale3(v, 1.0 / norm(v))
+        };
+        match &self.kind {
+            Kind::Cylinder { c, a, r2, half } => {
+                let d = sub(x, *c);
+                let t = dot(d, *a);
+                let p = sub(d, scale3(*a, t));
+                let l = norm(p);
+                let r = r2.sqrt();
+                let e = if l > 0.0 {
+                    scale3(p, 1.0 / l)
+                } else {
+                    across(*a)
+                };
+                let point = |t: f64, r: f64| add3(*c, add3(scale3(*a, t), scale3(e, r)));
+                // the mantle, or a cap when that is nearer
+                let (dr, dz) = (l - r, t.abs() - half);
+                if dz <= 0.0 && dr >= dz {
+                    Some((point(t, r), e))
+                } else {
+                    let end = half.copysign(t);
+                    Some((point(end, l.min(r)), scale3(*a, 1f64.copysign(t))))
+                }
+            }
+            Kind::Sphere { c, r2 } => {
+                let d = sub(x, *c);
+                let l = norm(d);
+                let n = if l > 0.0 {
+                    scale3(d, 1.0 / l)
+                } else {
+                    [1.0, 0.0, 0.0]
+                };
+                Some((add3(*c, scale3(n, r2.sqrt())), n))
+            }
+            Kind::Box { lo, hi } => {
+                // the face whose plane `x` is farthest outside of, or
+                // nearest to from the inside
+                let mut best = (f64::NEG_INFINITY, 0, 0.0);
+                for i in 0..3 {
+                    for (d, s) in [(lo[i] - x[i], -1.0), (x[i] - hi[i], 1.0)] {
+                        if d > best.0 {
+                            best = (d, i, s);
+                        }
+                    }
+                }
+                let (_, i, s) = best;
+                let mut q: [f64; 3] = std::array::from_fn(|k| x[k].clamp(lo[k], hi[k]));
+                q[i] = if s > 0.0 { hi[i] } else { lo[i] };
+                let mut n = [0.0; 3];
+                n[i] = s;
+                Some((q, n))
+            }
+            Kind::Plane { p, n } => {
+                let d = dot(sub(x, *p), *n);
+                Some((sub(x, scale3(*n, d)), *n))
+            }
+            Kind::Stl(s) => {
+                let c = s.surface.bvh().closest(x)?;
+                Some((c.point, c.normal))
+            }
+            Kind::Field(_) => None,
         }
     }
 
@@ -769,6 +1095,34 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
             "[immersed.cut] needs [immersed] method = \"cut\"".into(),
         ));
     }
+    if s.is_layered() {
+        // the keys; the cell width at the wall comes with the mesh, and the
+        // height for `y_plus` with the run (here one that fits any stack)
+        let mut l = s.layers.clone().unwrap_or_default();
+        if l.y_plus.is_some() && l.first_height.is_none() {
+            l.first_height = Some(1e-6 * l.total_thickness.unwrap_or(1.0).abs());
+        }
+        l.options(f64::NAN, 1.0)?;
+        if let Some(b) = s.body.iter().find(|b| b.shape == Shape::Field) {
+            return Err(diag::err(
+                Diagnostic::new(
+                    diag::IMM_LAYERS,
+                    format!(
+                        "the layered body `{}` is a field: the layers need the distance to the \
+                         wall, which a level of an expression is not; export the surface \
+                         (STL) and give it as shape = \"stl\", or use method = \"cut\"",
+                        b.name
+                    ),
+                )
+                .key("immersed.body.shape"),
+            ));
+        }
+    } else if s.layers.is_some() {
+        return Err(bad(
+            "immersed.layers".into(),
+            "[immersed.layers] needs [immersed] method = \"layered\"".into(),
+        ));
+    }
     if let Some(n) = s.samples
         && !(1..=16).contains(&n)
     {
@@ -780,11 +1134,13 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
     for (i, b) in s.body.iter().enumerate() {
         let key = format!("immersed.body[{i}]");
         let mut findings = Vec::new();
-        if b.shape != Shape::Stl && (b.file.is_some() || b.scale.is_some()) {
+        if b.shape != Shape::Surface
+            && (b.file.is_some() || b.scale.is_some() || b.resolution.is_some())
+        {
             return Err(bad(
                 format!("{key}.file"),
                 format!(
-                    "immersed body {}: `file` and `scale` belong to shape = \"stl\"",
+                    "immersed body {}: `file`, `scale` and `resolution` belong to shape = \"surface\"",
                     b.name
                 ),
             ));
@@ -870,7 +1226,7 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
                     &format!("{key}.fraction"),
                 )?)
             }
-            Shape::Stl => {
+            Shape::Surface => {
                 let (st, f) = stl_body(b, &key)?;
                 findings = f;
                 Kind::Stl(st)
@@ -897,7 +1253,7 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
                 format!("{key}.invert"),
                 format!(
                     "immersed body {}: `invert` is for a cylinder, sphere or box (turn the \
-                     normal of a plane; an STL surface is inverted in its file)",
+                     normal of a plane; a surface is inverted in its file)",
                     b.name
                 ),
             ));
@@ -969,9 +1325,9 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
                             return Err(bad(
                                 format!("{key}.patches"),
                                 format!(
-                                    "immersed body {}: patches = \"solids\" needs an ASCII STL \
-                                     file (a binary file tags its triangles: give \
-                                     patches = {{ <name> = <attribute> }})",
+                                    "immersed body {}: patches = \"solids\" needs a file with \
+                                     names; a binary STL tags its triangles: give \
+                                     patches = {{ <name> = <attribute> }}",
                                     b.name
                                 ),
                             ));
@@ -1002,7 +1358,7 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
                                 format!("{key}.patches"),
                                 format!(
                                     "immersed body {}: attribute tags need a binary STL file \
-                                     (an ASCII file names its solids: give patches = \"solids\")",
+                                     (this one has names: give patches = \"solids\")",
                                     b.name
                                 ),
                             ));
@@ -1051,7 +1407,7 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
                 return Err(bad(
                     format!("{key}.patches"),
                     format!(
-                        "immersed body {}: `patches` belong to shape = \"stl\"",
+                        "immersed body {}: `patches` belong to shape = \"surface\"",
                         b.name
                     ),
                 ));
@@ -1069,7 +1425,7 @@ pub fn bodies_with(s: &ImmersedSection, env: &crate::expr::Env) -> Result<Vec<Bo
     Ok(out)
 }
 
-/// Reads and checks the surface of an `stl` body (IMM001 is an error, the
+/// Reads and checks the surface of a `surface` body (IMM001 is an error, the
 /// other findings of the check are reported).
 fn stl_body(
     b: &BodySection,
@@ -1079,13 +1435,13 @@ fn stl_body(
         bad(
             format!("{key}.file"),
             format!(
-                "immersed body {}: an stl body needs `file`, the STL file",
+                "immersed body {}: a surface body needs `file` (STL, surface file of \
+                 MurmelCraft or STEP)",
                 b.name
             ),
         )
     })?;
-    let scale = b.scale.unwrap_or(1.0);
-    if !(scale > 0.0 && scale.is_finite()) {
+    if b.scale.is_some_and(|s| !(s > 0.0 && s.is_finite())) {
         return Err(bad(
             format!("{key}.scale"),
             format!("immersed body {}: `scale` must be > 0", b.name),
@@ -1096,7 +1452,8 @@ fn stl_body(
     let meta = std::fs::metadata(file).ok();
     let id: StlKey = (
         file.clone(),
-        scale.to_bits(),
+        b.scale.map(f64::to_bits),
+        b.resolution.unwrap_or_default(),
         meta.as_ref().map_or(0, |m| m.len()),
         meta.and_then(|m| m.modified().ok()),
     );
@@ -1106,16 +1463,15 @@ fn stl_body(
     {
         return Ok(hit.clone());
     }
-    let (surface, tags, solids) = foehncraft_mesh::surface::Surface::read_stl_tagged(file, scale)
-        .map_err(|e| {
+    let loaded = file::read(file, b.scale, b.resolution.unwrap_or_default()).map_err(|e| {
         diag::err(
-            Diagnostic::new(
-                diag::CASE_FILE,
-                format!("immersed body {}: {}: {e}", b.name, file.display()),
-            )
-            .key(format!("{key}.file")),
+            Diagnostic::new(diag::CASE_FILE, format!("immersed body {}: {e}", b.name))
+                .key(format!("{key}.file")),
         )
     })?;
+    let origin = loaded.words();
+    let t = loaded.into_metres();
+    let surface = foehncraft_mesh::surface::Surface::new(&t.triangles);
     let report = foehncraft_mesh::surface::check(&surface);
     if let Some(f) = report
         .findings
@@ -1133,7 +1489,8 @@ fn stl_body(
     let out = (
         StlBody {
             surface: std::sync::Arc::new(surface),
-            tags: std::sync::Arc::new((tags, solids)),
+            tags: std::sync::Arc::new((t.tags, t.solids)),
+            origin: origin.into(),
             clean: report.clean(),
             volume: report.volume,
             area: report.area,
@@ -1149,8 +1506,14 @@ fn stl_body(
     Ok(out)
 }
 
-/// File, scale, length and modification time of a read STL body.
-type StlKey = (std::path::PathBuf, u64, u64, Option<std::time::SystemTime>);
+/// File, scale, resolution, length and modification time of a read surface.
+type StlKey = (
+    std::path::PathBuf,
+    Option<u64>,
+    Resolution,
+    u64,
+    Option<std::time::SystemTime>,
+);
 
 /// The STL bodies read in this process.
 #[allow(clippy::type_complexity)]
@@ -1169,6 +1532,7 @@ pub fn check_case(case: &crate::case::FlowCase) -> Result<()> {
         return Ok(());
     }
     bodies_of(case)?;
+    crate::layer_height::check(case)?;
     if case.immersed.is_cut() {
         let what = if case.immersed.topology.is_some() {
             Some("a topology search (it runs on the penalised density field)")
@@ -1181,7 +1545,14 @@ pub fn check_case(case: &crate::case::FlowCase) -> Result<()> {
             Some(w) => Err(diag::err(
                 Diagnostic::new(
                     diag::IMM_CUT_UNSUPPORTED,
-                    format!("[immersed] method = \"cut\" with {w} is not available yet"),
+                    format!(
+                        "[immersed] method = \"{}\" with {w} is not available yet",
+                        if case.immersed.is_layered() {
+                            "layered"
+                        } else {
+                            "cut"
+                        }
+                    ),
                 )
                 .key("immersed.method"),
             )),
@@ -1774,6 +2145,12 @@ impl foehncraft_mesh::cut::ImplicitBody for CutBodies<'_> {
     }
 }
 
+impl foehncraft_mesh::layers::WallBody for CutBodies<'_> {
+    fn closest(&self, x: [f64; 3]) -> Option<foehncraft_mesh::layers::Foot> {
+        self.bodies[self.nearest(x)].foot(x)
+    }
+}
+
 fn add3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
@@ -1799,7 +2176,14 @@ pub fn solid_region_of<'a>(case: &'a crate::case::FlowCase, body: &str) -> Optio
 /// a solid region keeps its inside as cells of a zone named by the body,
 /// joined to the fluid cells by interior faces (stage 2d, D229); thin ones
 /// are refused (IMM205).
-pub fn cut_mesh(case: &crate::case::FlowCase, mesh: &Mesh) -> Result<(Mesh, Vec<Diagnostic>)> {
+///
+/// `level` is that of a sweep over `[verification] levels`: the layers are
+/// refined with the mesh.
+pub fn cut_mesh(
+    case: &crate::case::FlowCase,
+    mesh: &Mesh,
+    level: Option<u32>,
+) -> Result<(Mesh, Vec<Diagnostic>)> {
     let bs = bodies_of(case)?;
     let solid: Vec<bool> = bs
         .iter()
@@ -1819,6 +2203,11 @@ pub fn cut_mesh(case: &crate::case::FlowCase, mesh: &Mesh) -> Result<(Mesh, Vec<
                 .key("regions"),
             ));
         }
+    }
+    if case.immersed.is_layered() {
+        let first = case.verification.levels.first();
+        let finer = level.zip(first).map_or(0, |(l, f)| l as i32 - *f as i32);
+        return layered_mesh(case, mesh, &bs, &solid, 0.5f64.powi(finer));
     }
     let sec = case.immersed.cut.clone().unwrap_or_default();
     let (lo, hi) = mesh.bounding_box();
@@ -1891,7 +2280,18 @@ pub fn cut_mesh(case: &crate::case::FlowCase, mesh: &Mesh) -> Result<(Mesh, Vec<
                 r.solid_cells, r.solid_merged, r.solid_min_fraction
             ),
         ));
-        thin_solids(&bs, &solid, &c, mesh)?;
+        thin_solids(
+            &bs,
+            &solid,
+            &SolidCells {
+                mesh: &c.mesh,
+                fluid: &|k| k < c.n_fluid,
+                covers: &c.covers,
+                merge_failed: r.solid_merge_failed,
+                layered: false,
+            },
+            mesh,
+        )?;
     }
     if r.simplified > 0 {
         notes.push(Diagnostic::new(
@@ -1924,6 +2324,18 @@ pub fn cut_mesh(case: &crate::case::FlowCase, mesh: &Mesh) -> Result<(Mesh, Vec<
         ));
     }
     let mut out = c.mesh;
+    drop_gone(case, &bs, &mut out, &mut notes);
+    split_patches(&bs, &solid, &mut out, &mut notes)?;
+    Ok((out, notes))
+}
+
+/// Leaves out the boundaries of the input mesh that lie inside the bodies.
+fn drop_gone(
+    case: &crate::case::FlowCase,
+    bs: &[Body],
+    out: &mut Mesh,
+    notes: &mut Vec<Diagnostic>,
+) {
     // a boundary of the input mesh that lies inside the bodies is gone: it
     // needs no condition (the box around an inverted cylinder, stage 2e);
     // one the case gives a condition stays, empty
@@ -1947,7 +2359,222 @@ pub fn cut_mesh(case: &crate::case::FlowCase, mesh: &Mesh) -> Result<(Mesh, Vec<
             ),
         ));
     }
-    split_patches(&bs, &solid, &mut out, &mut notes)?;
+}
+
+/// The mesh of `[immersed] method = "layered"` (L13 stage 3, D230 to D232):
+/// the background cut a stack of layers away from the bodies and the layers
+/// between ([`foehncraft_mesh::layers::cut_layered`]), the walls as
+/// boundaries named after the bodies, with the notes for the log (IMM208,
+/// IMM209). A mesh the discretisation would refuse is an error (IMM207).
+fn layered_mesh(
+    case: &crate::case::FlowCase,
+    mesh: &Mesh,
+    bs: &[Body],
+    solid: &[bool],
+    size: f64,
+) -> Result<(Mesh, Vec<Diagnostic>)> {
+    let (lo, hi) = mesh.bounding_box();
+    let body = CutBodies {
+        bodies: bs,
+        exact: true,
+        h: 1e-7 * norm(sub(hi, lo)).max(f64::MIN_POSITIVE),
+    };
+    let names: Vec<String> = bs.iter().map(|b| b.name.clone()).collect();
+    let failed = |e: String| {
+        diag::err(Diagnostic::new(
+            diag::IMM_LAYERS,
+            format!("boundary-fitted layers: {e}"),
+        ))
+    };
+    let Some(h) = foehncraft_mesh::layers::cell_width(mesh, &body) else {
+        return Err(failed(
+            "no body surface crosses the mesh; check the position and the units of the bodies"
+                .into(),
+        ));
+    };
+    let mut sec = case.immersed.layers.clone().unwrap_or_default();
+    // the mesh of a case whose run finds the height: with the first guess
+    let guessed = crate::layer_height::wanted(case).filter(|_| sec.first_height.is_none());
+    if let Some(y) = guessed {
+        sec.first_height = Some(crate::layer_height::guess(case, y, bs, lo, hi).height);
+    }
+    let opt = sec.options(h, size)?;
+    if opt.solid_count > 0 && !solid.iter().any(|&s| s) {
+        return Err(bad(
+            "immersed.layers.solid_first_height".into(),
+            "[immersed.layers] solid_first_height and solid_count are for bodies kept as a solid \
+             region, and no [regions] entry names a body"
+                .into(),
+        ));
+    }
+    let l = foehncraft_mesh::layers::cut_layered_both(mesh, &body, &names, solid, &opt)
+        .map_err(failed)?;
+    let r = &l.report;
+    if r.bad_faces > 0 || r.bad_cells > 0 {
+        return Err(failed(format!(
+            "{} faces and {} cells the discretisation refuses are left after {} rounds; refine the \
+             background mesh near the bodies ([immersed.refine]) or use method = \"cut\"",
+            r.bad_faces, r.bad_cells, r.rounds
+        )));
+    }
+    if let Some((b, _)) = bs.iter().zip(&r.wall_area).find(|(_, a)| **a <= 0.0) {
+        return Err(failed(format!(
+            "no wall of the body `{}` is left: it lies outside the mesh, or it is thinner than \
+             the cells and no layers fit on it; refine the background mesh there \
+             ([immersed.refine])",
+            b.name
+        )));
+    }
+    let mut notes = surface_notes(bs);
+    if let Some(y) = guessed {
+        notes.push(Diagnostic::new(
+            diag::IMM_LAYERS_REPORT,
+            format!(
+                "boundary-fitted layers: the first height is a guess from the flat plate for \
+                 y_plus = {y}; the run measures y⁺ and corrects it before it starts"
+            ),
+        ));
+    }
+    let last = opt.first_height * opt.growth.powi(opt.count as i32 - 1);
+    let full = opt.thickness();
+    notes.push(Diagnostic::new(
+        diag::IMM_LAYERS_REPORT,
+        format!(
+            "boundary-fitted layers: {} layers from {:.3e} m (growth {:.3}), {full:.3e} m thick, \
+             the outermost {last:.3e} m high next to background cells {h:.3e} m wide; {} columns, \
+             {} layer cells on {} background cells, {} cells; first cell {:.3e} m high on average, \
+             at least {:.3e} m; {:.1} % of the wall with layers, {:.1} % with the full stack; {} \
+             columns end on an edge, {} faces split at an edge, {} small ones joined; closure \
+             {:.1e}; {} rounds",
+            opt.count,
+            opt.first_height,
+            opt.growth,
+            r.columns,
+            r.cells,
+            l.n_background,
+            l.mesh.n_cells,
+            r.first_height.1,
+            r.first_height.0,
+            100.0 * r.covered,
+            100.0 * r.full,
+            r.wedges,
+            r.split,
+            r.joined,
+            r.max_closure,
+            r.rounds
+        ),
+    ));
+    for (k, (b, a)) in bs.iter().zip(&r.wall_area).enumerate() {
+        let mut line = if solid[k] {
+            format!(
+                "layered body {} (solid region {}): interface area {a:.6e} m²",
+                b.name,
+                solid_region_of(case, &b.name).unwrap_or_default()
+            )
+        } else {
+            format!("layered body {}: wall area {a:.6e} m²", b.name)
+        };
+        if let Some(e) = b.exact_area(lo, hi) {
+            line.push_str(&format!(
+                ", exact {e:.6e} m² ({:+.3} %)",
+                100.0 * (a - e) / e
+            ));
+        }
+        if solid[k] {
+            let v = r.solid_volume[k];
+            line.push_str(&format!(", solid volume {v:.6e} m³"));
+            if let Some(e) = b.exact_volume(lo, hi) {
+                line.push_str(&format!(
+                    ", exact {e:.6e} m³ ({:+.3} %)",
+                    100.0 * (v - e) / e
+                ));
+            }
+        }
+        notes.push(Diagnostic::new(diag::IMM_LAYERS_REPORT, line));
+    }
+    if r.bent > 0.0 && case.solver.momentum.limiter == foehncraft_fv::solver::LimiterKind::None {
+        notes.push(Diagnostic::new(
+            diag::IMM_LAYERS_REPORT,
+            format!(
+                "boundary-fitted layers: the wall bends by more than half the height of the first \
+                 cell between two columns on {:.1} % of the wall; if the run diverges there, set \
+                 solver.momentum.limiter = \"venkatakrishnan\" or refine the background mesh",
+                100.0 * r.bent
+            ),
+        ));
+    }
+    if full < 0.35 * h {
+        notes.push(Diagnostic::new(
+            diag::IMM_LAYERS_QUALITY,
+            format!(
+                "boundary-fitted layers: the stack ({full:.3e} m) is much thinner than the \
+                 background cells ({h:.3e} m), so the cut cells still lie close to the wall; give \
+                 more layers (at least about {:.1e} m) or refine the background near the bodies",
+                0.5 * h
+            ),
+        ));
+    }
+    if r.covered < 0.98 {
+        notes.push(Diagnostic::new(
+            diag::IMM_LAYERS_QUALITY,
+            format!(
+                "boundary-fitted layers: {:.1} % of the wall has no layers (no room, or no valid \
+                 column); it is cut as with method = \"cut\" there; refine the background mesh in \
+                 the gaps, or give a thinner stack",
+                100.0 * (1.0 - r.covered)
+            ),
+        ));
+    }
+    if solid.iter().any(|&s| s) {
+        notes.push(Diagnostic::new(
+            diag::IMM_LAYERS_REPORT,
+            format!(
+                "layered bodies kept as a solid: {} solid cells, {} small ones merged; {}",
+                r.solid_cells,
+                r.solid_merged,
+                if opt.solid_count == 0 {
+                    "every wall face of a layer is the face of a solid cell".to_string()
+                } else {
+                    format!(
+                        "{} cells in {} layers inside from {:.3e} m at {:.1} % of their surface, \
+                         {:.1} % with the full depth",
+                        r.solid_layer_cells,
+                        opt.solid_count,
+                        opt.solid_first_height,
+                        100.0 * r.solid_covered,
+                        100.0 * r.solid_full
+                    )
+                }
+            ),
+        ));
+        if opt.solid_count > 0 && r.solid_covered < 0.5 {
+            notes.push(Diagnostic::new(
+                diag::IMM_LAYERS_QUALITY,
+                format!(
+                    "the layers inside the solid bodies are left out at {:.0} % of their surface: \
+                     the body is thin there, or its edges leave no room; make them thinner \
+                     ([immersed.layers] solid_count, solid_first_height) or refine the background \
+                     mesh",
+                    100.0 * (1.0 - r.solid_covered)
+                ),
+            ));
+        }
+        thin_solids(
+            bs,
+            solid,
+            &SolidCells {
+                mesh: &l.mesh,
+                fluid: &|c| l.solid[c].is_none(),
+                covers: &l.covers,
+                merge_failed: r.solid_merge_failed,
+                layered: true,
+            },
+            mesh,
+        )?;
+    }
+    let mut out = l.mesh;
+    drop_gone(case, bs, &mut out, &mut notes);
+    split_patches(bs, solid, &mut out, &mut notes)?;
     Ok((out, notes))
 }
 
@@ -2099,6 +2726,18 @@ fn split_patches(
     Ok(())
 }
 
+/// The cells of a cut mesh as [`thin_solids`] sees them.
+struct SolidCells<'a> {
+    mesh: &'a Mesh,
+    fluid: &'a dyn Fn(usize) -> bool,
+    /// The input cells in every solid cell.
+    covers: &'a [Vec<u32>],
+    merge_failed: usize,
+    /// Below layers: the cells were pressed together with the outer surface,
+    /// so their number across the body counts, not its thickness.
+    layered: bool,
+}
+
 /// The refusal of thin solids (L13 stage 2d, owner decision Q4): a body kept
 /// as solid cells must be about two cells thick. Its depth is the largest
 /// distance of a solid cell centroid to the surface, the cell width the
@@ -2107,13 +2746,8 @@ fn split_patches(
 /// is refused when the depth is below one cell width (a slab thinner than
 /// two cells, a pin thinner than two cells across) or when small solid
 /// cells found no solid neighbour to merge into.
-fn thin_solids(
-    bs: &[Body],
-    solid: &[bool],
-    c: &foehncraft_mesh::cut::CutMesh,
-    input: &Mesh,
-) -> Result<()> {
-    let m = &c.mesh;
+fn thin_solids(bs: &[Body], solid: &[bool], c: &SolidCells, input: &Mesh) -> Result<()> {
+    let m = c.mesh;
     let geo = Geometry::compute(m);
     let geo0 = Geometry::compute(input);
     let thin = |name: &str, why: String| {
@@ -2129,7 +2763,7 @@ fn thin_solids(
             .key("regions"),
         ))
     };
-    if c.report.solid_merge_failed > 0 {
+    if c.merge_failed > 0 {
         let name = bs
             .iter()
             .zip(solid)
@@ -2139,11 +2773,10 @@ fn thin_solids(
             name,
             format!(
                 "{} small solid cells found no solid neighbour to merge into",
-                c.report.solid_merge_failed
+                c.merge_failed
             ),
         );
     }
-    let nf = c.n_fluid;
     for (b, _) in bs.iter().zip(solid).filter(|(_, s)| **s) {
         // a `field` body has a level, not a distance
         if matches!(b.kind, Kind::Field(_)) {
@@ -2152,11 +2785,52 @@ fn thin_solids(
         let Some(z) = m.zones.iter().position(|z| *z == b.name) else {
             continue;
         };
-        let cells: Vec<usize> = (nf..m.n_cells)
-            .filter(|&k| m.cell_zone[k] as usize == z)
+        let cells: Vec<usize> = (0..m.n_cells)
+            .filter(|&k| !(c.fluid)(k) && m.cell_zone[k] as usize == z)
             .collect();
         if cells.is_empty() {
             return thin(&b.name, "no node of the mesh lies inside it".into());
+        }
+        // the faces of a solid cell on the surface of the body
+        let surface = |k: usize| {
+            m.cell_face_iter(k).filter(move |&(f, _)| {
+                f < m.n_interior_faces() && {
+                    let o = if m.owner[f] as usize == k {
+                        m.neighbour[f]
+                    } else {
+                        m.owner[f]
+                    };
+                    (c.fluid)(o as usize)
+                }
+            })
+        };
+        if c.layered {
+            // the part of the surface whose cell reaches through to the
+            // other side: its wall faces look in opposite directions
+            let (mut all, mut through) = (0.0, 0.0);
+            for &k in &cells {
+                let (mut a, mut s) = (0.0, [0.0; 3]);
+                for (f, nb) in surface(k) {
+                    a += norm(geo.face_area[f]);
+                    s = add3(s, scale3(geo.face_area[f], if nb { -1.0 } else { 1.0 }));
+                }
+                all += a;
+                if norm(s) < 0.4 * a {
+                    through += a;
+                }
+            }
+            if through > 0.5 * all {
+                return thin(
+                    &b.name,
+                    format!(
+                        "at {:.0} % of its surface one solid cell reaches from side to side, so \
+                         it is less than two cells thick; the solid cells come from the cut one \
+                         stack of layers away from the surface",
+                        100.0 * through / all
+                    ),
+                );
+            }
+            continue;
         }
         let depth = cells
             .iter()
@@ -2164,20 +2838,7 @@ fn thin_solids(
             .fold(0.0f64, f64::max);
         let mut widths: Vec<f64> = Vec::new();
         for &k in &cells {
-            let a: f64 = m
-                .cell_face_iter(k)
-                .filter(|&(f, _)| {
-                    f < m.n_interior_faces() && {
-                        let o = if m.owner[f] as usize == k {
-                            m.neighbour[f]
-                        } else {
-                            m.owner[f]
-                        };
-                        (o as usize) < nf
-                    }
-                })
-                .map(|(f, _)| norm(geo.face_area[f]))
-                .sum();
+            let a: f64 = surface(k).map(|(f, _)| norm(geo.face_area[f])).sum();
             if a > 0.0 {
                 let v: f64 = c.covers[k]
                     .iter()
@@ -2220,7 +2881,8 @@ impl WallBodies {
     /// The bodies of a cut case whose surfaces are walls (`None` without a
     /// cut or without such a body).
     pub fn of(case: &crate::case::FlowCase) -> Result<Option<Self>> {
-        if !case.immersed.is_cut() {
+        // (the layers give an ordinary body-fitted wall)
+        if !case.immersed.is_cut() || case.immersed.is_layered() {
             return Ok(None);
         }
         let bodies = bodies_of(case)?;
@@ -2337,11 +2999,22 @@ fn norm(a: [f64; 3]) -> f64 {
     dot(a, a).sqrt()
 }
 
-/// The findings of the surface check of the STL bodies (IMM002 to IMM009),
-/// for the log.
+/// What was read for every surface body (IMM010) and the findings of its
+/// check (IMM002 to IMM009), for the log.
 fn surface_notes(bs: &[Body]) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for b in bs {
+        if let Kind::Stl(s) = &b.kind {
+            let (lo, hi) = s.surface.bounding_box();
+            let [x, y, z] = [0, 1, 2].map(|k| hi[k] - lo[k]);
+            out.push(Diagnostic::new(
+                diag::IMM_SURFACE_READ,
+                format!(
+                    "immersed body {}: {}; its box is {x:.4e} by {y:.4e} by {z:.4e} m",
+                    b.name, s.origin
+                ),
+            ));
+        }
         for f in &b.findings {
             out.push(Diagnostic::new(
                 f.code,
@@ -2363,6 +3036,7 @@ mod tests {
             permeability: Some(1e-8),
             samples: None,
             refine: None,
+            layers: None,
             body: vec![BodySection {
                 name: "c".into(),
                 shape: Shape::Cylinder,
@@ -2376,6 +3050,7 @@ mod tests {
                 fraction: None,
                 file: None,
                 scale: None,
+                resolution: None,
                 invert: None,
                 omega: None,
                 patches: None,
@@ -2441,6 +3116,155 @@ mod tests {
         }
         assert!(errs[2] < 5e-3, "{errs:?}");
         assert!(errs[2] < errs[0], "{errs:?}");
+    }
+
+    /// The foot of a point on every shape: it lies on the surface at the
+    /// distance of the point, and its normal points into the fluid.
+    #[test]
+    fn feet_lie_on_the_shapes() {
+        let shape = |kind: Kind, invert: bool| Body {
+            name: "b".into(),
+            kind,
+            invert,
+            rotation: None,
+            patches: None,
+            findings: Vec::new(),
+        };
+        let a = {
+            let v = [0.3, -0.5, 0.8];
+            scale3(v, 1.0 / norm(v))
+        };
+        let (c, r2) = ([0.1, -0.05, 0.2], 0.09);
+        let kinds = || {
+            [
+                Kind::Cylinder {
+                    c,
+                    a,
+                    r2,
+                    half: 0.4,
+                },
+                Kind::Sphere { c, r2 },
+                Kind::Box {
+                    lo: [-0.3, -0.2, -0.4],
+                    hi: [0.2, 0.3, 0.1],
+                },
+                Kind::Plane { p: c, n: a },
+            ]
+        };
+        // the extent inside a box: of the shape, and cut off by the box
+        let e: Vec<f64> = kinds()
+            .into_iter()
+            .map(|k| shape(k, false).extent([-1.0; 3], [1.0, 0.35, 1.0]))
+            .collect();
+        let long = |i: usize| 0.8 * a[i].abs() + 0.6 * (1.0 - a[i] * a[i]).sqrt();
+        for (e, w) in e.iter().zip([long(0).max(long(2)), 0.6, 0.5, 2.0]) {
+            assert!((e - w).abs() < 1e-12, "{e} {w}");
+        }
+        // points of a Weyl sequence in a cube around the bodies
+        let w = [0.819_172_513, 0.671_043_606, 0.549_700_477];
+        for invert in [false, true] {
+            for (k, kind) in kinds().into_iter().enumerate() {
+                let b = shape(kind, invert);
+                for i in 1..200 {
+                    let x: [f64; 3] =
+                        std::array::from_fn(|j| 2.0 * (w[j] * i as f64).fract() - 1.0);
+                    let f = b.foot(x).expect("a foot");
+                    let at = |s: f64| add3(f.point, scale3(f.normal, s));
+                    assert!((norm(f.normal) - 1.0).abs() < 1e-12);
+                    assert!(
+                        b.distance(f.point).abs() < 1e-12,
+                        "shape {k} at {x:?}: {f:?}"
+                    );
+                    let d = norm(sub(x, f.point));
+                    assert!(
+                        (d - b.distance(x).abs()).abs() < 1e-9,
+                        "shape {k} at {x:?}: {f:?}"
+                    );
+                    // (at an edge the normal is that of one of its faces: a
+                    // step to one side may stay on the other face)
+                    let (up, down) = (b.distance(at(1e-3)), b.distance(at(-1e-3)));
+                    assert!(up > -1e-12 && down < 1e-12 && up - down > 0.99e-3);
+                }
+            }
+        }
+    }
+
+    /// `[immersed.layers]`: the heights of the case file, halved in a finer
+    /// level, and the values that are refused with their key.
+    #[test]
+    fn layer_keys_become_a_stack() {
+        let sec = |t: &str| toml::from_str::<LayersSection>(t).expect("section");
+        let o = sec("first_height = 1e-3\ncount = 5")
+            .options(0.01, 1.0)
+            .expect("options");
+        assert_eq!((o.first_height, o.count, o.growth), (1e-3, 5, 1.2));
+        let half = sec("first_height = 1e-3\ncount = 5")
+            .options(0.005, 0.5)
+            .expect("options");
+        assert!((half.thickness() - 0.5 * o.thickness()).abs() < 1e-15);
+        let o = sec("first_height = 1e-3")
+            .options(0.01, 1.0)
+            .expect("options");
+        let last = o.first_height * o.growth.powi(o.count as i32 - 1);
+        assert!((0.004..0.006).contains(&last), "{last}");
+        let o = sec("first_height = 1e-3\ntotal_thickness = 1e-2")
+            .options(0.01, 1.0)
+            .expect("options");
+        assert!((o.thickness() - 1e-2).abs() < 1e-9, "{}", o.thickness());
+        for (text, key) in [
+            ("count = 5", "first_height"),
+            ("first_height = -1.0", "first_height"),
+            ("first_height = 1e-3\ngrowth = 0.9", "growth"),
+            ("first_height = 1e-3\ncount = 0", "count"),
+            (
+                "first_height = 1e-3\ncount = 4\ntotal_thickness = 1e-2",
+                "count",
+            ),
+            (
+                "first_height = 1e-3\ntotal_thickness = 1e-4",
+                "total_thickness",
+            ),
+            ("first_height = 1e-3\ncore_cells = -1.0", "core_cells"),
+            ("first_height = 1e-3\nmin_thickness = 1.0", "min_thickness"),
+        ] {
+            let e = sec(text).options(0.01, 1.0).expect_err(text);
+            assert!(format!("{e:#}").contains(key), "{text}: {e:#}");
+        }
+    }
+
+    /// A turbulent case on layers takes a momentum limiter and says so; one
+    /// that sets its own, a laminar one, one with the remediation off and one
+    /// that is cut keep theirs.
+    #[test]
+    fn turbulent_layers_take_a_limiter() {
+        use foehncraft_fv::solver::LimiterKind;
+        let base = "[mesh.generate]\ntype = \"hex\"\ncells = [4, 4, 1]\n\
+                    [fluid]\ndensity = 1.0\nviscosity = 1e-3\n\
+                    [turbulence]\nmodel = \"k-omega-sst\"\n\
+                    [immersed]\nmethod = \"layered\"\n[immersed.layers]\nfirst_height = 1e-3\n\
+                    [[immersed.body]]\nname = \"b\"\nshape = \"cylinder\"\ncentre = [0.5, 0.5, 0.0]\n\
+                    radius = 0.2\n";
+        let limiter = |t: &str| {
+            let c = crate::case::FlowCase::from_toml(t, std::path::Path::new(".")).expect("case");
+            let said = c
+                .notes
+                .iter()
+                .any(|n| n.contains("solver.momentum.limiter"));
+            (c.solver.momentum.limiter, said)
+        };
+        assert_eq!(limiter(base), (LimiterKind::Venkatakrishnan, true));
+        for other in [
+            base.replace("[turbulence]\nmodel = \"k-omega-sst\"\n", ""),
+            format!("{base}[solver]\nremediation = \"off\"\n"),
+            base.replace(
+                "\"layered\"\n[immersed.layers]\nfirst_height = 1e-3",
+                "\"cut\"",
+            ),
+        ] {
+            assert_eq!(limiter(&other), (LimiterKind::None, false), "{other}");
+        }
+        let own = format!("{base}[solver.momentum]\nlimiter = \"barth-jespersen\"\n");
+        assert_eq!(limiter(&own), (LimiterKind::BarthJespersen, false));
     }
 
     /// Cells where a field is constant skip the dense sampling: the

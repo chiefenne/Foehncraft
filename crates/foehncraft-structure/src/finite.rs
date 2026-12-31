@@ -558,7 +558,7 @@ fn lowest_factors(k: &SymCsc, g: &SymCsc, f: &Ldlt, count: usize, tol: f64) -> O
         }
         let bj = norm(&w);
         let exhausted = bj.is_nan() || bj <= 1e-13 * first || j >= max_steps;
-        if exhausted || j % 5 == 0 || j >= n {
+        if exhausted || j.is_multiple_of(5) || j >= n {
             let (theta, s) = tridiagonal(&alpha, &beta)?;
             let mut idx: Vec<usize> = (0..j).filter(|&i| theta[i] > 0.0).collect();
             idx.sort_by(|&x, &y| theta[y].total_cmp(&theta[x]));

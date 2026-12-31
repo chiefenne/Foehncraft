@@ -57,7 +57,7 @@ target/release/foehn scalar examples/cases/scalar/mms_poly_box.toml --backends c
 `mms_poly_gpu.toml` solves on the CPU and twice on the GPU (`run.backends =
 ["cpu", "cuda", "cuda"]`); the column "vs first backend" of the report says
 "bitwise equal" when a GPU run reproduces the CPU run bit for bit, and the
-run fails if any difference exceeds 1e-10. Since MPI step W2 (#219) the CPU sums exactly and the GPU keeps block sums, so GPU results agree with the CPU to rounding, not bitwise, until the GPU sums exactly too (v1.1, owner decision of 2026-11-23). Keys: `run.backends`,
+run fails if any difference exceeds 1e-10. Since MPI step W2 (#219) the CPU sums exactly and the GPU keeps block sums, so GPU results agree with the CPU to rounding, not bitwise. Keys: `run.backends`,
 `run.rust_ptx` (or `--rust-ptx`).
 
 [↑ back to top](#gpu-runs)
@@ -105,7 +105,7 @@ solve bit for bit. Keys: `study.backends`, `study.solvers`,
 Every flow case runs on the GPU as it is: the whole flow loop (gradients,
 limiters, momentum and pressure-correction assembly, Rhie–Chow fluxes,
 corrections, the BiCGStab and CG + multigrid solves) stays on the device.
-Up to v0.7 the results were bitwise those of the CPU (D31); Since MPI step W2 (#219) the CPU sums exactly and the GPU keeps block sums, so GPU results agree with the CPU to rounding, not bitwise, until the GPU sums exactly too (v1.1, owner decision of 2026-11-23). Needs an NVIDIA GPU of
+Up to v0.7 the results were bitwise those of the CPU (D31); since MPI step W2 (#219) the CPU sums exactly and the GPU keeps block sums, so GPU results agree with the CPU to rounding, not bitwise. Needs an NVIDIA GPU of
 compute capability 7.0 or newer with its driver; the build needs no CUDA
 toolkit, the kernels need the nightly toolchain (installed by
 `rust-toolchain.toml` on first use). From the repository root:
@@ -123,10 +123,10 @@ directories (`pip install h5py numpy` once):
 ```
 target/release/foehn flow examples/cases/flow/cylinder_re100_gpu.toml --backend cpu  --out output/gpu/cpu
 target/release/foehn flow examples/cases/flow/cylinder_re100_gpu.toml --backend cuda --out output/gpu/cuda
-python3 -m tools.check.compare_runs output/gpu/cpu output/gpu/cuda    # until v1.1: differences in the last bits
+python3 -m tools.check.compare_runs output/gpu/cpu output/gpu/cuda    # differences in the last bits
 ```
 
-Until the GPU sums exactly (v1.1), `compare_runs` reports the CPU and GPU
+The GPU sums in blocks, so `compare_runs` reports the CPU and GPU
 outputs as different in the last bits; two CPU runs with different thread
 counts stay bitwise equal.
 
@@ -413,6 +413,26 @@ dye, sliding mesh, film boiling). Large meshes (among them 970k polyhedra,
 CHT 240k, LES 262k, all-speed 262k, VOF 356k) follow unless `--no-sizes`. The table goes
 to `target/gpu-sweep/sweep_table.md`, the numbers to
 `target/gpu-sweep/sweep_summary.json`.
+
+`--first-runs` takes another list, the models that no GPU had run before
+2.4.3: melting, casting, polymers from the slit to the moulding cycle, the
+later two-fluid and cavitation kernels, moving structures, a refined
+immersed body, superheated steam and more, 55 short cases. It also replays
+the motion of an engine mesh and checks the radiation bundles, device
+against host. Each case runs three times (CPU, GPU, CPU with one input one
+bit larger), and every field is held against its own noise.
+
+```
+CUDA_VISIBLE_DEVICES=GPU-... python3 tools/check/gpu_sweep.py --first-runs
+```
+
+On an RTX 2080 (2026-12-30, under 20 minutes) CPU and GPU agree to rounding
+in 54 of them; the start of a jet with a local time step is printed only (it
+differs more than two CPU runs one bit apart). The cases are small, most below 5,000 cells, and there
+the GPU is slower than the CPU; above it gains: 1.9 times as fast on 8,000
+cells of melting octadecane, 3.4 on 12,120 cells of wax between fins, 3.7
+on 19,200 cells of film boiling, 3.2 on 27,600 cells of a mould that
+fills.
 
 <a id="gpu-g1a-check"></a>
 ## 434. Compare the host copies before and after a change
@@ -778,6 +798,9 @@ draws the chart of the gallery entry. `--only WORDS` runs chosen steps,
 cases differ by more than rounding (one bundle more or less of an emitter
 changes the sample), so that difference is of the size of the Monte Carlo
 noise and only printed.
+
+[↑ back to top](#gpu-runs)
+
 <a id="gpu-g3-check"></a>
 ## 446. Check a moving mesh on the GPU: same bits, fewer copies, no kernel reload
 
@@ -786,6 +809,29 @@ all-speed terms of the pressure correction, the energy source and the
 density refresh run on the device as on a mesh at rest, and a GPU loads its
 kernel module once per run instead of in every step
 ([gallery 446](../gallery/benchmarks.md#gpu-g3)). On any machine:
+
+```
+cargo test --release -p foehncraft-flow --test flow2 host_transfers
+```
+
+counts the copies of the all-speed piston: its all-speed files
+(`compressible*.rs`) copy below 70 cell fields per outer iteration in 30
+steps (128.0 before G3, 45.1 after). On a machine with an NVIDIA GPU, one
+card, the sweep before and after the change ([recipe 438](#gpu-g1c-check))
+with the moving-mesh rows and the 250k moving piston:
+
+```
+nvidia-smi -L
+export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
+python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only moving
+```
+
+It ends with `ALL N STEPS PASSED`; without matplotlib the chart step prints
+`SKIP` and the numbers are in the two tables. The relief valve line prints
+its CPU-GPU difference without a limit (the plate's path is sensitive to
+rounding, [gallery 430](../gallery/moving-solids.md#relief-valve-gpu)). A
+moving mesh on several ranks keeps the host loops of the all-speed terms.
+
 [↑ back to top](#gpu-runs)
 
 <a id="gpu-g6-check"></a>
@@ -800,11 +846,6 @@ of an LES run as kernel entries on the device
 cargo test --release -p foehncraft-flow --test flow2 host_transfers
 ```
 
-counts the copies of the all-speed piston: its all-speed files
-(`compressible*.rs`) copy below 70 cell fields per outer iteration in 30
-steps (128.0 before G3, 45.1 after). On a machine with an NVIDIA GPU, one
-card, the sweep before and after the change ([recipe 438](#gpu-g1c-check))
-with the moving-mesh rows and the 250k moving piston:
 counts the copies of four short runs: the wall model of the channel at
 Re_τ 1000 (its modules copy below 3 cell fields per step in 20 steps, 22.3
 before; with the time filter and TSSC too), the heated channel (energy
@@ -822,14 +863,6 @@ and after the change ([recipe 438](#gpu-g1c-check)):
 ```
 nvidia-smi -L
 export CUDA_VISIBLE_DEVICES=GPU-...        # the same card for both runs
-python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only moving
-```
-
-It ends with `ALL N STEPS PASSED`; without matplotlib the chart step prints
-`SKIP` and the numbers are in the two tables. The relief valve line prints
-its CPU-GPU difference without a limit (the plate's path is sensitive to
-rounding, [gallery 430](../gallery/moving-solids.md#relief-valve-gpu)). A
-moving mesh on several ranks keeps the host loops of the all-speed terms.
 python3 tools/check/gpu_before_after.py --before <merge commit>~1 --only les: --no-sizes
 ```
 
@@ -839,6 +872,9 @@ are a case with other settings, so the commit before has them too). The
 wall model on several ranks, TSSC on a mesh where two wall columns share a
 cell, the first update of a synthetic inflow and a deforming mesh keep the
 host loop.
+
+[↑ back to top](#gpu-runs)
+
 <a id="gpu-g7-check"></a>
 ## 445. Run stiff chemistry on the GPU: all-speed reactors and balanced splitting
 

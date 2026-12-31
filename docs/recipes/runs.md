@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): restart, stop and steer runs, drive runs f
 | 181 | [Let an assistant run a parameter study](#heat-sink-study) |
 | 316 | [Ask an assistant an engineering question: size a spray cooler](#spray-cooler-chat) |
 | 402 | [Follow quantities of your own while a run goes](#monitors) |
+| 633 | [Measure how long it takes to mix something](#dye-mixing) |
 | 550 | [Find out why a run is slow, and make it faster](#run-timing) |
 | 535 | [Search the solver settings of a case](#settings-search) |
 
@@ -205,7 +206,7 @@ python3 -m tools.plot.energy_budget_chart output/energy_budget.svg
 ```
 
 **A divergence** (D63) ends the run with exit code 1 and `RUN014`, after
-it wrote the last valid state (`fields_last_valid.vtkhdf`, `restart.h5`),
+it wrote the last valid state (`fields_last_valid.vtkhdf`, `last_valid_restart.h5`),
 the failing cells with three layers of neighbours (`divergence.vtkhdf`,
 threshold on `divergence_layer` in ParaView) and the report
 `divergence.md` / `divergence.json` with the likely causes ranked and what
@@ -244,7 +245,7 @@ target/release/foehn case upgrade --write examples/cases/flow/old_case.toml  # r
 target/release/foehn case upgrade --check examples/cases/flow/*.toml         # exit 1 if one is old
 ```
 
-A case file without `case_format` is read as 0.5: its flat solver keys (`solver.relaxation_velocity`, `solver.momentum_tolerance`, ...) map to the tables `[solver.momentum]` and `[solver.pressure]`, and `patch` maps to `boundary`; each mapping is listed in the log. Scripts that read `patches.csv` or the field `patches` of `result.json` read `boundaries.csv` and `boundaries` now.
+A case file without `case_format` is read as 0.5: its flat solver keys (`solver.relaxation_velocity`, `solver.momentum_tolerance`, ...) map to the tables `[solver.momentum]` and `[solver.pressure]`, and `patch` maps to `boundary`; each mapping is listed in the log. A default that changed later keeps its old value in an older file: STL files are in metres before 0.8 and in millimetres from 0.8 on ([recipe 322](immersed.md#stl-body)); `foehn case upgrade` lists such defaults. Scripts that read `patches.csv` or the field `patches` of `result.json` read `boundaries.csv` and `boundaries` now.
 
 Keys: `case_format`, `log.style`, `solver.log_every`, `balance.every`.
 
@@ -710,8 +711,9 @@ Name what you want to watch in the case file, one `[[monitor]]` table each.
 `name` is the column (lower-case letters, digits and `_`); `quantity` one
 of `force`, `torque`, `power`, `heat_flow`, `heat_flux`, `mass_flow`,
 `volume_flow`, `area_average`, `mass_average`, `min`, `max` over
-`boundaries`, `volume_average`, `volume_integral` over a `zone` or
-`region`, or `coefficient` of a force or torque monitor (`of`,
+`boundaries`, `volume_average`, `volume_integral`, `volume_deviation`
+(standard deviation), `volume_min`, `volume_max` over a `zone` or `region`
+(without either: all cells), or `coefficient` of a force or torque monitor (`of`,
 `direction` or `length`, `area`); or leave `quantity` out and write an
 `expression` of other monitors (a force as `<name>_x`) and `[constants]`.
 
@@ -738,6 +740,9 @@ every = 5          # a row every 5 iterations or steps (default: every
 columns = ["residual.momentum", "residual.continuity", "monitor.drag_coefficient"]
 ```
 
+How well a dye is mixed, and quantities of one phase of a VOF case:
+[recipe 633](#dye-mixing).
+
 Check the case first: `foehn flow case.toml --check` lists the monitors and
 the size of `monitors.csv`, and a wrong monitor stops with its code
 (MON001 name, MON002 quantity, MON003 boundary or zone, MON004 a missing
@@ -761,6 +766,51 @@ gallery example:
 
 ```
 target/release/foehn flow examples/cases/flow/monitors_taylor_couette.toml --out output/monitors_tc
+```
+
+[↑ back to top](#run-control-and-health)
+
+<a id="dye-mixing"></a>
+## 633. Measure how long it takes to mix something
+
+Give the case a passive scalar that starts as 1 in one part and 0 in the
+other (`[scalars.dye] initial = "if(x < 0.5, 1, 0)"`), and follow its
+standard deviation.
+
+`volume_deviation` is the volume-weighted standard
+deviation of a field, √(Σ V (φ − φ̄)² / Σ V). Divided by the mean it says how
+unmixed a dye is: 100 % when half of the fluid holds all of it, 0 % when it
+is spread evenly. The mixing time is the time after which it stays below a
+limit, often 5 %:
+
+```toml
+[[monitor]]
+name = "dye_mean"
+quantity = "volume_average"
+field = "dye"
+
+[[monitor]]
+name = "dye_deviation"
+quantity = "volume_deviation"
+field = "dye"
+
+[[monitor]]
+name = "unmixed"
+expression = "100 * dye_deviation / dye_mean"
+unit = "%"
+```
+
+**One phase only.** In a `[vof]` case `phase = "water"` counts each cell with
+the volume of that phase in it, so the air above a liquid does not enter the
+mean or the deviation; `volume_min` and `volume_max` then look at the cells
+that are at least half full. `volume_integral` with `phase` and no `field`
+is the volume of the phase (m³), a check that no liquid gets lost.
+
+Try it on the [gallery example](../gallery/runs.md#dye-mixing):
+
+```
+target/release/foehn flow examples/cases/flow/cavity_dye_mixing.toml --out output/dye_mixing
+tail -1 output/dye_mixing/monitors.csv
 ```
 
 [↑ back to top](#run-control-and-health)

@@ -4,21 +4,30 @@ use crate::shape::ShapeSpec;
 use crate::{Error, codes};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Version of the case format.
-pub const CASE_FORMAT: &str = "sph-0.1";
+pub const CASE_FORMAT: &str = "sph-0.2";
+/// The format before: a surface file without `scale` is in metres, not in
+/// millimetres (D589).
+const CASE_FORMAT_METRES: &str = "sph-0.1";
 
 /// An SPH case.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
-    /// Format of the file: `sph-0.1`.
+    /// Format of the file: `sph-0.2` (`sph-0.1` is read too: there a surface
+    /// file without `scale` is in metres).
     pub case_format: String,
     /// The method.
     pub sph: Sph,
     /// The liquid.
     pub fluid: Fluid,
+    /// Further fluids by name, `[fluids.air]`: a gas above the liquid, a
+    /// second liquid. A `[[fill]]` names the one it holds.
+    #[serde(default)]
+    pub fluids: BTreeMap<String, OtherFluid>,
     /// Where the liquid is at the start.
     #[serde(default)]
     pub fill: Vec<Fill>,
@@ -107,6 +116,16 @@ pub struct Sph {
     /// Gravity (m/s²).
     #[serde(default)]
     pub gravity: [f64; 3],
+    /// Reference density of the pressure (kg/m³, default 0: none), for a
+    /// container full of fluids: the pressure of the run is counted from
+    /// the weight of a fluid of this density at rest, so every fluid feels
+    /// its weight less that of the reference, and the loads on the walls
+    /// get the weight of the reference back. Give the density of the
+    /// lightest fluid: it then stands under no pressure of its own weight,
+    /// and waves between two fluids of similar weight keep their height.
+    /// Not with a free surface.
+    #[serde(default)]
+    pub reference_density: f64,
 }
 
 impl Sph {
@@ -163,6 +182,11 @@ pub enum StartSpec {
     Lattice,
     /// The lattice relaxed onto the shapes.
     Packed,
+    /// As `packed`, after every particle of the liquid was moved off its
+    /// place on the lattice by up to 0.2 spacings: the particles then lie
+    /// without rows, as they do in a flow. The first shear of the rows of
+    /// a lattice costs a slow wave a tenth of its height.
+    Shaken,
 }
 
 /// Precision of the pair sums.
@@ -233,14 +257,69 @@ pub struct Fluid {
     /// tension, which hurls single particles away where a fast wall tears it.
     #[serde(default)]
     pub tension: Option<f64>,
+    /// Surface tension against a gas (N/m; 0: none). With one fluid it acts
+    /// on the free surface as the pressure of the tension times the curvature
+    /// (continuum surface force: Brackbill, Kothe & Zemach 1992, J. Comput.
+    /// Phys. 100; with particles Morris 2000, Int. J. Numer. Methods Fluids
+    /// 33) and needs the relaxed particles of `sph.start = "packed"` at a
+    /// curved surface. With `[fluids]` the surface between two fluids is a
+    /// stress of the particles (Lafaurie et al. 1994, J. Comput. Phys. 113)
+    /// that keeps the momentum. The walls set the contact angle
+    /// (`contact_angle` of a `[[wall]]`).
+    #[serde(default)]
+    pub surface_tension: f64,
 }
 
-/// `[[fill]]`: a shape full of liquid (less the walls).
+/// `[fluids.<name>]`: a further fluid. All fluids have the speed of sound
+/// of the run; a pair of particles of two fluids weighs its two sides by
+/// their densities (Rezavand, Zhang & Hu 2020, J. Comput. Phys. 402).
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OtherFluid {
+    /// Density (kg/m³).
+    pub density: f64,
+    /// Dynamic viscosity (Pa s).
+    #[serde(default)]
+    pub viscosity: f64,
+    /// The largest tension the fluid bears (Pa), as `fluid.tension`.
+    /// Without it a gas, which is a fluid lighter than a tenth of the
+    /// heaviest of the run, bears none: stretched, it leaves a gap.
+    #[serde(default)]
+    pub tension: Option<f64>,
+    /// Surface tension against a gas (N/m), as `fluid.surface_tension`; a
+    /// gas has none. The surface between two fluids has the difference of
+    /// their two tensions (Antonow's rule, exact with a gas; checked for
+    /// water and air).
+    #[serde(default)]
+    pub surface_tension: f64,
+}
+
+/// A fluid of the run: that of `[fluid]` first, then those of `[fluids]` in
+/// the order of their names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Material {
+    /// Name; that of `[fluid]` is `fluid`.
+    pub name: String,
+    /// Density (kg/m³).
+    pub density: f64,
+    /// Dynamic viscosity (Pa s).
+    pub viscosity: f64,
+    /// The largest tension it bears (Pa).
+    pub tension: Option<f64>,
+    /// Surface tension against a gas (N/m).
+    pub surface_tension: f64,
+}
+
+/// `[[fill]]`: a shape full of liquid (less the walls). Where two overlap,
+/// the later one holds its fluid.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Fill {
     /// The shape.
     #[serde(flatten)]
     pub shape: ShapeSpec,
+    /// Name of a fluid of `[fluids]`; without it the liquid of `[fluid]`.
+    #[serde(default)]
+    pub fluid: Option<String>,
     /// Velocity at the start (m/s).
     #[serde(default)]
     pub velocity: [f64; 3],
@@ -248,9 +327,15 @@ pub struct Fill {
     /// turns as a solid body.
     #[serde(default)]
     pub omega: [f64; 3],
-    /// Point of the axis of `omega` (m).
+    /// Point of the axis of `omega` (m) and centre of `stretch`.
     #[serde(default)]
     pub pivot: [f64; 3],
+    /// Rate of stretching along x, y and z at the start (1/s), about
+    /// `pivot`: the liquid moves away from it with this rate times the
+    /// distance along each axis. The three add up to zero, the liquid keeps
+    /// its volume. A drop then swings in its lowest mode.
+    #[serde(default)]
+    pub stretch: [f64; 3],
 }
 
 impl Fill {
@@ -258,7 +343,7 @@ impl Fill {
     pub(crate) fn start(&self, x: [f64; 3]) -> [f64; 3] {
         let r = [0, 1, 2].map(|d| x[d] - self.pivot[d]);
         let u = crate::solve::cross(self.omega, r);
-        [0, 1, 2].map(|d| self.velocity[d] + u[d])
+        [0, 1, 2].map(|d| self.velocity[d] + u[d] + self.stretch[d] * r[d])
     }
 }
 
@@ -298,6 +383,23 @@ pub struct Wall {
     /// once). A wall that jumps to its speed in the liquid tears it.
     #[serde(default)]
     pub ramp: f64,
+    /// The angle at which the surface of a liquid with a surface tension
+    /// meets the wall, measured through the liquid (degrees): below 90 the
+    /// liquid wets the wall and spreads, above 90 it draws back.
+    #[serde(default = "right_angle")]
+    pub contact_angle: f64,
+    /// How far the contact angle of an edge that moves differs from
+    /// `contact_angle` (degrees): an edge that moves to the dry side meets
+    /// the wall at `contact_angle` plus this, the advancing angle, one that
+    /// moves back at `contact_angle` minus this, the receding angle. An
+    /// edge between the two is held, as on every real surface; with 0, an
+    /// ideal surface, nothing holds a drop in its place.
+    #[serde(default)]
+    pub contact_hysteresis: f64,
+}
+
+fn right_angle() -> f64 {
+    90.0
 }
 
 /// `[[refine]]`: smaller particles at a wall, with which the zone moves, or
@@ -403,10 +505,22 @@ impl Default for Output {
 /// table with a flattened shape).
 fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
     for (name, own) in [
-        ("fill", &["velocity", "omega", "pivot"][..]),
+        (
+            "fill",
+            &["fluid", "velocity", "omega", "pivot", "stretch"][..],
+        ),
         (
             "wall",
-            &["name", "solid", "velocity", "omega", "pivot", "ramp"][..],
+            &[
+                "name",
+                "solid",
+                "velocity",
+                "omega",
+                "pivot",
+                "ramp",
+                "contact_angle",
+                "contact_hysteresis",
+            ][..],
         ),
         ("refine", &["wall", "spacing", "distance"][..]),
     ] {
@@ -440,12 +554,20 @@ fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
 
 impl Case {
     /// Reads and checks a case from its text; `base` is the folder of the
-    /// file, for the STL files.
+    /// file, for the surface files.
     pub fn from_toml(text: &str, base: &Path) -> Result<Self, Error> {
         let broken = |e: toml::de::Error| Error::new(codes::CASE, e.to_string());
         let mut c: Self = toml::from_str(text).map_err(broken)?;
         unknown_keys(&toml::from_str(text).map_err(broken)?)?;
         c.base = base.to_path_buf();
+        if c.case_format == CASE_FORMAT_METRES {
+            c.case_format = CASE_FORMAT.into();
+            for s in c.shapes_mut() {
+                if let ShapeSpec::Surface { scale, .. } = s {
+                    scale.get_or_insert(1.0);
+                }
+            }
+        }
         c.check()?;
         Ok(c)
     }
@@ -488,8 +610,35 @@ impl Case {
         if !pos(self.fluid.density) || !not_neg(self.fluid.viscosity) {
             return bad("the liquid needs a positive `density` and a `viscosity` of at least 0");
         }
+        for (name, f) in &self.fluids {
+            if name.is_empty() || name == "fluid" {
+                return bad("a fluid of `[fluids]` needs a name other than `fluid`");
+            }
+            if !pos(f.density)
+                || !not_neg(f.viscosity)
+                || f.tension.is_some_and(|t| !not_neg(t))
+                || !not_neg(f.surface_tension)
+            {
+                return bad(&format!(
+                    "`[fluids.{name}]` needs a positive `density`, a `viscosity` of at least 0 and no negative `tension` or `surface_tension`"
+                ));
+            }
+        }
+        if self.fluids.len() > 15 {
+            return bad("a case takes at most 15 fluids beside that of `[fluid]`");
+        }
+        for f in &self.fill {
+            if let Some(name) = &f.fluid
+                && !self.fluids.contains_key(name)
+            {
+                return bad(&format!(
+                    "a `[[fill]]` holds `{name}`, which `[fluids]` does not have"
+                ));
+            }
+        }
+        let thin = self.materials().iter().any(|m| m.viscosity == 0.0);
         if (s.walls == WallSpec::WallFunction || s.turbulence != TurbulenceSpec::None)
-            && (self.fluid.viscosity == 0.0 || s.viscous() != ViscousSpec::Stress)
+            && (thin || s.viscous() != ViscousSpec::Stress)
         {
             return bad(
                 "`sph.walls = \"wall-function\"` and `sph.turbulence` need a `viscosity` above 0 and `sph.viscous = \"stress\"`",
@@ -498,8 +647,42 @@ impl Case {
         if !not_neg(self.fluid.pressure) {
             return bad("`fluid.pressure` must not be negative");
         }
+        let lightest = (self.materials().iter())
+            .map(|m| m.density)
+            .fold(f64::INFINITY, f64::min);
+        if !(s.reference_density >= 0.0 && s.reference_density <= lightest) {
+            return bad(
+                "`sph.reference_density` lies between 0 and the density of the lightest fluid",
+            );
+        }
+        if s.reference_density > 0.0 && self.fluid.pressure == 0.0 {
+            // the fluid at the reference density has no weight that keeps it
+            // under pressure: under tension its particles are hurled apart
+            let all = self.materials();
+            let heaviest = all.iter().map(|m| m.density).fold(0.0, f64::max);
+            let bears = all
+                .iter()
+                .filter(|m| m.density == lightest)
+                .any(|m| match m.tension {
+                    Some(t) => t > 0.0,
+                    None => all.len() == 1 || crate::solve::GAS * m.density >= heaviest,
+                });
+            if bears {
+                return bad(
+                    "with `sph.reference_density` the lightest fluid has no weight that keeps it under pressure: give the start pressure of the full container, `fluid.pressure` (about the density of that fluid times the square of the speeds of the flow), or `tension = 0.0` for that fluid",
+                );
+            }
+        }
+        if s.reference_density > 0.0 && self.materials().iter().any(|m| m.surface_tension > 0.0) {
+            return bad(
+                "`sph.reference_density` is for a container full of fluids: not with a `surface_tension`, which needs a free surface",
+            );
+        }
         if self.fluid.tension.is_some_and(|t| !not_neg(t)) {
             return bad("`fluid.tension` must not be negative");
+        }
+        if !not_neg(self.fluid.surface_tension) {
+            return bad("`fluid.surface_tension` must not be negative");
         }
         // (a coupled run may start without liquid: it comes in later)
         if self.fill.is_empty() && self.sph.domain.is_none() {
@@ -516,8 +699,19 @@ impl Case {
             return bad("the output intervals must not be negative");
         }
         for f in &self.fill {
-            if !fin(&f.velocity) || !fin(&f.omega) || !fin(&f.pivot) {
-                return bad("`velocity`, `omega` and `pivot` of a `[[fill]]` must be finite");
+            if !fin(&f.velocity) || !fin(&f.omega) || !fin(&f.pivot) || !fin(&f.stretch) {
+                return bad(
+                    "`velocity`, `omega`, `pivot` and `stretch` of a `[[fill]]` must be finite",
+                );
+            }
+            let (sum, size) = (
+                f.stretch.iter().sum::<f64>(),
+                f.stretch.iter().fold(0.0, |a: f64, b| a.max(b.abs())),
+            );
+            if sum.abs() > 1e-9 * size {
+                return bad(
+                    "the three rates of `stretch` of a `[[fill]]` add up to zero: the liquid keeps its volume",
+                );
             }
         }
         for (k, w) in self.wall.iter().enumerate() {
@@ -526,6 +720,23 @@ impl Case {
             }
             if !not_neg(w.ramp) {
                 return bad(&format!("wall `{}`: `ramp` must not be negative", w.name));
+            }
+            if !(0.0..=180.0).contains(&w.contact_angle) {
+                return bad(&format!(
+                    "wall `{}`: `contact_angle` lies between 0 and 180 degrees",
+                    w.name
+                ));
+            }
+            let spread = w.contact_hysteresis;
+            if !not_neg(spread)
+                || w.contact_angle - spread < 0.0
+                || w.contact_angle + spread > 180.0
+            {
+                return bad(&format!(
+                    "wall `{}`: `contact_angle` plus and minus `contact_hysteresis` lie \
+                     between 0 and 180 degrees",
+                    w.name
+                ));
             }
             if self.wall[..k].iter().any(|o| o.name == w.name) {
                 return bad(&format!("two walls are named `{}`", w.name));
@@ -555,21 +766,58 @@ impl Case {
             }
         }
         if s.dimension == 2
-            && (s.gravity[2] != 0.0 || self.fill.iter().any(|f| f.velocity[2] != 0.0))
+            && (s.gravity[2] != 0.0
+                || self
+                    .fill
+                    .iter()
+                    .any(|f| f.velocity[2] != 0.0 || f.stretch[2] != 0.0))
         {
-            return bad("a 2D case has no z component of gravity or velocity");
+            return bad("a 2D case has no z component of gravity, velocity or stretch");
         }
         Ok(())
     }
 
-    /// The STL files of the case.
+    /// The fluids of the case: that of `[fluid]`, then those of `[fluids]`
+    /// in the order of their names.
+    pub fn materials(&self) -> Vec<Material> {
+        let first = Material {
+            name: "fluid".into(),
+            density: self.fluid.density,
+            viscosity: self.fluid.viscosity,
+            tension: self.fluid.tension,
+            surface_tension: self.fluid.surface_tension,
+        };
+        let more = self.fluids.iter().map(|(name, f)| Material {
+            name: name.clone(),
+            density: f.density,
+            viscosity: f.viscosity,
+            tension: f.tension,
+            surface_tension: f.surface_tension,
+        });
+        std::iter::once(first).chain(more).collect()
+    }
+
+    /// The number of the fluid of a fill in [`Case::materials`].
+    pub fn fluid_of(&self, f: &Fill) -> u8 {
+        let at = |name: &String| self.fluids.keys().position(|k| k == name);
+        f.fluid.as_ref().and_then(at).map_or(0, |k| k as u8 + 1)
+    }
+
+    fn shapes_mut(&mut self) -> impl Iterator<Item = &mut ShapeSpec> {
+        let shapes = self.fill.iter_mut().map(|f| &mut f.shape);
+        shapes
+            .chain(self.wall.iter_mut().map(|w| &mut w.shape))
+            .chain(self.refine.iter_mut().filter_map(|r| r.shape.as_mut()))
+    }
+
+    /// The surface files of the case.
     pub fn files(&self) -> Vec<PathBuf> {
         let shapes = self.fill.iter().map(|f| &f.shape);
         shapes
             .chain(self.wall.iter().map(|w| &w.shape))
             .chain(self.refine.iter().filter_map(|r| r.shape.as_ref()))
             .filter_map(|s| match s {
-                ShapeSpec::Stl { file, .. } => Some(self.base.join(file)),
+                ShapeSpec::Surface { file, .. } => Some(self.base.join(file)),
                 _ => None,
             })
             .collect()

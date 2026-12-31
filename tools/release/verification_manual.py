@@ -2,7 +2,7 @@
 """The verification manual (D68), generated from the verification cases
 and their pass bands.
 
-    python3 tools/release/verification_manual.py [OUTPUT] [--docs DOCS]
+    python3 tools/release/verification_manual.py [OUTPUT] [--docs DOCS] [--runs-of TEXT]
 
 OUTPUT is the output directory of a catalogue run (default `output`, as
 `python3 -m tools.check.ci_cases` writes it: OUTPUT/<case>/ per case file). The script
@@ -20,10 +20,14 @@ run, and writes
 - with the default DOCS, docs/verification/status.md and grades.json: the
   grades of the features (D199, tools/release/verification_status.py).
 
+TEXT names the version of the runs in place of the version and commit in the
+reports, for runs made just before a release from a commit that is not
+published.
+
 DOCS defaults to `docs`. Regenerate it for every release and after a
 change of a scheme, from a run of all catalogue sets:
 
-    for s in linux long; do python3 -m tools.check.ci_cases $s target/release/foehn; done
+    for s in linux-1 linux-2 linux-3 long-1 long-2 long-3 long-4; do python3 -m tools.check.ci_cases $s target/release/foehn; done
     python3 tools/release/verification_manual.py output
 
 The output depends only on the reports (no dates, no timings), so the
@@ -38,6 +42,9 @@ import sys
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tools.check.ci_cases import ALLOWED_FAILURE, ARGS  # noqa: E402
+
 FAMILIES = [
     ("flow", "result.json", "Flow cases (`foehn flow`)"),
     ("scalar", "scalar.json", "Scalar transport (`foehn scalar`)"),
@@ -63,12 +70,23 @@ def describe(path: pathlib.Path) -> str:
                 break
             continue
         words.append(text)
-    text = " ".join(words).split(". ")[0]
+    # "et al. (2008)" ends no sentence, nor does a full stop or a colon
+    # inside brackets
+    def whole(t: str) -> bool:
+        return t.count("(") <= t.count(")") and not t.endswith(" al")
+
+    parts = " ".join(words).split(". ")
+    n = 1
+    while n < len(parts) and not whole(". ".join(parts[:n])):
+        n += 1
+    text = ". ".join(parts[:n])
     head = text.split(": ")[0]
-    if len(head) >= 30:
+    if len(head) >= 30 and whole(head):
         text = head
     text = re.sub(r"[;,]\s*stage [^)]*\)", ")", text)
     text = re.sub(r"\s*\(stage [^)]*\)", "", text)
+    if text.count(")") > text.count("("):
+        text = text.replace("))", ")")
     return text.rstrip(".:") or path.stem
 
 
@@ -198,7 +216,7 @@ def meshes(family: str, rep: dict) -> str:
         else f"{cells[0]:,}".replace(",", " ")
 
 
-def collect(output: pathlib.Path) -> dict:
+def collect(output: pathlib.Path, runs_of: str | None = None) -> dict:
     families = []
     for family, report, title in FAMILIES:
         cases = []
@@ -226,8 +244,20 @@ def collect(output: pathlib.Path) -> dict:
             checks = CHECKS[family](case, rep)
             ok = ("finished", "passed", EXPECTED_STATUS.get(f"{family}/{path.stem}"))
             passed = status in ok and not failures and all(c["passed"] for c in checks)
+            file = entry["file"]
+            # a case cut short whose only open check is the one that its
+            # short run is known to leave open (ci_cases.ALLOWED_FAILURE)
+            allowed = ALLOWED_FAILURE.get(file)
+            open_only = (
+                allowed is not None
+                and bool(failures)
+                and all(allowed in f for f in failures)
+                and all(c["passed"] or allowed in c["check"] for c in checks)
+            )
+            if file in ARGS:
+                entry["settings"] = " ".join(ARGS[file])
             entry.update(
-                status="passed" if passed else "failed",
+                status="passed" if passed else "short run" if open_only else "failed",
                 cells=meshes(family, rep),
                 checks=checks,
                 orders=rep.get("orders", []),
@@ -244,8 +274,11 @@ def collect(output: pathlib.Path) -> dict:
         (c["provenance"].get("version"), c["provenance"].get("commit"))
         for f in families for c in f["cases"] if c.get("provenance")
     }, key=str)
-    return {"format": FORMAT, "format_version": VERSION, "runs_of": [
-        {"version": a, "commit": b} for a, b in versions], "families": families}
+    data = {"format": FORMAT, "format_version": VERSION, "runs_of": [
+        {"version": a, "commit": b} for a, b in versions]}
+    if runs_of:
+        data["runs_of_text"] = runs_of
+    return data | {"families": families}
 
 
 def fmt(x) -> str:
@@ -265,7 +298,8 @@ def markdown(data: dict) -> str:
     total = [c for f in data["families"] for c in f["cases"]]
     ran = [c for c in total if c["status"] != "not run"]
     passed = [c for c in ran if c["status"] == "passed"]
-    runs = ", ".join(
+    short = [c for c in ran if c["status"] == "short run"]
+    runs = data.get("runs_of_text") or ", ".join(
         f"{r['version']} ({(r['commit'] or 'no commit')[:12]})" for r in data["runs_of"]
     ) or "unknown"
     out += [
@@ -281,7 +315,8 @@ def markdown(data: dict) -> str:
         "The same data as JSON: [results.json](results.json).",
         "",
         f"Runs of Foehncraft {runs}: {len(passed)} of {len(ran)} cases passed, "
-        f"{len(total) - len(ran)} without a run.",
+        + (f"{len(short)} were cut short before their mass balance closed, " if short else "")
+        + f"{len(total) - len(ran)} without a run.",
         "",
         "![Observed orders against their bands](../figures/verification/orders.svg)",
         "",
@@ -297,7 +332,7 @@ def markdown(data: dict) -> str:
                 head = (f"`{c['case']}`", c["description"], c["cells"]) if i == 0 else ("", "", "")
                 value = fmt(k["value"]) + (f" {k['unit']}" if k["unit"] and not isinstance(k["value"], str) else "")
                 out.append(f"| {head[0]} | {head[1]} | {head[2]} | {k['check']} | {k['band']} | {value} | "
-                           f"{'passed' if k['passed'] else '**failed**'} |")
+                           f"{'passed' if k['passed'] else 'open' if c['status'] == 'short run' else '**failed**'} |")
         out.append("")
         failed = [c for c in f["cases"] if c["status"] == "failed"]
         for c in failed:
@@ -328,6 +363,20 @@ def markdown(data: dict) -> str:
                     f"{format(100 * gci, '.3f') + ' %' if show_gci else '-'} | {e['verdict']} |"
                 )
             out.append("")
+    cut = [c for c in ran if c.get("settings")]
+    if cut or short:
+        out += ["## Cases in a short form", "",
+                "The catalogue runs these cases with other settings than their files have, "
+                "most of them for a shorter time, so that the whole catalogue fits into some "
+                "hours. Their values above are those of the short form; the gallery has the "
+                "whole runs. *Open* means that the run was cut before its jet or flame had "
+                "settled, so its net mass flow is still above the limit "
+                "(the reasons are in `ALLOWED_FAILURE` of `tools/check/ci_cases.py`).", "",
+                "| Case | Settings | |", "|---|---|---|"]
+        out += [f"| `{c['case']}` | `{c.get('settings') or 'as in the file'}` | "
+                f"{'open' if c['status'] == 'short run' else c['status']} |"
+                for c in ran if c.get("settings") or c["status"] == "short run"]
+        out.append("")
     missing = [c for c in total if c["status"] == "not run"]
     if missing:
         out += ["## Cases without a run", "",
@@ -377,11 +426,17 @@ def svg(data: dict) -> str:
 def main(argv: list[str]) -> int:
     args = [a for a in argv if not a.startswith("--")]
     docs = ROOT / "docs"
+    runs_of = None
+    if "--runs-of" in argv:
+        i = argv.index("--runs-of")
+        runs_of = argv[i + 1]
+        argv = argv[:i] + argv[i + 2:]
+        args = [a for a in argv if not a.startswith("--")]
     if "--docs" in argv:
         docs = pathlib.Path(argv[argv.index("--docs") + 1])
         args = [a for a in args if a != argv[argv.index("--docs") + 1]]
     output = pathlib.Path(args[0]) if args else ROOT / "output"
-    data = collect(output)
+    data = collect(output, runs_of)
     (docs / "verification").mkdir(parents=True, exist_ok=True)
     (docs / "figures" / "verification").mkdir(parents=True, exist_ok=True)
     (docs / "verification" / "manual.md").write_text(markdown(data), encoding="utf-8")
@@ -390,14 +445,15 @@ def main(argv: list[str]) -> int:
     (docs / "figures" / "verification" / "orders.svg").write_text(svg(data), encoding="utf-8")
     if docs.resolve() == (ROOT / "docs").resolve():
         # the grades of D199 follow the new results (docs/verification/status.md)
-        sys.path.insert(0, str(ROOT))
         from tools.release import verification_status  # noqa: PLC0415
 
         verification_status.write()
     cases = [c for f in data["families"] for c in f["cases"]]
     ran = [c for c in cases if c["status"] != "not run"]
-    bad = [c["case"] for c in ran if c["status"] != "passed"]
-    print(f"{len(ran) - len(bad)} of {len(ran)} cases passed, {len(cases) - len(ran)} without a run; "
+    bad = [c["case"] for c in ran if c["status"] == "failed"]
+    short = [c["case"] for c in ran if c["status"] == "short run"]
+    print(f"{len(ran) - len(bad) - len(short)} of {len(ran)} cases passed, {len(short)} open in their short "
+          f"form, {len(cases) - len(ran)} without a run; "
           f"wrote {docs / 'verification' / 'manual.md'}")
     if bad:
         print("failed: " + ", ".join(bad))

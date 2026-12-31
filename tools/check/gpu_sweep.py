@@ -6,6 +6,8 @@ host inside a GPU run, CPU against GPU, with the host transfers of each run.
     python3 tools/check/gpu_sweep.py --cpu-only   # any machine: a dry run, the
                                                   # "GPU" runs use the CPU too
     python3 tools/check/gpu_sweep.py --no-sizes   # without the large meshes
+    python3 tools/check/gpu_sweep.py --first-runs # only the models of FIRST, which no GPU
+                                                  # had run before 2.4.3 (no large meshes)
 
 On a machine with several GPUs select one by its UUID (`nvidia-smi -L`):
 CUDA_VISIBLE_DEVICES=GPU-... ; the first step names the GPU it uses.
@@ -30,6 +32,13 @@ host transfers (`timings.host_transfers`: copies between the device and the
 host by the source file that asked for them; the same counts on both
 devices, the seconds of the device that ran) with their share of the GPU
 run and the file that moves the most bytes.
+
+`--first-runs` runs the cases of FIRST instead of PARITY and SIZES: the models
+whose kernels were built and checked on the CPU only, a few cases whose
+kernels take many square roots, and the motion bundle of the engine through
+`foehn motion replay --check-host`. Nobody knows their noise floor on a GPU, so
+the CPU runs each of them a third time with one input one bit larger, as for
+the cases of SENSITIVE, and each field is judged against its own noise.
 
 SIZES (skipped with --no-sizes) runs models on meshes of 10^5 to 10^6
 cells, where the GPU is full, for the speed-up of each path.
@@ -63,7 +72,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-from tools.check.gpu_same import fields, largest  # noqa: E402
+from tools.check.gpu_same import differences, fields, largest  # noqa: E402
 from tools.check.gpu_selected import QUERY, selected  # noqa: E402
 
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
@@ -194,6 +203,74 @@ PARITY = (
     ("moving mesh: engine piston bundle", "engine_piston_bundle", steps(40), LIMIT),
     ("moving mesh: relief valve", "relief_valve_cold_blowdown", steps(40), LIMIT_PRINTED),
 )
+
+# `--first-runs`: models whose kernels no GPU had run before 2.4.3
+FIRST = (
+    ("scalar: MLP limiter", "scalar_oblique_step_mlp", iterations(200), LIMIT),
+    ("adjoint: SST with correction fields", "diffuser_sst_corrected", iterations(200), LIMIT),
+    ("melting: channel that freezes", "freezing_channel", steps(40), LIMIT_TRANSIENT),
+    ("melting: Neumann's front", "freezing_front_neumann", steps(40), LIMIT_TRANSIENT),
+    ("melting: octadecane", "octadecane_melting", steps(40), LIMIT_TRANSIENT),
+    ("melting: wax between fins", "wax_fins_melting", steps(20), LIMIT_TRANSIENT),
+    ("casting: eutectic front", "casting_eutectic_front", steps(40), LIMIT_TRANSIENT),
+    ("casting: mould with a boss", "casting_boss_mould", steps(40), LIMIT_TRANSIENT),
+    ("polymer: power-law slit", "power_law_slit", iterations(200), LIMIT),
+    ("polymer: power-law slit, heating", "power_law_slit_heating", iterations(200), LIMIT),
+    ("polymer: slit die", "melt_slit_die", iterations(200), LIMIT),
+    ("polymer: slit filled", "mould_filling_slit", steps(40), LIMIT_TRANSIENT),
+    ("polymer: mould with a pin", "mould_filling_pin", steps(10), LIMIT_TRANSIENT),
+    ("polymer: two gates", "mould_filling_two_gates", steps(40), LIMIT_TRANSIENT),
+    ("polymer: short shot", "mould_filling_short_shot", steps(40), LIMIT_TRANSIENT),
+    ("polymer: cure while filling", "mould_filling_cure", steps(40), LIMIT_TRANSIENT),
+    ("polymer: fibres while filling", "mould_filling_fibres", steps(40), LIMIT_TRANSIENT),
+    ("polymer: two melts in layers", "two_melts_layers", steps(40), LIMIT_TRANSIENT),
+    ("polymer: two melts, core", "two_melts_core", steps(20), LIMIT_TRANSIENT),
+    ("polymer: foam bubble", "foam_bubble", steps(20), LIMIT_TRANSIENT),
+    ("polymer: foam in a mould", "foam_mould", steps(10), LIMIT_TRANSIENT),
+    ("polymer: foam rise", "foam_rise", steps(20), LIMIT_TRANSIENT),
+    ("polymer: packing, slit", "mould_packing_slit", steps(40), LIMIT_TRANSIENT),
+    ("polymer: packing, gate", "mould_packing_gate", steps(40), LIMIT_TRANSIENT),
+    ("polymer: pressure diffusion", "melt_pressure_diffusion", steps(40), LIMIT_TRANSIENT),
+    ("polymer: crystallisation", "crystallisation_isothermal", steps(40), LIMIT_TRANSIENT),
+    ("polymer: crystallisation, slit", "mould_crystallisation_slit", steps(40), LIMIT_TRANSIENT),
+    ("polymer: moulding cycle", "mould_cycle_slit", steps(40), LIMIT_TRANSIENT),
+    ("polymer: cooled box", "mould_cooled_box", steps(40), LIMIT_TRANSIENT),
+    ("polymer: fibres in shear", "fibres_shear_flow", steps(40), LIMIT_TRANSIENT),
+    ("polymer: cure, isothermal", "cure_isothermal", steps(40), LIMIT_TRANSIENT),
+    ("polymer: cure, insulated", "cure_insulated", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: three phases", "two_fluid_column_three_phase", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: pipe, two sizes", "bubbly_pipe_two_sizes", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: pipe, blended drag", "bubbly_pipe_air_steam_blended", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: oil and water settle", "two_fluid_oil_water_settling", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: oil and water layers", "two_fluid_oil_water_layers", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: sloshing layers", "two_fluid_sloshing_layers", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: turning box", "two_fluid_turning_box", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: column that expands", "two_fluid_expanding_column", steps(40), LIMIT_TRANSIENT),
+    ("two-fluid: heat relaxation", "two_fluid_heat_relaxation", steps(40), LIMIT_TRANSIENT),
+    ("cavitation: box", "two_fluid_cavitation_box", steps(40), LIMIT_TRANSIENT),
+    ("cavitation: orifice", "two_fluid_cavitation_orifice", steps(40), LIMIT_TRANSIENT),
+    ("VOF: contact angle, drop on a wall", "vof_drop_spread", steps(40), LIMIT_TRANSIENT),
+    ("VOF: phase change, film boiling", "vof_film_boiling", steps(15), LIMIT_TRANSIENT),
+    ("all-speed: far field, pressure pulse", "pressure_pulse_far_field", steps(20), LIMIT_TRANSIENT),
+    ("all-speed: local step, jet start", "underexpanded_jet_start", iterations(40), LIMIT_PRINTED),
+    ("immersed: refined at the body", "immersed_refine_cylinder_re20", iterations(200), LIMIT),
+    ("structure: flag", "fsi_flag", steps(20), LIMIT_TRANSIENT),
+    ("structure: reed valve", "fsi_reed_valve", steps(10), LIMIT_TRANSIENT),
+    ("steam: superheater channel", "steam_superheater_channel", iterations(200), LIMIT),
+    ("moving mesh: piston by expression", "engine_piston_expression", steps(40), LIMIT_TRANSIENT),
+    # (square roots by the instruction of the card since 632: cases that take many of them)
+    ("square roots: k-omega SST", "channel_sst", iterations(500), LIMIT),
+    ("square roots: mixture of species", "flame_methane_air_jl4", steps(40), LIMIT_TRANSIENT),
+    ("square roots: parcels on the device", "spray_dispersion@kernel",
+     steps(40) + ["--set", 'spray.tracker="kernel"'], LIMIT_TRANSIENT),
+)
+
+# the inputs that may be one bit larger in the noise run of a case of FIRST: the first it has
+BUMPED = ("time.time_step", "fluid.viscosity", "energy.initial", "fluid.density")
+
+# where that input leaves the flow as it is: the one that moves it (the start temperature of the
+# heated slit does not, its viscosity knows no temperature)
+BUMPED_IN = {"power_law_slit_heating": "materials.thinning.density"}
 
 # variants that `--set` cannot reach (a key in an array of tables): text replaced in a copy
 # of the case below the work folder
@@ -404,11 +481,18 @@ def ran(folder):
 
 
 def one_bit_off(case):
-    """`--set key=value` with the SENSITIVE input of the case one bit larger."""
-    key = SENSITIVE[case]
-    value = tomllib.loads(case_file(case).read_text())
-    for part in key.split("."):
-        value = value[part]
+    """`--set key=value` with one input of the case one bit larger: the one of SENSITIVE or of
+    BUMPED_IN, else the first of BUMPED that is a number other than zero in the case file."""
+    settings = tomllib.loads(case_file(case).read_text())
+    one = SENSITIVE.get(case) or BUMPED_IN.get(case)
+    for key in [one] if one else BUMPED:
+        value = settings
+        for part in key.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        if isinstance(value, (int, float)) and value != 0:
+            break
+    else:
+        raise SystemExit(f"{case}: none of {', '.join(BUMPED)} to make one bit larger")
     return ["--set", f"{key}={math.nextafter(float(value), math.inf)!r}"]
 
 
@@ -416,8 +500,9 @@ def compared(model, case, a, b, limit, side, noise_run=None):
     """CPU against GPU: the field difference against `limit` (or the noise floor of a sensitive
     case: CPU against CPU with one input one bit off), the profile of both runs."""
     def judge(status, out, err):
-        d, name = largest(state(a), state(b))
-        noise = largest(state(a), state(noise_run))[0] if noise_run else None
+        reference = state(a)
+        d, name = largest(reference, state(b))
+        noise = largest(reference, state(noise_run))[0] if noise_run else None
         ns_a, cells, _, _ = profile(a)
         ns_b, _, (secs, mb, copies, top), book = profile(b)
         wall = seconds_of.get(f"{model}: {side.upper()}", 0.0)
@@ -443,7 +528,18 @@ def compared(model, case, a, b, limit, side, noise_run=None):
                                               key=lambda kv: -kv[1])[:5])}
                       for k, r in sorted(book.items())},
         })
-        if noise is not None:
+        if noise is not None and case not in SENSITIVE:
+            # a case of FIRST: every field against its own noise, so that a field that is
+            # nothing but rounding (the pressure of a uniform flow) cannot hide another one
+            floor = differences(reference, state(noise_run))
+            far = {k: x for k, x in differences(reference, state(b)).items()
+                   if not x <= max(limit or 0.0, NOISE_FACTOR * floor.get(k, 0.0))}
+            ok = limit is None or not far
+            gate = ("printed only" if limit is None else f"limit {limit:.0e} or noise of the field") + (
+                f"; its noise {floor[name]:.1e}" if name else "") + (
+                "; too far: " + ", ".join(f"{k} {x:.1e} (noise {floor.get(k, 0.0):.1e})" for k, x in far.items())
+                if far and limit is not None else "")
+        elif noise is not None:
             ok = d <= max(limit, NOISE_FACTOR * noise)
             gate = f"noise floor {noise:.1e}, {d / noise if noise > 0 else math.inf:.1f}x"
         else:
@@ -476,13 +572,27 @@ def modules_or_venv():
     os.execv(str(python), [str(python), *sys.argv])
 
 
-def pair(binary, model, case, extra, limit, side, sized=False):
+def replayed(status, out, err):
+    """`foehn motion replay --check-host`: the report of the JSON object on standard output."""
+    report = json.loads(out)["report"]
+    checks = {c["name"]: c["passed"] for c in report["checks"]}
+    bad = [name for name, ok in checks.items() if not ok]
+    ok = status == 0 and not bad and checks.get("device_against_host") is True
+    return ok, "device = host bit for bit" if ok else "failed: " + (", ".join(bad) or last_line(err or out))
+
+
+def script_passed(status, out, err):
+    """Another check script: its last line (`ALL N STEPS PASSED`)."""
+    return status == 0, last_line(out or err)
+
+
+def pair(binary, model, case, extra, limit, side, sized=False, first=False):
     where = WORK / ("sizes" if sized else "parity") / case
     a = step(f"{model}: CPU", flow_command(binary, case, where / "cpu", "cpu", extra), ran(where / "cpu"))
     # (the folder of the second run is "gpu" also in a dry run on the CPU)
     b = step(f"{model}: {side.upper()}", flow_command(binary, case, where / "gpu", side, extra), ran(where / "gpu"))
     noise = None
-    if a and b and case in SENSITIVE and not sized:
+    if a and b and (first or case in SENSITIVE) and not sized:
         # the noise floor of a sensitive case: the CPU again, one input one bit off
         if step(f"{model}: CPU, one bit off", flow_command(binary, case, where / "noise", "cpu",
                                                            extra + one_bit_off(case)), ran(where / "noise")):
@@ -549,11 +659,20 @@ def main():
     # (the script also runs a build of an earlier commit, gpu_before_after.py: a row that sets
     # a key this build does not know is left out)
     known = run([str(binary), "schema", "--markdown"])[1]
-    for model, case, extra, limit in PARITY:
+    first = "--first-runs" in sys.argv
+    if first:
+        step("motion bundle of the engine: device = host",
+             [str(binary), "--json", "motion", "replay", str(REPO / "examples/bundles/piston_box"),
+              "--backend", side, "--check-host"], replayed)
+        # (the plane walk of the bundles changed with 630: device = threads bit for bit again)
+        step("radiation: bundles on device = on threads",
+             [sys.executable, "tools/check/gpu_radiation.py", "--no-sizes", "--no-tests", "--binary", str(binary),
+              *(["--cpu-only"] if cpu_only else [])], script_passed)
+    for model, case, extra, limit in FIRST if first else PARITY:
         if any(a.startswith("spray.tracker=") for a in extra) and "`spray.tracker`" not in known:
             continue
-        pair(binary, model, case, list(extra), limit, side)
-    if "--no-sizes" not in sys.argv:
+        pair(binary, model, case, list(extra), limit, side, first=first)
+    if "--no-sizes" not in sys.argv and not first:
         for model, case, extra in SIZES:
             pair(binary, model, case, list(extra), LIMIT_PRINTED, side, sized=True)
 

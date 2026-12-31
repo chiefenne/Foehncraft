@@ -134,6 +134,10 @@ pub trait Backend: LevelOps {
     fn download(&mut self, v: V) -> anyhow::Result<Vec<f64>>;
     /// Waits for all queued work (for phase timers).
     fn sync(&mut self) -> anyhow::Result<()>;
+    /// Frees the vectors, the matrix and the multigrid of a backend that
+    /// will not solve again (the solver of a mesh that is replaced).
+    /// Any later use of the backend is an error.
+    fn release(&mut self) {}
 
     /// Least-squares gradient of `Phi` into `Gx`, `Gy`, `Gz`.
     fn gradient(&mut self) -> anyhow::Result<()>;

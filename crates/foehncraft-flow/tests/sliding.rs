@@ -396,9 +396,63 @@ fn the_imprint_case_is_checked() {
     assert_eq!(valid(&one_outer).unwrap_err(), "SLD003");
     let adaptive = base.replace("[time]\n", "[time]\nadaptive = true\n");
     assert_eq!(valid(&adaptive).unwrap_err(), "SLD003");
-    // a restart is not available yet
-    let restart = base.replace("[output]\n", "[run]\nrestart = \"x.h5\"\n\n[output]\n");
-    assert_eq!(valid(&restart).unwrap_err(), "SLD005");
+}
+
+/// A run of 20 steps against one that stops after 12 and continues from its
+/// restart file on the mesh of that rotor angle: the same bytes, on one rank
+/// and on two. The restart file of a steady run is refused.
+#[cfg(feature = "hdf5")]
+#[test]
+fn a_sliding_mesh_by_imprinting_continues_from_its_restart_file() {
+    let mut c = parse(&imprint_text());
+    c.verification.max_error = None;
+    let steps = |c: &FlowCase, n: usize| {
+        let mut c = c.clone();
+        let mut t = c.time.unwrap();
+        t.steps = Some(n);
+        t.end_time = None;
+        c.time = Some(t);
+        c
+    };
+    for ranks in [1, 2] {
+        c.run.rank_count = ranks;
+        let dir = |part: &str| out(&format!("imprint_restart_{part}_{ranks}"));
+        let (whole, first, second) = (dir("whole"), dir("first"), dir("second"));
+        run(&steps(&c, 20), "whole", &whole, |_| {}).unwrap();
+        run(&steps(&c, 12), "part", &first, |_| {}).unwrap();
+        let mut next = steps(&c, 20);
+        next.run.restart = Some(first.join("restart.h5"));
+        run(&next, "part", &second, |_| {}).unwrap();
+        let read = |d: &std::path::Path| {
+            let r = foehncraft_flow::restart::read(&d.join("restart.h5")).unwrap();
+            let (old, clock, ..) = r.transient.clone().unwrap();
+            assert_eq!(clock.step, 20);
+            (r.state, old)
+        };
+        assert_eq!(
+            format!("{:?}", read(&whole)),
+            format!("{:?}", read(&second)),
+            "{ranks} ranks"
+        );
+        for d in [&whole, &first, &second] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+    // a steady run on the same mesh: its file knows no rotor angle
+    let mut steady = parse(&text());
+    steady.verification.max_error = None;
+    steady.sliding.clear();
+    steady.time = None;
+    steady.solver = Default::default();
+    steady.solver.max_iterations = 2;
+    steady.verification.require_convergence = Some(false);
+    let d = out("imprint_restart_steady");
+    run(&steady, "steady", &d, |_| {}).unwrap();
+    c.run.rank_count = 1;
+    c.run.restart = Some(d.join("restart.h5"));
+    let e = try_run(&steps(&c, 2), "imprint_restart_refused").unwrap_err();
+    assert_eq!(code(&e), "SLD005", "{e:#}");
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// What the mesh decides: the names of the interface, the zone and the

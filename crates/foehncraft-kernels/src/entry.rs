@@ -35,8 +35,9 @@ pub use crate::les::{
 };
 pub use crate::parcel_track::{ParcelTrack, ParcelTrackArgs};
 pub use crate::plastics::{
-    CrystalStep, CrystalStepArgs, CureStep, CureStepArgs, FibreStep, FibreStepArgs, MeltMobility,
-    MeltMobilityArgs, MeltViscosity, MeltViscosityArgs, MeltVolume, MeltVolumeArgs,
+    CrystalStep, CrystalStepArgs, CureStep, CureStepArgs, FibreStep, FibreStepArgs, FoamStep,
+    FoamStepArgs, MeltMobility, MeltMobilityArgs, MeltViscosity, MeltViscosityArgs, MeltVolume,
+    MeltVolumeArgs,
 };
 
 /// A device array: address and length. The address is that of host memory
@@ -4528,6 +4529,9 @@ pub struct VofArgs {
     pub out2: Raw<f64>,
     /// Vector output ([`VofGradient`]).
     pub out3: Raw3,
+    /// Least-squares weights of the pressure gradient, one per cell-face
+    /// entry ([`VofReconstruct`]).
+    pub lsq: Raw3,
 }
 
 /// Face value α_f of face `f` ([`crate::vof::face_alpha`]); on a deforming
@@ -4723,6 +4727,8 @@ impl Entry for VofReconstruct {
             let v = crate::vof::reconstruct(
                 c,
                 &a.m.topo(),
+                &a.lsq.v(),
+                a.m.weight.get(),
                 &a.m.area.v(),
                 &a.m.face_centroid.v(),
                 &a.m.cell_centroid.v(),
@@ -6300,7 +6306,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 138] = [
+pub const NAMES: [&str; 139] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -6439,6 +6445,7 @@ pub const NAMES: [&str; 138] = [
     CrystalStep::NAME,
     MeltVolume::NAME,
     MeltMobility::NAME,
+    FoamStep::NAME,
 ];
 
 #[cfg(test)]
@@ -6509,6 +6516,7 @@ mod tests {
             size_of::<CrystalStepArgs>(),
             size_of::<MeltVolumeArgs>(),
             size_of::<MeltMobilityArgs>(),
+            size_of::<FoamStepArgs>(),
         ];
         for s in sizes {
             assert!(s + 8 <= 4096, "argument block of {s} bytes");
@@ -6932,7 +6940,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 138);
+        assert_eq!(NAMES.len(), 139);
         // Σ|x − y| and Σ|x| per block (D498 stage D)
         let (mut num, mut den) = ([0.0; 1], [0.0; 1]);
         let a = ChangeArgs {

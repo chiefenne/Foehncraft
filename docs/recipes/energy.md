@@ -2253,10 +2253,9 @@ do not need them.
 
 - Turbulence (AS8), gravity. (The restart, several ranks and a GPU on
   one rank came with stages AS4c, AS4d and AS5.)
-- A motion bundle with more than one epoch (CMP001): the hand-over at
-  an event does not carry the time levels of the all-speed form yet. A
-  bundle of one epoch runs through the same code as a displacement but
-  has no case of its own.
+- Species, a real gas and the explicit method on a motion bundle with
+  more than one epoch (MOV007). One ideal gas runs through its events:
+  [recipe 610](moving-solids.md#engine-blowdown).
 - No case has an inlet or an outlet on a boundary that moves, or a
   moving wall with heat transfer.
 
@@ -2889,7 +2888,7 @@ Mind:
 
 - **When a run still fails.** CMP003 names the cell with the lowest
   pressure or temperature, counts the cells and writes
-  `fields_last_valid.vtkhdf`, `restart.h5` and `divergence.md`. Lower
+  `fields_last_valid.vtkhdf`, `last_valid_restart.h5` and `divergence.md`. Lower
   `courant_acoustic` (10, 5) first; a jet with a laminar (nearly
   inviscid) plume never becomes steady, take a turbulence model.
 - **CMP013 in the log.** The limits acted in that outer iteration (the
@@ -2987,7 +2986,7 @@ density = "compressible"
 
 [compressible]
 flux = "hybrid"
-blending_threshold = 0.001             # the default 0.005 lets the gas ahead of a strong disk ripple
+blending_threshold = 0.0003            # the default 0.005 lets the gas ahead of a strong disk ripple
 
 [turbulence]
 model = "k-omega-sst"                  # a laminar jet of this size has no steady state
@@ -3001,6 +3000,9 @@ omega = 1e4                            # nu_t = k/omega = 1e-4 m2/s
 
 [solver]
 algorithm = "coupled"                  # with the step per cell of recipe 403d
+
+[solver.pseudo_time]
+courant_acoustic = 5.0                 # default 20: smaller steps in the supersonic part
 ```
 
 Mind:
@@ -3019,7 +3021,9 @@ Mind:
 - **Iterations.** The starting jet crosses the box in about 500 outer
   iterations (CMP013 lists limited cells meanwhile); 2000 to 3000 bring
   the residuals to 10⁻⁷. Do not read the disk before they have fallen
-  below about 10⁻⁵: it still moves by several per cent.
+  below about 10⁻⁵: it still moves by several per cent. A settled run can
+  jump back to some 10⁻⁴ (cells on the axis ahead of the disk, open); the
+  disk stays in its place.
 
 **Check it.** `python3 -m tools.plot.round_jet --disk output/jet_15`
 prints the place of the disk and the measured one;

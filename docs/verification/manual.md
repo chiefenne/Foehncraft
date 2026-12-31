@@ -4,7 +4,7 @@
 
 Every verification case of the [case catalogue](../cases.md) with its pass bands and the result of its run. The cases check themselves (a run outside its band exits with code 1, R5); this page collects the bands and the values. The explanations stay on the stage pages ([stage 2](stage2.md), [stage 3](stage3.md), [stage 4](stage4.md), [stage 5](stage5.md), [stage 6](stage6.md)). The same data as JSON: [results.json](results.json).
 
-Runs of Foehncraft 1.1.0 (b35bc269d4e1): 185 of 185 cases passed, 0 without a run.
+Runs of Foehncraft 2.4.5: 473 of 481 cases passed, 8 were cut short before their mass balance closed, 27 without a run.
 
 ![Observed orders against their bands](../figures/verification/orders.svg)
 
@@ -12,21 +12,44 @@ Runs of Foehncraft 1.1.0 (b35bc269d4e1): 185 of 185 cases passed, 0 without a ru
 
 | Case | What it checks | Cells | Check | Band | Value | |
 |---|---|---|---|---|---|---|
-| `adjoint_residual_cavity` | The steady residual of the adjoint (L17 stage A0, gallery 271) | 625 | net mass flow out of the domain | ≤ 1e-06 | 1.292e-36 relative | passed |
+| `adjoint_bend` | Laminar flow through a two-dimensional 90 degree bend and the derivatives of its pressure drop by the discrete adjoint (L17 stage A1) | 4 896 | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.453e-14 relative | passed |
+| `adjoint_residual_cavity` | The steady residual of the adjoint (L17 stage A0, gallery 271) | 625 | net mass flow out of the domain | ≤ 1e-06 | 9.735e-37 relative | passed |
+| `afterburner` | A jet engine's afterburner, lit (step 33: all-speed form, species, reaction and turbulence together with the boundaries of stage AS10a) | 18 770 | net mass flow out of the domain | ≤ 1e-06 | 6.697e-06 relative | open |
+| `afterburner_unlit` | The engine of afterburner.toml with the afterburner off | 18 770 | net mass flow out of the domain | ≤ 1e-06 | 1.242e-08 relative | passed |
 | `axial_stage_uniform` | Uniform axial flow through a sliding rotor whose interface is a surface of revolution (D186) | 2 090 | velocity error L2 (largest of the levels) | ≤ 0.003 | 0.002301 m/s | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.778e-15 relative | passed |
-| `backstep_eb` | Backward-facing step of Driver & Seegmiller (1985), the elliptic-blending k-ε of Billard & Laurence (2012) with the compound wall treatment | 8 200 | net mass flow out of the domain | ≤ 1e-06 | 2.397e-15 relative | passed |
-| `backstep_outlet_backflow` | Turbulence values of the backflow at a pressure outlet | 4 600 | net mass flow out of the domain | ≤ 1e-06 | 1.413e-11 relative | passed |
-| `backstep_validation` | Backward-facing step of Driver & Seegmiller (1985) in the layout of NASA's Turbulence Modeling Resource (TMR), k-ε-ζ-f₀ with the coupled algorithm | 11 040 | net mass flow out of the domain | ≤ 1e-06 | 4.282e-15 relative | passed |
-| `backstep_zeta_f0` | Backward-facing step of Driver & Seegmiller (1985), k-ε-ζ-f₀ (Popovac 2023) with its compound wall treatment | 8 200 | net mass flow out of the domain | ≤ 1e-06 | 2.611e-13 relative | passed |
-| `backstep_zeta_f0_coupled` | Backward-facing step of Driver & Seegmiller (1985), k-ε-ζ-f₀, with the coupled pressure–velocity algorithm and pseudo-time steps | 8 200 | net mass flow out of the domain | ≤ 1e-06 | 2.866e-15 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.862e-15 relative | passed |
+| `backstep_eb` | Backward-facing step of Driver & Seegmiller (1985), the elliptic-blending k-ε of Billard & Laurence (2012) with the compound wall treatment | 8 200 | net mass flow out of the domain | ≤ 1e-06 | 1.019e-16 relative | passed |
+| `backstep_outlet_backflow` | Turbulence values of the backflow at a pressure outlet | 4 600 | net mass flow out of the domain | ≤ 1e-06 | 3.696e-12 relative | passed |
+| `backstep_validation` | Backward-facing step of Driver & Seegmiller (1985) in the layout of NASA's Turbulence Modeling Resource (TMR), k-ε-ζ-f₀ with the coupled algorithm | 11 040 | net mass flow out of the domain | ≤ 1e-06 | 2.498e-15 relative | passed |
+| `backstep_zeta_f0` | Backward-facing step of Driver & Seegmiller (1985), k-ε-ζ-f₀ (Popovac 2023) with its compound wall treatment | 8 200 | net mass flow out of the domain | ≤ 1e-06 | 1.114e-13 relative | passed |
+| `backstep_zeta_f0_coupled` | Backward-facing step of Driver & Seegmiller (1985), k-ε-ζ-f₀, with the coupled pressure–velocity algorithm and pseudo-time steps | 8 200 | net mass flow out of the domain | ≤ 1e-06 | 9.050e-16 relative | passed |
+| `boiling_pipe_bartolomei_b11` | Subcooled boiling of water in a heated vertical tube against the measured void of Bartolomei et al. (1982), case B-11 of Zou, Zhao & Zhang (INL 2018, OSTI 1480427) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 2.335e-14 relative | passed |
+| `boiling_pipe_bartolomei_b12` | Subcooled boiling of water in a heated vertical tube against the measured void of Bartolomei et al. (1982), case B-12 of Zou, Zhao & Zhang (INL 2018, OSTI 1480427) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 1.948e-14 relative | passed |
+| `boiling_pipe_bartolomei_b13` | Subcooled boiling of water in a heated vertical tube against the measured void of Bartolomei et al. (1982), case B-13 of Zou, Zhao & Zhang (INL 2018, OSTI 1480427) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 1.926e-14 relative | passed |
+| `boiling_pipe_bartolomei_b5` | Subcooled boiling of water in a heated vertical tube against the measured void of Bartolomei et al. (1982), case B-5 of Zou, Zhao & Zhang (INL 2018, OSTI 1480427) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 5.163e-16 relative | passed |
+| `boiling_pipe_bartolomei_b7` | Subcooled boiling of water in a heated vertical tube against the measured void of Bartolomei et al. (1982), case B-7 of Zou, Zhao & Zhang (INL 2018, OSTI 1480427) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 1.017e-17 relative | passed |
+| `bubbly_pipe_air_steam` | Bubbly up-flow of water, air and steam bubbles (L3) | 5 760 | net mass flow out of the domain | ≤ 1e-06 | 2.587e-15 relative | passed |
+| `bubbly_pipe_air_steam_blended` | Bubbly up-flow of water, air and steam bubbles with virtual mass and the blending of the continuous phase | 5 760 | net mass flow out of the domain | ≤ 1e-06 | 7.251e-15 relative | passed |
+| `bubbly_pipe_air_steam_bounded` | Bubbly up-flow of water, air and steam bubbles with the bounded transport of the fractions | 5 760 | net mass flow out of the domain | ≤ 1e-06 | 2.587e-15 relative | passed |
+| `bubbly_pipe_two_sizes` | Bubbly up-flow with two bubble sizes as two velocity groups (L3) | 5 760 | net mass flow out of the domain | ≤ 1e-06 | 3.207e-15 relative | passed |
+| `bubbly_pipe_wang_jg01` | Bubbly up-flow of air and water in a vertical pipe against the measured void profiles of Wang et al. (1987), j_G = 0.1 m/s (L3) | 5 760 | net mass flow out of the domain | ≤ 1e-06 | 5.320e-15 relative | passed |
+| `bubbly_pipe_wang_jg01_bit` | Bubbly up-flow of air and water in a vertical pipe against the measured void profiles of Wang et al. (1987), j_G = 0.1 m/s, with the turbulence of the phases (L3) | 5 760 | net mass flow out of the domain | ≤ 1e-06 | 1.073e-16 relative | passed |
+| `bubbly_pipe_wang_jg04` | Bubbly up-flow of air and water in a vertical pipe against the measured void profiles of Wang et al. (1987), j_G = 0.4 m/s (L3) | 5 760 | net mass flow out of the domain | ≤ 1e-06 | 3.790e-15 relative | passed |
+| `bubbly_pipe_wang_jg04_bit` | Bubbly up-flow of air and water in a vertical pipe against the measured void profiles of Wang et al. (1987), j_G = 0.4 m/s, with the turbulence of the phases (L3) | 5 760 | net mass flow out of the domain | ≤ 1e-06 | 5.781e-17 relative | passed |
 | `buoyancy_box_at_rest` | A closed box at rest with a stable stratification | 256 | net mass flow out of the domain | ≤ 1e-06 | 1.520e-35 relative | passed |
-| `buoyancy_channel_reduced` | A tall vertical channel with gravity, outlet given as reduced pressure | 1 000 | net mass flow out of the domain | ≤ 1e-06 | 1.047e-14 relative | passed |
-| `buoyancy_channel_static` | A tall vertical channel with gravity, outlet given as static pressure | 1 000 | net mass flow out of the domain | ≤ 1e-06 | 1.055e-14 relative | passed |
-| `buoyancy_enclosure_plume` | A warm strip on the floor of a small closed air enclosure | 6 000 | net mass flow out of the domain | ≤ 1e-06 | 1.967e-38 relative | passed |
+| `buoyancy_channel_reduced` | A tall vertical channel with gravity, outlet given as reduced pressure | 1 000 | net mass flow out of the domain | ≤ 1e-06 | 1.266e-14 relative | passed |
+| `buoyancy_channel_static` | A tall vertical channel with gravity, outlet given as static pressure | 1 000 | net mass flow out of the domain | ≤ 1e-06 | 1.264e-14 relative | passed |
+| `buoyancy_enclosure_plume` | A warm strip on the floor of a small closed air enclosure | 6 000 | net mass flow out of the domain | ≤ 1e-06 | 8.214e-39 relative | passed |
 | `buoyancy_open_box` | A box at rest with a tall opening | 400 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `buoyancy_slot` | Natural convection between a hot and a cold vertical wall | 16 … 256 | observed order in space (finest pair) | 1.8 – 2.3 | 2.132 | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.706e-36 relative | passed |
+| `casting_boss_mould` | An aluminium casting in a steel mould | 1 515 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `casting_directional_al_cu` | Arms, grains and hot tears of a casting that freezes from one end | 200 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `casting_eutectic_front` | An alloy that freezes from a cold wall, with an exact solution | 400 | L2 error of scalar temperature (finest mesh) | ≤ 0.5 | 0.03749 | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `casting_hot_tear_index` | The hot tear index of aluminium with copper | 2 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `cavitation_nuclei_inception` | Which nuclei cavitate in a slot orifice (step 36, CV7) | 5 200 | net mass flow out of the domain | ≤ 1e-06 | 2.391e-19 relative | passed |
 | `cavity_heated` | Lid-driven cavity with a warm lid | 4 096 | every steady solve converged | converged | yes | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `cavity_re100` | Lid-driven cavity at Re = 100 on 64 x 64 hexahedra | 4 096 | largest deviation from Ghia et al. (1982), Re = 100 | ≤ 0.02 | 0.009451 of U_lid | passed |
@@ -40,11 +63,14 @@ Runs of Foehncraft 1.1.0 (b35bc269d4e1): 185 of 185 cases passed, 0 without a ru
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `cavity_re1000_poly3d` | Lid-driven cavity at Re = 1000 on three-dimensional polyhedra | 28 227 | largest deviation from Ghia et al. (1982), Re = 1000 | ≤ 0.03 | 0.02388 of U_lid | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.563e-22 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.646e-22 relative | passed |
 | `cavity_re100_budget` | Lid-driven cavity at Re = 100 with a budget | 4 096 | largest deviation from Ghia et al. (1982), Re = 100 | ≤ 0.02 | 0.009451 of U_lid | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `cavity_re100_columns` | Lid-driven cavity at Re = 100 with a chosen iteration table | 4 096 | largest deviation from Ghia et al. (1982), Re = 100 | ≤ 0.02 | 0.009451 of U_lid | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `cavity_re100_compressible` | Lid-driven cavity at Re = 100 with the all-speed compressible form | 4 096 | largest deviation from Ghia et al. (1982), Re = 100 | ≤ 0.02 | 0.009269 of U_lid | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `cavity_re100_energy` | Lid-driven cavity at Re = 100: the energy budget | 4 096 | largest deviation from Ghia et al. (1982), Re = 100 | ≤ 0.02 | 0.009451 of U_lid | passed |
@@ -53,7 +79,7 @@ Runs of Foehncraft 1.1.0 (b35bc269d4e1): 185 of 185 cases passed, 0 without a ru
 | `cavity_re100_log_steps` | Lid-driven cavity at Re = 100 in time, with a short log (D214) | 1 024 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `cavity_re100_poly3d` | Lid-driven cavity at Re = 100 on three-dimensional polyhedra | 5 445 | largest deviation from Ghia et al. (1982), Re = 100 | ≤ 0.03 | 0.01327 of U_lid | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.237e-21 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.384e-21 relative | passed |
 | `cavity_re100_schedule` | Lid-driven cavity at Re = 100 with settings prepared for the run | 4 096 | largest deviation from Ghia et al. (1982), Re = 100 | ≤ 0.02 | 0.009451 of U_lid | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
@@ -63,49 +89,70 @@ Runs of Foehncraft 1.1.0 (b35bc269d4e1): 185 of 185 cases passed, 0 without a ru
 | `cavity_re100_transient` | Lid-driven cavity at Re = 100, run in time to the steady state | 4 096 | largest deviation from Ghia et al. (1982), Re = 100 | ≤ 0.02 | 0.009454 of U_lid | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `cavity_sst_operator_check` | The operator exactness check (D236) on a shallow lid-driven cavity (2:1) with k-ω SST, the curvature and rotation correction and QCR2000, on 2D tetrahedra (triangular prisms) with randomly perturbed vertices | 4 096 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
-| `channel_eb` | Fully developed turbulent channel flow at Re_τ ≈ 395, the elliptic-blending k-ε of Billard & Laurence (2012, "BL-v²/k") with the compound wall treatment | 192 | net mass flow out of the domain | ≤ 1e-06 | 6.788e-49 relative | passed |
+| `channel_eb` | Fully developed turbulent channel flow at Re_τ ≈ 395, the elliptic-blending k-ε of Billard & Laurence (2012, "BL-v²/k") with the compound wall treatment | 192 | net mass flow out of the domain | ≤ 1e-06 | 1.540e-49 relative | passed |
 | `channel_heated` | Laminar heated channel: a passive temperature in plane Poiseuille flow with a uniform heat flux into both walls | 512 … 8 192 | observed order in space (finest pair) | 1.8 – 2.2 | 1.885 | passed |
 |  |  |  | observed order of scalar theta in space (finest pair) | 1.8 – 2.2 | 2.136 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 5.986e-13 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 6.129e-13 relative | passed |
 | `channel_heated_keps` | Heated turbulent channel, standard k-ε with scalable wall functions and the thermal wall function of Kader | 24 | net mass flow out of the domain | ≤ 1e-06 | 1.862e-49 relative | passed |
 | `channel_heated_periodic` | Laminar heated channel, periodic | 512 … 8 192 | observed order in space (finest pair) | 1.8 – 2.2 | 1.937 | passed |
 |  |  |  | observed order of scalar theta in space (finest pair) | 1.8 – 2.2 | 2.019 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.169e-36 relative | passed |
-| `channel_heated_pr0025` | Heated turbulent channel of a liquid metal (Pr = 0.025), standard k-ε with scalable wall functions, the thermal wall function of Kader and the turbulent Prandtl number of Kays & Crawford | 24 | net mass flow out of the domain | ≤ 1e-06 | 4.563e-50 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.957e-37 relative | passed |
+| `channel_heated_pr0025` | Heated turbulent channel of a liquid metal (Pr = 0.025), standard k-ε with scalable wall functions, the thermal wall function of Kader and the turbulent Prandtl number of Kays & Crawford | 24 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `channel_keps` | Fully developed turbulent channel flow at Re_τ ≈ 395, standard k-ε with scalable wall functions | 24 | net mass flow out of the domain | ≤ 1e-06 | 1.862e-49 relative | passed |
 | `channel_ramp` | Start-up of a channel flow with the inflow ramped up in time by a table (D53) | 512 | velocity error L2 (largest of the levels) | ≤ 0.002 | 0.001592 m/s | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.644e-18 relative | passed |
-| `channel_rotating_sst` | Fully developed channel flow in spanwise system rotation, k-ω SST with the curvature and rotation correction of Smirnov & Menter (2009) | 192 | net mass flow out of the domain | ≤ 1e-06 | 9.480e-38 relative | passed |
-| `channel_slip` | Uniform flow between slip walls | 432 | velocity error L2 (largest of the levels) | ≤ 1e-09 | 1.537e-11 m/s | passed |
+| `channel_rotating_sst` | Fully developed channel flow in spanwise system rotation, k-ω SST with the curvature and rotation correction of Smirnov & Menter (2009) | 192 | net mass flow out of the domain | ≤ 1e-06 | 8.219e-37 relative | passed |
+| `channel_slip` | Uniform flow between slip walls | 432 | velocity error L2 (largest of the levels) | ≤ 1e-09 | 1.602e-11 m/s | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.151e-16 relative | passed |
-| `channel_sst` | Fully developed turbulent channel flow at Re_τ ≈ 395, k-ω SST 2003 | 192 | net mass flow out of the domain | ≤ 1e-06 | 6.442e-49 relative | passed |
-| `channel_zeta_f` | Fully developed turbulent channel flow at Re_τ ≈ 395, k-ε-ζ-f (Hanjalić, Popovac & Hadžiabdić 2004) with the compound wall treatment | 192 | net mass flow out of the domain | ≤ 1e-06 | 2.941e-47 relative | passed |
-| `channel_zeta_f0` | Fully developed turbulent channel flow at Re_τ ≈ 395, k-ε-ζ-f₀ (Popovac 2023) with the compound wall treatment of the same paper | 96 | net mass flow out of the domain | ≤ 1e-06 | 2.265e-51 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.082e-16 relative | passed |
+| `channel_sst` | Fully developed turbulent channel flow at Re_τ ≈ 395, k-ω SST 2003 | 192 | net mass flow out of the domain | ≤ 1e-06 | 1.114e-48 relative | passed |
+| `channel_zeta_f` | Fully developed turbulent channel flow at Re_τ ≈ 395, k-ε-ζ-f (Hanjalić, Popovac & Hadžiabdić 2004) with the compound wall treatment | 192 | net mass flow out of the domain | ≤ 1e-06 | 2.372e-47 relative | passed |
+| `channel_zeta_f0` | Fully developed turbulent channel flow at Re_τ ≈ 395, k-ε-ζ-f₀ (Popovac 2023) with the compound wall treatment of the same paper | 96 | net mass flow out of the domain | ≤ 1e-06 | 1.362e-48 relative | passed |
+| `cht_channel_walls_periodic` | Laminar channel between two conducting walls, heated from outside, on one periodic module | 320 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `cht_circuit_board` | A chip on a circuit board in an air channel | 3 040 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 5.486e-15 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.728e-13 relative | passed |
 | `cht_composite_wall` | A composite wall of two solids and a fluid layer at rest | 40 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `cht_concentric_pipes_periodic` | Two concentric pipes with a gas gap, one periodic module of a long pipe-in-pipe exchanger | 176 | net mass flow out of the domain | ≤ 1e-06 | 2.424e-34 relative | passed |
+| `cht_concentric_pipes_radiation_periodic` | Two concentric pipes with a gas gap, one periodic module of a long pipe-in-pipe exchanger, with thermal radiation across the gap (step 29, R1b) | 176 | net mass flow out of the domain | ≤ 1e-06 | 3.104e-34 relative | passed |
 | `cht_contact_transient` | Two semi-infinite bodies brought into contact | 200 | L2 error of scalar temperature (finest mesh) | ≤ 0.01 | 0.004812 | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
-| `cht_counterflow_two_fluids` | Two fluids in one conjugate case | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 4.471e-40 relative | passed |
+| `cht_counterflow_two_fluids` | Two fluids in one conjugate case | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 4.728e-20 relative | passed |
+| `cht_flue_gas_channel_wsgg` | A flue-gas pass of a boiler: hot H2O/CO2 gas flows between steel walls that are cooled from outside, with the radiation of the gas by the weighted sum of grey gases (step 29, R1f, RA2) | 4 000 | net mass flow out of the domain | ≤ 1e-06 | 4.565e-18 relative | passed |
+| `cht_flue_gas_duct_fsck` | Hot flue gas in a duct between steel walls cooled from outside, with the gas radiating as FSCK from a look-up table (RA4, part 2) | 1 600 | net mass flow out of the domain | ≤ 1e-06 | 5.827e-37 relative | passed |
 | `cht_heat_sink_turbulent` | A finned heat sink in a turbulent air channel | 14 320 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.713e-12 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.484e-12 relative | passed |
 | `cht_heated_wall` | A heated wall cooled by a channel flow | 2 000 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.601e-14 relative | passed |
-| `cht_heated_wall_accelerated` | The heated wall of `cht_heated_wall_transient` with thermal acceleration of the wall (D213, §9e of the stage 7 specification) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 2.357e-18 relative | passed |
-| `cht_heated_wall_frozen` | The heated wall of `cht_heated_wall_transient` with a fluid whose viscosity falls with the temperature, warmed up with the frozen-flow march (D118, §9f of the stage 7 specification) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 2.434e-18 relative | passed |
-| `cht_heated_wall_periodic_accelerated` | The heated wall of `cht_heated_wall_accelerated` with a periodic inlet temperature, 300 ± 50 K over a period of 50 s | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 2.357e-18 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 8.228e-14 relative | passed |
+| `cht_heated_wall_accelerated` | The heated wall of `cht_heated_wall_transient` with thermal acceleration of the wall (D213, §9e of the stage 7 specification) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 3.536e-18 relative | passed |
+| `cht_heated_wall_frozen` | The heated wall of `cht_heated_wall_transient` with a fluid whose viscosity falls with the temperature, warmed up with the frozen-flow march (D118, §9f of the stage 7 specification) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 1.217e-18 relative | passed |
+| `cht_heated_wall_periodic_accelerated` | The heated wall of `cht_heated_wall_accelerated` with a periodic inlet temperature, 300 ± 50 K over a period of 50 s | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 2.689e-38 relative | passed |
 | `cht_heated_wall_transient` | The heated wall of `cht_heated_wall` with the heater switched on at t = 0 | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 1.179e-18 relative | passed |
+| `cht_honeycomb_channel_radiation` | One quarter channel of a ceramic honeycomb thermal store, charged by hot air, with thermal radiation between the channel walls (step 29, R1b and RA1) | 2 160 | net mass flow out of the domain | ≤ 1e-06 | 1.844e-18 relative | passed |
+| `cht_laminar_gas_turbulent_water` | Laminar air in a narrow gap beside turbulent water | 6 000 | net mass flow out of the domain | ≤ 1e-06 | 3.562e-18 relative | passed |
 | `cht_orthotropic_patch` | Patch test of conjugate conduction on a skewed mesh | 80 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
-| `cht_pulsating_channel_cycle` | A pulsating laminar channel flow over a thick heated wall, coupled cycle-averaged (D204, §9d of the stage 7 specification, V7.39) | 800 | net mass flow out of the domain | ≤ 1e-06 | 1.630e-15 relative | passed |
-| `cht_pulsating_channel_skin` | The pulsating channel of `cht_pulsating_channel_cycle.toml` over a wall whose skin is thin | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 1.232e-14 relative | passed |
-| `cht_pulsating_channel_warmup` | The pulsating channel of `cht_pulsating_channel_cycle` with a period ten times shorter (5 s against the wall's time constant of about 300 s), warmed up with the cycle-averaged loop and a transient solid phase (D204 with the march of D118, §9d of the stage 7 specification) | 800 | net mass flow out of the domain | ≤ 1e-06 | 2.169e-15 relative | passed |
+| `cht_plate_stack` | Heat recovery between two air streams in a stack of corrugated plates | 11 424 | net mass flow out of the domain | ≤ 1e-06 | 7.592e-15 relative | passed |
+| `cht_pulsating_channel_cycle` | A pulsating laminar channel flow over a thick heated wall, coupled cycle-averaged (D204, §9d of the stage 7 specification, V7.39) | 800 | net mass flow out of the domain | ≤ 1e-06 | 4.719e-15 relative | passed |
+| `cht_pulsating_channel_skin` | The pulsating channel of `cht_pulsating_channel_cycle.toml` over a wall whose skin is thin | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 8.155e-15 relative | passed |
+| `cht_pulsating_channel_warmup` | The pulsating channel of `cht_pulsating_channel_cycle` with a period ten times shorter (5 s against the wall's time constant of about 300 s), warmed up with the cycle-averaged loop and a transient solid phase (D204 with the march of D118, §9d of the stage 7 specification) | 800 | net mass flow out of the domain | ≤ 1e-06 | 4.449e-15 relative | passed |
+| `cht_triple_glazing` | A triple-glazed window in winter | 10 500 | net mass flow out of the domain | ≤ 1e-06 | 5.305e-15 relative | passed |
 | `cht_turbulent_channel` | A turbulent channel flow over a conducting wall | 1 200 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 6.165e-14 relative | passed |
-| `cht_two_fluids_absolute` | Absolute pressure values and two operating pressures in one case (D239) | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 4.471e-40 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 5.167e-14 relative | passed |
+| `cht_two_fluids_absolute` | Absolute pressure values and two operating pressures in one case (D239) | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 4.728e-20 relative | passed |
+| `cht_two_fluids_periodic` | Water and a light oil on the two sides of a steel plate, one periodic module of a long parallel-flow exchanger | 160 | net mass flow out of the domain | ≤ 1e-06 | 1.065e-48 relative | passed |
 | `cht_two_fluids_start` | Start values per region and per fluid part (D238) | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 4.618e-20 relative | passed |
+| `circuit_evaporator_pass` | A convective evaporator pass of a boiler (steam furnace stage SF7c, D350) | 4 800 | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 6.546e-12 relative | passed |
+| `circuit_wall_slab` | A conducting slab heated at the top and cooled by a water tube along its bottom face (steam furnace stage SF7c, D350) | 400 | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `compressible_moving_mesh_free_stream` | A uniform gas stream on a mesh that swings stays uniform (step 33) | 200 | net mass flow out of the domain | ≤ 1e-06 | 5.482e-15 relative | passed |
+| `compressible_piston_adiabatic` | A closed cylinder compressed by a piston, with the all-speed form (step 33) | 200 | net mass flow out of the domain | ≤ 1e-06 | 3.951e-14 relative | passed |
+| `compressible_piston_expansion` | A piston pulled away from a gas at rest | 400 | net mass flow out of the domain | ≤ 1e-06 | 3.600e-08 relative | passed |
+| `compressible_piston_shock` | A piston pushed into a gas at rest | 400 | net mass flow out of the domain | ≤ 1e-06 | 6.413e-09 relative | passed |
+| `compressible_tube_filling` | A closed tube filled through an inlet | 40 | net mass flow out of the domain | ≤ 1e-06 | 3.270e-10 relative | passed |
+| `compressible_tube_mass_inflow` | A closed tube filled through a mass-flow inlet | 40 | net mass flow out of the domain | ≤ 1e-06 | 3.343e-10 relative | passed |
+| `compression_disc` | Compression moulding: a round charge of melt that is pressed flat, against the exact force (step 41) | 1 680 | net mass flow out of the domain | ≤ 1e-06 | 5.623e-13 relative | passed |
 | `conduction_mms` | Heat conduction with a temperature-dependent conductivity | 256 … 4 096 | observed order of scalar temperature in space (finest pair) | 1.8 – 2.2 | 1.951 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
@@ -126,31 +173,36 @@ Runs of Foehncraft 1.1.0 (b35bc269d4e1): 185 of 185 cases passed, 0 without a ru
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `couette_transpiration` | Plane Couette flow with transpiration | 128 … 2 048 | observed order in space (finest pair) | 1.8 – 2.2 | 1.96 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.604e-16 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.495e-16 relative | passed |
 | `couette_two_rotors` | Laminar Couette flow between two cylinders that turn in opposite senses, each a sliding rotor by imprinting (D182 variant B, D185) | 960 | velocity error L2 (largest of the levels) | ≤ 0.03 | 0.01759 m/s | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 6.572e-18 relative | passed |
 | `couette_viscosity` | Plane Couette flow with a viscosity that grows linearly across the gap, given as an expression of y (D53, D94) | 128 … 2 048 | observed order in space (finest pair) | 1.8 – 2.2 | 1.959 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 9.857e-17 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.197e-16 relative | passed |
 | `couette_viscous_heating` | Plane Couette flow heated by its own friction | 128 … 2 048 | observed order of scalar temperature in space (finest pair) | 1.8 – 2.2 | 2 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `crystallisation_cooling` | A polypropylene cooled at a constant rate | 160 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `crystallisation_insulated` | A melt that crystallises in an insulated box | 160 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `crystallisation_isothermal` | A melt that crystallises at a constant temperature | 160 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `cure_insulated` | A resin that cures in an insulated box | 160 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `cure_isothermal` | A resin that cures at a constant temperature | 160 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `cylinder_potential` | Potential-flow start around the cylinder of Schäfer & Turek | 24 576 | net mass flow out of the domain | ≤ 1e-06 | 5.706e-16 relative | passed |
 | `cylinder_re100` | Flow around a cylinder in a channel at Re = 100 | 6 144 | C_D,max (Schäfer & Turek (1996) 2D-2, Re = 100) | 3.22 – 3.24 | 3.232 | passed |
 |  |  |  | C_L,max (Schäfer & Turek (1996) 2D-2, Re = 100) | 0.99 – 1.01 | 0.9712 | passed |
 |  |  |  | St (Schäfer & Turek (1996) 2D-2, Re = 100) | 0.295 – 0.305 | 0.2955 | passed |
 |  |  |  | Δp (Pa) (Schäfer & Turek (1996) 2D-2, Re = 100) | 2.46 – 2.5 | 2.482 | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.374e-19 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.312e-18 relative | passed |
 | `cylinder_re100_convective` | Flow around a cylinder at Re = 100 in a short channel | 4 928 | C_D,max (Schäfer & Turek (1996) 2D-2, Re = 100) | 3.22 – 3.24 | 3.226 | passed |
 |  |  |  | C_L,max (Schäfer & Turek (1996) 2D-2, Re = 100) | 0.99 – 1.01 | 0.9555 | passed |
 |  |  |  | St (Schäfer & Turek (1996) 2D-2, Re = 100) | 0.295 – 0.305 | 0.2952 | passed |
 |  |  |  | Δp (Pa) (Schäfer & Turek (1996) 2D-2, Re = 100) | 2.46 – 2.5 | 2.478 | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 7.972e-38 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.306e-18 relative | passed |
 | `cylinder_re100_short` | Flow around a cylinder at Re = 100 in a short channel | 4 928 | C_D,max (Schäfer & Turek (1996) 2D-2, Re = 100) | 3.22 – 3.24 | 3.234 | passed |
 |  |  |  | C_L,max (Schäfer & Turek (1996) 2D-2, Re = 100) | 0.99 – 1.01 | 0.9713 | passed |
 |  |  |  | St (Schäfer & Turek (1996) 2D-2, Re = 100) | 0.295 – 0.305 | 0.2951 | passed |
 |  |  |  | Δp (Pa) (Schäfer & Turek (1996) 2D-2, Re = 100) | 2.46 – 2.5 | 2.482 | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.305e-18 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.914e-18 relative | passed |
 | `cylinder_re100_statistics` | Statistics of the vortex street behind a cylinder at Re = 100 (D71, gallery and recipe 110) | 6 144 | C_D,max (Schäfer & Turek (1996) 2D-2, Re = 100) | 3.22 – 3.24 | 3.232 | passed |
 |  |  |  | C_L,max (Schäfer & Turek (1996) 2D-2, Re = 100) | 0.99 – 1.01 | 0.9712 | passed |
 |  |  |  | St (Schäfer & Turek (1996) 2D-2, Re = 100) | 0.295 – 0.305 | 0.2955 | passed |
@@ -160,143 +212,387 @@ Runs of Foehncraft 1.1.0 (b35bc269d4e1): 185 of 185 cases passed, 0 without a ru
 |  |  |  | C_L (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.0104 – 0.011 | 0.01036 | passed |
 |  |  |  | Δp (Pa) (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.1172 – 0.1176 | 0.1175 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.013e-16 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 7.850e-16 relative | passed |
 | `cylinder_re20_gci` | Flow around a cylinder in a channel at Re = 20 on three meshes | 6 144 … 98 304 | C_D (Schäfer & Turek (1996) 2D-1, Re = 20) | 5.57 – 5.59 | 5.58 | passed |
 |  |  |  | C_L (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.0104 – 0.011 | 0.01061 | passed |
 |  |  |  | Δp (Pa) (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.1172 – 0.1176 | 0.1175 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.931e-13 relative | passed |
-| `cylinder_steady_diagnosis` | Iteration budget and diagnosis of a steady run (D198 (d)) | 24 576 | net mass flow out of the domain | ≤ 1e-06 | 9.985e-08 relative | passed |
-| `diffuser_channel_profile` | Developed channel flow for the inlet of the diffuser (diffuser_sst.toml) | 192 | net mass flow out of the domain | ≤ 1e-06 | 3.582e-49 relative | passed |
-| `diffuser_sst` | Turbulent flow through the asymmetric plane diffuser of Buice & Eaton, k-omega SST 2003 with the low-Re wall treatment | 6 960 | net mass flow out of the domain | ≤ 1e-06 | 1.100e-14 relative | passed |
-| `diffuser_sst_sharp` | The asymmetric plane diffuser of diffuser_sst.toml with SHARP corners (no radius) on both ends of the 10 degree wall, k-omega SST 2003 with the low-Re wall treatment | 8 400 | net mass flow out of the domain | ≤ 1e-06 | 4.319e-14 relative | passed |
-| `flame_methane_air_gri30` | A laminar premixed methane-air flame in one dimension | 200 | net mass flow out of the domain | ≤ 1e-06 | 2.635e-09 relative | passed |
-| `flame_methane_air_jl4` | A laminar premixed methane-air flame in one dimension | 200 | net mass flow out of the domain | ≤ 1e-06 | 4.047e-08 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.974e-13 relative | passed |
+| `cylinder_steady_diagnosis` | Iteration budget and diagnosis of a steady run (D198 (d)) | 24 576 | net mass flow out of the domain | ≤ 1e-06 | 7.274e-08 relative | passed |
+| `dc_cast_billet` | Direct chill casting of a round billet of AA6063, 320 mm across | 6 400 | net mass flow out of the domain | ≤ 1e-06 | 5.611e-19 relative | passed |
+| `dc_cast_ingot` | Direct chill casting of an aluminium sheet ingot, 1860 x 510 mm | 10 200 | net mass flow out of the domain | ≤ 1e-06 | 1.077e-18 relative | passed |
+| `detonation_tube` | A detonation in a tube (relief valve plan) | 800 | net mass flow out of the domain | ≤ 1e-06 | 7.550e-14 relative | passed |
+| `diamond_airfoil_mach2` | A diamond airfoil at Mach 2 in a box whose outer sides are one far field (step 33) | 17 280 | net mass flow out of the domain | ≤ 1e-06 | 1.637e-09 relative | passed |
+| `diffuser_channel_profile` | Developed channel flow for the inlet of the diffuser (diffuser_sst.toml) | 192 | net mass flow out of the domain | ≤ 1e-06 | 8.927e-49 relative | passed |
+| `diffuser_sst` | Turbulent flow through the asymmetric plane diffuser of Buice & Eaton, k-omega SST 2003 with the low-Re wall treatment | 6 960 | net mass flow out of the domain | ≤ 1e-06 | 1.776e-14 relative | passed |
+| `diffuser_sst_corrected` | The asymmetric plane diffuser of diffuser_sst.toml with a model-correction field (D104) | 6 960 | net mass flow out of the domain | ≤ 1e-06 | 7.643e-14 relative | passed |
+| `diffuser_sst_sharp` | The asymmetric plane diffuser of diffuser_sst.toml with SHARP corners (no radius) on both ends of the 10 degree wall, k-omega SST 2003 with the low-Re wall treatment | 8 400 | net mass flow out of the domain | ≤ 1e-06 | 5.787e-14 relative | passed |
+| `duct_run_timing` | Where the time of a run goes (gallery 550) | 294 912 | net mass flow out of the domain | ≤ 1e-06 | 2.732e-09 relative | passed |
+| `duct_volume_sources` | Generic conservative volume sources, `[[sources]]` (step 35, BFB-4a) | 800 | net mass flow out of the domain | ≤ 1e-06 | 9.713e-17 relative | passed |
+| `duct_volume_sources_momentum` | The momentum of volume sources (step 35, BFB-4a) | 800 | net mass flow out of the domain | ≤ 1e-06 | 5.287e-15 relative | passed |
+| `engine_crank_cycles` | Two cycles of a flat engine, run, written and reported in degrees of crank angle (engine stage EN3, L55: the engine frame) | 774 | net mass flow out of the domain | ≤ 1e-06 | 7.886e-16 relative | passed |
+| `engine_piston_bundle` | A piston on a crank compresses a closed gas volume; the mesh motion comes from a motion bundle (engine stage EN0, L55) | 1 200 | net mass flow out of the domain | ≤ 1e-06 | 4.742e-17 relative | passed |
+| `engine_piston_expression` | The chamber of engine_piston_bundle.toml with the same motion written as an expression (`[mesh_motion] displacement`) | 1 200 | net mass flow out of the domain | ≤ 1e-06 | 6.990e-17 relative | passed |
+| `engine_piston_layer_events` | A piston on a crank compresses a closed gas volume and lets it expand again; on the way the run changes its mesh five times (engine stage EN1, L55, D404: the hand-over at the events of a motion bundle) | 504 | net mass flow out of the domain | ≤ 1e-06 | 1.314e-16 relative | passed |
+| `engine_valve_blowdown` | The blow-down of a cylinder through its opening valve in the all-speed form | 774 | net mass flow out of the domain | ≤ 1e-06 | 1.339e-07 relative | passed |
+| `engine_valve_channel` | A valve stops the flow through a channel and starts it again (engine stage EN2, check V5b of step 32) | 774 | net mass flow out of the domain | ≤ 1e-06 | 2.096e-18 relative | passed |
+| `engine_valve_cycle` | One cycle of a flat engine whose valve closes for the compression and the expansion and opens for the exhaust and the intake stroke (engine stage EN2, L55, D404: seals and regions of a motion bundle) | 774 | net mass flow out of the domain | ≤ 1e-06 | 6.280e-16 relative | passed |
+| `expansion_corner_mach2` | A corner that turns away by 10° in a stream of Mach 2 | 5 400 | net mass flow out of the domain | ≤ 1e-06 | 9.051e-14 relative | passed |
+| `fibres_diverging_flow` | Short fibres behind a narrow gate | 9 600 | net mass flow out of the domain | ≤ 1e-06 | 1.454e-18 relative | passed |
+| `fibres_shear_flow` | Short fibres in a uniform shear flow | 1 600 | net mass flow out of the domain | ≤ 1e-06 | 2.942e-50 relative | passed |
+| `flame_hydrogen_air_konnov` | A laminar premixed hydrogen-air flame in one dimension | 200 | net mass flow out of the domain | ≤ 1e-06 | 4.873e-11 relative | passed |
+| `flame_hydrogen_air_lean_konnov` | A lean laminar premixed hydrogen-air flame in one dimension, phi = 0.5 | 400 | net mass flow out of the domain | ≤ 1e-06 | 2.384e-11 relative | passed |
+| `flame_hydrogen_air_phi04_konnov` | The planar lean hydrogen-air flame at phi = 0.4 in one dimension | 120 | net mass flow out of the domain | ≤ 1e-06 | 1.540e-08 relative | passed |
+| `flame_hydrogen_air_phi04_table` | The planar lean hydrogen-air flame at phi = 0.4 with a premixed flamelet table (FGM) | 120 | net mass flow out of the domain | ≤ 1e-06 | 2.429e-07 relative | passed |
+| `flame_hydrogen_cellular_konnov` | A cellular lean hydrogen-air flame in two dimensions | 19 200 | net mass flow out of the domain | ≤ 1e-06 | 2.054e-08 relative | passed |
+| `flame_methane_air_gri30` | A laminar premixed methane-air flame in one dimension | 200 | net mass flow out of the domain | ≤ 1e-06 | 4.281e-11 relative | passed |
+| `flame_methane_air_jl4` | A laminar premixed methane-air flame in one dimension | 200 | net mass flow out of the domain | ≤ 1e-06 | 2.431e-11 relative | passed |
+| `flashback_hydrogen_tube_konnov` | Laminar boundary layer flashback of a lean hydrogen-air flame in a tube | 5 400 | net mass flow out of the domain | ≤ 1e-06 | 3.063e-08 relative | passed |
+| `foam_bubble` | How fast does a bubble grow in polystyrene? (step 41) | 320 | net mass flow out of the domain | ≤ 1e-06 | 4.222e-14 relative | passed |
+| `foam_mould` | Foam moulding: a short shot that fills its mould by itself (step 41) | 1 440 | net mass flow out of the domain | ≤ 1e-06 | 1.851e-13 relative | passed |
+| `foam_rise` | A melt with dissolved gas foams and rises (step 41) | 320 | net mass flow out of the domain | ≤ 1e-06 | 7.403e-15 relative | passed |
+| `fog_deposition_pipe` | Fog that deposits on the wall of a pipe from a turbulent flow (fog track C8, D513; [fog.drift], Wood 1981) | 1 280 | net mass flow out of the domain | ≤ 1e-06 | 1.130e-20 relative | passed |
+| `fog_heptane_nozzle` | n-heptane condensing in a small supersonic nozzle (fog track C11: [fog] with a vapour other than water) | 1 200 | net mass flow out of the domain | ≤ 1e-06 | 8.523e-12 relative | passed |
+| `fog_humid_air_nozzle` | Fog in a supersonic nozzle of humid air (fog track C10) | 960 | net mass flow out of the domain | ≤ 1e-06 | 3.874e-08 relative | passed |
+| `fog_humid_plume` | Fog in a warm humid jet that mixes into cold air | 4 400 | net mass flow out of the domain | ≤ 1e-06 | 1.293e-11 relative | passed |
+| `fog_hydrogen_exhaust` | Fog in a reacting gas: the white plume of a hydrogen exhaust in winter air (fog track C11; [fog] with [chemistry]) | 5 500 | net mass flow out of the domain | ≤ 1e-06 | 1.113e-12 relative | passed |
+| `fog_merging_box` | Fog that thins out by merging (fog track C8, D513; [fog.coagulation]) | 4 | net mass flow out of the domain | ≤ 1e-06 | 4.795e-17 relative | passed |
+| `fog_nuclei_plume` | Fog on condensation nuclei: a warm, nearly saturated exhaust mixes into cold humid air, as above a cooling tower, a dryer or a wet scrubber stack (fog track C6; [[fog.nuclei]], κ-Köhler activation, QMOM moments) | 4 400 | net mass flow out of the domain | ≤ 1e-06 | 4.725e-13 relative | passed |
+| `fog_optics_duct` | Fog that sees thermal radiation (fog track C9, D497) | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 9.357e-10 relative | passed |
+| `fog_pdf_plume` | Fog in a warm humid jet that mixes into cold air, with the turbulence– nucleation interaction (fog track C7, D488) | 4 400 | net mass flow out of the domain | ≤ 1e-06 | 5.925e-11 relative | passed |
+| `fog_quench_duct` | Fog in an exhaust duct where cold outside air is let in | 5 000 | net mass flow out of the domain | ≤ 1e-06 | 5.573e-08 relative | passed |
+| `fog_settling_box` | Fog that settles in still air (fog track C8, D513; [fog.drift]) | 80 | net mass flow out of the domain | ≤ 1e-06 | 3.900e-17 relative | passed |
+| `fog_settling_chamber` | A settling chamber (fog track C8, D513; [fog.drift], [fog.coagulation]) | 4 000 | net mass flow out of the domain | ≤ 1e-06 | 9.354e-13 relative | passed |
+| `fog_steam_nozzle_barschdorff` | Wet steam: spontaneous condensation of pure steam in a supersonic circular-arc nozzle (fog track C10, the steam benchmark after the humid-air nozzle) | 1 600 | net mass flow out of the domain | ≤ 1e-06 | 1.341e-08 relative | passed |
+| `freezing_channel` | Water flows past a layer of ice that it keeps from growing | 640 | net mass flow out of the domain | ≤ 1e-06 | 2.821e-40 relative | passed |
+| `freezing_column` | Water that freezes from below lifts its own surface | 200 | net mass flow out of the domain | ≤ 1e-06 | 7.634e-16 relative | passed |
+| `freezing_front_neumann` | A freezing front with an exact solution | 200 | L2 error of scalar temperature (finest mesh) | ≤ 0.05 | 0.009537 | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `freezing_pipe` | Water that flows through a pipe colder than its melting point | 4 000 | net mass flow out of the domain | ≤ 1e-06 | 2.086e-17 relative | passed |
+| `fsi_flag` | The elastic flag behind a cylinder | 6 662 | net mass flow out of the domain | ≤ 1e-06 | 1.731e-20 relative | passed |
+| `fsi_liquid_beam` | The elastic bottom of a liquid layer | 800 | net mass flow out of the domain | ≤ 1e-06 | 4.722e-18 relative | passed |
+| `fsi_reed_valve` | A reed valve in water | 9 730 | net mass flow out of the domain | ≤ 1e-06 | 2.067e-17 relative | passed |
+| `fuel_jet_supercritical` | A jet of n-dodecane above its critical point into hot nitrogen at 6 MPa, the density and the enthalpy of the mixture from the Peng-Robinson equation of state (Spray A, SA5, D317) | 9 600 | net mass flow out of the domain | ≤ 1e-06 | 2.006e-07 relative | passed |
+| `furnace_staged_bed_coupled` | The staged furnace with radiation of furnace_staged_reacting_radiation.toml (BFB-3) standing on a reduced fluidized bed (step 35, Level 3A, BFB-6a, D463) | 3 840 | net mass flow out of the domain | ≤ 1e-06 | 4.417e-08 relative | passed |
+| `furnace_staged_bed_sources` | A generic staged furnace freeboard whose bed releases its volatiles over the splash zone (step 35, BFB-4a, generic conservative volume sources) | 3 840 | net mass flow out of the domain | ≤ 1e-06 | 2.737e-09 relative | passed |
+| `furnace_staged_freeboard_age` | A generic staged furnace freeboard (step 35, Level 1, BFB-1) | 3 840 | net mass flow out of the domain | ≤ 1e-06 | 7.270e-08 relative | passed |
+| `furnace_staged_reacting` | A generic staged furnace freeboard with reacting flows (step 35, Level 2, BFB-2c) | 3 840 | net mass flow out of the domain | ≤ 1e-06 | 8.091e-09 relative | passed |
+| `furnace_staged_reacting_radiation` | The staged furnace of furnace_staged_reacting.toml (BFB-2c) with thermal radiation (step 35, Level 2, BFB-3) | 3 840 | net mass flow out of the domain | ≤ 1e-06 | 8.442e-08 relative | passed |
+| `gas_assist_slit` | Gas assisted moulding: the finger of gas between two plates (step 41) | 6 912 | net mass flow out of the domain | ≤ 1e-06 | 2.861e-12 relative | passed |
+| `gas_assist_tube` | Gas assisted moulding: the finger of gas in a round channel (step 41) | 6 912 | net mass flow out of the domain | ≤ 1e-06 | 9.891e-14 relative | passed |
+| `gas_film_gap` | A gas flowing slowly through a thin gap from 2 bar to 1 bar | 1 600 … 25 600 | velocity error L2 (largest of the levels) | ≤ 0.005 | 0.002723 m/s | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.102e-09 relative | passed |
+| `heat_pipe_flat_3d` | A flattened heat pipe in 3D (generic laptop-style dimensions, our own) | 3 072 | net mass flow out of the domain | ≤ 1e-06 | 1.668e-24 relative | passed |
+| `heat_pipe_flat_3d_boiling` | The flat 3D heat pipe of heat_pipe_flat_3d.toml (CPU 15 W, GPU 25 W, a fin stack; half model) with large cavities in its copper wall | 3 072 | net mass flow out of the domain | ≤ 1e-06 | 1.668e-24 relative | passed |
+| `heat_pipe_flat_3d_dryout` | The flat heat pipe of heat_pipe_flat_3d_tilted.toml tilted 60 degrees with the chips up and a coarser screen | 3 072 | net mass flow out of the domain | ≤ 1e-06 | 8.172e-24 relative | passed |
+| `heat_pipe_flat_3d_tilted` | The flat heat pipe of heat_pipe_flat_3d.toml, tilted by 30 degrees with the chips up | 3 072 | net mass flow out of the domain | ≤ 1e-06 | 9.733e-24 relative | passed |
+| `heat_pipe_flat_slab` | A flat heat pipe as a planar slab (the lower half; the mid-plane of the vapour core is a symmetry plane) | 1 500 | net mass flow out of the domain | ≤ 1e-06 | 6.650e-23 relative | passed |
+| `heat_pipe_flat_slab_fine` | Mesh variant of heat_pipe_flat_slab.toml | 24 000 | net mass flow out of the domain | ≤ 1e-06 | 2.136e-23 relative | passed |
+| `heat_pipe_flat_slab_medium` | Mesh variant of heat_pipe_flat_slab.toml | 6 000 | net mass flow out of the domain | ≤ 1e-06 | 8.022e-23 relative | passed |
+| `hydrogen_air_contact` | A contact of hydrogen and hot air that moves with the flow, in the low-Mach form of a species mixture | 400 | net mass flow out of the domain | ≤ 1e-06 | 7.722e-11 relative | passed |
+| `hydrogen_bubble_shock` | A shock in air hits a cylinder of hydrogen (step 33) | 9 000 | net mass flow out of the domain | ≤ 1e-06 | 1.649e-09 relative | passed |
+| `hydrogen_closed_vessel` | A closed vessel of lean hydrogen and air that reacts (step 33) | 10 | net mass flow out of the domain | ≤ 1e-06 | 7.631e-11 relative | passed |
+| `hydrogen_container_3d` | A loaded 20 ft container in three dimensions | 378 136 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `hydrogen_container_ddt` | A flame in a loaded 20 ft container that turns into a detonation (relief valve plan) | 44 490 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `hydrogen_container_detonation` | A detonation in a 20 ft container with a spring relief plate in its roof (relief valve plan) | 52 890 | net mass flow out of the domain | ≤ 1e-06 | 1.615e-16 relative | passed |
+| `hydrogen_container_relief_valve` | A lean hydrogen deflagration in a 20 ft container vented by a spring relief plate in its roof (relief valve plan) | 8 448 | net mass flow out of the domain | ≤ 1e-06 | 2.653e-06 relative | open |
+| `hydrogen_container_relief_valve_block` | The container relief valve of hydrogen_container_relief_valve.toml on a block grid (relief valve block-mesh plan, stages BV0-BV3) | 12 672 | net mass flow out of the domain | ≤ 1e-06 | 3.642e-05 relative | open |
+| `hydrogen_deflagration_closed_box` | A lean hydrogen deflagration in a closed box (relief valve plan) | 2 500 | net mass flow out of the domain | ≤ 1e-06 | 1.750e-06 relative | open |
+| `hydrogen_shock_tube` | A shock tube driven by hydrogen (step 33) | 400 | net mass flow out of the domain | ≤ 1e-06 | 1.304e-09 relative | passed |
+| `ice_cup` | Water freezes in a small open mould and the ice ends with a hump | 1 728 | net mass flow out of the domain | ≤ 1e-06 | 2.437e-13 relative | passed |
+| `ice_front_convection` | Ice on a cold wall beside warm water | 18 000 | net mass flow out of the domain | ≤ 1e-06 | 2.576e-38 relative | passed |
+| `ice_store` | An ice store that is charged: ice grows around cold pipes in a tank of water (step 41) | 6 338 | net mass flow out of the domain | ≤ 1e-06 | 1.863e-36 relative | passed |
+| `immersed_bored_sphere` | Air through and around a bored sphere, straight from its STEP file (D589) | 146 578 | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 9.720e-12 relative | passed |
+| `immersed_cut_blown_cylinder` | A cylinder that blows through a slot, cut out of a box mesh | 35 780 | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.340e-17 relative | passed |
+| `immersed_cut_cylinder_cht` | A heated solid cylinder cut out of a box mesh and kept as a solid region | 324 | L2 error of scalar temperature (finest mesh) | ≤ 0.5 | 0.1223 | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `immersed_cut_cylinder_re20` | Flow around a cylinder at Re = 20 on a cut-cell mesh | 35 780 | C_D (Schäfer & Turek (1996) 2D-1, Re = 20) | 5.57 – 5.59 | 5.588 | passed |
-|  |  |  | C_L (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.0104 – 0.011 | 0.01025 | passed |
+|  |  |  | C_L (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.0104 – 0.011 | 0.01024 | passed |
 |  |  |  | Δp (Pa) (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.1172 – 0.1176 | 0.116 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.940e-16 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.204e-15 relative | passed |
+| `immersed_cut_pin_cht` | A heated pin in a channel, cut out of a box mesh and kept as a solid region | 35 780 | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 5.978e-16 relative | passed |
+| `immersed_cut_plate_fitted` | The reference of immersed_cut_plate_keps.toml | 19 500 | net mass flow out of the domain | ≤ 1e-06 | 1.292e-09 relative | passed |
+| `immersed_cut_plate_keps` | Turbulent flat plate tilted by 2° against the mesh, cut out of a plain box mesh, standard k-ε with scalable wall functions (L13 stage 2c, D229) | 13 388 | net mass flow out of the domain | ≤ 1e-06 | 1.231e-09 relative | passed |
 | `immersed_cut_stl_sphere_array` | Stokes flow through a simple cubic array of spheres, the sphere an STL surface cut out of the mesh (L13 stage 2, D227) | 31 752 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `immersed_cut_taylor_couette` | Taylor-Couette flow with both cylinders cut out of a plain box mesh | 980 … 15 212 | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.111e-19 relative | passed |
 | `immersed_cylinder_re20` | Flow around a cylinder at Re = 20 without meshing the cylinder | 36 080 | C_D (Schäfer & Turek (1996) 2D-1, Re = 20) | 5.57 – 5.59 | 5.581 | passed |
 |  |  |  | C_L (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.0104 – 0.011 | 0.01473 | passed |
 |  |  |  | Δp (Pa) (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.1172 – 0.1176 | 0.1187 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 9.534e-16 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.852e-15 relative | passed |
+| `immersed_graded_cylinder_re20` | Flow around a cylinder at Re = 20 on a box mesh graded towards the cylinder | 41 398 | C_D (Schäfer & Turek (1996) 2D-1, Re = 20) | 5.57 – 5.59 | 5.594 | passed |
+|  |  |  | C_L (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.0104 – 0.011 | 0.01046 | passed |
+|  |  |  | Δp (Pa) (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.1172 – 0.1176 | 0.1171 | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.473e-17 relative | passed |
 | `immersed_mms` | The manufactured solution of the penalised equations (L13 stage 1, D226) | 256 … 4 096 | observed order in space (finest pair) | 1.8 – 2.3 | 2 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `immersed_refine_cylinder_re20` | Flow around a cylinder at Re = 20 on a box mesh refined near the cylinder | 19 140 | C_D (Schäfer & Turek (1996) 2D-1, Re = 20) | 5.57 – 5.59 | 5.593 | passed |
+|  |  |  | C_L (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.0104 – 0.011 | 0.01062 | passed |
+|  |  |  | Δp (Pa) (Schäfer & Turek (1996) 2D-1, Re = 20) | 0.1172 – 0.1176 | 0.1171 | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 8.806e-16 relative | passed |
+| `immersed_refine_mms` | Heat conduction across hanging-node faces | 1 129 … 16 247 | observed order of scalar temperature in space (finest pair) | 1.8 – 2.2 | 1.99 | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `immersed_stokes_sphere` | Stokes flow through a simple cubic array of spheres, the sphere a penalised body (L13 stage 1, D226) | 32 768 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
-| `immersed_topology_bend` | Topology search of a pipe bend with a density field (L13 stage 1, D226) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 3.170e-15 relative | passed |
-| `impinging_jet` | Round jet from a pipe impinging on a heated plate at H/D = 2, Re = 23 750, k-ε-ζ-f₀ with the coupled algorithm on an axisymmetric wedge (stage 6 part 6g, specification 9.6 | 10 400 | net mass flow out of the domain | ≤ 1e-06 | 4.292e-16 relative | passed |
-| `jet_pipe_profile` | Developed pipe flow at Re = 23 750 for the inlet of the impinging jet (impinging_jet.toml), k-ε-ζ-f₀ with the coupled algorithm | 96 | net mass flow out of the domain | ≤ 1e-06 | 3.050e-35 relative | passed |
+| `immersed_topology_bend` | Topology search of a pipe bend with a density field (L13 stage 1, D226) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 2.924e-15 relative | passed |
+| `immersed_topology_bend_3d` | Topology search of the 3D bend without the extrusion constraint (step 30, T1c) | 5 400 | net mass flow out of the domain | ≤ 1e-06 | 3.265e-14 relative | passed |
+| `immersed_topology_bend_extruded` | Topology search of an extruded part (step 30, T1c, D392) | 5 400 | net mass flow out of the domain | ≤ 1e-06 | 1.817e-14 relative | passed |
+| `immersed_topology_bend_helmholtz` | Topology search of a pipe bend with the Helmholtz filter, the Heaviside projection and a continuation (step 30) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 1.589e-15 relative | passed |
+| `immersed_topology_bend_min_volume` | Smallest fluid volume for a given pressure drop (step 30, T1b, D386) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 6.908e-17 relative | passed |
+| `immersed_topology_bend_mma` | Topology search of the bend with MMA (step 30, T1b, D386) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 1.824e-16 relative | passed |
+| `immersed_topology_bend_obstacle` | Topology search of a pipe bend with a fixed solid obstacle in the way, with the Helmholtz filter, the Heaviside projection and a continuation (step 30) | 3 600 | net mass flow out of the domain | ≤ 1e-06 | 2.238e-15 relative | passed |
+| `impinging_jet` | Round jet from a pipe impinging on a heated plate at H/D = 2, Re = 23 750, k-ε-ζ-f₀ with the coupled algorithm on an axisymmetric wedge | 10 400 | net mass flow out of the domain | ≤ 1e-06 | 1.164e-15 relative | passed |
+| `infusion_plate` | Resin infusion of a plate with a cut-out and a gap along one edge (step 41) | 14 064 | net mass flow out of the domain | ≤ 1e-06 | 6.935e-20 relative | passed |
+| `infusion_radial` | Resin that spreads from a gate in a plate of dry fibres | 190 | net mass flow out of the domain | ≤ 1e-06 | 9.087e-21 relative | passed |
+| `infusion_strip` | Resin that is pressed through a strip of dry fibres | 150 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `jet_flame_edc_jl4` | A piloted turbulent methane jet flame with the geometry and inlet conditions of Sandia Flame D (Barlow & Frank 1998) | 6 480 | net mass flow out of the domain | ≤ 1e-06 | 4.987e-10 relative | passed |
+| `jet_flame_edm_wd2` | The piloted methane jet flame of jet_flame_edc_jl4.toml (geometry and inlets of Sandia Flame D, Barlow & Frank 1998) with the eddy dissipation model of Magnussen & Hjertager (1977), the fallback of stage SF3 | 6 480 | net mass flow out of the domain | ≤ 1e-06 | 1.013e-09 relative | passed |
+| `jet_flame_hydrogen_edc` | The turbulent hydrogen-nitrogen jet flame of the DLR H3 burner with finite-rate chemistry | 8 250 | net mass flow out of the domain | ≤ 1e-06 | 2.280e-10 relative | passed |
+| `jet_flame_hydrogen_nox_table` | Nitric oxide in the turbulent hydrogen-nitrogen jet flame of the DLR H3 burner | 8 250 | net mass flow out of the domain | ≤ 1e-06 | 1.429e-10 relative | passed |
+| `jet_flame_hydrogen_pasr` | The turbulent hydrogen-nitrogen jet flame of the DLR H3 burner with finite-rate chemistry and the partially stirred reactor | 8 250 | net mass flow out of the domain | ≤ 1e-06 | 2.951e-10 relative | passed |
+| `jet_flame_hydrogen_table` | The turbulent hydrogen-nitrogen jet flame of the DLR H3 burner with a diffusion flamelet table | 8 250 | net mass flow out of the domain | ≤ 1e-06 | 1.351e-10 relative | passed |
+| `jet_hydrogen_hot_air_mixing` | A cold hydrogen-nitrogen jet into a hot coflow of air, without reactions | 8 250 | net mass flow out of the domain | ≤ 1e-06 | 1.286e-13 relative | passed |
+| `jet_pipe_profile` | Developed pipe flow at Re = 23 750 for the inlet of the impinging jet (impinging_jet.toml), k-ε-ζ-f₀ with the coupled algorithm | 96 | net mass flow out of the domain | ≤ 1e-06 | 3.863e-36 relative | passed |
+| `les_backstep_ddes` | The grey area of hybrid RANS-LES behind a backward-facing step (step 37, gallery 479p) | 116 480 | net mass flow out of the domain | ≤ 1e-06 | 2.688e-15 relative | passed |
+| `les_backstep_ddes_precursor` | The inflow of the grey-area case (les_backstep_ddes.toml, gallery 479p) | 8 000 | net mass flow out of the domain | ≤ 1e-06 | 3.509e-12 relative | passed |
+| `les_channel_dynamic_re180` | Wall-resolved large-eddy simulation of a plane channel at Re_tau ≈ 180 with the dynamic Smagorinsky model (step 37, item 7 of the LES list: the dynamic procedure, Germano, Piomelli, Moin & Cabot 1991, Lilly 1992) | 110 592 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_channel_iddes_re1000` | Hybrid RANS-LES of a plane channel at Re_tau ≈ 1000 | 36 864 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_channel_ranks` | Wall-resolved large-eddy simulation of a periodic plane channel on three ranks (MPI step W10, step 37) | 49 152 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_channel_re180` | Wall-resolved large-eddy simulation of a plane channel at Re_tau ≈ 180 (step 37, stages LES1 and LES2, D481 and D482) | 110 592 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_channel_wmles_heated_pr7` | Wall-modelled large-eddy simulation of a heated plane channel at Re_tau ≈ 1000 and Pr = 7 (step 37, the thermal wall model with the integrated wall layer D173 and the high-Pr turbulent Prandtl number D172) | 18 432 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_channel_wmles_heated_re1000` | Wall-modelled large-eddy simulation of a heated plane channel at Re_tau ≈ 1000 (step 37, the thermal wall model D172/D173 on LES5) | 18 432 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_channel_wmles_re1000` | Wall-modelled large-eddy simulation of a plane channel at Re_tau ≈ 1000 (step 37) | 18 432 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_imex_channel_startup` | The start-up of plane Poiseuille flow with the IMEX Runge–Kutta step (step 37, LES7, D483, `time.scheme = "rk3-imex"`) | 256 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_inflow_box_ranks` | Large-eddy simulation on four ranks (step 37, LES6) | 16 384 | net mass flow out of the domain | ≤ 1e-06 | 1.171e-15 relative | passed |
+| `les_square_jet` | Large-eddy simulation of a free square jet fed by synthetic turbulence (step 37, show case LES8) | 74 584 | net mass flow out of the domain | ≤ 1e-06 | 4.038e-18 relative | passed |
+| `les_synthetic_inflow_box` | Synthetic turbulence at a velocity inlet (step 37) | 16 384 | net mass flow out of the domain | ≤ 1e-06 | 7.305e-15 relative | passed |
+| `les_taylor_green_3d_kep` | Inviscid Taylor–Green vortex in a periodic box, the numerics check of LES (step 37) | 13 824 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_taylor_green_dynamic` | Viscous Taylor–Green vortex at Re = 1600 with the dynamic procedure of the subgrid models (step 37, item 7 of the LES list) | 32 768 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_taylor_green_re1600` | Viscous Taylor–Green vortex at Re = 1600, the large-eddy simulation check of the subgrid models (step 37, stages LES0b and LES1, D481) | 32 768 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_taylor_green_rk3` | The Taylor–Green vortex at Re 1600 with the explicit Runge–Kutta step (step 37) | 32 768 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_vof_dam_break_obstacle` | A dam breaks and hits a box, as a large-eddy simulation of two fluids (step 38, LM3) | 95 775 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_vof_decaying_turbulence` | Turbulence that decays around two flat interfaces, as a large-eddy simulation (step 38, LM5) | 46 656 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_vof_plunging_jet` | A round water jet plunges at a shallow angle into a pool, as a large-eddy simulation of two fluids on a coarse mesh (step 38, LM3) | 167 808 | net mass flow out of the domain | ≤ 1e-06 | 9.931e-16 relative | passed |
+| `les_vof_rayleigh_taylor` | Rayleigh-Taylor mixing of two fluids as a large-eddy simulation with an interface (step 38, LM3) | 65 536 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `les_wmles_channel_inflow_ranks` | Wall-modelled large-eddy simulation on four ranks (step 37, LES6) | 16 384 | net mass flow out of the domain | ≤ 1e-06 | 2.495e-15 relative | passed |
+| `lifted_flame_hydrogen_cabra_pasr` | The lifted hydrogen-nitrogen jet flame in a vitiated coflow of Cabra et al | 8 960 | net mass flow out of the domain | ≤ 1e-06 | 5.529e-10 relative | passed |
+| `melt_heated_cavity` | A melt heated in a closed cavity | 160 | net mass flow out of the domain | ≤ 1e-06 | 2.448e-15 relative | passed |
+| `melt_pool_conduction` | A beam that runs over a plate without melting it | 32 000 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `melt_pool_in625` | A laser track on a plate of nickel alloy 625 | 85 575 | net mass flow out of the domain | ≤ 1e-06 | 4.269e-20 relative | passed |
+| `melt_pool_layer` | A layer of melt that its surface tension drives | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 9.577e-20 relative | passed |
+| `melt_pressure_diffusion` | Pressure that travels through a compressible melt | 640 | net mass flow out of the domain | ≤ 1e-06 | 9.427e-16 relative | passed |
+| `melt_slit_die` | A polymer melt pressed from a reservoir through a slit die | 7 040 | net mass flow out of the domain | ≤ 1e-06 | 1.167e-13 relative | passed |
 | `mixed_convection_channel` | Fully developed mixed convection in a vertical channel with walls at different temperatures | 16 … 256 | observed order in space (finest pair) | 1.8 – 2.3 | 2.138 | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.820e-36 relative | passed |
-| `motion_channel_ranks` | A channel whose mesh breathes, solved on ranks and continued from a restart file (stage MS0 part 2 | 768 | net mass flow out of the domain | ≤ 1e-06 | 2.166e-17 relative | passed |
-| `motion_free_stream` | A uniform flow on a deforming mesh stays uniform | 200 | net mass flow out of the domain | ≤ 1e-06 | 6.939e-18 relative | passed |
-| `motion_piston_adiabatic` | An evenly compressed cylinder: a piston compresses a closed volume of gas slowly and adiabatically and lets it expand again (L22) | 200 | net mass flow out of the domain | ≤ 1e-06 | 4.754e-36 relative | passed |
-| `motion_piston_cooled_walls` | The piston of motion_piston_adiabatic.toml with walls held at 300 K | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 2.467e-19 relative | passed |
+| `monitors_taylor_couette` | User monitors (D425 part 3) on laminar Taylor-Couette flow | 1 024 | net mass flow out of the domain | ≤ 1e-06 | 2.096e-19 relative | passed |
+| `motion_channel_ranks` | A channel whose mesh breathes, solved on ranks and continued from a restart file | 768 | net mass flow out of the domain | ≤ 1e-06 | 1.926e-17 relative | passed |
+| `motion_free_stream` | A uniform flow on a deforming mesh stays uniform | 200 | net mass flow out of the domain | ≤ 1e-06 | 2.195e-34 relative | passed |
+| `motion_piston_adiabatic` | An evenly compressed cylinder: a piston compresses a closed volume of gas slowly and adiabatically and lets it expand again (L22) | 200 | net mass flow out of the domain | ≤ 1e-06 | 5.189e-18 relative | passed |
+| `motion_piston_cooled_walls` | The piston of motion_piston_adiabatic.toml with walls held at 300 K | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 4.498e-16 relative | passed |
+| `mould_abs_strip` | A moulded strip against its measured pressures | 1 960 | net mass flow out of the domain | ≤ 1e-06 | 1.420e-14 relative | passed |
+| `mould_cooled_box` | A closed mould that cools its part | 160 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `mould_crystallisation_slit` | A melt that crystallises in the mould | 640 | net mass flow out of the domain | ≤ 1e-06 | 4.029e-13 relative | passed |
+| `mould_cycle_slit` | A whole moulding cycle with its mould | 640 | net mass flow out of the domain | ≤ 1e-06 | 3.402e-13 relative | passed |
+| `mould_filling_cold_slit` | A hot melt fills a cold slit: the frozen layer of a mould filling (step 41) | 2 560 | net mass flow out of the domain | ≤ 1e-06 | 3.784e-13 relative | passed |
+| `mould_filling_cure` | A resin that fills a hot mould and cures in it | 640 | net mass flow out of the domain | ≤ 1e-06 | 8.018e-16 relative | passed |
+| `mould_filling_fibres` | Short fibres in a mould that fills | 2 560 | net mass flow out of the domain | ≤ 1e-06 | 3.784e-13 relative | passed |
+| `mould_filling_pin` | A melt fills a thin cavity around a core pin | 27 600 | net mass flow out of the domain | ≤ 1e-06 | 2.253e-13 relative | passed |
+| `mould_filling_short_shot` | A short shot: a melt that freezes before the cavity is full (step 41) | 640 | net mass flow out of the domain | ≤ 1e-06 | 3.215e-14 relative | passed |
+| `mould_filling_slit` | A melt fills a slit under air: the exact check of the mould filling (step 41) | 2 560 | net mass flow out of the domain | ≤ 1e-06 | 2.664e-13 relative | passed |
+| `mould_filling_two_gates` | Two gates fill a closed slit against each other | 2 560 | net mass flow out of the domain | ≤ 1e-06 | 2.494e-11 relative | passed |
+| `mould_packing_gate` | A gate that freezes: the cavity pressure of a real moulding cycle (step 41) | 655 | net mass flow out of the domain | ≤ 1e-06 | 1.273e-13 relative | passed |
+| `mould_packing_slit` | Packing and holding: a melt that is pressed into the full cavity while it cools (step 41) | 640 | net mass flow out of the domain | ≤ 1e-06 | 5.038e-12 relative | passed |
+| `mould_wall_steady` | The mould as a wall with heat capacity and a coolant behind it | 160 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `naca0012_su2_re1000` | Laminar flow around a NACA 0012 at Re = 1000 and 4 degrees angle of attack, on the PyAero C-mesh read from an SU2 file (D187) | 6 420 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.810e-15 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.766e-14 relative | passed |
 | `natural_convection_cavity_ra1e5` | Natural convection of air in a differentially heated square cavity | 1 024 … 16 384 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.559e-38 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.761e-38 relative | passed |
 | `natural_convection_plate` | Laminar free convection along an isothermal vertical plate | 1 280 … 20 480 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.935e-14 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.922e-14 relative | passed |
+| `nozzle_fills_vessel` | A nozzle fills a vessel: the shock walks back to the throat (step 33) | 120 | net mass flow out of the domain | ≤ 1e-06 | 7.520e-09 relative | passed |
+| `nozzle_plane` | The nozzle of nozzle_shock.toml as a plane flow, 16 cells from the axis to the wall (step 33) | 2 880 | net mass flow out of the domain | ≤ 1e-06 | 1.203e-11 relative | passed |
+| `nozzle_shock` | A converging-diverging nozzle with a normal shock in its diverging part (step 33) | 120 | net mass flow out of the domain | ≤ 1e-06 | 5.036e-12 relative | passed |
+| `octadecane_melting` | Octadecane that melts between two warm walls | 8 000 | net mass flow out of the domain | ≤ 1e-06 | 8.876e-21 relative | passed |
 | `pipe_gmsh_raw` | Developing laminar pipe flow on raw Gmsh tetrahedra | 1 572 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.415e-11 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.244e-11 relative | passed |
 | `pipe_heated_keps` | Turbulent heated pipe, standard k-ε with scalable wall functions and the thermal wall function of Kader | 72 | net mass flow out of the domain | ≤ 1e-06 | 1.922e-35 relative | passed |
 | `pipe_heated_periodic` | Short periodic heated pipe, laminar | 64 … 1 024 | observed order in space (finest pair) | 1.8 – 2.2 | 1.976 | passed |
 |  |  |  | observed order of scalar theta in space (finest pair) | 1.8 – 2.6 | 2.283 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.403e-23 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.814e-24 relative | passed |
 | `pipe_rough_keps` | Fully developed flow in a rough pipe, standard k-ε with scalable wall functions and the roughness shift of Cebeci & Bradshaw | 80 | net mass flow out of the domain | ≤ 1e-06 | 2.269e-34 relative | passed |
-| `pipe_turbulent_sst` | Fully developed turbulent pipe flow at Re_b = 5300 (Re_tau about 181), k-omega SST 2003 with the low-Re wall treatment | 96 | net mass flow out of the domain | ≤ 1e-06 | 1.844e-34 relative | passed |
+| `pipe_turbulent_sst` | Fully developed turbulent pipe flow at Re_b = 5300 (Re_tau about 181), k-omega SST 2003 with the low-Re wall treatment | 96 | net mass flow out of the domain | ≤ 1e-06 | 6.139e-34 relative | passed |
 | `pipe_wedge` | Hagen–Poiseuille flow in a pipe on an axisymmetric wedge | 256 … 4 096 | observed order in space (finest pair) | 1.8 – 2.2 | 2.044 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.011e-14 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 9.499e-15 relative | passed |
 | `plate_heated_keps` | Heated flat plate, standard k-ε with scalable wall functions and the thermal wall function of Kader | 3 072 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 9.321e-14 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 8.517e-14 relative | passed |
+| `plate_heated_laminar` | Laminar forced convection along an isothermal flat plate | 3 200 … 51 200 | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.394e-16 relative | passed |
+| `plenum_resonator` | A tube that breathes with the vessel at its end (step 33) | 200 | net mass flow out of the domain | ≤ 1e-06 | 1.338e-11 relative | passed |
 | `poiseuille_expression` | Plane Poiseuille flow with the inlet profile, the outlet pressure and the body force given as expressions (D53) | 512 … 8 192 | observed order in space (finest pair) | 1.8 – 2.2 | 1.885 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 5.987e-13 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 6.130e-13 relative | passed |
 | `poiseuille_hex` | Plane Poiseuille flow on hex cells | 512 … 8 192 | observed order in space (finest pair) | 1.8 – 2.2 | 1.885 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 5.986e-13 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 6.129e-13 relative | passed |
 | `poiseuille_mixed` | Plane Poiseuille flow on mixed cells | 768 … 12 288 | observed order in space (finest pair) | 1.8 – 2.2 | 1.878 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 8.387e-14 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 7.664e-14 relative | passed |
 | `poiseuille_periodic` | Periodic plane Poiseuille flow driven by the mass flow | 512 … 8 192 | observed order in space (finest pair) | 1.8 – 2.2 | 1.936 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.401e-37 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.343e-37 relative | passed |
 | `poiseuille_poly` | Plane Poiseuille flow on poly cells | 561 … 8 385 | observed order in space (finest pair) | 1.8 – 2.2 | 2.003 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.844e-13 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.103e-13 relative | passed |
 | `poiseuille_table` | Plane Poiseuille flow with the inlet profile read from a table | 512 | velocity error L2 (largest of the levels) | ≤ 0.002 | 0.001592 m/s | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.272e-14 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.569e-13 relative | passed |
 | `poiseuille_tet` | Plane Poiseuille flow on tet cells | 1 024 … 16 384 | observed order in space (finest pair) | 1.8 – 2.2 | 1.803 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.549e-13 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.620e-13 relative | passed |
 | `poiseuille_water` | Plane Poiseuille flow of water at 40 °C from the material database (D94-D102) | 2 048 | velocity error L2 (largest of the levels) | ≤ 0.001 | 3.998e-04 m/s | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.209e-13 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.143e-13 relative | passed |
+| `poppet_valve_bench` | An exhaust valve on a flow bench (step 33) | 19 432 | net mass flow out of the domain | ≤ 1e-06 | 6.581e-05 relative | open |
+| `poppet_valve_blowdown` | The exhaust stroke's first milliseconds without an engine (step 33) | 8 928 | net mass flow out of the domain | ≤ 1e-06 | 6.132e-04 relative | open |
 | `porous_darcy_block` | Gas through a porous block in a duct | 400 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.779e-14 relative | passed |
-| `porous_honeycomb_channel` | A ceramic honeycomb block in an air channel, its channels along the flow, beside a block of the same resistance in every direction | 19 200 | net mass flow out of the domain | ≤ 1e-06 | 2.571e-14 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.628e-15 relative | passed |
+| `porous_equilibrium_wick_wall` | A wick on a wall with one temperature (local thermal equilibrium) | 96 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `porous_honeycomb_channel` | A ceramic honeycomb block in an air channel, its channels along the flow, beside a block of the same resistance in every direction | 19 200 | net mass flow out of the domain | ≤ 1e-06 | 1.092e-14 relative | passed |
 | `porous_schumann` | Schumann's bed: hot air into a cold porous bed, gas and matrix with temperatures of their own (D271, porous plan PM2, check V4) | 100 | net mass flow out of the domain | ≤ 1e-06 | 4.447e-49 relative | passed |
-| `porous_storage_charge` | Charging a honeycomb heat store | 4 000 | net mass flow out of the domain | ≤ 1e-06 | 1.249e-14 relative | passed |
+| `porous_storage_charge` | Charging a honeycomb heat store | 4 000 | net mass flow out of the domain | ≤ 1e-06 | 1.517e-17 relative | passed |
+| `porous_storage_stack_3d` | Charging a honeycomb heat store in 3D | 3 988 | net mass flow out of the domain | ≤ 1e-06 | 3.440e-15 relative | passed |
+| `porous_sugar_batch_bed` | A batch of wet sugar dried by hot air (sugar drying baseline, variant 0 of the drying assessment) | 80 | net mass flow out of the domain | ≤ 1e-06 | 9.698e-12 relative | passed |
+| `porous_sugar_silo` | Conditioning silo for white sugar (sugar drying baseline, variant 0 of the drying assessment) | 600 | net mass flow out of the domain | ≤ 1e-06 | 1.106e-14 relative | passed |
 | `pot_solid_body` | Solid-body rotation in a closed vessel with a sliding rotor pot whose interface passes through the axis (D186) | 2 896 | velocity error L2 (largest of the levels) | ≤ 0.03 | 0.006872 m/s | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.238e-18 relative | passed |
 | `pot_solid_body_viscous` | Solid-body rotation at high viscosity in a closed vessel with a sliding rotor pot whose interface passes through the axis | 2 896 | velocity error L2 (largest of the levels) | ≤ 0.01 | 0.001172 m/s | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.236e-18 relative | passed |
-| `ranks_channel_poly` | A channel whose upper wall runs against the inflow, solved on 2, 3 and 5 ranks | 2 821 | net mass flow out of the domain | ≤ 1e-06 | 1.053e-10 relative | passed |
+| `power_law_slit` | Slit flow of a power-law fluid | 512 … 8 192 | observed order in space (finest pair) | 1.8 – 2.2 | 1.901 | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 9.283e-13 relative | passed |
+| `power_law_slit_heating` | Slit flow of a power-law fluid heated by its own friction | 256 … 4 096 | observed order of scalar temperature in space (finest pair) | 1.8 – 2.2 | 2.023 | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `pressure_pulse_far_field` | A round pressure pulse in a stream leaves a small box through a far field (step 33) | 10 000 | net mass flow out of the domain | ≤ 1e-06 | 1.890e-08 relative | passed |
+| `pressure_pulse_fixed_outlets` | The pulse of pressure_pulse_far_field.toml in a box with the usual conditions | 10 000 | net mass flow out of the domain | ≤ 1e-06 | 8.487e-08 relative | passed |
+| `radiation_flue_gas_channel_walls` | The flue-gas pass of gallery 384a without a solid region (step 35, BFB-3a, D460) | 4 000 | net mass flow out of the domain | ≤ 1e-06 | 9.129e-19 relative | passed |
+| `radiation_staged_channel_local_wsgg` | A staged pass: flue gas and hot air enter side by side and the gas radiates by the weighted sum of grey gases of the local H2O and CO2 of every cell (step 35, BFB-3c) | 8 000 | net mass flow out of the domain | ≤ 1e-06 | 4.109e-18 relative | passed |
+| `ranks_channel_poly` | A channel whose upper wall runs against the inflow, solved on 2, 3 and 5 ranks | 2 821 | net mass flow out of the domain | ≤ 1e-06 | 3.570e-11 relative | passed |
 | `ranks_cylinder_species_statistics` | The vortex street behind a cylinder at Re = 100 with methane diffusing from its surface into the wake, solved on four ranks with species transport and the statistics of the fields (MPI step W7, gallery and recipe of the pull request that put species, the variable density and `[output.statistics]` on ranks) | 6 144 | C_D,max (Schäfer & Turek (1996) 2D-2, Re = 100) | 3.22 – 3.24 | 3.232 | passed |
 |  |  |  | C_L,max (Schäfer & Turek (1996) 2D-2, Re = 100) | 0.99 – 1.01 | 0.9712 | passed |
 |  |  |  | St (Schäfer & Turek (1996) 2D-2, Re = 100) | 0.295 – 0.305 | 0.2955 | passed |
 |  |  |  | Δp (Pa) (Schäfer & Turek (1996) 2D-2, Re = 100) | 2.46 – 2.5 | 2.482 | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.374e-19 relative | passed |
-| `ranks_heated_channel_sst` | A turbulent channel with a heated lower wall, solved on 2, 3 and 5 ranks | 2 821 | net mass flow out of the domain | ≤ 1e-06 | 1.109e-10 relative | passed |
-| `ranks_restart_channel` | A transient channel flow on ranks with its restart file gathered from five ranks | 2 821 | net mass flow out of the domain | ≤ 1e-06 | 1.826e-16 relative | passed |
-| `ranks_run_channel` | A steady channel flow solved on ranks (MPI step W7) | 2 821 | net mass flow out of the domain | ≤ 1e-06 | 8.271e-13 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.312e-18 relative | passed |
+| `ranks_heated_channel_sst` | A turbulent channel with a heated lower wall, solved on 2, 3 and 5 ranks | 2 821 | net mass flow out of the domain | ≤ 1e-06 | 2.147e-10 relative | passed |
+| `ranks_restart_channel` | A transient channel flow on ranks with its restart file gathered from five ranks | 2 821 | net mass flow out of the domain | ≤ 1e-06 | 1.478e-16 relative | passed |
+| `ranks_run_channel` | A steady channel flow solved on ranks (MPI step W7) | 2 821 | net mass flow out of the domain | ≤ 1e-06 | 1.004e-12 relative | passed |
 | `ranks_run_imprint_couette` | A sliding rotor by imprinting solved on ranks (MPI step W7, turning zones) | 640 | net mass flow out of the domain | ≤ 1e-06 | 1.013e-19 relative | passed |
 | `ranks_run_mrf_couette` | Taylor-Couette flow with a rotating zone (`[[mrf]]`, D55) solved on ranks (MPI step W7, turning zones) | 1 024 | velocity error L2 (largest of the levels) | ≤ 0.01 | 0.00694 m/s | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.231e-18 relative | passed |
 | `ranks_run_sliding_couette` | A sliding rotor in conformal stepping solved on ranks (MPI step W7, turning zones) | 4 096 | net mass flow out of the domain | ≤ 1e-06 | 1.626e-18 relative | passed |
-| `ranks_run_transient_sst` | A transient, turbulent, heated channel flow solved on ranks (MPI step W7 part 2) | 2 821 | net mass flow out of the domain | ≤ 1e-06 | 1.913e-36 relative | passed |
-| `ranks_water_if97_channel` | Pressurised water heated in a channel with IAPWS-IF97 properties, solved on 2, 3 and 4 ranks | 2 880 | net mass flow out of the domain | ≤ 1e-06 | 6.641e-13 relative | passed |
+| `ranks_run_transient_sst` | A transient, turbulent, heated channel flow solved on ranks (MPI step W7 part 2) | 2 821 | net mass flow out of the domain | ≤ 1e-06 | 3.461e-36 relative | passed |
+| `ranks_run_wedge_mach2` | The wedge of 10° in a stream of Mach 2 (wedge_mach2.toml) solved on three ranks | 5 400 | net mass flow out of the domain | ≤ 1e-06 | 2.049e-11 relative | passed |
+| `ranks_water_if97_channel` | Pressurised water heated in a channel with IAPWS-IF97 properties, solved on 2, 3 and 4 ranks | 2 880 | net mass flow out of the domain | ≤ 1e-06 | 5.913e-13 relative | passed |
+| `real_gas_nozzle_co2` | Carbon dioxide at 10 MPa as a real gas through the nozzle with a normal shock (step 33) | 120 | net mass flow out of the domain | ≤ 1e-06 | 2.807e-12 relative | passed |
+| `real_gas_nozzle_plane_co2` | The CO2 nozzle of real_gas_nozzle_co2.toml as a plane flow, 16 cells from the axis to the wall (step 33) | 2 880 | net mass flow out of the domain | ≤ 1e-06 | 4.393e-12 relative | passed |
+| `real_gas_shock_tube_co2` | A shock tube with carbon dioxide as a real gas (step 33) | 400 | net mass flow out of the domain | ≤ 1e-06 | 8.286e-10 relative | passed |
+| `relief_valve_block_blowdown` | Cold blowdown of the container relief valve on the block grid (relief valve block-mesh plan) | 9 672 | net mass flow out of the domain | ≤ 1e-06 | 5.514e-09 relative | passed |
+| `relief_valve_cold_blowdown` | A pressurised box blows down through a spring-loaded relief plate (relief valve stage RV2, the cold smoke test of RV3) | 6 480 | net mass flow out of the domain | ≤ 1e-06 | 1.448e-08 relative | passed |
+| `rotating_drum_sector` | Laminar flow in a closed drum turning about its axis, computed as a sector of 45 degrees that reaches the axis, its two sides a turned periodic pair (D29) | 192 … 12 288 | observed order in space (finest pair) | 1.8 – 3 | 2.059 | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 8.773e-19 relative | passed |
+| `rotating_pipe_wedge` | A pipe turning about its axis: solid-body rotation in an axisymmetric wedge, the cells next to the axis included | 32 … 512 | observed order in space (finest pair) | 1.8 – 2.6 | 2.51 | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.138e-17 relative | passed |
+| `rubber_scorch_isothermal` | Rubber that waits and then cures | 160 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `sajben_diffuser` | Transonic diffuser of Bogar, Sajben & Kroutil (1983), the weak-shock case, with the all-speed form and k-ω SST (step 33) | 29 120 | net mass flow out of the domain | ≤ 1e-06 | 5.440e-10 relative | passed |
 | `scalar_front_bdf2` | A front of a bounded scalar entering a uniform flow | 40 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `scalar_oblique_step_mlp` | Oblique step of a passive scalar on perturbed polyhedra | 625 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.011e-50 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 5.950e-18 relative | passed |
+| `segregation_feeding` | Melt that feeds a freezing mush, with an exact solution | 200 | net mass flow out of the domain | ≤ 1e-06 | 9.147e-16 relative | passed |
+| `segregation_lead_tin` | Tin that rises in a freezing lead-tin ingot, against the measured one | 1 500 | net mass flow out of the domain | ≤ 1e-06 | 2.086e-38 relative | passed |
+| `session_cavity_teacher` | Lid-driven cavity at Re = 100 on 48 x 48 hexahedra, for the stepping API (D105) | 2 304 | net mass flow out of the domain | ≤ 1e-06 | 4.740e-37 relative | passed |
+| `sharp_edged_orifice` | A sharp-edged round orifice (step 33) | 20 664 | net mass flow out of the domain | ≤ 1e-06 | 3.808e-06 relative | open |
+| `sharp_edged_slot` | A slot in the thin wall of a very large vessel (step 33) | 6 333 | net mass flow out of the domain | ≤ 1e-06 | 8.892e-07 relative | passed |
+| `shock_tube_lax` | The shock tube of Lax (step 33) | 400 | net mass flow out of the domain | ≤ 1e-06 | 1.358e-08 relative | passed |
+| `shock_tube_mach5` | A shock at Mach 4.8 (relief valve plan) | 400 | net mass flow out of the domain | ≤ 1e-06 | 2.488e-15 relative | passed |
+| `shock_tube_sod` | The shock tube of Sod (step 33) | 400 | net mass flow out of the domain | ≤ 1e-06 | 7.038e-10 relative | passed |
+| `shock_tube_strong` | A shock tube with a pressure ratio of 30 (step 33) | 400 | net mass flow out of the domain | ≤ 1e-06 | 2.034e-08 relative | passed |
+| `shock_tube_two_rarefactions` | A tube with two rarefactions (step 33) | 400 | net mass flow out of the domain | ≤ 1e-06 | 3.405e-10 relative | passed |
+| `slot_flame_hydrogen_cooled_wall` | A laminar lean hydrogen-air slot flame beside a cooled wall, with a premixed flamelet table that has heat-loss levels | 9 750 | net mass flow out of the domain | ≤ 1e-06 | 4.604e-09 relative | passed |
+| `slot_flame_hydrogen_lean_table` | A turbulent lean hydrogen-air slot flame with a premixed flamelet table | 10 800 | net mass flow out of the domain | ≤ 1e-06 | 3.111e-10 relative | passed |
+| `sound_burst_box` | A tone burst from a membrane in the wall of a closed box | 15 360 | net mass flow out of the domain | ≤ 1e-06 | 6.616e-09 relative | passed |
+| `sound_pulse_hydrogen_air` | A sound pulse in hydrogen and air (step 33) | 400 | net mass flow out of the domain | ≤ 1e-06 | 6.481e-10 relative | passed |
+| `sound_pulse_open_tube` | A sound pulse leaves a tube through non-reflecting outlets (step 33) | 400 | net mass flow out of the domain | ≤ 1e-06 | 1.608e-11 relative | passed |
+| `sound_pulse_tube` | A sound pulse in a closed tube | 400 | net mass flow out of the domain | ≤ 1e-06 | 4.550e-10 relative | passed |
 | `species_binary_diffusion` | Diffusion of methane in nitrogen at rest | 200 | L2 error of scalar Y_CH4 (finest mesh) | ≤ 0.0001 | 9.478e-06 | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
 | `species_coaxial_jet` | A laminar methane jet in a coflow of air | 3 600 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.364e-16 relative | passed |
-| `spray_a_distortion` | An n-dodecane spray at ECN Spray A conditions with the Corrected Distortion model of the drops (Spray A, SA4, D316) | 40 000 | net mass flow out of the domain | ≤ 1e-06 | 1.426e-16 relative | passed |
-| `spray_breakup` | A fuel spray that breaks up in dense still gas (Lagrangian sprays, SP6, D300 to D308) | 25 600 | net mass flow out of the domain | ≤ 1e-06 | 1.904e-18 relative | passed |
-| `spray_chamber_ecn` | Water sprayed into a chamber of hot, dry, still air, with the liquid length and the vapour penetration of the ECN modelling standard (Lagrangian sprays, [spray.ecn], Spray A stage SA3, D315) | 6 400 | net mass flow out of the domain | ≤ 1e-06 | 1.587e-16 relative | passed |
-| `spray_cooling` | Hot air cooled by a water spray (Lagrangian sprays, two-way coupling with sensible heat, SP2b; the lead application of D240) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 3.203e-17 relative | passed |
-| `spray_cooling_steady` | Hot air cooled by a water spray, in the steady spray mode (D260, SP2s) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 2.967e-11 relative | passed |
-| `spray_datums` | Liquid and gas through datums of a sprayed duct (sprays SP1b, D262 to D267) | 1 600 | net mass flow out of the domain | ≤ 1e-06 | 6.839e-18 relative | passed |
-| `spray_dispersion` | Droplets spread by the turbulence of a duct (Lagrangian sprays, eddy- lifetime dispersion, SP2c, D243) | 4 500 | net mass flow out of the domain | ≤ 1e-06 | 1.482e-17 relative | passed |
-| `spray_duct` | Water droplets sprayed into an air duct (Lagrangian sprays, L12, SP1, D240) | 1 600 | net mass flow out of the domain | ≤ 1e-06 | 6.839e-18 relative | passed |
-| `spray_evaporation` | Water droplets evaporating in hot air (Lagrangian sprays, SP4 and SP5) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 6.194e-17 relative | passed |
-| `spray_g_g1` | ECN Spray G, condition G1 (D309) | 37 440 | net mass flow out of the domain | ≤ 1e-06 | 2.970e-17 relative | passed |
-| `spray_heptane_evaporation` | n-heptane droplets evaporating in hot nitrogen (D320, the liquid library) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 2.034e-15 relative | passed |
-| `spray_saturation_steady` | More water than the air can take, in the steady spray mode (V28.11 of docs/requirements/step28-sprays.md; SP5 with D260) | 720 | net mass flow out of the domain | ≤ 1e-06 | 1.536e-10 relative | passed |
-| `spray_two_way` | A water spray that drives the air it falls through (Lagrangian sprays, two-way coupling, SP2, D247 to D252) | 4 500 | net mass flow out of the domain | ≤ 1e-06 | 4.082e-17 relative | passed |
-| `square_duct_qcr` | Fully developed flow in a square duct, k-ω SST with the quadratic constitutive relation QCR2000 of Spalart (2000) | 10 368 | net mass flow out of the domain | ≤ 1e-06 | 2.597e-21 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.447e-15 relative | passed |
+| `sph_drop_into_pool` | A drop falls into a pool: particles where the water splashes, finite volumes for the air and for the calm water below (step 40) | 6 000 | net mass flow out of the domain | ≤ 1e-06 | 9.346e-23 relative | passed |
+| `sph_sloshing` | Water as particles sloshes under a heavy gas in a closed tank (step 40) | 2 500 | net mass flow out of the domain | ≤ 1e-06 | 1.277e-20 relative | passed |
+| `spray_a` | ECN Spray A, the inert diesel reference spray, against its measurements (Spray A, SA6) | 109 760 | net mass flow out of the domain | ≤ 1e-06 | 4.043e-10 relative | passed |
+| `spray_a_dense` | An n-dodecane spray at ECN Spray A conditions as a dense spray (Spray A, SA4 part 2, D316) | 7 840 | net mass flow out of the domain | ≤ 1e-06 | 2.967e-09 relative | passed |
+| `spray_a_distortion` | An n-dodecane spray at ECN Spray A conditions with the Corrected Distortion model of the drops (Spray A, SA4, D316) | 40 000 | net mass flow out of the domain | ≤ 1e-06 | 4.380e-16 relative | passed |
+| `spray_breakup` | A fuel spray that breaks up in dense still gas (Lagrangian sprays, SP6, D300 to D308) | 25 600 | net mass flow out of the domain | ≤ 1e-06 | 3.226e-18 relative | passed |
+| `spray_brno` | The air-blast water spray of Brno against its phase Doppler measurements (D322: injection from measured droplets) | 37 180 | net mass flow out of the domain | ≤ 1e-06 | 1.105e-11 relative | passed |
+| `spray_c_handover` | The spray of a cavitating nozzle (step 36) | 25 600 | net mass flow out of the domain | ≤ 1e-06 | 2.268e-17 relative | passed |
+| `spray_chamber_ecn` | Water sprayed into a chamber of hot, dry, still air, with the liquid length and the vapour penetration of the ECN modelling standard (Lagrangian sprays, [spray.ecn], Spray A stage SA3, D315) | 6 400 | net mass flow out of the domain | ≤ 1e-06 | 1.182e-16 relative | passed |
+| `spray_condensation` | Humid air dried by a cold water spray | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 5.423e-16 relative | passed |
+| `spray_cooling` | Hot air cooled by a water spray (Lagrangian sprays, two-way coupling with sensible heat, SP2b; the lead application of D240) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 4.270e-17 relative | passed |
+| `spray_cooling_steady` | Hot air cooled by a water spray, in the steady spray mode (D260, SP2s) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 1.372e-11 relative | passed |
+| `spray_datums` | Liquid and gas through datums of a sprayed duct (sprays SP1b, D262 to D267) | 1 600 | net mass flow out of the domain | ≤ 1e-06 | 2.052e-17 relative | passed |
+| `spray_dispersion` | Droplets spread by the turbulence of a duct (Lagrangian sprays, eddy- lifetime dispersion, SP2c, D243) | 4 500 | net mass flow out of the domain | ≤ 1e-06 | 4.941e-18 relative | passed |
+| `spray_duct` | Water droplets sprayed into an air duct (Lagrangian sprays, L12, SP1, D240) | 1 600 | net mass flow out of the domain | ≤ 1e-06 | 2.052e-17 relative | passed |
+| `spray_evaporation` | Water droplets evaporating in hot air (Lagrangian sprays, SP4 and SP5) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 2.523e-17 relative | passed |
+| `spray_fluidisation` | Fluidisation of a bed of glass beads (dense particle flow, `[spray.dense]`, sugar drying variant B) | 600 | net mass flow out of the domain | ≤ 1e-06 | 1.660e-16 relative | passed |
+| `spray_g_g1` | ECN Spray G, condition G1 (D309) | 37 440 | net mass flow out of the domain | ≤ 1e-06 | 7.712e-20 relative | passed |
+| `spray_g_g1_grid_aligned` | ECN Spray G, condition G1 (D309), grid orientation test (D337) | 66 880 | net mass flow out of the domain | ≤ 1e-06 | 1.665e-17 relative | passed |
+| `spray_g_g1_grid_turned` | ECN Spray G, condition G1 (D309), grid orientation test (D337) | 66 992 | net mass flow out of the domain | ≤ 1e-06 | 2.245e-17 relative | passed |
+| `spray_heptane_evaporation` | n-heptane droplets evaporating in hot nitrogen (D320, the liquid library) | 2 000 | net mass flow out of the domain | ≤ 1e-06 | 2.616e-15 relative | passed |
+| `spray_multihole_device` | A five-hole nozzle described by its device (Lagrangian sprays, injector and nozzle devices, D340 to D342) | 9 600 | net mass flow out of the domain | ≤ 1e-06 | 2.466e-15 relative | passed |
+| `spray_saturation_steady` | More water than the air can take, in the steady spray mode (V28.11 of docs/requirements/step28-sprays.md; SP5 with D260) | 720 | net mass flow out of the domain | ≤ 1e-06 | 9.707e-11 relative | passed |
+| `spray_sugar_flash_dryer` | Sugar flash dryer: wet sugar crystals dried in a pneumatic riser of hot air (sugar drying, variant A: wet solid parcels, `[spray.wet_solid]`) | 5 760 | net mass flow out of the domain | ≤ 1e-06 | 3.963e-18 relative | passed |
+| `spray_sugar_fluid_bed` | Sugar in a fluid bed dryer-cooler (sugar drying, variant B: dense particle flow, `[spray.dense]`) | 5 412 | net mass flow out of the domain | ≤ 1e-06 | 2.372e-07 relative | passed |
+| `spray_sugar_spray_dryer` | Sugar spray dryer: droplets of sucrose solution dried in a co-current tower of hot air (sugar drying, variant A: wet solid parcels without a core, `[spray.wet_solid] film = "solution"`) | 9 600 | net mass flow out of the domain | ≤ 1e-06 | 1.001e-18 relative | passed |
+| `spray_two_way` | A water spray that drives the air it falls through (Lagrangian sprays, two-way coupling, SP2, D247 to D252) | 4 500 | net mass flow out of the domain | ≤ 1e-06 | 9.106e-18 relative | passed |
+| `square_duct_qcr` | Fully developed flow in a square duct, k-ω SST with the quadratic constitutive relation QCR2000 of Spalart (2000) | 10 368 | net mass flow out of the domain | ≤ 1e-06 | 7.063e-22 relative | passed |
 | `steam_heated_duct` | Superheated steam heated on its way through a duct | 400 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.165e-23 relative | passed |
-| `steam_superheater_channel` | Steam superheated between two hot plates | 9 600 | net mass flow out of the domain | ≤ 1e-06 | 3.126e-14 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.649e-18 relative | passed |
+| `steam_superheater_channel` | Steam superheated between two hot plates | 9 600 | net mass flow out of the domain | ≤ 1e-06 | 1.130e-13 relative | passed |
+| `strand_front_exact` | Continuous casting in one dimension | 200 | L2 error of scalar temperature (finest mesh) | ≤ 4.7 | 0.1436 | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `stress_lattice_cooling` | The cooling of a stress lattice in a sand mould | 813 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `supersonic_hydrogen_burrows_kurkov` | Supersonic hydrogen reacting flow of Burrows & Kurkov (1973), stage H6 of the hydrogen-first reacting flows | 13 992 | net mass flow out of the domain | ≤ 1e-06 | 3.930e-05 relative | open |
+| `swirling_outflow_wedge` | Swirling flow out of a cylinder | 64 … 1 024 | observed order in space (finest pair) | 1.8 – 2.6 | 1.986 | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.056e-15 relative | passed |
 | `taylor_couette_imprint` | Laminar Taylor-Couette flow with a sliding mesh by imprinting (D58, D182, variant B) | 640 | velocity error L2 (largest of the levels) | ≤ 0.03 | 0.01285 m/s | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.264e-18 relative | passed |
 | `taylor_couette_mrf` | Laminar Taylor-Couette flow with a rotating zone, the moving reference frame of D55 | 256 … 4 096 | observed order in space (finest pair) | 1.8 – 2.6 | 2.406 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.231e-18 relative | passed |
+| `taylor_couette_sector` | Laminar Taylor-Couette flow in a 45 degree sector whose two sides are a turned periodic pair (D29) | 192 … 12 288 | observed order in space (finest pair) | 1.8 – 2.6 | 2.216 | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 5.544e-19 relative | passed |
 | `taylor_couette_sliding` | Laminar Taylor-Couette flow with a sliding mesh, conformal stepping (D56, D182) | 512 | velocity error L2 (largest of the levels) | ≤ 0.02 | 0.01354 m/s | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.849e-19 relative | passed |
 | `taylor_couette_su2_zones` | Laminar Taylor-Couette flow with an imprinted sliding interface, the mesh from a two-zone SU2 file (D195) | 640 | velocity error L2 (largest of the levels) | ≤ 0.03 | 0.01285 m/s | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.379e-18 relative | passed |
+| `taylor_couette_wedge` | Laminar Taylor-Couette flow in an axisymmetric wedge | 32 … 512 | observed order in space (finest pair) | 1.8 – 2.6 | 2.377 | passed |
+|  |  |  | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.037e-17 relative | passed |
 | `taylor_green_bdf2` | Taylor–Green vortex, time order of BDF2 with plain PISO | 4 096 | observed order in time (finest pair) | 1.8 – 2.3 | 2.208 | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 5.860e-18 relative | passed |
 | `taylor_green_cfl10` | Taylor–Green vortex at Courant number 9 with outer correctors | 4 096 | observed order in time (finest pair) | 1.8 – 2.2 | 1.999 | passed |
@@ -308,31 +604,72 @@ Runs of Foehncraft 1.1.0 (b35bc269d4e1): 185 of 185 cases passed, 0 without a ru
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 6.450e-18 relative | passed |
 | `taylor_green_space` | Taylor–Green vortex, space order of the transient solver | 256 … 16 384 | observed order in space (finest pair) | 1.8 – 2.2 | 2.092 | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.373e-17 relative | passed |
-| `tjunction_mixing` | Laminar T-junction mixer with a passive scalar on a polyhedral mesh | 4 852 | net mass flow out of the domain | ≤ 1e-06 | 1.180e-12 relative | passed |
-| `tmr_plate_eb` | Turbulent flat plate of the NASA Turbulence Modeling Resource (TMR, 2D zero-pressure-gradient case), the elliptic-blending k-ε of Billard & Laurence (2012) with the compound wall treatment | 3 072 | net mass flow out of the domain | ≤ 1e-06 | 2.168e-17 relative | passed |
+| `tjunction_mixing` | Laminar T-junction mixer with a passive scalar on a polyhedral mesh | 4 852 | net mass flow out of the domain | ≤ 1e-06 | 7.466e-13 relative | passed |
+| `tmr_plate_eb` | Turbulent flat plate of the NASA Turbulence Modeling Resource (TMR, 2D zero-pressure-gradient case), the elliptic-blending k-ε of Billard & Laurence (2012) with the compound wall treatment | 3 072 | net mass flow out of the domain | ≤ 1e-06 | 2.056e-16 relative | passed |
 | `tmr_plate_keps` | Turbulent flat plate of the NASA Turbulence Modeling Resource (TMR, 2D zero-pressure-gradient case), standard k-ε with scalable wall functions | 3 072 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 9.321e-14 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 8.517e-14 relative | passed |
 | `tmr_plate_sst` | Turbulent flat plate of the NASA Turbulence Modeling Resource (TMR, 2D zero-pressure-gradient case), k-ω SST 2003 | 3 072 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.743e-13 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.999e-14 relative | passed |
+| `tmr_plate_sst_compressible` | Turbulent flat plate of the NASA Turbulence Modeling Resource (TMR, 2D zero-pressure-gradient case) with the all-speed form and k-ω SST 2003 (step 33) | 3 072 | every steady solve converged | converged | yes | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 8.254e-12 relative | passed |
 | `tmr_plate_zeta_f` | Turbulent flat plate of the NASA Turbulence Modeling Resource (TMR, 2D zero-pressure-gradient case), k-ε-ζ-f with the compound wall treatment | 3 072 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.615e-14 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 5.011e-14 relative | passed |
 | `tmr_plate_zeta_f0` | Turbulent flat plate of the NASA Turbulence Modeling Resource (TMR, 2D zero-pressure-gradient case), k-ε-ζ-f₀ (Popovac 2023) with its compound wall treatment | 3 072 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 3.245e-15 relative | passed |
-| `ubend_channel_profile` | Developed channel flow for the inlet of the U-bend (ubend_sst.toml) | 256 | net mass flow out of the domain | ≤ 1e-06 | 1.763e-48 relative | passed |
-| `ubend_sst` | Turbulent flow through the two-dimensional U-duct of Monson, Seegmiller & McConnaughey (1990, AIAA 90-1484), k-omega SST 2003 with the low-Re wall treatment | 8 832 | net mass flow out of the domain | ≤ 1e-06 | 1.408e-14 relative | passed |
-| `ubend_sst_sharp` | Turbulent flow through the two-dimensional U-duct of Monson, Seegmiller & McConnaughey (1990, AIAA 90-1484), k-omega SST 2003 with the low-Re wall treatment | 12 624 | net mass flow out of the domain | ≤ 1e-06 | 6.770e-12 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 6.141e-15 relative | passed |
+| `two_fluid_cavitation_box` | Cavitation after a pressure step (step 36) | 4 | net mass flow out of the domain | ≤ 1e-06 | 2.746e-16 relative | passed |
+| `two_fluid_cavitation_erosion` | Where a cavitating flow erodes a wall | 7 952 | net mass flow out of the domain | ≤ 1e-06 | 8.136e-09 relative | passed |
+| `two_fluid_cavitation_hord_ogive` | Cavitation in liquid nitrogen on Hord's quarter-caliber ogive (step 36) | 15 440 | net mass flow out of the domain | ≤ 1e-06 | 7.374e-15 relative | passed |
+| `two_fluid_cavitation_hord_ogive_hydrogen` | Cavitation in liquid parahydrogen on Hord's quarter-caliber ogive (step 36) | 15 440 | net mass flow out of the domain | ≤ 1e-06 | 1.133e-15 relative | passed |
+| `two_fluid_cavitation_nuclei` | Cavitation from nuclei one by one | 5 200 | net mass flow out of the domain | ≤ 1e-06 | 5.722e-16 relative | passed |
+| `two_fluid_cavitation_orifice` | Cavitating flow through a sharp-edged slot orifice (step 36) | 5 200 | net mass flow out of the domain | ≤ 1e-06 | 5.722e-16 relative | passed |
+| `two_fluid_cavitation_spray_c` | The cavitating hole of an injector (step 36) | 11 360 | net mass flow out of the domain | ≤ 1e-06 | 1.716e-15 relative | passed |
+| `two_fluid_cavitation_venturi` | Partial cavitation in the Delft venturi (step 36) | 10 800 | net mass flow out of the domain | ≤ 1e-06 | 1.705e-14 relative | passed |
+| `two_fluid_cavitation_winklhofer` | Cavitation in a throttle at injector pressure (step 36) | 11 360 | net mass flow out of the domain | ≤ 1e-06 | 1.226e-13 relative | passed |
+| `two_fluid_column` | Bubble column check of the two-fluid model (L3) | 160 | net mass flow out of the domain | ≤ 1e-06 | 8.279e-17 relative | passed |
+| `two_fluid_column_three_phase` | Bubble column with two dispersed phases and water (L3) | 160 | net mass flow out of the domain | ≤ 1e-06 | 1.179e-25 relative | passed |
+| `two_fluid_expanding_column` | Gas that expands as it rises: the density of a phase from its pressure and temperature (L3) | 200 | net mass flow out of the domain | ≤ 1e-06 | 1.122e-16 relative | passed |
+| `two_fluid_flashing_box` | Flashing of superheated water at the local saturation temperature (L3) | 4 | net mass flow out of the domain | ≤ 1e-06 | 2.822e-16 relative | passed |
+| `two_fluid_heat_relaxation` | Heat exchange of the two-fluid energy (L3) | 4 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `two_fluid_nozzle_spray_a` | The convergent hole of an injector that does not cavitate (step 36) | 11 360 | net mass flow out of the domain | ≤ 1e-06 | 2.879e-14 relative | passed |
+| `two_fluid_oil_water_layers` | Oil and water separate in a closed box and come to rest | 640 | net mass flow out of the domain | ≤ 1e-06 | 8.549e-30 relative | passed |
+| `two_fluid_oil_water_settling` | Oil and water separate in a closed box | 640 | net mass flow out of the domain | ≤ 1e-06 | 2.697e-22 relative | passed |
+| `two_fluid_sloshing_layers` | Air over water sloshes in a closed box | 3 200 | net mass flow out of the domain | ≤ 1e-06 | 2.223e-13 relative | passed |
+| `two_fluid_turning_box` | Air bubbles in water that turns with a square box (step 36) | 400 | net mass flow out of the domain | ≤ 1e-06 | 4.769e-22 relative | passed |
+| `two_melts_core` | Co-injection: a core melt that is pushed into a slit full of skin melt (step 41) | 2 880 | net mass flow out of the domain | ≤ 1e-06 | 3.870e-13 relative | passed |
+| `two_melts_layers` | Two melts that flow in layers, each with its own viscosity law | 80 | net mass flow out of the domain | ≤ 1e-06 | 1.293e-32 relative | passed |
+| `ubend_channel_profile` | Developed channel flow for the inlet of the U-bend (ubend_sst.toml) | 256 | net mass flow out of the domain | ≤ 1e-06 | 6.745e-48 relative | passed |
+| `ubend_sst` | Turbulent flow through the two-dimensional U-duct of Monson, Seegmiller & McConnaughey (1990, AIAA 90-1484), k-omega SST 2003 with the low-Re wall treatment | 8 832 | net mass flow out of the domain | ≤ 1e-06 | 5.720e-14 relative | passed |
+| `ubend_sst_sharp` | Turbulent flow through the two-dimensional U-duct of Monson, Seegmiller & McConnaughey (1990, AIAA 90-1484), k-omega SST 2003 with the low-Re wall treatment | 12 624 | net mass flow out of the domain | ≤ 1e-06 | 3.617e-13 relative | passed |
+| `underexpanded_jet_start` | Start of a strong under-expanded jet from rest in a steady run (step 33) | 31 284 | net mass flow out of the domain | ≤ 1e-06 | 3.561e-11 relative | passed |
+| `underexpanded_round_jet` | The Mach disk of an under-expanded round jet (step 33) | 21 280 | net mass flow out of the domain | ≤ 1e-06 | 3.497e-08 relative | passed |
 | `vd_cavity_large_dt` | Natural convection of air in a square cavity with walls 960 K and 240 K | 1 024 … 16 384 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 2.018e-37 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 1.056e-36 relative | passed |
 | `vd_closed_box_heating` | A closed box of gas heated uniformly | 100 | net mass flow out of the domain | ≤ 1e-06 | 3.853e-36 relative | passed |
-| `vd_closed_box_side_heated` | A closed box of air heated through one wall | 1 024 | net mass flow out of the domain | ≤ 1e-06 | 5.908e-37 relative | passed |
+| `vd_closed_box_side_heated` | A closed box of air heated through one wall | 1 024 | net mass flow out of the domain | ≤ 1e-06 | 1.018e-36 relative | passed |
 | `vd_heated_duct` | Gas heated on its way through a duct | 400 | every steady solve converged | converged | yes | passed |
-|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.138e-18 relative | passed |
+|  |  |  | net mass flow out of the domain | ≤ 1e-06 | 4.137e-18 relative | passed |
 | `vd_mms_steady` | The manufactured solution of the variable density | 256 … 4 096 | observed order in space (finest pair) | 1.8 – 2.2 | 1.918 | passed |
 |  |  |  | observed order of scalar temperature in space (finest pair) | 1.8 – 2.2 | 1.905 | passed |
 |  |  |  | every steady solve converged | converged | yes | passed |
 |  |  |  | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
-| `vof_dam_break` | The collapse of a water column in air (volume of fluid, L3 stage MP1), against the measurements of Martin & Moyce (1952, Phil | 7 560 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `vessel_emptying_nozzle` | A vessel that empties through a choked nozzle (step 33) | 180 | net mass flow out of the domain | ≤ 1e-06 | 1.857e-10 relative | passed |
+| `vof_cylinder_impact` | Water runs against a cylinder that is cut out of the mesh (volume of fluid with cut cells, L3 and L13) | 24 700 | net mass flow out of the domain | ≤ 1e-06 | 2.812e-15 relative | passed |
+| `vof_dam_break` | The collapse of a water column in air (volume of fluid, L3 stage MP1), against the measurements of Martin & Moyce (1952, Phil. Trans. R. Soc. A 244, 312-324, part IV, n² = 2) | 7 560 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `vof_dam_break_3d` | A water column in the corner of a tank collapses, in three dimensions and on four ranks (volume of fluid, L3; gravity and [vof] on ranks, MPI step W7) | 76 800 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `vof_drop_rebound` | A water drop of 2 mm falls with 0.5 m/s on a wall that repels water and jumps off again (volume of fluid with a contact angle of 155 degrees, L3) | 15 000 | net mass flow out of the domain | ≤ 1e-06 | 1.031e-13 relative | passed |
+| `vof_drop_spread` | A water drop of 2 mm falls with 0.5 m/s on a wall that water wets, spreads and stays (volume of fluid with a contact angle of 40 degrees, L3) | 15 000 | net mass flow out of the domain | ≤ 1e-06 | 1.135e-13 relative | passed |
+| `vof_dye` | Dyed water collapses into clear water (volume of fluid with a passive scalar, L3) | 15 000 | net mass flow out of the domain | ≤ 1e-06 | 8.755e-17 relative | passed |
+| `vof_film_boiling` | Film boiling on a horizontal wall (volume of fluid with phase change, L3 stage MP2) | 19 200 | net mass flow out of the domain | ≤ 1e-06 | 7.275e-19 relative | passed |
+| `vof_hydraulic_jump` | A hydraulic jump: a fast, thin sheet of water becomes slow and deep in a turbulent roller (volume of fluid with the k-omega SST model, L3, LM6) | 17 936 | net mass flow out of the domain | ≤ 1e-06 | 2.199e-15 relative | passed |
+| `vof_rayleigh_taylor` | Rayleigh-Taylor instability in a periodic layer (volume of fluid, L3) | 32 768 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `vof_scriven` | Scriven's bubble (volume of fluid with phase change, L3 stage MP2) | 500 | net mass flow out of the domain | ≤ 1e-06 | 6.644e-15 relative | passed |
 | `vof_static_drop` | A water drop at rest in air (volume of fluid, L3 stage MP1) | 1 600 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `vof_stefan` | The Stefan problem of evaporation (volume of fluid with phase change, L3 stage MP2) | 200 | net mass flow out of the domain | ≤ 1e-06 | 4.847e-17 relative | passed |
+| `vof_sucking` | The sucking problem of evaporation (volume of fluid with phase change, L3 stage MP2) | 400 | net mass flow out of the domain | ≤ 1e-06 | 3.736e-15 relative | passed |
+| `vof_wave_maker` | A piston wave maker drives a solitary wave along a flume and onto a beach, where it runs up (volume of fluid on a deforming mesh, L3 with D91) | 28 000 | net mass flow out of the domain | ≤ 1e-06 | 9.802e-17 relative | passed |
+| `water_hammer` | Water hammer: a valve at the end of a pipe closes in a millisecond (step 33) | 400 | net mass flow out of the domain | ≤ 1e-06 | 3.113e-11 relative | passed |
+| `wax_fins_melting` | Wax melting between aluminium fins | 12 120 | net mass flow out of the domain | ≤ 1e-06 | 0 relative | passed |
+| `wedge_mach2` | A wedge of 10° in a stream of Mach 2 | 5 400 | net mass flow out of the domain | ≤ 1e-06 | 2.049e-11 relative | passed |
 
 ### Discretisation uncertainty of `buoyancy_slot`
 
@@ -377,7 +714,7 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | boundaries.zmax.mean_pressure | 1.201186e+00 | 1.757 | 1.201833e+00 | 8.08e-04 | 0.067 % | monotonic |
 | boundaries.zmax.force_z | 2.402372e+00 | 1.757 | 2.403665e+00 | 1.62e-03 | 0.067 % | monotonic |
 | balance.viscous_dissipation | 2.399420e-01 | 1.978 | 2.399988e-01 | 7.10e-05 | 0.030 % | monotonic |
-| balance.numerical_dissipation | 3.491461e-04 | 6.831 | 3.491434e-04 | 3.30e-09 | 0.001 % | monotonic |
+| balance.numerical_dissipation | 3.491460e-04 | 6.831 | 3.491434e-04 | 3.30e-09 | 0.001 % | monotonic |
 
 ### Discretisation uncertainty of `channel_heated_periodic`
 
@@ -468,11 +805,11 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | boundaries.ymin.force_x | 2.000000e-02 | - | - | - | - | divergent |
 | boundaries.ymax.force_x | -2.000000e-02 | - | - | - | - | divergent |
 | periodic.xmin.mass_flow | 5.000000e-02 | - | - | - | - | unchanged |
-| periodic.xmin.driving_force | 3.697259e-10 | - | - | - | - | divergent |
+| periodic.xmin.driving_force | 3.696176e-10 | - | - | - | - | divergent |
 | scalars.temperature.ymin.heat_flow | -1.000000e-02 | - | - | - | - | divergent |
-| scalars.temperature.ymax.heat_flow | -1.000000e-02 | - | - | - | - | divergent |
+| scalars.temperature.ymax.heat_flow | -1.000000e-02 | 0.422 | -1.000000e-02 | 3.74e-10 | 0.000 % | oscillatory |
 | balance.viscous_dissipation | 2.000000e-02 | - | - | - | - | unchanged |
-| balance.numerical_dissipation | 1.342524e-09 | - | - | - | - | divergent |
+| balance.numerical_dissipation | 1.342186e-09 | - | - | - | - | divergent |
 
 ### Discretisation uncertainty of `cylinder_re20_gci`
 
@@ -481,24 +818,70 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
 |---|---|---|---|---|---|---|
 | boundaries.inlet.mass_flow | -8.200250e-04 | 2.000 | -8.200000e-04 | 3.13e-08 | 0.004 % | monotonic |
-| boundaries.inlet.mean_pressure | 6.945146e-02 | 1.205 | 6.945963e-02 | 1.02e-05 | 0.015 % | monotonic |
-| boundaries.inlet.force_x | -2.847510e-04 | 1.205 | -2.847845e-04 | 4.19e-08 | 0.015 % | monotonic |
+| boundaries.inlet.mean_pressure | 6.945142e-02 | 1.211 | 6.945950e-02 | 1.01e-05 | 0.015 % | monotonic |
+| boundaries.inlet.force_x | -2.847508e-04 | 1.211 | -2.847840e-04 | 4.14e-08 | 0.015 % | monotonic |
 | boundaries.outlet.mass_flow | 8.200250e-04 | 2.000 | 8.200000e-04 | 3.13e-08 | 0.004 % | monotonic |
-| boundaries.walls.mean_pressure | 2.011647e-02 | 1.030 | 2.012447e-02 | 1.00e-05 | 0.050 % | monotonic |
-| boundaries.walls.force_x | 1.737468e-04 | 1.837 | 1.737858e-04 | 4.88e-08 | 0.028 % | monotonic |
-| boundaries.walls.force_y | -1.349606e-07 | 1.379 | -1.399280e-07 | 6.21e-09 | 4.601 % | monotonic |
-| boundaries.cylinder.mean_pressure | 2.890956e-02 | - | - | - | - | divergent |
-| boundaries.cylinder.force_x | 1.115995e-04 | 1.781 | 1.115929e-04 | 8.21e-09 | 0.007 % | monotonic |
-| boundaries.cylinder.force_y | 2.122083e-07 | 1.646 | 2.144937e-07 | 2.86e-09 | 1.346 % | monotonic |
-| boundaries.zmin.mean_pressure | 1.987605e-02 | 1.114 | 1.988327e-02 | 9.02e-06 | 0.045 % | monotonic |
-| boundaries.zmin.force_z | -1.777210e-02 | 1.112 | -1.777856e-02 | 8.07e-06 | 0.045 % | monotonic |
-| boundaries.zmax.mean_pressure | 1.987605e-02 | 1.114 | 1.988327e-02 | 9.02e-06 | 0.045 % | monotonic |
-| boundaries.zmax.force_z | 1.777210e-02 | 1.112 | 1.777856e-02 | 8.07e-06 | 0.045 % | monotonic |
-| benchmark.C_D | 5.579976e+00 | 1.781 | 5.579647e+00 | 4.11e-04 | 0.007 % | monotonic |
-| benchmark.C_L | 1.061042e-02 | 1.646 | 1.072469e-02 | 1.43e-04 | 1.346 % | monotonic |
-| benchmark.Δp (Pa) | 1.175134e-01 | 0.593 | 1.175355e-01 | 2.76e-05 | 0.023 % | monotonic |
+| boundaries.walls.mean_pressure | 2.011647e-02 | 1.031 | 2.012444e-02 | 9.97e-06 | 0.050 % | monotonic |
+| boundaries.walls.force_x | 1.737468e-04 | 1.837 | 1.737857e-04 | 4.87e-08 | 0.028 % | monotonic |
+| boundaries.walls.force_y | -1.349829e-07 | 1.376 | -1.399784e-07 | 6.24e-09 | 4.626 % | monotonic |
+| boundaries.cylinder.mean_pressure | 2.890952e-02 | - | - | - | - | divergent |
+| boundaries.cylinder.force_x | 1.115995e-04 | 1.780 | 1.115929e-04 | 8.23e-09 | 0.007 % | monotonic |
+| boundaries.cylinder.force_y | 2.122183e-07 | 1.646 | 2.145073e-07 | 2.86e-09 | 1.348 % | monotonic |
+| boundaries.zmin.mean_pressure | 1.987605e-02 | 1.115 | 1.988325e-02 | 9.00e-06 | 0.045 % | monotonic |
+| boundaries.zmin.force_z | -1.777209e-02 | 1.113 | -1.777854e-02 | 8.06e-06 | 0.045 % | monotonic |
+| boundaries.zmax.mean_pressure | 1.987605e-02 | 1.115 | 1.988325e-02 | 9.00e-06 | 0.045 % | monotonic |
+| boundaries.zmax.force_z | 1.777209e-02 | 1.113 | 1.777854e-02 | 8.06e-06 | 0.045 % | monotonic |
+| benchmark.C_D | 5.579975e+00 | 1.780 | 5.579646e+00 | 4.11e-04 | 0.007 % | monotonic |
+| benchmark.C_L | 1.061091e-02 | 1.646 | 1.072537e-02 | 1.43e-04 | 1.348 % | monotonic |
+| benchmark.Δp (Pa) | 1.175134e-01 | 0.596 | 1.175353e-01 | 2.74e-05 | 0.023 % | monotonic |
 | balance.viscous_dissipation | 5.902735e-05 | 1.944 | 5.904336e-05 | 2.00e-08 | 0.034 % | monotonic |
-| balance.numerical_dissipation | 2.754356e-08 | 2.089 | 1.167501e-08 | 1.98e-08 | 72.016 % | monotonic |
+| balance.numerical_dissipation | 2.751293e-08 | 2.088 | 1.161977e-08 | 1.99e-08 | 72.208 % | monotonic |
+
+### Discretisation uncertainty of `gas_film_gap`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.xmin.mass_flow | -1.161807e-06 | 2.018 | -1.161257e-06 | 6.88e-10 | 0.059 % | monotonic |
+| boundaries.xmin.mean_pressure | 2.000000e+05 | - | - | - | - | unchanged |
+| boundaries.xmin.force_x | -1.000000e-01 | - | - | - | - | unchanged |
+| boundaries.xmax.mass_flow | 1.161806e-06 | 2.017 | 1.161256e-06 | 6.88e-10 | 0.059 % | monotonic |
+| boundaries.xmax.mean_pressure | 1.000000e+05 | - | - | - | - | unchanged |
+| boundaries.ymin.mean_pressure | 1.555562e+05 | 0.466 | 1.555520e+05 | 5.18e+00 | 0.003 % | monotonic |
+| boundaries.ymin.force_x | 4.999965e-02 | 1.062 | 4.999955e-02 | 1.23e-07 | 0.000 % | monotonic |
+| boundaries.ymin.force_y | -5.555620e+00 | 0.476 | -5.555211e+00 | 5.12e-04 | 0.009 % | monotonic |
+| boundaries.ymax.mean_pressure | 1.555562e+05 | 0.466 | 1.555520e+05 | 5.18e+00 | 0.003 % | monotonic |
+| boundaries.ymax.force_x | 4.999965e-02 | 1.062 | 4.999955e-02 | 1.23e-07 | 0.000 % | monotonic |
+| boundaries.ymax.force_y | 5.555620e+00 | 0.476 | 5.555211e+00 | 5.12e-04 | 0.009 % | monotonic |
+| boundaries.zmin.mean_pressure | 1.555552e+05 | 0.485 | 1.555511e+05 | 5.07e+00 | 0.003 % | monotonic |
+| boundaries.zmin.force_z | -5.555519e+00 | 0.485 | -5.555113e+00 | 5.07e-04 | 0.009 % | monotonic |
+| boundaries.zmax.mean_pressure | 1.555552e+05 | 0.485 | 1.555511e+05 | 5.07e+00 | 0.003 % | monotonic |
+| boundaries.zmax.force_z | 5.555519e+00 | 0.485 | 5.555113e+00 | 5.07e-04 | 0.009 % | monotonic |
+| scalars.temperature.xmin.heat_flow | 5.063317e-05 | 1.189 | 5.537965e-05 | 5.93e-06 | 11.718 % | monotonic |
+| scalars.temperature.ymin.heat_flow | -2.528750e-05 | 1.190 | -2.765666e-05 | 2.96e-06 | 11.711 % | monotonic |
+| scalars.temperature.ymax.heat_flow | -2.528757e-05 | 1.190 | -2.765682e-05 | 2.96e-06 | 11.712 % | monotonic |
+| balance.viscous_dissipation | 6.935566e-02 | 2.089 | 6.932631e-02 | 3.67e-05 | 0.053 % | monotonic |
+| balance.numerical_dissipation | -6.402625e-06 | - | - | - | - | divergent |
+
+### Discretisation uncertainty of `immersed_cut_taylor_couette`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.zmin.mean_pressure | -8.225288e-03 | 1.574 | -8.190929e-03 | 4.29e-05 | 0.522 % | monotonic |
+| boundaries.zmin.force_z | 1.938036e-04 | 1.575 | 1.929939e-04 | 1.01e-06 | 0.522 % | monotonic |
+| boundaries.zmax.mean_pressure | -8.225288e-03 | 1.574 | -8.190929e-03 | 4.29e-05 | 0.522 % | monotonic |
+| boundaries.zmax.force_z | -1.938036e-04 | 1.575 | -1.929939e-04 | 1.01e-06 | 0.522 % | monotonic |
+| boundaries.inner.mean_pressure | -5.404450e-02 | 0.138 | -5.352913e-02 | 6.44e-04 | 1.192 % | monotonic |
+| boundaries.inner.force_x | -6.102806e-19 | 1.243 | -6.153389e-12 | 7.69e-12 | - | monotonic |
+| boundaries.inner.force_y | -1.274215e-18 | 2.094 | 2.160327e-12 | 2.70e-12 | - | monotonic |
+| boundaries.outer.mean_pressure | -1.161728e-05 | 2.063 | -7.030484e-07 | 1.36e-05 | - | monotonic |
+| boundaries.outer.force_x | 9.139361e-19 | 2.397 | 1.023914e-11 | 1.28e-11 | - | monotonic |
+| boundaries.outer.force_y | 1.892344e-18 | - | - | - | - | divergent |
+| balance.viscous_dissipation | 1.312169e-05 | 2.121 | 1.308044e-05 | 5.16e-08 | 0.393 % | monotonic |
+| balance.numerical_dissipation | 1.925089e-08 | 3.592 | 1.682504e-08 | 3.03e-09 | 15.752 % | monotonic |
 
 ### Discretisation uncertainty of `immersed_mms`
 
@@ -523,7 +906,26 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | boundaries.zmax.mean_pressure | -9.997935e-03 | 2.451 | -9.999524e-03 | 1.99e-06 | 0.020 % | monotonic |
 | boundaries.zmax.force_z | -9.997935e-03 | 2.451 | -9.999524e-03 | 1.99e-06 | 0.020 % | monotonic |
 | balance.viscous_dissipation | 3.893802e-05 | 2.036 | 3.896329e-05 | 3.16e-08 | 0.081 % | monotonic |
-| balance.numerical_dissipation | 1.553479e-09 | 3.103 | 4.265875e-11 | 1.89e-09 | - | monotonic |
+| balance.numerical_dissipation | 1.553480e-09 | 3.103 | 4.265897e-11 | 1.89e-09 | - | monotonic |
+
+### Discretisation uncertainty of `immersed_refine_mms`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.xmin.mean_pressure | 1.013250e+05 | - | - | - | - | unchanged |
+| boundaries.xmax.mean_pressure | 1.013250e+05 | - | - | - | - | unchanged |
+| boundaries.ymin.mean_pressure | 1.013250e+05 | - | - | - | - | unchanged |
+| boundaries.ymax.mean_pressure | 1.013250e+05 | - | - | - | - | unchanged |
+| boundaries.zmin.mean_pressure | 1.013250e+05 | - | - | - | - | unchanged |
+| boundaries.zmax.mean_pressure | 1.013250e+05 | - | - | - | - | unchanged |
+| boundaries.interface-core.mean_pressure | 1.013250e+05 | - | - | - | - | unchanged |
+| scalars.temperature.xmin.heat_flow | -5.000552e+00 | 3.457 | -5.000507e+00 | 5.52e-05 | 0.001 % | monotonic |
+| scalars.temperature.xmax.heat_flow | -5.000617e+00 | - | - | - | - | divergent |
+| scalars.temperature.ymin.heat_flow | -5.000350e+00 | 3.596 | -5.000403e+00 | 6.66e-05 | 0.001 % | oscillatory |
+| scalars.temperature.ymax.heat_flow | -4.999976e+00 | 1.253 | -4.999119e+00 | 1.07e-03 | 0.021 % | monotonic |
+| scalars.temperature.interface-core.heat_flow | 9.707195e+00 | 1.884 | 9.706537e+00 | 8.23e-04 | 0.008 % | monotonic |
 
 ### Discretisation uncertainty of `mixed_convection_channel`
 
@@ -555,25 +957,25 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
 |---|---|---|---|---|---|---|
 | boundaries.xmin.mean_pressure | 1.013250e+05 | 0.850 | 1.013250e+05 | 8.59e-05 | 0.000 % | monotonic |
-| boundaries.xmin.force_x | 5.725190e-06 | 0.858 | 5.043909e-06 | 8.52e-07 | 14.875 % | monotonic |
+| boundaries.xmin.force_x | 5.725191e-06 | 0.858 | 5.043912e-06 | 8.52e-07 | 14.875 % | monotonic |
 | boundaries.xmin.force_y | 1.179768e-05 | 2.064 | 1.180501e-05 | 9.16e-09 | 0.078 % | monotonic |
 | boundaries.xmax.mean_pressure | 1.013250e+05 | 0.850 | 1.013250e+05 | 8.59e-05 | 0.000 % | monotonic |
-| boundaries.xmax.force_x | -5.725190e-06 | 0.858 | -5.043908e-06 | 8.52e-07 | 14.875 % | monotonic |
+| boundaries.xmax.force_x | -5.725191e-06 | 0.858 | -5.043912e-06 | 8.52e-07 | 14.875 % | monotonic |
 | boundaries.xmax.force_y | -1.179768e-05 | 2.064 | -1.180501e-05 | 9.16e-09 | 0.078 % | monotonic |
 | boundaries.ymin.mean_pressure | 1.013250e+05 | 0.947 | 1.013250e+05 | 1.22e-04 | 0.000 % | monotonic |
 | boundaries.ymin.force_x | -4.124916e-06 | 2.008 | -4.123389e-06 | 1.91e-09 | 0.046 % | monotonic |
-| boundaries.ymin.force_y | -3.561063e-05 | 0.948 | -3.658352e-05 | 1.22e-06 | 3.415 % | monotonic |
+| boundaries.ymin.force_y | -3.561063e-05 | 0.948 | -3.658351e-05 | 1.22e-06 | 3.415 % | monotonic |
 | boundaries.ymax.mean_pressure | 1.013250e+05 | 0.947 | 1.013250e+05 | 1.22e-04 | 0.000 % | monotonic |
 | boundaries.ymax.force_x | 4.124916e-06 | 2.008 | 4.123389e-06 | 1.91e-09 | 0.046 % | monotonic |
-| boundaries.ymax.force_y | 3.561063e-05 | 0.948 | 3.658354e-05 | 1.22e-06 | 3.415 % | monotonic |
+| boundaries.ymax.force_y | 3.561063e-05 | 0.948 | 3.658353e-05 | 1.22e-06 | 3.415 % | monotonic |
 | boundaries.zmin.mean_pressure | 1.013250e+05 | 0.890 | 1.013250e+05 | 8.23e-05 | 0.000 % | monotonic |
-| boundaries.zmin.force_z | 9.468950e-04 | 0.890 | 8.810299e-04 | 8.23e-05 | 8.695 % | monotonic |
+| boundaries.zmin.force_z | 9.468951e-04 | 0.890 | 8.810302e-04 | 8.23e-05 | 8.695 % | monotonic |
 | boundaries.zmax.mean_pressure | 1.013250e+05 | 0.890 | 1.013250e+05 | 8.23e-05 | 0.000 % | monotonic |
-| boundaries.zmax.force_z | -9.468950e-04 | 0.890 | -8.810299e-04 | 8.23e-05 | 8.695 % | monotonic |
+| boundaries.zmax.force_z | -9.468951e-04 | 0.890 | -8.810302e-04 | 8.23e-05 | 8.695 % | monotonic |
 | scalars.temperature.xmin.heat_flow | 4.522003e-02 | 2.128 | 4.521307e-02 | 8.70e-06 | 0.019 % | monotonic |
 | scalars.temperature.xmax.heat_flow | -4.522003e-02 | 2.128 | -4.521307e-02 | 8.70e-06 | 0.019 % | monotonic |
 | balance.viscous_dissipation | 1.332806e-06 | 1.995 | 1.331592e-06 | 1.52e-09 | 0.114 % | monotonic |
-| balance.numerical_dissipation | 2.576099e-10 | 2.443 | 3.400934e-11 | 2.80e-10 | - | monotonic |
+| balance.numerical_dissipation | 2.576097e-10 | 2.443 | 3.400959e-11 | 2.80e-10 | - | monotonic |
 
 ### Discretisation uncertainty of `natural_convection_plate`
 
@@ -581,37 +983,38 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 
 | Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
 |---|---|---|---|---|---|---|
-| boundaries.xmin.mean_pressure | -2.021132e-04 | 1.164 | -1.972946e-04 | 6.02e-06 | 2.980 % | monotonic |
-| boundaries.xmin.force_x | 4.042264e-07 | 1.164 | 3.945892e-07 | 1.20e-08 | 2.980 % | monotonic |
-| boundaries.xmax.mass_flow | -1.163997e-04 | - | - | - | - | divergent |
-| boundaries.xmax.mean_pressure | -5.446699e-05 | - | - | - | - | divergent |
-| boundaries.xmax.force_x | -6.536039e-07 | - | - | - | - | divergent |
-| boundaries.ymin.mass_flow | -3.237796e-05 | 3.935 | -3.237683e-05 | 1.41e-09 | 0.004 % | monotonic |
-| boundaries.ymin.mean_pressure | -4.317587e-05 | 3.272 | -4.316777e-05 | 1.01e-08 | 0.023 % | monotonic |
-| boundaries.ymin.force_y | 1.727035e-07 | 3.272 | 1.726711e-07 | 4.05e-11 | 0.023 % | monotonic |
-| boundaries.ymax.mass_flow | 1.487777e-04 | - | - | - | - | divergent |
-| boundaries.ymax.mean_pressure | -2.080580e-05 | - | - | - | - | divergent |
-| boundaries.ymax.force_y | -8.322321e-08 | - | - | - | - | divergent |
-| boundaries.zmin.mean_pressure | -8.805857e-05 | - | - | - | - | divergent |
-| boundaries.zmin.force_z | 4.226811e-05 | - | - | - | - | divergent |
-| boundaries.zmax.mean_pressure | -8.805857e-05 | - | - | - | - | divergent |
-| boundaries.zmax.force_z | -4.226811e-05 | - | - | - | - | divergent |
-| boundaries.plate.mean_pressure | 4.817456e-05 | - | - | - | - | divergent |
-| boundaries.plate.force_x | -4.738131e-07 | - | - | - | - | divergent |
-| boundaries.plate.force_y | 7.717969e-05 | 1.852 | 7.720478e-05 | 3.14e-08 | 0.041 % | monotonic |
-| wall_probes.x025.magnitude | 6.828044e-03 | 2.078 | 6.829930e-03 | 2.36e-06 | 0.035 % | monotonic |
+| boundaries.xmin.mean_pressure | -2.021139e-04 | 1.164 | -1.972965e-04 | 6.02e-06 | 2.979 % | monotonic |
+| boundaries.xmin.force_x | 4.042279e-07 | 1.164 | 3.945929e-07 | 1.20e-08 | 2.979 % | monotonic |
+| boundaries.xmax.mass_flow | -1.164069e-04 | - | - | - | - | divergent |
+| boundaries.xmax.mean_pressure | -5.447319e-05 | - | - | - | - | divergent |
+| boundaries.xmax.force_x | -6.536783e-07 | - | - | - | - | divergent |
+| boundaries.ymin.mass_flow | -3.237790e-05 | 3.925 | -3.237675e-05 | 1.43e-09 | 0.004 % | monotonic |
+| boundaries.ymin.mean_pressure | -4.317565e-05 | 3.265 | -4.316746e-05 | 1.02e-08 | 0.024 % | monotonic |
+| boundaries.ymin.force_y | 1.727026e-07 | 3.265 | 1.726698e-07 | 4.09e-11 | 0.024 % | monotonic |
+| boundaries.ymax.mass_flow | 1.487848e-04 | - | - | - | - | divergent |
+| boundaries.ymax.mean_pressure | -2.079330e-05 | - | - | - | - | divergent |
+| boundaries.ymax.force_y | -8.317321e-08 | - | - | - | - | divergent |
+| boundaries.zmin.mean_pressure | -8.806179e-05 | - | - | - | - | divergent |
+| boundaries.zmin.force_z | 4.226966e-05 | - | - | - | - | divergent |
+| boundaries.zmax.mean_pressure | -8.806179e-05 | - | - | - | - | divergent |
+| boundaries.zmax.force_z | -4.226966e-05 | - | - | - | - | divergent |
+| boundaries.plate.mean_pressure | 4.818228e-05 | - | - | - | - | divergent |
+| boundaries.plate.force_x | -4.738903e-07 | - | - | - | - | divergent |
+| boundaries.plate.force_y | 7.717969e-05 | 1.853 | 7.720477e-05 | 3.14e-08 | 0.041 % | monotonic |
+| wall_probes.x025.magnitude | 6.828043e-03 | 2.078 | 6.829929e-03 | 2.36e-06 | 0.035 % | monotonic |
 | wall_probes.x025.temperature_wall | 3.010000e+02 | - | - | - | - | unchanged |
-| wall_probes.x025.temperature_flux | 7.047193e+00 | 1.964 | 7.045574e+00 | 2.02e-03 | 0.029 % | monotonic |
-| wall_probes.x050.magnitude | 8.090912e-03 | 2.109 | 8.092350e-03 | 1.80e-06 | 0.022 % | monotonic |
+| wall_probes.x025.temperature_flux | 7.047193e+00 | 1.964 | 7.045572e+00 | 2.03e-03 | 0.029 % | monotonic |
+| wall_probes.x050.magnitude | 8.090911e-03 | 2.109 | 8.092350e-03 | 1.80e-06 | 0.022 % | monotonic |
 | wall_probes.x050.temperature_wall | 3.010000e+02 | - | - | - | - | unchanged |
 | wall_probes.x050.temperature_flux | 5.928936e+00 | 1.996 | 5.928090e+00 | 1.06e-03 | 0.018 % | monotonic |
-| wall_probes.x075.magnitude | 8.942538e-03 | 2.207 | 8.943680e-03 | 1.43e-06 | 0.016 % | monotonic |
+| wall_probes.x075.magnitude | 8.942538e-03 | 2.207 | 8.943679e-03 | 1.43e-06 | 0.016 % | monotonic |
 | wall_probes.x075.temperature_wall | 3.010000e+02 | - | - | - | - | unchanged |
-| wall_probes.x075.temperature_flux | 5.359991e+00 | 2.287 | 5.359568e+00 | 5.30e-04 | 0.010 % | monotonic |
-| scalars.temperature.xmax.heat_flow | -2.013553e-08 | - | - | - | - | divergent |
-| scalars.temperature.plate.heat_flow | 6.714918e-02 | 2.196 | 6.713552e-02 | 1.71e-05 | 0.025 % | monotonic |
-| balance.viscous_dissipation | 2.355143e-05 | 1.911 | 2.353630e-05 | 1.89e-08 | 0.080 % | monotonic |
-| balance.numerical_dissipation | 1.178156e-07 | 1.176 | 2.063574e-08 | 1.21e-07 | - | monotonic |
+| wall_probes.x075.temperature_flux | 5.359992e+00 | 2.287 | 5.359568e+00 | 5.30e-04 | 0.010 % | monotonic |
+| scalars.temperature.xmax.heat_flow | -2.017844e-08 | - | - | - | - | divergent |
+| scalars.temperature.ymax.heat_flow | -3.044125e-10 | - | - | - | - | divergent |
+| scalars.temperature.plate.heat_flow | 6.714917e-02 | 2.195 | 6.713550e-02 | 1.71e-05 | 0.025 % | monotonic |
+| balance.viscous_dissipation | 2.355141e-05 | 1.910 | 2.353628e-05 | 1.89e-08 | 0.080 % | monotonic |
+| balance.numerical_dissipation | 1.178173e-07 | 1.176 | 2.063959e-08 | 1.21e-07 | - | monotonic |
 
 ### Discretisation uncertainty of `pipe_heated_periodic`
 
@@ -654,6 +1057,39 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | boundaries.zmax.force_z | 3.200652e+00 | 2.135 | 3.202026e+00 | 1.72e-03 | 0.054 % | monotonic |
 | balance.viscous_dissipation | 6.979473e-03 | 2.223 | 6.981097e-03 | 2.03e-06 | 0.029 % | monotonic |
 | balance.numerical_dissipation | 4.933552e-06 | 2.785 | 4.917784e-06 | 1.97e-08 | 0.400 % | monotonic |
+
+### Discretisation uncertainty of `plate_heated_laminar`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.xmin.mass_flow | -3.000000e-03 | - | - | - | - | unchanged |
+| boundaries.xmin.mean_pressure | 9.783968e-03 | 2.007 | 9.787835e-03 | 4.83e-06 | 0.049 % | monotonic |
+| boundaries.xmin.force_x | -2.935191e-05 | 2.007 | -2.936351e-05 | 1.45e-08 | 0.049 % | monotonic |
+| boundaries.xmax.mass_flow | 2.855638e-03 | 1.176 | 2.855444e-03 | 2.42e-07 | 0.008 % | monotonic |
+| boundaries.ymin.mean_pressure | 3.121853e-02 | 0.980 | 3.169964e-02 | 6.01e-04 | 1.926 % | monotonic |
+| boundaries.ymin.force_y | -6.243706e-05 | 0.980 | -6.339928e-05 | 1.20e-06 | 1.926 % | monotonic |
+| boundaries.ymax.mass_flow | 1.443622e-04 | 1.176 | 1.445557e-04 | 2.42e-07 | 0.168 % | monotonic |
+| boundaries.zmin.mean_pressure | 1.235222e-03 | 1.060 | 1.245990e-03 | 1.35e-05 | 1.090 % | monotonic |
+| boundaries.zmin.force_z | -4.446799e-04 | 1.060 | -4.485563e-04 | 4.85e-06 | 1.090 % | monotonic |
+| boundaries.zmax.mean_pressure | 1.235222e-03 | 1.060 | 1.245990e-03 | 1.35e-05 | 1.090 % | monotonic |
+| boundaries.zmax.force_z | 4.446799e-04 | 1.060 | 4.485563e-04 | 4.85e-06 | 1.090 % | monotonic |
+| boundaries.plate.mean_pressure | -3.213117e-03 | 0.925 | -3.278730e-03 | 8.20e-05 | 2.553 % | monotonic |
+| boundaries.plate.force_x | 6.894669e-05 | 3.111 | 6.894793e-05 | 1.55e-09 | 0.002 % | monotonic |
+| boundaries.plate.force_y | 3.264422e-05 | 1.046 | 3.312274e-05 | 5.98e-07 | 1.832 % | monotonic |
+| wall_probes.x025.magnitude | 6.830485e-03 | 1.902 | 6.830144e-03 | 4.26e-07 | 0.006 % | monotonic |
+| wall_probes.x025.temperature_wall | 3.010000e+02 | - | - | - | - | unchanged |
+| wall_probes.x025.temperature_flux | 8.346196e+00 | 0.892 | 8.354049e+00 | 9.82e-03 | 0.118 % | monotonic |
+| wall_probes.x050.magnitude | 4.761065e-03 | 1.076 | 4.760238e-03 | 1.03e-06 | 0.022 % | monotonic |
+| wall_probes.x050.temperature_wall | 3.010000e+02 | - | - | - | - | unchanged |
+| wall_probes.x050.temperature_flux | 5.881934e+00 | 1.279 | 5.883991e+00 | 2.57e-03 | 0.044 % | monotonic |
+| wall_probes.x075.magnitude | 3.856390e-03 | 1.162 | 3.854661e-03 | 2.16e-06 | 0.056 % | monotonic |
+| wall_probes.x075.temperature_wall | 3.010000e+02 | - | - | - | - | unchanged |
+| wall_probes.x075.temperature_flux | 4.793138e+00 | 1.272 | 4.794080e+00 | 1.18e-03 | 0.025 % | monotonic |
+| scalars.temperature.plate.heat_flow | 8.363896e-02 | - | - | - | - | divergent |
+| balance.viscous_dissipation | 5.463150e-05 | - | - | - | - | divergent |
+| balance.numerical_dissipation | -6.423602e-08 | 1.841 | -1.065550e-08 | 6.70e-08 | - | monotonic |
 
 ### Discretisation uncertainty of `poiseuille_expression`
 
@@ -699,7 +1135,7 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | boundaries.zmax.mean_pressure | 1.201186e+00 | 1.757 | 1.201833e+00 | 8.08e-04 | 0.067 % | monotonic |
 | boundaries.zmax.force_z | 2.402372e+00 | 1.757 | 2.403665e+00 | 1.62e-03 | 0.067 % | monotonic |
 | balance.viscous_dissipation | 2.399420e-01 | 1.978 | 2.399988e-01 | 7.10e-05 | 0.030 % | monotonic |
-| balance.numerical_dissipation | 3.491461e-04 | 6.831 | 3.491434e-04 | 3.30e-09 | 0.001 % | monotonic |
+| balance.numerical_dissipation | 3.491460e-04 | 6.831 | 3.491434e-04 | 3.30e-09 | 0.001 % | monotonic |
 
 ### Discretisation uncertainty of `poiseuille_mixed`
 
@@ -722,7 +1158,7 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | boundaries.zmax.mean_pressure | 1.199092e+00 | 1.561 | 1.199741e+00 | 8.11e-04 | 0.068 % | monotonic |
 | boundaries.zmax.force_z | 2.398184e+00 | 1.561 | 2.399483e+00 | 1.62e-03 | 0.068 % | monotonic |
 | balance.viscous_dissipation | 2.399646e-01 | 2.010 | 2.400000e-01 | 4.42e-05 | 0.018 % | monotonic |
-| balance.numerical_dissipation | -7.346769e-05 | 0.082 | 8.596329e-04 | 1.17e-03 | - | monotonic |
+| balance.numerical_dissipation | -7.346767e-05 | 0.082 | 8.596458e-04 | 1.17e-03 | - | monotonic |
 
 ### Discretisation uncertainty of `poiseuille_periodic`
 
@@ -732,14 +1168,14 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 |---|---|---|---|---|---|---|
 | boundaries.ymin.mean_pressure | 4.884025e-05 | - | - | - | - | divergent |
 | boundaries.ymin.force_x | 1.199415e-01 | 1.910 | 1.200075e-01 | 8.24e-05 | 0.069 % | monotonic |
-| boundaries.ymin.force_y | -8.429545e-06 | - | - | - | - | divergent |
-| boundaries.ymax.mean_pressure | 5.709677e-05 | - | - | - | - | divergent |
+| boundaries.ymin.force_y | -8.429546e-06 | - | - | - | - | divergent |
+| boundaries.ymax.mean_pressure | 5.709678e-05 | - | - | - | - | divergent |
 | boundaries.ymax.force_x | 1.199428e-01 | 1.982 | 1.200017e-01 | 7.37e-05 | 0.061 % | monotonic |
 | boundaries.ymax.force_y | 1.177120e-05 | - | - | - | - | divergent |
-| boundaries.zmin.mean_pressure | 4.065738e-05 | - | - | - | - | divergent |
-| boundaries.zmin.force_z | -8.131475e-05 | - | - | - | - | divergent |
-| boundaries.zmax.mean_pressure | 4.065738e-05 | - | - | - | - | divergent |
-| boundaries.zmax.force_z | 8.131475e-05 | - | - | - | - | divergent |
+| boundaries.zmin.mean_pressure | 4.065739e-05 | - | - | - | - | divergent |
+| boundaries.zmin.force_z | -8.131477e-05 | - | - | - | - | divergent |
+| boundaries.zmax.mean_pressure | 4.065739e-05 | - | - | - | - | divergent |
+| boundaries.zmax.force_z | 8.131477e-05 | - | - | - | - | divergent |
 | periodic.xmin.mass_flow | 1.000000e-01 | - | - | - | - | unchanged |
 | periodic.xmin.driving_force | 1.201087e+00 | 1.918 | 1.201732e+00 | 8.06e-04 | 0.067 % | monotonic |
 | balance.viscous_dissipation | 2.398806e-01 | 1.968 | 2.400017e-01 | 1.51e-04 | 0.063 % | monotonic |
@@ -766,7 +1202,7 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | boundaries.zmax.mean_pressure | 1.199914e+00 | 0.706 | 1.200379e+00 | 5.81e-04 | 0.048 % | monotonic |
 | boundaries.zmax.force_z | 2.399828e+00 | 0.706 | 2.400758e+00 | 1.16e-03 | 0.048 % | monotonic |
 | balance.viscous_dissipation | 2.400750e-01 | 1.987 | 2.399986e-01 | 9.55e-05 | 0.040 % | monotonic |
-| balance.numerical_dissipation | -3.682546e-05 | 1.710 | 3.303814e-05 | 8.73e-05 | - | monotonic |
+| balance.numerical_dissipation | -3.682543e-05 | 1.710 | 3.303819e-05 | 8.73e-05 | - | monotonic |
 
 ### Discretisation uncertainty of `poiseuille_tet`
 
@@ -789,7 +1225,115 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | boundaries.zmax.mean_pressure | 1.199095e+00 | 1.669 | 1.199750e+00 | 8.19e-04 | 0.068 % | monotonic |
 | boundaries.zmax.force_z | 2.398189e+00 | 1.669 | 2.399500e+00 | 1.64e-03 | 0.068 % | monotonic |
 | balance.viscous_dissipation | 2.399883e-01 | 2.026 | 2.399999e-01 | 1.45e-05 | 0.006 % | monotonic |
-| balance.numerical_dissipation | -7.035228e-05 | 0.154 | 3.959322e-04 | 5.83e-04 | - | monotonic |
+| balance.numerical_dissipation | -7.035226e-05 | 0.154 | 3.959335e-04 | 5.83e-04 | - | monotonic |
+
+### Discretisation uncertainty of `power_law_slit`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.xmin.mass_flow | -1.000170e-01 | 1.934 | -9.999849e-02 | 2.31e-05 | 0.023 % | monotonic |
+| boundaries.xmin.mean_pressure | 1.133498e+00 | 1.955 | 1.134493e+00 | 1.24e-03 | 0.110 % | monotonic |
+| boundaries.xmin.force_x | -1.133498e-01 | 1.955 | -1.134493e-01 | 1.24e-04 | 0.110 % | monotonic |
+| boundaries.xmax.mass_flow | 1.000170e-01 | 1.934 | 9.999849e-02 | 2.31e-05 | 0.023 % | monotonic |
+| boundaries.ymin.mean_pressure | 5.666591e-01 | 1.756 | 5.672208e-01 | 7.02e-04 | 0.124 % | monotonic |
+| boundaries.ymin.force_x | 5.652615e-02 | 1.775 | 5.657258e-02 | 5.80e-05 | 0.103 % | monotonic |
+| boundaries.ymin.force_y | -1.133354e-01 | 1.743 | -1.134457e-01 | 1.38e-04 | 0.122 % | monotonic |
+| boundaries.ymax.mean_pressure | 5.666579e-01 | 1.532 | 5.674288e-01 | 9.64e-04 | 0.170 % | monotonic |
+| boundaries.ymax.force_x | 5.652868e-02 | 1.931 | 5.656930e-02 | 5.08e-05 | 0.090 % | monotonic |
+| boundaries.ymax.force_y | 1.133373e-01 | 1.563 | 1.134804e-01 | 1.79e-04 | 0.158 % | monotonic |
+| boundaries.zmin.mean_pressure | 5.667581e-01 | 1.696 | 5.672827e-01 | 6.56e-04 | 0.116 % | monotonic |
+| boundaries.zmin.force_z | -1.133516e+00 | 1.696 | -1.134565e+00 | 1.31e-03 | 0.116 % | monotonic |
+| boundaries.zmax.mean_pressure | 5.667581e-01 | 1.696 | 5.672827e-01 | 6.56e-04 | 0.116 % | monotonic |
+| boundaries.zmax.force_z | 1.133516e+00 | 1.696 | 1.134565e+00 | 1.31e-03 | 0.116 % | monotonic |
+| balance.viscous_dissipation | 1.131088e-01 | 1.930 | 1.131357e-01 | 3.36e-05 | 0.030 % | monotonic |
+| balance.numerical_dissipation | 3.093233e-04 | 2.540 | 3.117874e-04 | 3.08e-06 | 0.996 % | monotonic |
+
+### Discretisation uncertainty of `power_law_slit_heating`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.ymin.mean_pressure | 7.829072e-10 | - | - | - | - | divergent |
+| boundaries.ymin.force_x | 5.654104e-02 | 1.983 | 5.656901e-02 | 3.50e-05 | 0.062 % | monotonic |
+| boundaries.ymin.force_y | -1.565858e-10 | - | - | - | - | divergent |
+| boundaries.ymax.mean_pressure | 7.829273e-10 | - | - | - | - | divergent |
+| boundaries.ymax.force_x | 5.654104e-02 | 1.983 | 5.656901e-02 | 3.50e-05 | 0.062 % | monotonic |
+| boundaries.ymax.force_y | 1.565836e-10 | - | - | - | - | divergent |
+| boundaries.zmin.mean_pressure | 7.829841e-10 | - | - | - | - | divergent |
+| boundaries.zmin.force_z | -1.565968e-09 | - | - | - | - | divergent |
+| boundaries.zmax.mean_pressure | 7.829841e-10 | - | - | - | - | divergent |
+| boundaries.zmax.force_z | 1.565968e-09 | - | - | - | - | divergent |
+| periodic.xmin.mass_flow | 1.000000e-01 | - | - | - | - | unchanged |
+| periodic.xmin.driving_force | 5.654133e-01 | 1.981 | 5.656943e-01 | 3.51e-04 | 0.062 % | monotonic |
+| scalars.temperature.ymin.heat_flow | -5.651344e-02 | 1.809 | -5.657806e-02 | 8.08e-05 | 0.143 % | monotonic |
+| scalars.temperature.ymax.heat_flow | -5.651344e-02 | 1.809 | -5.657806e-02 | 8.08e-05 | 0.143 % | monotonic |
+| balance.viscous_dissipation | 1.130819e-01 | 1.984 | 1.131377e-01 | 6.98e-05 | 0.062 % | monotonic |
+| balance.numerical_dissipation | 7.742612e-07 | - | - | - | - | divergent |
+
+### Discretisation uncertainty of `rotating_drum_sector`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.xmin.mean_pressure | 1.506675e-02 | 1.190 | 1.513448e-02 | 8.47e-05 | 0.562 % | oscillatory |
+| boundaries.xmin.force_x | -5.915642e-05 | 0.804 | -5.965591e-05 | 6.24e-07 | 1.055 % | oscillatory |
+| boundaries.xmax.mean_pressure | 1.506675e-02 | 1.190 | 1.513448e-02 | 8.47e-05 | 0.562 % | oscillatory |
+| boundaries.xmax.force_x | 5.915642e-05 | 0.804 | 5.965591e-05 | 6.24e-07 | 1.055 % | oscillatory |
+| boundaries.ymax.mean_pressure | 3.020843e-02 | 0.383 | 3.205239e-02 | 2.30e-03 | 7.630 % | monotonic |
+| boundaries.ymax.force_y | 2.312246e-05 | 0.343 | 2.470170e-05 | 1.97e-06 | 8.537 % | monotonic |
+| boundaries.ymax.force_z | -9.588926e-07 | 2.743 | -9.583148e-07 | 7.22e-10 | 0.075 % | monotonic |
+| periodic.zmin.mass_flow | 1.250053e-04 | 0.648 | 1.249860e-04 | 2.41e-08 | 0.019 % | oscillatory |
+| balance.viscous_dissipation | 2.453940e-07 | 1.922 | 2.454393e-07 | 5.65e-11 | 0.023 % | monotonic |
+| balance.numerical_dissipation | 7.023174e-11 | 2.986 | 2.585593e-11 | 5.55e-11 | 78.981 % | monotonic |
+
+### Discretisation uncertainty of `rotating_pipe_wedge`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.xmin.mean_pressure | 6.250285e-02 | 4.953 | 6.250326e-02 | 5.08e-07 | 0.001 % | monotonic |
+| boundaries.xmin.force_x | -6.809353e-06 | 4.953 | -6.809397e-06 | 5.54e-11 | 0.001 % | monotonic |
+| boundaries.xmax.mean_pressure | 6.250285e-02 | 4.953 | 6.250326e-02 | 5.08e-07 | 0.001 % | monotonic |
+| boundaries.xmax.force_x | 6.809353e-06 | 4.953 | 6.809397e-06 | 5.54e-11 | 0.001 % | monotonic |
+| boundaries.ymax.mean_pressure | 1.237565e-01 | 1.402 | 1.245700e-01 | 1.02e-03 | 0.822 % | monotonic |
+| boundaries.ymax.force_y | 5.451646e-06 | 3.488 | 5.452028e-06 | 4.77e-10 | 0.009 % | monotonic |
+| boundaries.ymax.force_z | -2.184621e-07 | 2.969 | -2.181000e-07 | 4.53e-10 | 0.207 % | monotonic |
+| boundaries.zmin.mean_pressure | 4.165746e-02 | 3.216 | 4.166242e-02 | 6.20e-06 | 0.015 % | monotonic |
+| boundaries.zmin.force_y | -9.085365e-07 | 3.216 | -9.086447e-07 | 1.35e-10 | 0.015 % | monotonic |
+| boundaries.zmin.force_z | -2.080891e-05 | 3.216 | -2.081138e-05 | 3.10e-09 | 0.015 % | monotonic |
+| boundaries.zmax.mean_pressure | 4.165746e-02 | 3.216 | 4.166242e-02 | 6.20e-06 | 0.015 % | monotonic |
+| boundaries.zmax.force_y | -9.085365e-07 | 3.216 | -9.086447e-07 | 1.35e-10 | 0.015 % | monotonic |
+| boundaries.zmax.force_z | 2.080891e-05 | 3.216 | 2.081138e-05 | 3.10e-09 | 0.015 % | monotonic |
+| balance.viscous_dissipation | 2.863460e-05 | 6.053 | 2.863456e-05 | 4.24e-11 | 0.000 % | oscillatory |
+| balance.numerical_dissipation | -2.852547e-05 | 7.318 | -2.852546e-05 | 7.76e-12 | 0.000 % | oscillatory |
+
+### Discretisation uncertainty of `swirling_outflow_wedge`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.xmin.mean_pressure | -5.328454e-03 | 1.799 | -5.330003e-03 | 1.94e-06 | 0.036 % | monotonic |
+| boundaries.xmin.force_x | 9.299435e-07 | 1.799 | 9.302138e-07 | 3.38e-10 | 0.036 % | monotonic |
+| boundaries.xmax.mean_pressure | -5.328454e-03 | 1.799 | -5.330003e-03 | 1.94e-06 | 0.036 % | monotonic |
+| boundaries.xmax.force_x | -9.299435e-07 | 1.799 | -9.302138e-07 | 3.38e-10 | 0.036 % | monotonic |
+| boundaries.ymin.mass_flow | -8.726868e-07 | - | - | - | - | unchanged |
+| boundaries.ymin.mean_pressure | -2.401035e-02 | 1.856 | -2.402461e-02 | 1.78e-05 | 0.074 % | monotonic |
+| boundaries.ymin.force_y | 2.095272e-07 | 1.856 | 2.096517e-07 | 1.56e-10 | 0.074 % | monotonic |
+| boundaries.ymax.mass_flow | 8.726868e-07 | - | - | - | - | unchanged |
+| boundaries.zmin.mean_pressure | -6.900138e-03 | 1.860 | -6.902029e-03 | 2.36e-06 | 0.034 % | monotonic |
+| boundaries.zmin.force_y | 6.021430e-08 | 1.860 | 6.023080e-08 | 2.06e-11 | 0.034 % | monotonic |
+| boundaries.zmin.force_z | 6.899876e-06 | 1.860 | 6.901766e-06 | 2.36e-09 | 0.034 % | monotonic |
+| boundaries.zmax.mean_pressure | -6.900138e-03 | 1.860 | -6.902029e-03 | 2.36e-06 | 0.034 % | monotonic |
+| boundaries.zmax.force_y | 6.021430e-08 | 1.860 | 6.023080e-08 | 2.06e-11 | 0.034 % | monotonic |
+| boundaries.zmax.force_z | -6.899876e-06 | 1.860 | -6.901766e-06 | 2.36e-09 | 0.034 % | monotonic |
+| balance.viscous_dissipation | 1.089713e-04 | 1.950 | 1.089926e-04 | 2.66e-08 | 0.024 % | monotonic |
+| balance.numerical_dissipation | -1.089528e-04 | 1.950 | -1.089741e-04 | 2.66e-08 | 0.024 % | monotonic |
 
 ### Discretisation uncertainty of `taylor_couette_mrf`
 
@@ -804,6 +1348,51 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | boundaries.zmax.force_z | -1.924542e-04 | 2.449 | -1.930472e-04 | 7.41e-07 | 0.385 % | monotonic |
 | balance.viscous_dissipation | 1.311832e-05 | 2.563 | 1.307185e-05 | 5.81e-08 | 0.443 % | monotonic |
 | balance.numerical_dissipation | 4.888797e-08 | 2.017 | -3.846192e-08 | 1.09e-07 | - | monotonic |
+
+### Discretisation uncertainty of `taylor_couette_sector`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.xmin.mean_pressure | 1.865678e-02 | 2.924 | 1.851577e-02 | 1.76e-04 | 0.945 % | monotonic |
+| boundaries.xmin.force_x | -5.493893e-05 | 2.928 | -5.452967e-05 | 5.12e-07 | 0.931 % | monotonic |
+| boundaries.xmax.mean_pressure | 1.865678e-02 | 2.924 | 1.851577e-02 | 1.76e-04 | 0.945 % | monotonic |
+| boundaries.xmax.force_x | 5.493893e-05 | 2.928 | 5.452967e-05 | 5.12e-07 | 0.931 % | monotonic |
+| boundaries.ymin.mean_pressure | -2.626476e-02 | 2.174 | -2.687803e-02 | 7.67e-04 | 2.919 % | monotonic |
+| boundaries.ymin.force_y | 1.048552e-05 | 2.852 | 1.055151e-05 | 8.25e-08 | 0.787 % | monotonic |
+| boundaries.ymin.force_z | -3.191036e-06 | 2.837 | -3.188621e-06 | 3.02e-09 | 0.095 % | monotonic |
+| boundaries.ymax.mean_pressure | 2.684894e-02 | 2.939 | 2.671288e-02 | 1.70e-04 | 0.633 % | monotonic |
+| boundaries.ymax.force_y | 2.054925e-05 | 2.939 | 2.044515e-05 | 1.30e-07 | 0.633 % | monotonic |
+| boundaries.ymax.force_z | 2.551397e-06 | 0.436 | 2.550379e-06 | 1.27e-09 | 0.050 % | oscillatory |
+| periodic.zmin.mass_flow | 1.059180e-04 | 2.082 | 1.060419e-04 | 1.55e-07 | 0.146 % | monotonic |
+| balance.viscous_dissipation | 1.636240e-06 | 3.358 | 1.636006e-06 | 2.92e-10 | 0.018 % | monotonic |
+| balance.numerical_dissipation | 7.439647e-10 | 2.644 | -1.269221e-10 | 1.09e-09 | - | monotonic |
+
+### Discretisation uncertainty of `taylor_couette_wedge`
+
+Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapolated value, the band φ1 ± U with U = 1.25 |φ1 − φ2| / (r^p − 1) and the GCI U / |φ1| where |φ1| is larger than U.
+
+| Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
+|---|---|---|---|---|---|---|
+| boundaries.xmin.mean_pressure | 4.480353e-02 | 1.106 | 4.596731e-02 | 1.45e-03 | 3.247 % | monotonic |
+| boundaries.xmin.force_x | -2.932235e-06 | 1.106 | -3.008401e-06 | 9.52e-08 | 3.247 % | monotonic |
+| boundaries.xmax.mean_pressure | 4.480353e-02 | 1.106 | 4.596731e-02 | 1.45e-03 | 3.247 % | monotonic |
+| boundaries.xmax.force_x | 2.932235e-06 | 1.106 | 3.008401e-06 | 9.52e-08 | 3.247 % | monotonic |
+| boundaries.ymin.mean_pressure | -4.687943e-05 | 1.982 | -4.149479e-05 | 6.73e-06 | 14.358 % | oscillatory |
+| boundaries.ymin.force_y | 1.111656e-08 | 0.924 | -1.123472e-09 | 1.53e-08 | - | monotonic |
+| boundaries.ymin.force_z | -7.278299e-08 | 2.908 | -7.271574e-08 | 8.41e-11 | 0.115 % | monotonic |
+| boundaries.ymax.mean_pressure | 5.300119e-02 | 1.119 | 5.414991e-02 | 1.44e-03 | 2.709 % | monotonic |
+| boundaries.ymax.force_y | 9.250325e-07 | 1.120 | 9.450521e-07 | 2.50e-08 | 2.705 % | monotonic |
+| boundaries.ymax.force_z | 5.817454e-08 | 3.275 | 5.817583e-08 | 1.62e-12 | 0.003 % | monotonic |
+| boundaries.zmin.mean_pressure | 4.248628e-02 | 1.104 | 4.365752e-02 | 1.46e-03 | 3.446 % | monotonic |
+| boundaries.zmin.force_y | -1.853790e-07 | 1.104 | -1.904895e-07 | 6.39e-09 | 3.446 % | monotonic |
+| boundaries.zmin.force_z | -2.124233e-05 | 1.104 | -2.182793e-05 | 7.32e-07 | 3.446 % | monotonic |
+| boundaries.zmax.mean_pressure | 4.248628e-02 | 1.104 | 4.365752e-02 | 1.46e-03 | 3.446 % | monotonic |
+| boundaries.zmax.force_y | -1.853790e-07 | 1.104 | -1.904895e-07 | 6.39e-09 | 3.446 % | monotonic |
+| boundaries.zmax.force_z | 2.124233e-05 | 1.104 | 2.182793e-05 | 7.32e-07 | 3.446 % | monotonic |
+| balance.viscous_dissipation | 6.222102e-05 | 2.621 | 6.224010e-05 | 2.38e-08 | 0.038 % | monotonic |
+| balance.numerical_dissipation | -6.218463e-05 | 2.622 | -6.220374e-05 | 2.39e-08 | 0.038 % | monotonic |
 
 ### Discretisation uncertainty of `taylor_green_bdf2`
 
@@ -895,15 +1484,15 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 
 | Quantity | φ1 (finest) | p | Extrapolated | ± U | GCI | Verdict |
 |---|---|---|---|---|---|---|
-| boundaries.xmin.mean_pressure | -6.207486e-04 | 1.276 | -5.338630e-04 | 1.09e-04 | 17.496 % | monotonic |
+| boundaries.xmin.mean_pressure | -6.207486e-04 | 1.276 | -5.338631e-04 | 1.09e-04 | 17.496 % | monotonic |
 | boundaries.xmin.force_x | 1.986869e-08 | 1.277 | 1.708737e-08 | 3.48e-09 | 17.498 % | monotonic |
 | boundaries.xmin.force_y | 1.089487e-07 | 1.740 | 1.089322e-07 | 2.06e-11 | 0.019 % | monotonic |
 | boundaries.xmax.mean_pressure | -7.012726e-04 | 1.311 | -6.153796e-04 | 1.07e-04 | 15.310 % | monotonic |
 | boundaries.xmax.force_x | -2.243958e-08 | 1.297 | -1.966648e-08 | 3.47e-09 | 15.448 % | monotonic |
 | boundaries.xmax.force_y | -1.313234e-07 | 1.955 | -1.317791e-07 | 5.70e-10 | 0.434 % | monotonic |
 | boundaries.ymin.mean_pressure | 1.278196e-02 | 0.955 | 1.300436e-02 | 2.78e-04 | 2.175 % | monotonic |
-| boundaries.ymin.force_x | -3.905817e-08 | 0.216 | -3.889905e-08 | 1.99e-10 | 0.509 % | monotonic |
-| boundaries.ymin.force_y | -4.089096e-07 | 0.965 | -4.160666e-07 | 8.95e-09 | 2.188 % | monotonic |
+| boundaries.ymin.force_x | -3.905817e-08 | 0.216 | -3.889904e-08 | 1.99e-10 | 0.509 % | monotonic |
+| boundaries.ymin.force_y | -4.089096e-07 | 0.965 | -4.160665e-07 | 8.95e-09 | 2.188 % | monotonic |
 | boundaries.ymax.mean_pressure | 1.352669e-02 | 1.274 | 1.367751e-02 | 1.89e-04 | 1.394 % | monotonic |
 | boundaries.ymax.force_x | 4.162051e-08 | 1.703 | 4.158393e-08 | 4.57e-11 | 0.110 % | monotonic |
 | boundaries.ymax.force_y | 4.329294e-07 | 1.277 | 4.376815e-07 | 5.94e-09 | 1.372 % | monotonic |
@@ -915,7 +1504,7 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | scalars.temperature.xmax.heat_flow | -1.485723e-01 | 1.798 | -1.485311e-01 | 5.15e-05 | 0.035 % | monotonic |
 | density.p0 | 9.497230e+04 | 2.215 | 9.497483e+04 | 3.16e+00 | 0.003 % | monotonic |
 | balance.viscous_dissipation | 3.182975e-08 | 1.747 | 3.178005e-08 | 6.21e-11 | 0.195 % | monotonic |
-| balance.numerical_dissipation | 1.031683e-10 | 2.492 | 9.753161e-11 | 7.05e-12 | 6.830 % | monotonic |
+| balance.numerical_dissipation | 1.031683e-10 | 2.492 | 9.753157e-11 | 7.05e-12 | 6.830 % | monotonic |
 
 ### Discretisation uncertainty of `vd_mms_steady`
 
@@ -945,7 +1534,7 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | scalars.temperature.ymax.heat_flow | -3.500710e-04 | 2.192 | -3.500083e-04 | 7.84e-08 | 0.022 % | monotonic |
 | density.p0 | 1.000020e+00 | 1.296 | 9.999861e-01 | 4.20e-05 | 0.004 % | monotonic |
 | balance.viscous_dissipation | 1.377152e-05 | 3.760 | 1.377288e-05 | 1.70e-09 | 0.012 % | monotonic |
-| balance.numerical_dissipation | 3.607860e-09 | 3.149 | 6.850980e-11 | 4.42e-09 | - | monotonic |
+| balance.numerical_dissipation | 3.607860e-09 | 3.149 | 6.850981e-11 | 4.42e-09 | - | monotonic |
 
 ## Scalar transport (`foehn scalar`)
 
@@ -988,3 +1577,154 @@ Three finest solutions, Celik et al. (2008) (D67): observed order p, the extrapo
 | `poisson_tet_box` | The pressure solver on tetrahedral meshes | 3 072 … 196 608 | amg: iterations finest / coarsest level | ≤ 1.5 | 1.182 | passed |
 |  |  |  | amg-double: iterations finest / coarsest level | ≤ 1.5 | 1.182 | passed |
 |  |  |  | largest difference to the reference solution | ≤ 1e-06 | 1.646e-09 relative | passed |
+
+## Cases in a short form
+
+The catalogue runs these cases with other settings than their files have, most of them for a shorter time, so that the whole catalogue fits into some hours. Their values above are those of the short form; the gallery has the whole runs. *Open* means that the run was cut before its jet or flame had settled, so its net mass flow is still above the limit (the reasons are in `ALLOWED_FAILURE` of `tools/check/ci_cases.py`).
+
+| Case | Settings | |
+|---|---|---|
+| `afterburner` | `--set solver.max_iterations=100 --set verification.require_convergence=false` | open |
+| `boiling_pipe_bartolomei_b11` | `--set time.steps=100` | passed |
+| `boiling_pipe_bartolomei_b12` | `--set time.steps=100` | passed |
+| `boiling_pipe_bartolomei_b13` | `--set time.steps=100` | passed |
+| `boiling_pipe_bartolomei_b5` | `--set time.steps=200` | passed |
+| `boiling_pipe_bartolomei_b7` | `--set time.steps=200` | passed |
+| `bubbly_pipe_air_steam` | `--set time.steps=200` | passed |
+| `bubbly_pipe_air_steam_blended` | `--set time.steps=200` | passed |
+| `bubbly_pipe_air_steam_bounded` | `--set time.steps=200` | passed |
+| `bubbly_pipe_two_sizes` | `--set time.steps=200` | passed |
+| `bubbly_pipe_wang_jg01` | `--set time.steps=200` | passed |
+| `bubbly_pipe_wang_jg01_bit` | `--set time.steps=200` | passed |
+| `bubbly_pipe_wang_jg04` | `--set time.steps=200` | passed |
+| `bubbly_pipe_wang_jg04_bit` | `--set time.steps=200` | passed |
+| `casting_boss_mould` | `--set time.end_time=10.0` | passed |
+| `cavitation_nuclei_inception` | `--set time.steps=200` | passed |
+| `cht_honeycomb_channel_radiation` | `--set time.end_time=120.0` | passed |
+| `compression_disc` | `--set time.steps=60` | passed |
+| `dc_cast_billet` | `--set time.end_time=20.0` | passed |
+| `dc_cast_ingot` | `--set time.end_time=50.0` | passed |
+| `fibres_diverging_flow` | `--set time.end_time=0.5` | passed |
+| `flame_hydrogen_cellular_konnov` | `--set time.steps=200` | passed |
+| `flashback_hydrogen_tube_konnov` | `--set time.steps=50` | passed |
+| `foam_bubble` | `--set time.steps=100` | passed |
+| `foam_mould` | `--set time.steps=60` | passed |
+| `foam_rise` | `--set time.steps=100` | passed |
+| `freezing_channel` | `--set time.end_time=100.0` | passed |
+| `freezing_pipe` | `--set time.end_time=20.0` | passed |
+| `fsi_reed_valve` | `--set time.end_time=0.001 --set output.fields_times=[]` | passed |
+| `fuel_jet_supercritical` | `--set solver.max_iterations=100` | passed |
+| `gas_assist_slit` | `--set time.steps=40` | passed |
+| `gas_assist_tube` | `--set time.steps=40` | passed |
+| `hydrogen_air_contact` | `--set time.end_time=0.005` | passed |
+| `hydrogen_container_3d` | `--set time.end_time=0.00005` | passed |
+| `hydrogen_container_ddt` | `--set time.end_time=0.0005` | passed |
+| `hydrogen_container_detonation` | `--set time.end_time=0.0003` | passed |
+| `hydrogen_container_relief_valve` | `--set time.end_time=0.005` | open |
+| `hydrogen_container_relief_valve_block` | `--set time.end_time=0.005 --set run.restart_times=[]` | open |
+| `hydrogen_deflagration_closed_box` | `--set time.end_time=0.01 --set output.fields_times=[]` | open |
+| `ice_cup` | `--set time.end_time=1.0` | passed |
+| `ice_front_convection` | `--set time.end_time=20.0` | passed |
+| `ice_store` | `--set time.end_time=20.0` | passed |
+| `infusion_plate` | `--set time.end_time=5.0` | passed |
+| `jet_flame_edc_jl4` | `--set solver.max_iterations=300` | passed |
+| `jet_flame_hydrogen_edc` | `--set solver.max_iterations=200` | passed |
+| `jet_flame_hydrogen_nox_table` | `--set solver.max_iterations=500` | passed |
+| `jet_flame_hydrogen_pasr` | `--set solver.max_iterations=200` | passed |
+| `jet_flame_hydrogen_table` | `--set solver.max_iterations=500` | passed |
+| `les_backstep_ddes` | `--set time.end_time=1 --set output.statistics.start=0.5 --set output.fields_times=[]` | passed |
+| `les_channel_dynamic_re180` | `--set time.end_time=10 --set output.statistics.start=5` | passed |
+| `les_channel_iddes_re1000` | `--set time.end_time=10 --set output.statistics.start=5` | passed |
+| `les_channel_ranks` | `--set time.end_time=2 --set output.statistics.start=1` | passed |
+| `les_channel_re180` | `--set time.end_time=10 --set output.statistics.start=5` | passed |
+| `les_channel_wmles_heated_pr7` | `--set time.end_time=10 --set output.statistics.start=5` | passed |
+| `les_channel_wmles_heated_re1000` | `--set time.end_time=10 --set output.statistics.start=5` | passed |
+| `les_channel_wmles_re1000` | `--set time.end_time=10 --set output.statistics.start=5` | passed |
+| `les_inflow_box_ranks` | `--set time.end_time=2 --set output.statistics.start=1` | passed |
+| `les_square_jet` | `--set time.end_time=0.01 --set output.statistics.start=0.005 --set output.fields_times=[]` | passed |
+| `les_vof_dam_break_obstacle` | `--set time.end_time=0.03` | passed |
+| `les_vof_decaying_turbulence` | `--set time.steps=40` | passed |
+| `les_vof_plunging_jet` | `--set time.end_time=0.004` | passed |
+| `les_vof_rayleigh_taylor` | `--set time.steps=40` | passed |
+| `les_wmles_channel_inflow_ranks` | `--set time.end_time=2 --set output.statistics.start=1` | passed |
+| `lifted_flame_hydrogen_cabra_pasr` | `--set solver.max_iterations=200` | passed |
+| `melt_pool_in625` | `--set time.end_time=4e-5` | passed |
+| `mould_abs_strip` | `--set time.end_time=0.2` | passed |
+| `mould_filling_pin` | `--set time.steps=70` | passed |
+| `octadecane_melting` | `--set time.end_time=50.0` | passed |
+| `poppet_valve_bench` | `--set solver.max_iterations=200` | open |
+| `poppet_valve_blowdown` | `--set time.end_time=1.5e-4 --set output.fields_times=[]` | open |
+| `porous_storage_stack_3d` | `--set mesh.generate.cells=[14,14,45] --set time.end_time=3000` | passed |
+| `relief_valve_block_blowdown` | `--set time.end_time=0.002 --set run.restart_times=[]` | passed |
+| `relief_valve_cold_blowdown` | `--set time.end_time=0.002 --set output.fields_times=[]` | passed |
+| `segregation_lead_tin` | `--set time.end_time=10.0` | passed |
+| `sharp_edged_orifice` | `--set solver.max_iterations=200` | open |
+| `sharp_edged_slot` | `--set solver.max_iterations=200` | passed |
+| `slot_flame_hydrogen_cooled_wall` | `--set solver.max_iterations=300` | passed |
+| `slot_flame_hydrogen_lean_table` | `--set solver.max_iterations=300` | passed |
+| `sph_drop_into_pool` | `--set time.steps=60` | passed |
+| `sph_sloshing` | `--set time.steps=100` | passed |
+| `spray_a` | `--set time.end_time=1e-5` | passed |
+| `spray_a_dense` | `--set time.end_time=3e-5` | passed |
+| `spray_a_distortion` | `--set time.end_time=1e-4` | passed |
+| `spray_c_handover` | `--set time.end_time=4e-5` | passed |
+| `spray_fluidisation` | `--set time.end_time=0.2` | passed |
+| `spray_g_g1` | `--set time.end_time=1e-4` | passed |
+| `spray_g_g1_grid_aligned` | `--set time.end_time=1e-4` | passed |
+| `spray_g_g1_grid_turned` | `--set time.end_time=1e-4` | passed |
+| `spray_sugar_fluid_bed` | `--set time.end_time=0.1` | passed |
+| `stress_lattice_cooling` | `--set time.end_time=100.0` | passed |
+| `supersonic_hydrogen_burrows_kurkov` | `--set solver.max_iterations=40` | open |
+| `two_fluid_cavitation_erosion` | `--set time.steps=100` | passed |
+| `two_fluid_cavitation_hord_ogive` | `--set time.steps=100` | passed |
+| `two_fluid_cavitation_hord_ogive_hydrogen` | `--set time.end_time=1.85e-5` | passed |
+| `two_fluid_cavitation_nuclei` | `--set time.steps=200` | passed |
+| `two_fluid_cavitation_orifice` | `--set time.steps=200` | passed |
+| `two_fluid_cavitation_spray_c` | `--set time.steps=100` | passed |
+| `two_fluid_cavitation_venturi` | `--set time.steps=200` | passed |
+| `two_fluid_cavitation_winklhofer` | `--set time.steps=100` | passed |
+| `two_fluid_expanding_column` | `--set time.steps=200` | passed |
+| `two_fluid_nozzle_spray_a` | `--set time.steps=100` | passed |
+| `two_melts_core` | `--set time.steps=40` | passed |
+| `vof_cylinder_impact` | `--set time.steps=100` | passed |
+| `vof_dam_break_3d` | `--set time.steps=50` | passed |
+| `vof_drop_rebound` | `--set time.steps=100` | passed |
+| `vof_drop_spread` | `--set time.steps=100` | passed |
+| `vof_dye` | `--set time.steps=100` | passed |
+| `vof_film_boiling` | `--set time.steps=200` | passed |
+| `vof_hydraulic_jump` | `--set time.steps=100` | passed |
+| `vof_rayleigh_taylor` | `--set time.steps=150` | passed |
+| `vof_wave_maker` | `--set time.steps=100` | passed |
+| `wax_fins_melting` | `--set time.end_time=50.0` | passed |
+
+## Cases without a run
+
+These case files had no report in the output directory (for example the `long` set of `tools/check/ci_cases.py`):
+
+- `examples/cases/flow/cavity_dye_mixing.toml`: How long until a dye is mixed? The standard deviation of a scalar as a monitor
+- `examples/cases/flow/cht_printed_heat_sink_optimised.toml`: A printed heat sink in a flat air duct, measured
+- `examples/cases/flow/cht_printed_heat_sink_pins.toml`: A printed heat sink in a flat air duct, measured
+- `examples/cases/flow/cht_tube_fin_cell.toml`: Tube-and-fin heat exchanger: one cell of a row of three water tubes with aluminium fins in an air stream (D194)
+- `examples/cases/flow/engine_fixed_valve.toml`: The flow that a piston draws in around a fixed open valve against measured velocity profiles (engine track, L55)
+- `examples/cases/flow/engine_square_chamber.toml`: The tumbling vortex of a square compression machine against measurements (engine track, L55)
+- `examples/cases/flow/finned_tube_gap.toml`: A finned tube in a heated gap, turbulent
+- `examples/cases/flow/finned_tube_gap_laminar.toml`: A finned tube in a heated gap at 0.1 m/s, laminar and resolved in time
+- `examples/cases/flow/finned_tube_gap_row.toml`: A row of four finned tubes in a heated gap with an inlet and an outlet
+- `examples/cases/flow/finned_tube_gap_unsteady.toml`: A finned tube in a heated gap, turbulent and resolved in time, from the fields of finned_tube_gap.toml (run it first; geometry, heat source and boundary conditions are explained there)
+- `examples/cases/flow/fog_tower_gardanne.toml`: The visible plume of a natural-draft cooling tower (fog track C12)
+- `examples/cases/flow/fog_tower_luenen.toml`: The visible plume of a natural-draft cooling tower (fog track C12)
+- `examples/cases/flow/immersed_layered_airfoil.toml`: NACA 0012 airfoil at 10 degrees and Re = 6e6 in boundary-fitted layers, k-omega SST resolved to the wall (L13 stage 3, D230 to D232)
+- `examples/cases/flow/immersed_layered_airfoil_y_plus.toml`: NACA 0012 airfoil at 10 degrees in boundary-fitted layers whose first height follows from the y+ asked for (L13 stage 3g, D231)
+- `examples/cases/flow/immersed_layered_annulus_convection.toml`: Natural convection between two horizontal cylinders at Ra = 1e4, both in boundary-fitted layers on a box mesh (L13 stage 3, D230 to D232)
+- `examples/cases/flow/immersed_layered_contact_transient.toml`: A hot block of plastic brought into contact with cold water
+- `examples/cases/flow/immersed_layered_cylinder_cht.toml`: A heated solid cylinder kept as a solid region, with boundary-fitted layers in the fluid around it (L13 stage 3h, D232)
+- `examples/cases/flow/immersed_layered_cylinder_re20.toml`: Flow around a cylinder at Re = 20 in boundary-fitted layers
+- `examples/cases/flow/immersed_layered_heat_sink_cht.toml`: A plate-fin heat sink of aluminium in the wind, turned by 20 degrees against the mesh, with boundary-fitted layers in the gaps between its fins and the metal kept as a solid region (L13 stage 3h, D232)
+- `examples/cases/flow/immersed_layered_plate_keps.toml`: Turbulent flat plate tilted by 2° against the mesh in boundary-fitted layers, standard k-ε with scalable wall functions (L13 stage 3, D230 to D232)
+- `examples/cases/flow/immersed_layered_plate_sst.toml`: Turbulent flat plate tilted by 2° against the mesh, k-omega SST resolved to the wall in boundary-fitted layers (L13 stage 3, D230 to D232)
+- `examples/cases/flow/immersed_layered_plate_sst_fitted.toml`: Turbulent flat plate on a mesh made for it
+- `examples/cases/flow/immersed_layered_sphere_array.toml`: Stokes flow through a simple cubic array of spheres in boundary-fitted layers, the sphere a triangle surface (L13 stage 3, D230 to D232)
+- `examples/cases/flow/immersed_layered_taylor_couette.toml`: Taylor-Couette flow with both cylinders in boundary-fitted layers, the cut away from the walls (L13 stage 3, D230 to D232)
+- `examples/cases/flow/les_tjunction_thermal_mixing.toml`: Thermal mixing in a T-junction
+- `examples/cases/flow/slot_flame_ammonia_hydrogen_cooled_wall.toml`: A laminar slot flame of 60 % ammonia and 40 % hydrogen (by volume) in air beside a water-cooled wall (stages F1, F2)
+- `examples/cases/flow/swirl_burner_hydrogen_tud.toml`: The TU Delft partially premixed swirl burner on pure hydrogen, as an axisymmetric wedge with swirl, against its PIV and NO measurements

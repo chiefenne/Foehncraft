@@ -7,9 +7,10 @@ use foehncraft_mesh::decompose::{LocalMesh, extract};
 use foehncraft_mesh::generate::{BoxSpec, Kind};
 use foehncraft_mesh::geometry::{norm, sub};
 use foehncraft_mesh::handover::HandOver;
-use foehncraft_mesh::locate::{Locator, Walk, WalkEnd, step_limit};
+use foehncraft_mesh::locate::{Locator, TrackEnd, Walk, WalkEnd, step_limit};
 use foehncraft_mesh::partition::{Method, partition};
-use foehncraft_mesh::query::{Bvh, SurfaceFaces};
+use foehncraft_mesh::query::{Bvh, MeshFaces, SurfaceFaces};
+use foehncraft_mesh::refine::{RefineOptions, refine};
 use foehncraft_mesh::{Geometry, Mesh};
 
 /// Turns every point about an oblique axis, so no wall lies in a
@@ -277,26 +278,35 @@ fn the_plane_walk_gives_the_chords_of_the_tetrahedron_walk() {
     // RA0: convex cells with planar faces are crossed by their planes; the
     // cells and their chords are those of the tetrahedron walk (to round-off),
     // on meshes where all, some or no cell is convex
-    for (kind, perturb, all_convex) in [
-        (Kind::Tet, 0.25, true),
-        (Kind::Hex, 0.0, true),
-        (Kind::Hex, 0.25, false),
-        (Kind::Poly, 0.25, false),
-        (Kind::Mixed, 0.25, false),
+    let of = |kind, perturb| mesh(kind, [7, 5, 4], perturb);
+    // cells beside smaller ones: a side cut up between several neighbours,
+    // whose faces lie in one plane
+    let refined = refine(
+        &of(Kind::Hex, 0.0),
+        &RefineOptions {
+            levels: 2,
+            keep_direction: None,
+        },
+        |c| norm(sub(c.centre, [1.0, 0.5, 0.25])) < 0.3 + c.radius,
+    )
+    .unwrap();
+    assert!(refined.report.hanging_faces > 0);
+    for (kind, mut m, all_convex) in [
+        ("tet", of(Kind::Tet, 0.25), true),
+        ("hex", of(Kind::Hex, 0.0), true),
+        ("warped hex", of(Kind::Hex, 0.25), false),
+        ("poly", of(Kind::Poly, 0.25), false),
+        ("mixed", of(Kind::Mixed, 0.25), false),
+        ("refined hex", refined.mesh, true),
     ] {
-        let mut m = mesh(kind, [7, 5, 4], perturb);
         rotate(&mut m);
         let g = Geometry::compute(&m);
         let mut loc = Locator::new(&m, &g);
         let n_convex = loc.convex_cells();
         if all_convex {
-            assert_eq!(n_convex, m.n_cells, "{kind:?}");
+            assert_eq!(n_convex, m.n_cells, "{kind}");
         } else {
-            assert!(
-                n_convex < m.n_cells,
-                "{kind:?}: {n_convex} of {}",
-                m.n_cells
-            );
+            assert!(n_convex < m.n_cells, "{kind}: {n_convex} of {}", m.n_cells);
         }
         let limit = step_limit(m.n_cells);
         for i in 0..300u64 {
@@ -321,19 +331,25 @@ fn the_plane_walk_gives_the_chords_of_the_tetrahedron_walk() {
             };
             let (tet, end_t, x_t) = run(&mut loc, false);
             let (pl, end_p, x_p) = run(&mut loc, true);
-            assert!(matches!(end_t, WalkEnd::Boundary { .. }), "{kind:?} {i}");
-            assert!(matches!(end_p, WalkEnd::Boundary { .. }), "{kind:?} {i}");
-            assert!(norm(sub(x_t, x_p)) < 1e-10, "{kind:?} ray {i}");
+            assert!(matches!(end_t, WalkEnd::Boundary { .. }), "{kind} {i}");
+            assert!(matches!(end_p, WalkEnd::Boundary { .. }), "{kind} {i}");
+            assert!(norm(sub(x_t, x_p)) < 1e-10, "{kind} ray {i}");
             // chords shorter than round-off may be missing in one of the walks
             let big = |v: &[(u32, f64)]| -> Vec<(u32, f64)> {
                 v.iter().copied().filter(|p| p.1 > 1e-9).collect()
             };
             let (a, b) = (big(&tet), big(&pl));
-            assert_eq!(a.len(), b.len(), "{kind:?} ray {i}");
+            assert_eq!(a.len(), b.len(), "{kind} ray {i}");
             for (p, q) in a.iter().zip(&b) {
-                assert_eq!(p.0, q.0, "{kind:?} ray {i}");
-                assert!((p.1 - q.1).abs() < 1e-10, "{kind:?} ray {i}: {p:?} {q:?}");
+                assert_eq!(p.0, q.0, "{kind} ray {i}");
+                assert!((p.1 - q.1).abs() < 1e-10, "{kind} ray {i}: {p:?} {q:?}");
             }
+            // a walk that ends inside ends in the cell of its target
+            loc.set_plane_walk(true);
+            let inside = std::array::from_fn(|k| from.x[k] + 0.6 * (x_t[k] - from.x[k]));
+            let t = loc.track(from, inside);
+            assert_eq!(t.end, TrackEnd::Reached, "{kind} {i}");
+            assert!(loc.contains(t.position.cell, inside), "{kind} {i}");
         }
     }
 }

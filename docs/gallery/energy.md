@@ -3260,15 +3260,17 @@ head of the starting jet pushes a strong wave into the still air (top
 picture) while the core over-expands to Mach 3, and the plume then settles
 into its shock cells (middle and bottom). Before
 this stage the run stopped with a negative pressure in its second outer
-iteration. Now it converges on 31 284 cells in 1226 outer iterations
+iteration. Now it converges on 31 284 cells in 1224 outer iterations
 (every residual below 10⁻⁷), with k-ω SST, the hybrid shock flux and the
 coupled algorithm. The limits act in 64 outer iterations, all during
 the start (the inlet in the first, then the jet head on its way to the
 outlet), none at the end; the net mass flow out of the box is 4·10⁻¹¹ of
-the largest boundary flow. The plume reaches Mach 2.89 at most and
-44.9 kPa at the least, no cell is hotter than the total temperature of
+the largest boundary flow. The plume reaches Mach 2.92 at most and
+43.1 kPa at the least, no cell is hotter than the total temperature of
 the inlet (1704.9 K at most against 1709.7 K), and the air stays above
-295 K. As first built the case had no turbulence values for the air
+296 K. The eddy viscosity of the wide plume reaches 2·10⁵ times that of the
+air; at the default cap `max_viscosity_ratio = 1e5` it was held in 14 % of
+the cells and the run warned (TURB008), so the case sets a higher one. As first built the case had no turbulence values for the air
 that the jet draws in and the default shock sensor: its plume still
 widened after 3000 outer iterations, with residuals of 10⁻⁴; both
 settings came with the round jet of [gallery 524](#mach-disk). In the older
@@ -3407,7 +3409,13 @@ which have no shear, and the axis broke down; the still air needs its own
 turbulence values where the jet draws it in, or its eddy viscosity feeds
 itself and moves the disk 10 to 19 % downstream; and ω stuck at its lower
 limit in the cells where that air enters. With them the residuals of
-the two jets fall to 10⁻⁸ (ratio 15) and 10⁻⁵ (ratio 10). More in [recipe 524](../recipes/energy.md#mach-disk).
+the two jets fell to 10⁻⁸ (ratio 15) and 10⁻⁵ (ratio 10). They do not
+always stay there: a few cells on the axis ahead of the disk can disturb a
+settled run. The case therefore takes smaller steps for the sound
+(`courant_acoustic = 5`) and a more sensitive shock sensor (0.0003) than
+the runs of the table; the disk stands at the same place (2.681), and three
+of five runs with tiny changes of the reservoir still jumped back once, to
+some 10⁻⁴. That is open too. More in [recipe 524](../recipes/energy.md#mach-disk).
 
 ```
 cargo build --release -p foehncraft-cli
@@ -4398,17 +4406,17 @@ with a symmetry plane, insulated walls, constant properties, no buoyancy
 
 | | Coarse | Finer |
 |---|---|---|
-| Cells | 26 434 | 87 055 |
-| Mean first-cell y⁺ | 33 | 32 |
-| Iterations, time on 4 cores | 153, 37 s | 196, 2 min |
+| Cells | 27 198 | 87 644 |
+| Mean first-cell y⁺ | 31 | 31 |
+| Iterations, time on 4 cores | 145, about 40 s | 252, about 2½ min |
 | Outlet temperature (heat balance: 306.51 K) | 306.51 K | 306.51 K |
-| Pressure drop | 298 Pa | 291 Pa |
+| Pressure drop | 314 Pa | 316 Pa |
 
 <img src="../figures/quickstart/profiles.png" alt="Temperature over the height of the pipe, two and six diameters behind the branch, on both meshes" width="800" height="373">
 
 Between the two meshes the temperature profile two diameters behind the
-branch moves by 2.3 K on average and at most 5.5 K, six diameters behind it
-by 0.9 K and 1.6 K. **Limits.** Two meshes give no error estimate, and there
+branch moves by 2.3 K on average and at most 5.8 K, six diameters behind it
+by 0.8 K and 1.9 K. **Limits.** Two meshes give no error estimate, and there
 is no measurement to compare with: the case teaches the steps and validates
 nothing.
 
@@ -4426,11 +4434,13 @@ coarse run has its largest pressure gradient or turbulence intensity:
 
 <img src="../figures/quickstart/blocks-and-refined.jpg" alt="The temperature behind the branch with the cells drawn in, four times: the coarse mesh, the blocks, the mesh refined by the pressure gradient, and the mesh refined by the turbulence intensity" width="800" height="400">
 
-Against a mesh of 177 232 cells, the mean error of the temperature in the
-first three diameters behind the branch is 2.6 K on the coarse mesh, 2.4 K
-on the blocks, 1.3 K and 1.1 K on the refined meshes (55 173 and 60 069
-cells) and 0.9 K on the mesh that is finer everywhere (87 055 cells).
-Further behind, only the last one is better than the coarse mesh
+Against a mesh of 177 668 cells, the mean error of the temperature in the
+first three diameters behind the branch is 2.8 K on the coarse mesh, 2.2 K
+on the blocks, 1.0 K on both refined meshes (56 599 and 58 258 cells) and
+1.4 K on the mesh that is finer everywhere (87 644 cells). The pressure
+drop is 314 to 320 Pa on all of them. Before version 2.4.5 the polyhedral
+meshes gave 286 to 298 Pa: a few skewed faces switched the limiter of the
+mesh remediation on in every cell (D609)
 ([quick start, step 7](../quickstart.md#7-refine-only-where-it-matters)).
 The blocks refined by splitting their cells: [gallery 557](meshes.md#refine-by-result).
  How to set up such a case:

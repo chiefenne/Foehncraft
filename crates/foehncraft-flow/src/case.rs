@@ -1171,6 +1171,13 @@ pub fn explain_toml_error(msg: &str) -> String {
         if let Some(c) = bc::did_you_mean(word, cands.iter().copied()) {
             out.push_str(&format!("\n  did you mean `{c}`?"));
         }
+        if word == "keep_height" {
+            out.push_str(
+                "\n  `keep_height` was removed in 2.4.4; to leave the cells on a wall whole, give \
+                 the wall in `keep` with a distance in m that covers as many cells as `levels`, \
+                 such as `keep = { walls = 0.003 }`",
+            );
+        }
     }
     out
 }
@@ -1456,12 +1463,14 @@ impl FlowCase {
                 .is_some_and(|f| f.contains_key("pressure_values"))
         };
         let stated = has_convention(&v);
+        let metres = foehncraft_mesh::case_format::surfaces_in_metres(&v);
         let notes = foehncraft_mesh::case_format::migrate(&mut v).map_err(|m| {
             diag::err(diag::Diagnostic::new(diag::CASE_BAD_VALUE, m).key("case_format"))
         })?;
         // which pressure values the file gives (D239: a value left out sits
         // at the operating pressure)
         let given = crate::pressure_values::Given::of(&v);
+        let timed = crate::crank::Given::of(&v);
         // the per-physics sub-tables of the boundaries (D116)
         let boundary_scalar = crate::scalar::extract_boundary_tables(&mut v)?;
         let boundary_energy = crate::energy::extract_boundary_tables(&mut v)?;
@@ -1523,6 +1532,7 @@ impl FlowCase {
         }
         crate::expr::resolve_paths(&mut c.tables, dir);
         c.materials.resolve_paths(dir);
+        c.spray.surfaces_in_metres = metres;
         c.spray.resolve_paths(dir);
         c.sph.resolve_paths(dir);
         if let Some(ch) = c.chemistry.as_mut() {
@@ -1557,9 +1567,11 @@ impl FlowCase {
         c.solver.melting = !crate::melting::regions(&c).is_empty();
         c.solver.law = crate::rheology::law(&c).ok().flatten().is_some();
         c.solver.thick = crate::rheology::phase(&c).is_some();
+        crate::immersed::declare(&mut c);
         crate::crystallisation::declare(&mut c);
         crate::fibres::declare(&mut c);
         crate::cure::declare(&mut c);
+        crate::foam::declare(&mut c);
         if let Some(f) = c.mould.start_from.as_mut() {
             *f = dir.join(&*f);
         }
@@ -1577,6 +1589,8 @@ impl FlowCase {
         {
             e.frozen_flow = None;
         }
+        // the run of an engine in degrees of crank angle (engine stage EN3)
+        crate::crank::resolve(&mut c, timed)?;
         c.validate()?;
         // absolute pressure values become the gauge values of the solver,
         // relative to the operating pressure of each fluid part (D239)
@@ -1790,6 +1804,7 @@ impl FlowCase {
         crate::mould::plate(self)?;
         crate::fibres::law(self)?;
         crate::cure::phase(self)?;
+        crate::foam::phase(self)?;
         crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
@@ -2135,6 +2150,7 @@ impl FlowCase {
                 .flat_map(|e| [e.rotor_interface.clone(), e.stator_interface.clone()])
                 .flatten()
                 .collect(),
+            sometimes: crate::seals::patches(self),
             // (in time steps of the all-speed form the start fields may
             // drive waves)
             volume_source: !self.vof.is_empty()
@@ -2651,8 +2667,8 @@ pub(crate) fn turbulence_summary<F: FnMut(&str)>(
     ));
     for w in &sm.walls {
         lg.line(&format!(
-            "  wall {}: first-cell y⁺ min {:.3}, mean {:.3}, max {:.3}",
-            w.boundary, w.min, w.mean, w.max
+            "  wall {}: first-cell y⁺ min {:.3}, mean {:.3}, max {:.3}, 95 % of the area below {:.3}",
+            w.boundary, w.min, w.mean, w.max, w.p95
         ));
     }
     let h = &sm.health;
@@ -2861,8 +2877,9 @@ pub(crate) fn report_remediation<F: FnMut(&str)>(
     }
     if !r.changes.is_empty() {
         let m = format!(
-            "cell-quality remediation (D50, solver.remediation = \"auto\"): {}",
-            r.changes.join(", ")
+            "cell-quality remediation (D50, solver.remediation = \"auto\"): {}{}",
+            r.changes.join(", "),
+            r.limited()
         );
         lg.line(&m);
         if !warnings.iter().any(|w| w.code == diag::MESH_REMEDIATION) {
@@ -2917,6 +2934,10 @@ pub struct FlowReport {
     /// `[initial]` values or restarts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub start_values: Vec<crate::start::StartValue>,
+    /// The search for the first layer height that gives the y⁺ asked for
+    /// (`[immersed.layers] y_plus`, L13 stage 3g).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer_height: Option<crate::layer_height::Search>,
 }
 
 pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geometry, String)> {
@@ -2929,6 +2950,7 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
     {
         crate::motion::validate(case)?;
         if let Some(b) = crate::motion::bundle_start(case, true)? {
+            crate::seals::preflight(case, &b.bundle)?;
             let e = &b.bundle.index.epochs[b.epoch];
             let desc = format!(
                 "motion bundle {} ({}), epoch {} of {} for the crank angle {:.6} degrees ({}): {} \
@@ -2987,7 +3009,7 @@ pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geo
     // cut cells (L13 stage 2, D227): before the renumbering and the pairing
     if case.immersed.is_cut() {
         crate::immersed::check_case(case)?;
-        let (m, notes) = crate::immersed::cut_mesh(case, &mesh)?;
+        let (m, notes) = crate::immersed::cut_mesh(case, &mesh, level)?;
         mesh = m;
         for n in notes {
             let _ = write!(desc, "; {}", n.message);
@@ -3492,6 +3514,30 @@ pub fn run_steered(
     let mut case = case.clone();
     let mut log = log;
     let mut lg = Log::new(&mut log, case.log.style);
+    // the first layer height for the y⁺ asked for (L13 stage 3g)
+    let (mut layer_height, mut go_on) = (None, None);
+    if crate::layer_height::wanted(&case).is_some() {
+        crate::layer_height::check(&case)?;
+        if steer.ranks.is_some() {
+            crate::ranks::supported_run(&case)?;
+        }
+        match crate::layer_height::search(&case, name, out, steer, &mut |s| lg.line(s))? {
+            crate::layer_height::End::Found(s, restart) => {
+                if let Some(l) = case.immersed.layers.as_mut() {
+                    l.first_height = Some(s.first_height);
+                    l.y_plus = None;
+                }
+                case.notes.push(s.line());
+                (layer_height, go_on) = (Some(s), restart);
+            }
+            crate::layer_height::End::Stopped(mut rep) => {
+                lg.note("stopped during the search for the first layer height: no result");
+                std::fs::write(out.join("flow.log"), &lg.text)?;
+                rep.name = name.into();
+                return Ok(*rep);
+            }
+        }
+    }
     let levels: Vec<Option<u32>> = if case.verification.levels.is_empty() {
         vec![None]
     } else {
@@ -3525,8 +3571,14 @@ pub fn run_steered(
         seconds: 0.0,
         pressure_values: case.pressure_frame.as_ref().map(|f| f.json()),
         start_values: Vec::new(),
+        layer_height,
     };
     std::fs::write(out.join("case.resolved.toml"), case.resolved_toml()?)?;
+    // (after the case is written: the file belongs to this run)
+    if let Some(p) = &go_on {
+        crate::layer_height::keep_tables(out)?;
+        case.run.restart = Some(p.clone());
+    }
     if !case.run.ranks.is_empty() {
         crate::ranks::supported(&case)?;
     }
@@ -4194,9 +4246,9 @@ pub fn run_steered(
                         if single && restart::AVAILABLE {
                             let rs = restart_of(&mut fl, smesh, name, on.as_ref())?;
                             if lead {
-                                restart::write(&out.join("restart.h5"), &rs)?;
+                                restart::write(&out.join(divergence::RESTART), &rs)?;
                             }
-                            files.push("restart.h5");
+                            files.push(divergence::RESTART);
                         }
                         Ok((failed, files))
                     })();
@@ -4230,7 +4282,7 @@ pub fn run_steered(
                             )
                         }
                     };
-                    let e = divergence::keep_code(&first_error, e);
+                    let e = divergence::keep_code(&first_error, e, &fl.unfinished_solves());
                     // the rows since the last one of the log
                     csv.flush()?;
                     clock.flush()?;
@@ -5396,6 +5448,21 @@ pub fn run_steered(
             chemistry: chemistry_summary,
             topology,
         });
+        // the y⁺ asked for against that of the finished run (IMM209)
+        if li == 0
+            && !stopped
+            && let Some(d) = rep
+                .layer_height
+                .as_ref()
+                .and_then(|s| s.finding(&case, &rep))
+        {
+            lg.warn(&format!("{}: {}", d.code, d.message));
+            rep.warnings.push(d);
+        }
+        if let Some(p) = go_on.take() {
+            // the start of this run, not needed any more
+            std::fs::remove_file(p)?;
+        }
         if stopped {
             rep.stopped = true;
             rep.stop = steer.stop.clone();
@@ -6756,6 +6823,9 @@ pub(crate) fn write_fields(
         Some((n, Some(t))) => {
             attrs.push(("step", Attr::U64(n as u64)));
             attrs.push(("time", Attr::F64(t)));
+            if let Some(a) = crate::crank::Axis::of(case) {
+                attrs.push(("crank_angle", Attr::F64(a.angle(t))));
+            }
         }
         Some((n, None)) => attrs.push(("iteration", Attr::U64(n as u64))),
         None => {}
@@ -6957,12 +7027,13 @@ impl FlowReport {
                         "The schemes were kept as set.".to_string()
                     } else {
                         format!(
-                            "Remediation (`solver.remediation = \"auto\"`, `\"off\"` keeps the schemes): {}.",
+                            "Remediation (`solver.remediation = \"auto\"`, `\"off\"` keeps the schemes): {}{}.",
                             r.changes
                                 .iter()
                                 .map(|c| format!("`{c}`"))
                                 .collect::<Vec<_>>()
-                                .join(", ")
+                                .join(", "),
+                            r.limited()
                         )
                     }
                 );

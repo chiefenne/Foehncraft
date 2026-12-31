@@ -42,6 +42,12 @@ detail are in [CONTRIBUTING.md](CONTRIBUTING.md).
   **MUST NOT** copy it.
 - **MUST** build methods from papers, documented file formats and
   published reference data, and cite them.
+- **MUST NOT** use a patented method, whether planned or built, and **MUST NOT**
+  take a design from a patent text (owner decision 2026-12-30). Methods
+  come from published, unpatented work. A paper can describe a patented
+  method, so **MUST** search for patents on a method before building it and
+  record the search with its sources. If a patent seems to cover it, choose
+  another published method or ask the owner; do not argue around the claims.
 - **MUST** get a decision of its own before using numbers produced by other
   solvers (for example CFD planes in a paper, reference values of other
   codes, the authors' own model results in a paper). Published DNS values

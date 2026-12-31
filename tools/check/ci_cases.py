@@ -47,7 +47,7 @@ F = "examples/cases/flow/"
 FLOW = {
     # the pull-request pool: dealt over the jobs linux-1, linux-2, linux-3
     "linux": [
-        "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "duct_run_timing", "monitors_taylor_couette", "cavity_re1000_poly3d", "couette_hex",
+        "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "duct_run_timing", "monitors_taylor_couette", "cavity_dye_mixing", "cavity_re1000_poly3d", "couette_hex",
         "couette_mixed", "couette_poly", "couette_tet", "channel_slip", "poiseuille_table",
         "couette_derived", "couette_viscosity", "couette_transpiration", "poiseuille_water",
         "pipe_gmsh_raw", "channel_heated", "channel_sst", "channel_keps", "channel_zeta_f",
@@ -77,7 +77,8 @@ FLOW = {
         "ranks_run_imprint_couette",
         "immersed_cylinder_re20", "immersed_topology_bend", "immersed_topology_bend_helmholtz", "immersed_topology_bend_obstacle", "immersed_topology_bend_mma", "immersed_topology_bend_min_volume", "immersed_topology_bend_extruded", "immersed_topology_bend_3d",
         "immersed_mms",
-        "immersed_cut_cylinder_re20", "immersed_cut_cylinder_cht",
+        "immersed_cut_cylinder_re20", "immersed_cut_cylinder_cht", "immersed_layered_sphere_array",
+        "immersed_layered_cylinder_cht", "immersed_layered_contact_transient",
         "ranks_water_if97_channel",
         "channel_heated_periodic", "spray_two_way",
         # residence time and exposure scalars of a staged furnace freeboard
@@ -158,6 +159,7 @@ FLOW = {
         "two_fluid_cavitation_erosion",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
+        "engine_valve_cycle", "engine_valve_channel", "engine_crank_cycles", "engine_valve_blowdown",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
         # all-speed compressible flow (step 33, stages AS1 to AS4d and AS4b)
         "sound_pulse_tube", "compressible_tube_filling", "cavity_re100_compressible",
@@ -217,6 +219,8 @@ FLOW = {
         # thermal mixing in a T-junction (step 37, LES8): its mesh is made by Gmsh, not run in CI
         "les_tjunction_thermal_mixing",
         "finned_tube_gap", "finned_tube_gap_unsteady", "finned_tube_gap_laminar", "finned_tube_gap_row",
+        # engine flows against measurements (step 32, stage EN4)
+        "engine_square_chamber", "engine_fixed_valve",
         # the measured printed heat sinks (step 30, V1): their meshes are made by Gmsh, not run in CI
         "cht_printed_heat_sink_pins", "cht_printed_heat_sink_optimised",
         # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 150 time units
@@ -275,6 +279,12 @@ FLOW = {
         "ice_store", "freezing_pipe", "ice_front_convection",
         "casting_eutectic_front", "casting_boss_mould",
         "segregation_feeding", "segregation_lead_tin",
+        "casting_directional_al_cu", "casting_hot_tear_index",
+        "melt_pool_conduction", "melt_pool_layer",
+        # (the first 40 µs of the track, ARGS)
+        "melt_pool_in625",
+        # (the ingot: the first 50 s, ARGS)
+        "strand_front_exact", "dc_cast_ingot", "dc_cast_billet",
         # viscosity laws of melts (step 41, P1)
         "power_law_slit", "power_law_slit_heating", "melt_slit_die",
         # mould filling (step 41, P2): the pin on a quarter of its steps (ARGS)
@@ -293,6 +303,16 @@ FLOW = {
         "fibres_shear_flow", "fibres_diverging_flow", "mould_filling_fibres",
         # resins that cure (step 41, P7)
         "cure_isothermal", "cure_insulated", "rubber_scorch_isothermal", "mould_filling_cure",
+        # gas assist (step 41, P8): the first 40 steps (ARGS)
+        "gas_assist_slit", "gas_assist_tube",
+        # resin infusion (step 41, P8)
+        "infusion_strip", "infusion_radial", "infusion_plate",
+        # two melts (step 41, P8)
+        "two_melts_layers", "two_melts_core",
+        # compression moulding (step 41, P8)
+        "compression_disc",
+        # foam moulding (step 41, P8)
+        "foam_rise", "foam_bubble", "foam_mould",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
@@ -338,7 +358,13 @@ FLOW = {
         "spray_a",
         "immersed_cut_plate_keps", "immersed_cut_plate_fitted", "immersed_cut_pin_cht",
         "immersed_cut_blown_cylinder", "immersed_cut_taylor_couette",
-        "immersed_refine_cylinder_re20", "immersed_refine_mms",
+        "immersed_refine_cylinder_re20", "immersed_refine_mms", "immersed_bored_sphere",
+        "immersed_graded_cylinder_re20",
+        # boundary-fitted layers on immersed bodies (L13 stage 3)
+        "immersed_layered_cylinder_re20", "immersed_layered_taylor_couette",
+        "immersed_layered_plate_keps", "immersed_layered_plate_sst", "immersed_layered_plate_sst_fitted",
+        "immersed_layered_annulus_convection", "immersed_layered_airfoil", "immersed_layered_airfoil_y_plus",
+        "immersed_layered_heat_sink_cht",
         # sugar drying variant A: wet solid parcels
         "spray_sugar_flash_dryer", "spray_sugar_spray_dryer",
         # sugar drying variant B: dense particle flow (MP-PIC)
@@ -393,6 +419,9 @@ NEEDS_MESH = {
     F + "cht_printed_heat_sink_optimised.toml": "tools/check/printed_heat_sink.py",
     F + "fog_tower_luenen.toml": "tools/check/fog_towers.py",
     F + "fog_tower_gardanne.toml": "tools/check/fog_towers.py",
+    # (moving meshes that foehn writes itself, 20 to 45 MB)
+    F + "engine_square_chamber.toml": "tools/check/engine_measurements.py",
+    F + "engine_fixed_valve.toml": "tools/check/engine_measurements.py",
 }
 
 # Files named *_injectors.toml are included by a case (D246), not run.
@@ -451,6 +480,9 @@ ARGS = {
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_dense.toml": ["--set", "time.end_time=3e-5"],
     F + "spray_a.toml": ["--set", "time.end_time=1e-5"],
+    F + "melt_pool_in625.toml": ["--set", "time.end_time=4e-5"],
+    F + "dc_cast_ingot.toml": ["--set", "time.end_time=50.0"],
+    F + "dc_cast_billet.toml": ["--set", "time.end_time=20.0"],
     F + "fuel_jet_supercritical.toml": ["--set", "solver.max_iterations=100"],
     # the dense beds: 200 of 800 steps, and 100 of the 6000 of the dryer-cooler
     F + "spray_fluidisation.toml": ["--set", "time.end_time=0.2"],
@@ -503,6 +535,14 @@ ARGS = {
     F + "porous_storage_stack_3d.toml": ["--set", "mesh.generate.cells=[14,14,45]", "--set", "time.end_time=3000"],
     F + "mould_filling_pin.toml": ["--set", "time.steps=70"],
     F + "mould_abs_strip.toml": ["--set", "time.end_time=0.2"],
+    F + "gas_assist_slit.toml": ["--set", "time.steps=40"],
+    F + "gas_assist_tube.toml": ["--set", "time.steps=40"],
+    F + "infusion_plate.toml": ["--set", "time.end_time=5.0"],
+    F + "two_melts_core.toml": ["--set", "time.steps=40"],
+    F + "compression_disc.toml": ["--set", "time.steps=60"],
+    F + "foam_rise.toml": ["--set", "time.steps=100"],
+    F + "foam_bubble.toml": ["--set", "time.steps=100"],
+    F + "foam_mould.toml": ["--set", "time.steps=60"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here
@@ -784,7 +824,7 @@ def run(name: str, foehn: str) -> int:
             print(f"{cmd} {f}: not run here, its table is not built in CI ({NEEDS_SLOW_TABLE[f]} runs it)")
             continue
         if f in NEEDS_MESH:
-            print(f"{cmd} {f}: not run here, its mesh is made by Gmsh ({NEEDS_MESH[f]} runs it)")
+            print(f"{cmd} {f}: not run here, its mesh is not in the repository ({NEEDS_MESH[f]} runs it)")
             continue
         print(f"::group::{cmd} {f}", flush=True)
         start = time.monotonic()

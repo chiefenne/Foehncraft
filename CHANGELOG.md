@@ -8,6 +8,12 @@ Nothing yet.
 
 | Version | Stage | Highlights |
 |---|---|---|
+| 2.4.5 (2026-12-31) | results that were off | The quick start junction has the right pressure drop on meshes with a few skewed cells (velocity limiter near those faces only); melt pools whose surface tension depends on temperature and sulphur, within 6 % of two of three measured laser tracks; the continuous casting explained; `[mesh.refine]` and `[immersed.refine]` for hexahedra are back; a new verification manual |
+| 2.4.4 (2026-12-30) | mesh refinement | Refinement makes a new mesh instead of splitting cells: `[mesh.refine]` and `[immersed.refine]` are removed; replaces 2.4.0 to 2.4.3 |
+| 2.4.3 (2026-12-30) | fixes, GPU check | Melting, casting, plastics, two-fluid, cavitation and moving-structure models ran on a graphics card for the first time and agree with the CPU; parcels and radiation bundles stay in the right cell on refined meshes; a spray that diverges stops with a message; weld lines between two cells that fill together are found; no false energy warning on turned periodic pairs |
+| 2.4.2 (2026-12-28) | fixes for large runs | A run starts from rest at a high Reynolds number with SIMPLE, SIMPLEC and PISO; a diverged run keeps its good restart file and stops when speeds become absurd; a sliding mesh by imprinting continues from its restart files bit for bit; the pressure multigrid follows a sudden change |
+| 2.4.1 (2026-12-27) | fixes for 2.4.0 | Heat and scalars pass correctly between two fluids on cells of unequal size; two fluids at rest no longer fail the mass balance check; eleven hidden entries of the gallery and the recipes show again; broken links and old statements repaired, with a docs check in CI; subreleases from a release branch |
+| 2.4.0 (2026-12-27) | 8 (part), melting, metals, plastics, engines, adjoint | Released with KoflCraft 1.1.0 and MurmelCraft 1.1.0. Melting and freezing, castings, weld pools and continuous casting; plastics moulding from filling to warpage, with five special processes; engine cylinders with closing valves over the crank angle; the first adjoint solver and a settings search; two-way coupled structures; detonations on an explicit path; far field, reacting afterburner, water hammer; Spray A validated, dense and real-gas sprays, fluid beds; LES with two fluids, rotating zones, propeller, nuclei and erosion in the two-fluid model; bodies from STEP, healing, STL in millimetres (case format 0.8); faster on many cores. Gallery and recipes 502 to 611 |
 | 2.3.0 (2026-12-24) | 8 (part), particle liquids, volume of fluid, GPU, security | HDF5 security fix (RUSTSEC-2026-0719); liquids as particles (SPH) on CPU and GPU and inside a finite-volume flow; volume of fluid with restart, ranks, moving and rotating meshes, turbulence and contact angles; all-speed, chemistry, moving mesh, radiation, LES and spray parts on the GPU; relief valve on spring laws; compressible fog and wet steam, droplet merging and deposition; cavitation in liquid hydrogen; bills of materials with every release. Gallery and recipes 415 to 504 |
 | 2.2.0 (2026-12-14) | 8 (part), large-eddy simulation, heat pipe limits, fog, cavitation validation | Large-eddy simulation (step 37, LES0 to LES8 and item 7): σ, WALE, Vreman and AMD subgrid models with the dynamic procedure, hybrid RANS–LES (DDES/IDDES on SST), synthetic inflow, wall-modelled LES with a thermal wall model, explicit RK3 and IMEX steps, LES on ranks and GPUs, periodic meshes on ranks; heat pipe limits, gravity, dry-out, boiling limit and GPU (HP4 to HP9); fog nuclei, fog in turbulence and in the radiation (C5 to C9); cavitation sheets, cryogens and dense clouds (CV2, CV2b); honeycomb heat stores (PM3); flamelet heat loss and ammonia (F1, F2); the reduced bed at a preset temperature (BFB-6a). **Channel Re_τ 180 LES within its log-law band; grey-area step reattachment within 4 % (DDES).** Gallery and recipes 396f to 396j, 404u, 406o, 407m to 407z, 479a to 479p |
 | 2.1.0 (2026-12-11) | 8 (part), hydrogen, solid fuels, two-fluid, cavitation | Hydrogen flames H0 to H7 (mechanisms, flamelet tables, PaSR jets, NO transport, premixed and swirl burners, supersonic combustion, flashback); species, chemistry and RANS in the all-speed form, jet start and fine-mesh start; solid fuels and a reacting, radiating staged furnace (fuel surrogate, GRI refits, volume sources, particle kernel); two-fluid bounded transport, blending, phase turbulence, full enthalpy and cavitation; the Gauss gradient on thin wall cells (D478). |
@@ -127,6 +133,476 @@ CPU: i9-9900K, 2026-11-14, both PASS; O13 closed). The Cargo version of the
 crates stays 0.0.0; the release is the Git tag `v0.0` (D46).
 
 ---
+
+## 2.4.5 (2026-12-31) – three results that were off
+
+**In one paragraph.** Foehncraft 2.4.5 finds the cause of three results that
+did not fit their reference or measurement, and repairs two of them in the
+solver. The pressure drop of the quick start junction no longer depends on a
+few skewed cells, a laser melt pool knows what traces of sulphur do to its
+surface, and the third, the continuous casting, turns out to be no fault of
+the solver. Hexahedra can be split again where a mesh needs to be finer. The
+verification manual is new, from a run of the whole catalogue with this
+version. Results change on meshes with a few skewed cells, and nowhere else;
+case files are unchanged.
+
+- **A few skewed faces no longer change the whole flow (D609).** The
+  automatic mesh remediation limited the velocities in every cell when a
+  mesh had a few faces with a skewness above 0.9. On polyhedra that lowered
+  the pressure drop of the quick start junction by up to 10 % and moved its
+  temperatures by up to 4 K, on fine meshes too. The limiter now acts near
+  those faces only; tetrahedra, pyramids and prisms run as before. The log
+  names the number of limited cells. The quick start has new numbers and
+  pictures: 314 to 320 Pa on all its meshes.
+- **Continuous casting: why the slow ingot is off (docs).** The measured
+  values of the alloy do not explain the pool that is too shallow at 50
+  mm/min. At 60 mm/min a thermocouple of the same group puts the front near
+  415 mm where their table says 480 mm; with the values of the alloy
+  Foehncraft gives 409 mm.
+- **Melt pools: sulphur turns the pull of the surface (D610).**
+  `[energy.melting.pool.surface_active]` lets the slope of the surface
+  tension depend on the temperature through traces of sulphur or oxygen
+  (Sahoo, DebRoy & McNallan 1988). On three laser tracks that NIST measured,
+  the slowest pool is now 14 % too deep in place of 27 %, and the fastest is
+  within 4 % in length, width and depth. The width of the slowest pool is
+  12 % too small and misses its limit of 10 %.
+- **Hexahedra can be split again.** `[mesh.refine]` and `[immersed.refine]`,
+  removed in 2.4.4, are back as they were in 2.4.3, and the example cases
+  that use them with them. `keep_height` of `[mesh.refine]` stays removed; a
+  case file that holds it is refused with a hint. To leave the cells on a
+  wall whole for wall functions, name the wall in `keep` with a distance that
+  covers as many cells as `levels`
+  ([recipe 557](docs/recipes/meshes.md#refine-by-result)): with split wall
+  cells the steady run of the quick start junction did not converge. The
+  quick start does so where it splits the hexahedra and has new numbers there.
+  Against its
+  reference mesh the split block meshes come no closer than the blocks
+  themselves; the page says what is open. The two ways of 2.4.4 stay: a
+  new KoflCraft mesh from a finished run (quick start, "Refine only where it
+  matters") and a box
+  mesh that is fine at the body from the start
+  ([recipe 656](docs/recipes/immersed.md#graded-box), case
+  `immersed_graded_cylinder_re20.toml`).
+
+## 2.4.4 (2026-12-30) – refinement by a new mesh
+
+**In one paragraph.** Foehncraft 2.4.4 is 2.4.3 with one change: the solver no
+longer splits cells to refine a mesh. Where a mesh needs to be finer you make
+a new one, from a finished run with KoflCraft or as a graded box mesh. It
+replaces the versions 2.4.0 to 2.4.3, which are withdrawn; please update.
+A case file with `[mesh.refine]` or `[immersed.refine]` is refused and the
+message says what to do. All other case files are unchanged.
+
+- **Refinement makes a new mesh; cells are no longer split.** `[mesh.refine]` (with `keep_height`) and `[immersed.refine]` are removed. A case file that holds one of the tables is refused with a hint. Two ways take their place: `examples/quickstart/refine.py` reads a finished run and asks KoflCraft for a new mesh with small cells where the pressure gradient or the turbulence intensity is largest ([recipe 557](docs/recipes/meshes.md#refine-by-result)), and `[mesh.generate.segments]` makes a box mesh that is fine at a body from the start ([recipe 361](docs/recipes/immersed.md#refine)). The cylinder at Re 20 keeps its drag and lift on a graded mesh.
+
+## 2.4.3 (2026-12-30) – first runs of many models on a graphics card
+
+**In one paragraph.** Foehncraft 2.4.3 holds fixes and a large check. The
+models whose kernels had only run on the CPU so far (melting, casting,
+plastics, most of the two-fluid model, cavitation, moving structures) ran on
+an NVIDIA RTX 2080 and agree with the CPU to rounding in 54 of 55 short
+cases. They are small cases: the graphics card pays off from about 5,000
+cells on, and no AMD card has run them. Parcels and radiation bundles no
+longer end in the wrong cell on meshes with refined parts, a spray that
+diverges stops with a message, and the energy check and the weld lines of a
+filling are right in two cases where they were not. Case files are
+unchanged.
+
+- **No false energy warning on sectors and wheel passages.** With cut faces that are a turned periodic pair the energy check read the velocity across the pair without turning it and warned (BAL003) that the schemes add energy, up to 31 % of the largest term. It turns the velocity now; on the sector of `taylor_couette_sector.toml` the schemes account for 0.02 %. No solution changes.
+- **Parcels and radiation bundles stay in the right cell on refined meshes.** A cell beside smaller ones has a side cut up between several neighbours. Particles and bundles that left through such a side went on in an arbitrary one of them, so a bundle gave a piece of its path to the wrong cell and a parcel could end in a cell that does not hold it; `foehn mesh` could stop with "point location found the wrong cell". They now leave through the face that holds the exit point. Results on meshes without such sides do not change; on meshes from `[mesh.refine]` and from KoflCraft, sprays and radiation by bundles can change slightly.
+- **A spray that diverges stops with a message.** When gas and drops drove each other to absurd speeds within a time step, every parcel spent its 100,000 sub-steps first and the run seemed to hang. A two-way pass now gives up once 100 parcels have used up `[spray] max_substeps`, and the run ends with `RUN014`, the report `divergence.md` and the last valid state.
+- **Square roots on NVIDIA cards take the card's own instruction.** The GPU kernels worked out every square root with an integer routine to get the same last bit as the CPU. The instruction of the card rounds correctly too, so the results stay the same bit for bit and turbulence, species and particle kernels have less to do. AMD cards keep the routine.
+- **A check for the models no graphics card had run.** `python3 tools/check/gpu_sweep.py --first-runs` compares CPU and GPU for 55 cases (melting, casting, polymers, two fluids, cavitation, moving structures and more), the motion of an engine mesh and the radiation bundles, with one PASS or FAIL line per step. On an RTX 2080 CPU and GPU agree to rounding in 54 of them; the start of a jet with a local time step differs more than two CPU runs one bit apart and is printed only.
+- **Weld lines between two cells that fill at the same moment.** The field `weld_angle` left out a weld line on the face between two such cells, or marked only one of them, whichever the rounding put first. Both are marked now, and `air_trap` likewise.
+
+## 2.4.2 (2026-12-28) – large runs start, stop and continue safely
+
+**In one paragraph.** Foehncraft 2.4.2 holds fixes only, for large
+industrial runs. A flow that starts from rest at a high Reynolds number no
+longer blows up behind its inlet in the first iterations. When a run does
+diverge, the last good `restart.h5` stays, and the state before the failure
+goes to a file of its own. A sliding mesh by imprinting can be continued
+from its restart files and gives the same digits as a run in one piece. The
+cause was found and the cure checked on small cases (plain boxes up to
+38,400 cells with a rotating zone); it has not yet been run on a mesh of
+millions of cells. A sliding run still cannot start from a steady run with a
+rotating frame. Case files are unchanged.
+
+- **A run starts from rest at a high Reynolds number.** The first cells behind an inlet took in its momentum before any outflow was counted, and their velocity came out up to a hundred thousand times too large: SIMPLE and SIMPLEC diverged within five iterations, and the first PISO step gave speeds that make no sense. The net inflow of a cell is now balanced in its momentum equation. Runs whose fluxes are balanced give the same digits as before.
+- **The multigrid of the pressure follows a sudden change.** When a pressure solve runs into its iteration limit on a hierarchy of an earlier iteration, the next solve sets up a new one instead of waiting for `solver.amg_rebuild`.
+- **A diverged run keeps its good restart file.** The state just before the failure now goes to `last_valid_restart.h5`. Before, it replaced `restart.h5`, although such a state is often already useless. `--restart latest` never takes the new file.
+- **A sliding mesh by imprinting continues from its restart files.** Such a run wrote none before, so a stop after days meant a new start. A continued run gives the same digits as one in a single piece: one or several rotors, laminar or turbulent, one fluid or two, on one rank or more.
+- **A run whose speeds have become absurd stops.** A velocity above the speed of light now ends a run as diverged (`RUN014`) with its report, also when all values are still finite.
+- **The round under-expanded jet settles better.** Whether this example passed its mass balance was chance. It now takes smaller steps and a more sensitive shock sensor. Its residuals can still jump back once in a run, which stays open.
+
+## 2.4.1 (2026-12-27) – two fixes for two fluids, docs repaired
+
+**In one paragraph.** Foehncraft 2.4.1 is 2.4.0 with fixes only. Two of
+them concern two fluids (volume of fluid). Heat and scalars that pass from
+one into the other now use the right half of each cell where the cells at
+the interface have different sizes; runs on cells of equal size and runs
+with one fluid give the same results as 2.4.0. And a run whose fluids have
+come to rest in a closed cavity no longer ends as failed because of the
+rounding in the mass balance check. The rest repairs the docs, where eleven
+entries of the gallery and the recipes were hidden, and adds a check that
+keeps it that way. Case files and result files are unchanged.
+
+- **Two fluids: conduction between cells of unequal size.** Heat and scalars that pass from one phase into the other through a face between cells of different size used each cell's conductivity with the length of the other cell. A steady test with cells ten times as high in the air as in the water was 14 % off and is now exact to 1e-6. Cells of equal size give the same results as before.
+- **Two fluids at rest: no false failure of the mass balance.** In a closed cavity whose melt has come to rest the check divided rounding by rounding and could end a good run as failed (about one run in six of a cooled cavity). A flow that moves less than the rounding of the domain volume in a step now counts as none.
+- **Hidden entries of the gallery and the recipes show again.** A missing closing line of a code block hid gallery entries 304, 305, 535, 551, 554 and 557 and recipes 445, 451, 455, 460 and 461; recipes 446 and 449 had their text mixed. Broken links are repaired, statements about old versions are gone, and 12 flow cases joined the case catalogue.
+- **The docs are checked in CI.** `python3 -m tools.docs.links` finds links and anchors that lead nowhere and code blocks that are not closed.
+- **Subreleases from a release branch.** The Release workflow takes the input `branch` (`release-2-4` for 2.4.x) besides `main`.
+- **Tests without a profile.** Test threads get a 16 MiB stack in unoptimised builds (`.cargo/config.toml`), so `cargo test` does not overflow in the buoyant restart. The CI case sets are dealt out by the times of 2026-12-27 (long sets about 75 minutes each, 100 before).
+
+## 2.4.0 (2026-12-27) – plastics, castings and melting, engine cylinders, adjoint, surfaces from CAD
+
+**In one paragraph.** Foehncraft 2.4.0 comes out together with KoflCraft
+1.1.0 and MurmelCraft 1.1.0. It opens three fields: **melting and freezing**
+with ice, castings, weld pools and continuous casting; **plastics moulding**
+from the filling through packing, cooling and cure to the stress and the
+warpage of the part; and **engine cylinders** whose valves open and close on
+a moving mesh. The first **adjoint** solver gives the derivatives of a
+monitor by the numbers of a case. Structures bend with the flow in both
+directions, detonations run on an explicit path, fluid beds are computed
+with dense particles, and large-eddy simulation works with two fluids. Bodies
+come straight from STEP, broken STLs can be healed, and **an STL is in
+millimetres** in all three programs. Runs are faster on many CPU cores and
+say why they are slow. The particle liquids (SPH) get the friction of turning
+walls and their GPU speed back; their next stages come with 2.5.0.
+
+### Highlights
+
+- **Melting and solidification**: enthalpy method or a sharp front, melt that
+  flows, change of volume, residual stress; ice in pipes, tanks and heat stores.
+- **Castings and metals**: freezing alloys, gap to the mould, feeding and hot
+  spots, segregation, arm spacing and grain size, melt pools of welding and
+  metal printing, continuous casting, the stress a casting keeps.
+- **Plastics**: viscosity laws, mould filling with vents, weld lines and short
+  shots, packing, mould cycles, crystallisation, fibres, cure, shrinkage and
+  warpage; gas assist, resin infusion, two melts, compression and foam.
+- **Engine cylinders**: valves that close and open, runs over the crank angle
+  with a report per cycle, blow-down in the all-speed form, two published
+  experiments.
+- **Adjoint** of steady laminar cases (`foehn adjoint`), and a search of the
+  solver settings for the same answer at less cost (`foehn study settings`).
+- **Structures that the flow bends**, two-way inside every time step.
+- **Compressible flow**: a far field, a reacting afterburner, liquids that
+  carry sound, vessels behind an outlet, Mach disks, an exhaust valve;
+  detonations and the change from flame to detonation under a relief plate, in 3D.
+- **Sprays and particles**: ECN Spray A against its measurements, dense sprays,
+  real-gas mixtures, fluid beds (MP-PIC).
+- **Two fluids**: LES with the volume of fluid; layers that stay at rest,
+  rotating zones, a cavitating propeller, nuclei and erosion in the two-fluid model.
+- **Heat exchangers**: a turbulence model per fluid, closed fluid parts, thin
+  walls between fluids, a tube-and-fin cell.
+- **Fog** of other vapours and in reacting gas; the plumes of two cooling towers.
+- **Surfaces**: STEP and MurmelCraft's surface file as bodies, `mesh.heal`,
+  hexahedral meshes refined where a finished run asks for it.
+- **Curved walls of KoflCraft meshes**: the pieces of one wall face share one
+  distance, so wall heat fluxes and y⁺ under a thin first layer are right.
+- **Speed and memory**: multigrid on all cores (a 1M-cell duct in 11.5 s instead of
+  15.0 s), a timing diagnosis in every run and sliding meshes free the old solver before they build the next one.
+- **[Quick start](docs/quickstart.md)** from an STL to a picture of the flow.
+
+### Upgrading from 2.3
+
+- **An STL is in millimetres** from case format 0.8 (`sph-0.2`) on. Older case
+  files keep metres and say so in the log. Set `scale = 1` for a file in
+  metres. The tool `mesh.surface` has the new default at once.
+- Wall heat fluxes, y⁺ and wall functions change on meshes whose curved wall
+  faces come in pieces (KoflCraft): each piece used its own distance before.
+- Fillings with two fluids keep their heat, so their results move a little.
+- Sprays with n-heptane, n-dodecane and water move by 1 to 4 % in droplet size:
+  the viscosity of the cold liquids was too low.
+- Particle cases with `walls = "wall-function"` change.
+- The eddy dissipation model with `kinetic_limit = false` no longer runs a
+  reaction backwards.
+- A cavity wound like the outside is refused as IMM008; it counted as solid before.
+
+### Known limits
+
+- **Liquids as particles (SPH)**: a gear in oil with particles of 1 mm can stop
+  with SPH003 (a particle becomes too fast); it is being traced and comes with
+  2.5.0. The gear of gallery 499a gives about a third to a quarter of the
+  measured torque. SPH inside a finite-volume flow runs on the CPU, on one
+  rank, without restart.
+- Plastics on the GPU: the kernels are built, but no run on a GPU has been made
+  yet. Segregation has no GPU kernel.
+- The adjoint covers steady laminar cases without energy, turbulence and
+  periodic boundaries; others are refused with the reason.
+- Melt pools have a flat surface (no keyhole). The slowest of the three measured tracks
+  misses its limit in depth (27 % off for 20 %).
+- The measured moulding has its lowest stress at the face and not just below it.
+- Engine: species, real gases and the explicit method are refused across a mesh
+  event. In the tumble case two intake positions stay 15 and 23 mm off the
+  measured vortex centre.
+- The exhaust valve passes 29 % more than measured at a lift of 1 mm (3 to 7 %
+  from 2 mm on).
+- The AMD backend (`backend.hip`) is still unverified on AMD hardware.
+
+### All changes
+
+- **Injector nozzles: the hole gives the spray its start (step 36, CV4).**
+  `[[output.nozzle]]` writes the discharge, velocity and area coefficients,
+  the exit velocity, the vapour fraction and the turbulence at the exit of a
+  hole into `nozzle.json` (and `nozzle.csv` over time). `nozzle_file` of an
+  injector reads them, so a spray leaves with the mass and the momentum flux
+  of the nozzle run. New mesh script for injector holes and cases for the
+  Winklhofer throttle and the ECN nozzles Spray C and Spray A, compared with
+  their measurements.
+- **GPU numbers of the cheaper wall model solve** (#498) on an RTX 2080: the wall-modelled channel runs 6.63x as fast as on the CPU (4.61x before), heated 5.83x (4.40x), with 262k cells 8.07x (7.07x). `gpu_before_after.py` skips the chart instead of failing when no model's copies changed. Gallery 449.
+- **Liquids as particles on a GPU: fast again.** In 2.3.0 the particle solver on a GPU is 1.7 to 6 times as slow as before it, with the same results: the loads on the walls, sampled every fourth step, were computed by threads that each worked through 64 particles one after the other. They now run one thread for each particle.
+- **Topology optimisation: requirements settled before the thermal stages.** The step 30 page has an update of 2026-12-24: the best published method families and what each is for (density with an adjoint as the backbone, multifidelity design as the first path for turbulent flows, graded pin and lattice fields on the porous model, bionic layouts as starts and as primitive families), a finned tube in a heated gap as the second preset next to the chip heat sink, the robust length scale and the manufacturing rules of extrusion, casting, milling and additive manufacturing before the first thermal search, Pareto fronts by constraint sweeps over several operating points, the cluster scale as the 3D target, and the order of the stages. Decisions D520 to D533. Docs only.
+- **Large-eddy simulation of two fluids (step 38, LM3)**: `[les]` works with `[vof]`, with every subgrid model of the single fluid. `[les.interface]` adds the terms that only an interface has, each behind its own switch: the subgrid flux of the volume fraction (scale similarity or bimodal), the subgrid surface tension, a damping of the subgrid viscosity and a cap on the central convection where the density jumps. On ranks and from a restart file it gives the same bits; the kernels are shared by CPU and GPU. New cases `les_vof_rayleigh_taylor.toml`, `les_vof_dam_break_obstacle.toml` (against the experiment of Kleefsman et al. 2005) and `les_vof_plunging_jet.toml`. Gallery 507, recipe 507.
+- **`[les] model = "k-equation"`**: one transport equation for the subgrid kinetic energy, for one fluid and for two.
+- **`foehn call post.apriori`** filters the fields of a fine run and compares the closures with the exact subgrid terms.
+- **`[[vof.gauge]]`** writes the height of the water on a vertical wire to `vof.csv`; **`[vof.inflow]`** takes an expression of the place, for a jet that enters through a part of a side.
+- `balance.csv` of a large-eddy simulation with two fluids has the subgrid dissipation of the mixed cells apart (`subgrid_dissipation_interface`), and the new limitation LIM012 names the subgrid terms that a case leaves out.
+- **Faster start**: start fields and regions given by expressions are computed on all threads.
+- **Fixed: a false warning BC031** for closed cases that only gravity drives.
+- **Melting and solidification, first stage.** A material with a `[materials.<name>.melting]` table (melting temperature or solidus and liquidus, latent heat, properties of the solid) melts and freezes, as the fluid at rest or as a solid region. The ice that grows on a cold wall is 20.361 mm thick after an hour against 20.363 mm of Neumann's exact solution on 200 cells, and the heat balance closes in every step. `melting.csv` has the solid and liquid volumes, the fields `liquid_fraction`; `water-ice` and `gallium` are in the material database. New cases `freezing_front_neumann.toml` and `wax_fins_melting.toml`. The flow of the melt, the change of volume and the residual stress are the next stages. Gallery 508, recipe 508.
+- **Finned tube in a heated gap: the baselines of the topology
+  optimisation (stage F0).** A mesh script for a bare tube, straight fins
+  and a family of branched fins with the same aluminium mass, four cases
+  (`flow/finned_tube_gap*.toml`) and a study over 0.1, 1 and 2 m/s without
+  and with radiation, a two-tube unit and a finite row
+  (`examples/studies/finned_tube_gap.py`); check
+  `tools/check/finned_tube_gap.py`. Gallery and recipe 509.
+- **Fix: a periodic unit driven by its mass flow with a body across the
+  flow.** The drive now solves the pressure its force raises; before, the
+  force pushed the flow through the walls of a rib, a tube or a fin and the
+  run could diverge within ten iterations. Straight channels run as before.
+- **Fix: `[[schedule]]` in a steady case with solid regions.** An entry
+  stopped the run with THM010 or THM001 when a heated or cooled boundary
+  belonged to a solid alone.
+- **`heat.csv` lists the heated and cooled walls of a conjugate case.** One
+  column `<boundary>_heat` per wall with a `[boundary.<name>.energy]` table,
+  next to those of the interfaces.
+- **Melting and solidification, second stage: the melt flows.** A melting `[fluid]` can have inlets, moving walls, body forces and buoyancy; the solid holds the velocity by a drag that is implicit in the momentum equations, on the CPU and the GPU (`drag` or `dendrite_spacing` of `[materials.<name>.melting]`). New cases `freezing_channel.toml` (water that flows past growing ice, exact) and `octadecane_melting.toml` (octadecane that melts beside a warm wall: 41, 75 and 94 % liquid at a quarter, a half and three quarters of the melting time against the measured 44, 76 and 94 % of Vogel & Bauer 2018). Gallery 510, recipe 510.
+- **Two printed heat sinks against their measurement (step 30, stage V1).** The air-cooled sinks of Park et al. (2025, CC BY 4.0) are rebuilt as conjugate cases: an array of rectangular pins from its dimensions and a topology-optimised sink whose fins are traced from the published layout, both in the 7 mm duct of the rig from 6 to 30 Pa. On the medium meshes the computed thermal resistance is 3 to 4 % (pins) and 1 to 3 % (optimised) above the measured one, and the gain of the optimised sink at 12 Pa is 34.6 % against 33.4 % measured; mesh refinement, properties that follow the temperature and the tolerance of the tracing each raise the computed value by 1 to 8 %, so the supported claim is an agreement within about 10 % and a gain within 2 to 3 points. New: `examples/meshes/printed_heat_sink.py` with the traced layout, the cases `cht_printed_heat_sink_pins.toml` and `cht_printed_heat_sink_optimised.toml`, the measured values and `compare.py` in `examples/studies/printed_heat_sink/`, `tools/plot/printed_heat_sink.py`, the check command `python3 tools/check/printed_heat_sink.py`, gallery and recipe 511. No solver code changes.
+- **Melting and solidification, third stage: a sharp front.** `[energy.melting] front = "sharp"` places the front of a pure substance as a plane inside the cell that melts or freezes, for the heat and for the friction of the melt beside it. On Neumann's freezing front the error of the temperature is two to eight times smaller on the same mesh, the flow past growing ice is right within 0.9 % on 40 cells (3.6 % before). The enthalpy method stays the default and the only one for alloys. Gallery 512, recipe 512.
+- **A continued run with buoyancy starts with the right body force.** A transient case with `[buoyancy]` that was continued from `restart.h5` took its first step with the body force of the start temperature instead of the loaded one, and jumped. A continued run now equals an uninterrupted one bit for bit.
+- **Melting and solidification, fourth stage: the change of volume.** A phase of `[vof]` can melt and freeze (`[[vof.phase]] melting`) with a solid of its own density: ice takes 9 % more room than its water and lifts the surface, a metal or a wax draws it down. New cases `freezing_column.toml` (water that freezes from below, exact: 10.616 mm of ice, the surface 0.714 mm higher) and `ice_cup.toml` (water in an open mould that ends with a hump). Gallery 514, recipe 514.
+- **Residual stress of a part that freezes.** A structural case with `[solidification]` marches through the temperatures of a transient flow run: metal that falls through its solidus starts without stress, shrinks, and yields with E(T) and a yield stress over the temperature. The solidifying slab of Weiner & Boley is met within 0.13 % of the yield stress. New cases `stress_lattice_cooling.toml` and `structure/stress_lattice.toml`: a cast lattice whose thick bar ends in tension and whose thin bars end in compression. Large parts are solved by conjugate gradients. Gallery 515, recipe 515.
+- **Ice in pipes, tanks and heat stores.** `[buoyancy] expansion = "curve"` takes the density curve of the fluid in the body force, so that water is densest at 4 °C and ice grows where it does in a real tank. New cases `ice_store.toml` (ice around five cold pipes), `freezing_pipe.toml` (the steady ice in a cold pipe, against Graetz's heat transfer) and `ice_front_convection.toml` (ice on a cold wall beside warm water, against the measurement of Wang et al. 2020). Gallery 516, recipe 516.
+- **Rust 1.101.** The sources pass the clippy of the new stable release again; no result changes.
+- **Mesh quality: the pieces of a wall face count as one face.** A polyhedral mesher that keeps a curved wall exact writes the wall face of a thin wall-layer cell as small faces round the wall point in its middle. Taken one by one, nearly every such face read above 70 degrees non-orthogonality, although the cells sit squarely on their walls: 86,527 of 87,873 boundary faces on a KoflCraft mesh of two tubes, 379,419 on a heat exchanger. The quality report (`foehn mesh`, the start of a run) now judges the boundary faces of one cell that lie side by side on a smooth wall as one face (11 and 1,231 on those meshes) and says how many pieces it joined. The solver's coefficients are unchanged. The largest and mean non-orthogonality of the built-in polygon test meshes read lower for the same reason (65.5 to 36.9 degrees on the plain one).
+- **Melts and other fluids whose viscosity follows the flow (plastics, first stage).** A material with a `[materials.<name>.rheology]` table has a viscosity by the shear rate, and with a shift by the temperature and the pressure too: `power_law`, `cross`, `carreau_yasuda`, `herschel_bulkley` (pastes with a yield stress) and `cross_wlf` (thermoplastic melts). `[energy] viscous_heating` heats the melt with the viscosity of the law. A power-law fluid in a slit lies on its exact profile at second order for the indices 0.3 to 1.5, its friction heat on the exact temperature; a melt pressed through a slit die is seventeen times thinner at the wall than in the middle and warms by 3 K there. New fields `viscosity` and `shear_rate`, new cases `power_law_slit.toml`, `power_law_slit_heating.toml` and `melt_slit_die.toml`, one check command `python3 tools/check/rheology.py`. Laminar single-phase flows in this stage; mould filling is the next one. Gallery 519, recipe 519.
+- **LES with two fluids on a GPU** (#507): the dam break runs 5.2 times as fast on a Quadro RTX 4000 as on the CPU of that machine, with the same fields to 1.6·10⁻¹⁰ of their range. Gallery 507.
+- **Liquids as particles: the friction of walls that turn.** With `walls = "wall-function"` a turning wall, and a wall under a turning liquid, gets the stress of its own boundary layer, which is thinner than that of a flat plate: laminar from the similarity solutions between von Kármán's disc and Bödewadt's turning liquid, turbulent from von Kármán's momentum integrals with a turning core (D514). A disc in a closed housing had a third too little torque; it is now 4 % (Re = 10⁶) and 8 % (Re = 10⁵) below the measurements of Daily & Nece, and laminar discs lie within 3 % of the exact solutions, with boundary layers a fifth of a particle thick. The gear in oil of gallery 499a has 0.14 and 0.32 N m at 1000 and 3000 rpm, where it had 0.09 and 0.19 (measured: about 0.41 and 1.4). Along a wall with the wall function the pressure now follows the acceleration of the liquid, not of the wall. The law of the wall also costs less: it takes the fast root of the pair sums and is worked out once per flat wall, so the disc runs 30 % and the gear in oil 14 % faster than before. Results of cases with the wall function change. New case `disc_in_housing.toml`, check command `python3 tools/check/sph_disc.py`. Gallery 521, recipe 521.
+- **The closures of a large-eddy simulation of two fluids, compared on meshes 2 to 6 times too coarse (step 38, LM5)**: 84 coarse runs against two fine ones, in Rayleigh–Taylor mixing and in turbulence that decays around two flat interfaces. The k equation holds the energy of the turbulence at every mesh ratio; the flux of the volume fraction pays where gravity mixes the fluids, best with twice its constant on coarse meshes; the subgrid surface tension, the damping and the upwind cap at the interface do not. The defaults stay as they were. Gallery 522, recipe 522, new case `les_vof_decaying_turbulence.toml`, check command `python3 tools/check/les_vof_closures.py`.
+- **`foehn call post.aposteriori`** filters a fine run of two fluids to the mesh of coarse ones and compares energy, spectra, interface area, thickness of the mixed layer and drops at every common time.
+- **Faster start** of cases whose volume fraction or body is given by an expression: cells are sampled densely only where the expression changes, with the same bits as before. A wavy interface on 746 496 cells was ready after 4 minutes on two busy cores; before, 25 minutes were not enough.
+- **Fog of other vapours (fog track C11).** `[fog] vapour` condenses n-heptane, n-dodecane, iso-octane, methanol or ammonia as well as water, or any other species whose liquid `[fog.liquid_properties]` describes (Antoine equation, surface tension, critical temperature, specific heat, latent heat). n-Heptane in a small supersonic nozzle condenses at 167 K, measured 165 K, with twice the measured number of droplets and nothing fitted.
+- **Fog in a reacting gas.** `[fog]` runs with `[chemistry]` (laminar rates, `edm`, `edc`, `pasr`): reactions and condensation act in the same time step. The exhaust of a hydrogen burner that burns on in winter air makes its white plume at −35 °C and stays clear at −20 °C, on the exact mixing line of Schmidt and Appleman within 0.3 %. New cases `fog_hydrogen_exhaust.toml` and `fog_heptane_nozzle.toml`, check `tools/check/fog_vapours.py`. Gallery 523, recipe 523.
+- **`output.derived = ["fog-saturation"]`** writes the saturation ratio and the dew point of whatever vapour condenses. The liquid library has methanol and ammonia, also for sprays and cavitation.
+- **Under-expanded round jets with their Mach disk.** The all-speed solver now computes the free jet of a round nozzle at 10 and 15 times the ambient pressure to a fully converged steady state, with the Mach disk 2 to 4 % downstream from its measured place (Ashkenas & Sherman 1966). Fixed on the way: false friction heat on symmetry and wedge planes, which broke the axis of axisymmetric turbulent flows, an ω of k-ω SST that stuck at its lower limit where outside air enters, and wedges of meshes of several blocks that were refused. The older case of a jet started from still air (gallery 403d) now converges to 10⁻⁷ in 1226 outer iterations; it had not settled after 3000. Gallery 524, recipe 524.
+- **Gas radiation models against published enclosures (RA4).** The new tool `radiation.enclosure` solves a 2D or 3D box with prescribed temperature and H₂O/CO₂ fields with several gas models side by side: the WSGG sets, FSCK and SLW look-up tables, a grey gas. It solves by Monte Carlo and, between black walls, also along rays without noise. On the eight enclosures of Goutière et al. (2000) and Coelho (2002), FSCK and SLW give the wall flux within about 5 % of the published narrow-band results, FSCK with spectral groups within 2.5 % in the long flame; WSGG is 7 to 23 % high in the flames. For water vapour or CO₂ alone use the one-gas WSGG sets, not the mixture sets (gallery 525).
+- **FSCK and SLW tables of steam and CO₂ at 1000 K** from the open HITRAN2020 lines, with the case that builds them (`lbl_hitran_1000k_tables.toml`).
+- **Monte Carlo radiation on a GPU confirmed.** On a Tesla T4 every tally is bitwise the CPU's in four cases, 5.4 to 15.4 times faster than two CPU threads.
+- **Layers at rest stay at rest in the two-fluid model.** With `[two_fluid] pressure_force = "face"` the false currents at a sharp interface are gone: air on water lies still to 1.3·10⁻⁵ m/s (12 m/s before), oil and water that separated calm down to 0.75 mm/s (9 cm/s before). Air over water sloshes at the period of linear theory within 0.4 %. `initial` of a phase now takes an expression, so a run can start from layers. New cases `two_fluid_oil_water_layers.toml` and `two_fluid_sloshing_layers.toml`. The default force is unchanged. Gallery 526, recipe 526.
+- **Dense sprays: the liquid takes its room from the gas, and the exchange
+  spreads over a sphere (Spray A, SA4 part 2, D316).** `[spray.coupling]
+  spreading_radius` averages the gas a parcel sees and spreads its momentum,
+  heat and vapour over the cells within a fixed radius, so the coupling does
+  not follow the cell size; `liquid_volume = "displaces-gas"` solves the gas
+  equations for the gas share of each cell. New case `spray_a_dense.toml`
+  with both and with drop collisions, one check command
+  (`tools/check/spray_dense.py`).
+- **Fixed: the gas stayed too hot with the Peng-Robinson droplet surface.**
+  With `[spray.evaporation] equilibrium = "peng-robinson"` the gas booked the
+  enthalpy of its vapour with the latent heat of the surface at the gas
+  temperature, zero above the critical mixing temperature (651 K at 6 MPa).
+  A box where all of the fuel evaporates ended at 847.5 K, now at 828.4 K as
+  with Raoult's law. Runs with that surface change: cooler gas, slower
+  evaporation, longer liquid lengths.
+- **Fixed: a mass source in a gas at rest was reported as a divergence**
+  when nothing flows in the first step (the continuity residual overflowed).
+- **Quick start: from an STL to a picture of the flow** ([docs/quickstart.md](docs/quickstart.md)).
+  Hot water from a side branch mixes into cold water in a pipe: name the
+  openings in MurmelCraft, mesh in KoflCraft, compute in Foehncraft, look at
+  the result in MurmelCraft, first on a coarse mesh (40 s) and then on a
+  finer one, once by hand and once with an AI assistant, with help for the
+  usual setup problems. The input files are in `examples/quickstart/`;
+  `check.sh` there runs the whole chain and prints PASS or FAIL per step.
+- **Elastic structures that the flow bends** (#529, stage MS6, L53): `[[structures]]` in a flow case couples beams, shells or solids with the flow in both directions, inside every time step. A steel reed valve opens and closes in water; an elastic bottom under a liquid with 29 times its mass follows the exact motion to 0.6 % of the amplitude, and FSI1 of Turek and Hron gives a drag of 14.28 (14.29) and a tip lift of 0.81 mm (0.82 mm). New keys `[mesh_motion] structure` and `stiffness`; new codes MOV012 to MOV014. Gallery 529.
+- Contact of a structure in time (`[[contacts]]`): the search for the touching nodes no longer goes in circles when many nodes land at once; a line search on the energy of the step ends it. Before, the run stopped with STR001 and asked for a smaller time step.
+- **Detonations and blast waves on an explicit path, and a detonation in the container with the relief plate (relief valve stage RV6, D560, D561, #530).** `[compressible] method = "explicit"` solves the Euler equations of a mixture by a Godunov scheme (HLLC and HLL fluxes, limited linear reconstruction, two-stage Runge–Kutta, Courant number `courant`) beside the all-speed form, on the same case file and with the moving plate, its mesh and its seal; about one microsecond per cell and step, mass and energy closed to round-off, bitwise restart and thread counts. `[chemistry.detonation]` ignites shocked hydrogen-air after the induction time of `konnov-h2` (a shipped table) and burns it to its equilibrium with dissociation. A shock at Mach 4.8 lies within 0.42 % of the exact solution, a detonation runs at 1993 m/s against the exact 1986 m/s of its gas. In the 6 m container the wave reaches the far wall at 2.9 ms, when the plate has lifted less than half of its way. Refused with a named key: turbulence, gravity, radiation, sprays, two phases, ranks, a GPU. New: cases `shock_tube_mach5.toml`, `detonation_tube.toml`, `hydrogen_container_detonation.toml`, `tools/plot/detonation.py`, the check command `python3 tools/check/relief_valve_detonation.py`, gallery and recipe 530. D414 is opened for this path only.
+- **A flame between stacks of cargo turns into a detonation while the relief plate opens (relief valve stage RV7, #531).** On the explicit path the flame-speed closure and the ignition by induction time run in the same gas: a burnt kernel of 8 cm lights 30 vol% hydrogen in the loaded container, the flame speeds up over the stacks and opens the plate at 21 ms, gas ahead of it ignites by itself at 25.2 ms, and a detonation that settles at 1979 m/s (exact Chapman–Jouguet speed 1991 m/s) strikes the far wall at 26.8 ms with 43 bar. The wrinkling factor of the burning speed is a set value, so the case shows the mechanism and does not predict a transition. The report now counts the burnt hydrogen net of what the equilibrium of the hot gas sets free again, by the way its gas ignited. New: case `hydrogen_container_ddt.toml`, `tools/plot/detonation.py ddt`, a step of `tools/check/relief_valve_detonation.py`, gallery and recipe 531.
+- **Coil springs from their wire, with coils that land one after another (relief valve stage RV9, #532).** `helix` winds a `[[beams]]` line into a cylindrical or conical coil, and the new tool `structure.coilcurve` presses it between two rigid plates: the solver steps exactly from one contact to the next and gives the force curve, the spring as a `table` for a body or a flow case with its mass, and the shape of the wire at every deflection for pictures. The stiffness converges at second order to the exact solution of the curved wire (0.4 % with 48 beams per turn), a nesting cone lies within 3 % of the closed law. Small rotations, no contact between coils. New: case `relief_valve_coil.toml`, `tools/plot/coil_spring.py`, the check command `python3 tools/check/relief_valve_spring.py`, gallery and recipe 532.
+- **The loaded container in three dimensions under a plate on four coil springs (relief valve stage RV8, #533).** Half of a 20 ft container with 378 000 cells, a square vent and plate and six blocks of cargo: a flame of 30 vol% hydrogen lifts the plate off at 24 ms, gas ignites by itself at 27.7 ms, and a detonation strikes the far wall at 29.9 ms with 39 bar while the plate has lifted 50 of its 100 mm. The springs push with the table that `structure.coilcurve` computed from their wire, and the pictures draw the wire at the lift of the plate. New: `[mesh_motion] morphing = "column"` for a plate that lifts far off a flat seat (every column of cells shares the lift evenly), case `hydrogen_container_3d.toml`, `tools/plot/container_3d.py`, `tools/check/relief_valve_3d.py`, gallery and recipe 533. A continued run of the explicit path now reports the highest pressure and the first ignition of the whole run. A demonstration, not validated.
+- **A turbulence model per fluid region** (D194, stage MF-C). `[regions.<name>] turbulence = "laminar"` switches the model of `[turbulence]` off in one fluid: laminar gas or oil in narrow passages beside a turbulent stream in one conjugate case. `turbulent_prandtl` gives a region its own Pr_t. New case `flow/cht_laminar_gas_turbulent_water.toml`: the air within 0.12 K of the exact laminar solution, where one model for both fluids is 16 % off in the heat. REG011 refuses what cannot run; the log names the model of every fluid part. Gallery and recipe 534.
+- **Conjugate cases write the turbulence fields** (k, ω or ε, the eddy viscosity and the derived turbulence fields); before, they were missing from the output of every case with solid regions.
+- **Fix: the largest eddy viscosity ratio of a case with several fluids** in the log and the report is now the maximum of the ratio of every cell; it used the largest eddy viscosity over the viscosity of that one cell.
+- **A search of the solver settings (D566).** `foehn study settings FILE` (tool `study.settings`) looks for solver settings of a flow case that give the same answer at less cost. It runs the case with tight tolerances as the reference, then as it is, then candidates over case keys (your own `parameters`, or the usual settings of a steady segregated, steady coupled or transient case): one setting at a time, the best single changes together, then generations bred from the Pareto front, under a required budget of `evaluations`. Every candidate is read as a case before it runs and stops at `cap` times the cost of the case as it is. The answer is judged by the deviation of boundary pressures, mass flows and forces, the kinetic energy and the heat flows from the reference, or by the `[[monitor]]` entries of the case. The result (`settings.json`, `settings.md`, `front.csv`, `front.svg`) holds the Pareto front of cost (wall time, outer or linear iterations) against deviation, the effect of every setting alone, the fastest settings with the same answer ready for `--set`, the gain at the stopping test of the case where those settings stop earlier, and with `transfer` their check on a finer mesh, with the verdicts `defaults-stay`, `faster-settings`, `confirmed`, `weaker-on-finer-mesh` and `not-confirmed`. Wall times are repeated in turn and a gain has to exceed the measured spread of the case as it is; a candidate that fails a check or raises a warning the case does not have is out; when the case as it is does not hold on the finer mesh, nothing is confirmed. Diagnostic `TOOL008` for a search that cannot start. Three searches of the catalogue (gallery 535): the channel with a heated solid wall runs 81 % faster with the same answer (80 % on the finer mesh), mostly because its case file asks for a tighter energy solve than the answer needs; the start of the transient cavity gains 23 % that shrink to 8 % on the finer mesh; the coupled backward-facing step keeps its settings. New in `foehncraft-opt`: non-dominated sorting, crowding distance and offspring over discrete levels. Check command `python3 tools/check/settings_search.py`, chart `tools/plot/settings_front.py`, recipe 535.
+- **A far field for the all-speed solver.** `type = "far-field"` closes a box in the open air: it takes the stream far away, and every face finds out by itself whether gas enters or leaves, below or above the speed of sound. A diamond airfoil at Mach 2 in a box of it has the exact lift to 0.2 % and the exact wave drag to 0.4 %; a round sound pulse leaves the box of Tam & Webb (1993) within 4 % of its exact solution. Pressure outlets now also take the composition of the gas that enters through them. Gallery 536, recipe 536.
+- **A scalar that grows without bound no longer passes as converged.** The scale of its residual overflowed, the residual read zero and every check passed. The run now ends as a divergence (`RUN014`).
+- **What changes my pressure drop? The first adjoint solver (L17, stage A1).** `foehn adjoint case.toml` gives the derivatives of any monitor of a steady laminar case (pressure drop, force, torque, mean value, an expression of them) by any numbers of its case file, such as the inlet speed, the outlet pressure or the viscosity. One linear solve per monitor is enough for all of them. It also writes maps of what a force, an obstacle or a flow through a wall at each point would change, the gradient that a topology optimisation follows. `--check` compares every derivative with three other ways to compute it. New `[adjoint]` table, tools `adjoint.solve`, `gradient.check` and `adjoint.estimate`, case `adjoint_bend.toml`. Turbulence, energy, periodic boundaries and the derivative by the shape are later stages; such a case is refused with the reason. Gallery 537, recipe 537.
+- `foehn mcp` gives the threads that run tools 8 MB of stack: in a build without optimisation the start of a run overflowed the 2 MB of a default thread and ended the server.
+- **A reacting afterburner on the all-speed solver.** Methane burns behind two flame holders in the exhaust gas of a turbine at Mach 0.2, and the hot gas leaves through a converging-diverging nozzle as an under-expanded plume in flight at Mach 0.8, in one steady run: 48 % more thrust than with the afterburner off at the same air flow. Fixed on the way: the eddy dissipation model without its Arrhenius cap (`edm = { kinetic_limit = false }`) also ran the reverse of a reaction and so took CO₂ apart; it now runs the first reaction of a pair only. Gallery 538, recipe 538.
+- **Liquids that carry sound, and vessels behind an outlet.** `density = { form = "compressible-liquid" }` gives a liquid its speed of sound in the all-speed solver: the pressure rise and the period of a water hammer are exact to 0.1 %. `plenum` on a pressure outlet puts a vessel behind it that fills and empties with the flow, without a mesh, with an optional nozzle; a tube with a vessel at its end keeps its exact tone. A liquid that falls below zero pressure is named (CMP014). Gallery 539, recipe 539.
+- **Real-gas mixtures in the low-Mach solver (Spray A, SA5, D317).**
+  `[species] equation_of_state = "peng-robinson"` takes the density, the
+  enthalpy and the c_p of a mixture of N2, O2, CO2, H2O, AR and n-dodecane
+  from the Peng-Robinson equation of state at the operating pressure, the
+  equation the droplet surface already uses (`k_ij` sets the interaction
+  parameters). A species that diffuses carries its partial enthalpy. Liquid
+  n-dodecane that evaporates in a box lies on the adiabatic mixing line of
+  the same equation. A steady jet of
+  supercritical n-dodecane is twice as dense as the ideal gas says and
+  cools to 683 K, below both streams. New case `fuel_jet_supercritical.toml`, one check
+  command (`tools/check/real_gas_mixture.py`).
+- **Closed fluid parts beside other fluids** (D194, stage MF-B completed, check V7.34). A gas or a liquid sealed between solids no longer needs a pressure boundary: it gets a reference cell of its own. Every fluid has its own buoyancy (`[regions.<name>.buoyancy]`: reference density and temperature, β, or none), and with `[energy] thermodynamic_pressure = "closed-volume"` every closed gas keeps its mass and finds its own pressure p₀, in steady runs, in time and through a restart. New case `flow/cht_triple_glazing.toml`: a window with argon and krypton gaps, 27 and 74 mbar below the outside at −10 °C, heat through the gaps within 2.2 % of theory. The log and `flow.json` list the closed parts. Gallery and recipe 541.
+- **Fix: a restart of a conjugate case with variable density** took the density of the start temperature instead of the saved temperature for its first step.
+- The start pressure of every fluid part comes from its own pressure boundaries also with gravity.
+- **Quick start: a mesh of blocks and local refinement**
+  ([docs/quickstart.md](docs/quickstart.md)). The heated T-junction on an
+  automatic mesh of 27 blocks, and on meshes refined where the pressure
+  gradient or the turbulence intensity of a finished run is largest
+  (`examples/quickstart/refine.py`). `judge.py` compares them all with a
+  reference mesh: refinement halves the temperature error near the branch,
+  only the mesh that is finer everywhere also helps further downstream.
+- **Thin walls between two fluids** (D194, stage MF-D, check V7.33). `[interfaces.<name>] thin_wall` may now part two fluid regions whose cells touch: every face between them is a no-slip wall of each stream (with its own y⁺ and thermal wall function) and carries t/k in the energy equation, so plates, foils and thin tubes need no cells. The counterflow exchanger of gallery 206 with its plate as a thin wall gives the duty of the meshed plate within 0.07 %, two turbulent air streams on a plastic plate within 0.01 %.
+- **Heat exchanger numbers**: `[[output.exchangers]] hot = …, cold = …` gives duty, effectiveness, NTU, UA, capacity rates and bulk temperatures between two streams of any conjugate case, in the log, in `flow.json` and as log columns `exchanger.<name>.*`. A run whose two streams disagree by more than 2 % warns (EXC002).
+- New case `flow/cht_plate_stack.toml`: heat recovery between six air channels in counterflow, parted by corrugated plastic foils. Gallery and recipe 543.
+- **Mould filling (plastics, second stage, part one).** A melt with a viscosity law fills a cavity that holds air: `[[vof.phase]] rheology` gives one phase of a volume-of-fluid run its law, `[vof.venting]` lets the air out through the walls as the vents of a mould do, and the new field `fill_time` holds the time at which the melt reached each cell (its lines are the fronts, a notch in them a weld line). A power-law melt fills a slit with the exact pressure gradient behind the front (−0.8 % on 16 cells across), the front where the mean speed puts it and the volume of the melt exact; a hot melt in a cold slit leaves a frozen layer at the walls and needs half again the gate pressure; in a thin 3D cavity two fronts meet behind a core pin. For a fluid ten million times thicker than the air beside it the pressure corrector now takes the density of the new time in a cell the melt has just entered. New cases `mould_filling_slit.toml`, `mould_filling_cold_slit.toml` and `mould_filling_pin.toml`, one check command `python3 tools/check/mould_filling.py`. Not yet: a weld-line field, trapped air, short shots, the transposed stress at the front, a measured case. Gallery 544, recipe 544.
+- **ECN Spray A against its measurements (SA6).** New case `spray_a.toml`:
+  the inert diesel reference spray (n-dodecane at 150 MPa into gas at 900 K
+  and 22.8 kg/m³) for 1.4 ms with everything built for it: the
+  Peng-Robinson droplet surface, distorted drops, drop collisions, the
+  liquid that takes its room from the gas and the exchange over a sphere.
+  Liquid length 10.4 mm (measured 10.0 and 11.1 mm by two methods), vapour
+  penetration 54.1 mm at 1.4 ms (measured 55.1 and 53.8 mm); the fuel on the
+  axis is right at 20 mm and 15 to 24 % too lean from 25 mm on.
+  `python3 -m tools.plot.spray_a` downloads the measured data and draws the
+  comparison; one check command (`tools/check/spray_a.py`).
+- **Faster runs on many CPU cores.** The coarse multigrid levels and the rebuild of the multigrid now use all cores, and the square root is the one of the processor. On 4 cores a 1M-cell duct takes 11.5 s instead of 15.0 s, a strongly stretched mesh 12.1 s instead of 21.9 s. The results are bit for bit the same as before, for any number of threads.
+- **Weld lines, trapped air and short shots (plastics, second stage, part two).** A mould can now be filled at a given gate pressure and closed like a real one: with `[vof.venting] open = true` the air leaves through the vents alone, so the filling takes the time the melt allows and stops where the melt freezes faster than the pressure can push it. `[output] derived = ["filling"]` writes the angle at which two fronts met (`weld_angle`: below about 135° a weld line, above it a meld line) and the cells that fill last (`air_trap`, where a vent belongs). Behind a core pin the fronts meet at 34° and open to 136° within 4 mm; two gates fill a closed slit to its last cell and leave a weld line one cell wide; a cold slit 1 mm high takes 10.5, 18.5 and 29.4 mm of its 40 mm at 15, 40 and 80 bar. The front at a given pressure follows its exact law within 1 mm. The fill time is now taken within the time step. New cases `mould_filling_two_gates.toml` and `mould_filling_short_shot.toml`; `python3 tools/check/mould_filling.py` checks both parts. Not yet: air that is compressed in a pocket, the temperature of a weld, a measured case; after a cavity is full the pressure levels out slowly (the packing stage follows). Gallery 547, recipe 547.
+- New case `flow/cht_tube_fin_cell.toml`: one cell of a **tube-and-fin heat exchanger** with laminar air between aluminium fins and turbulent water in copper tubes, two fluids and two solids in one run (check V7.35). Fin efficiency within 1.9 % of Schmidt's formula, grid uncertainty of the heat 0.4 %. Mesh script `examples/meshes/tube_fin_cell.py`, step `fins` in `tools/check/heat_exchanger.py`, gallery and recipe 548.
+- **Dense particle flow: fluid beds (MP-PIC; sugar drying, variant B).**
+  `[spray.dense]` lets the parcels of a spray fill a good part of the room:
+  the gas flows through what they leave, with the drag (Gidaspow, Wen-Yu,
+  Beetstra, Ergun) and the heat and vapour transfer (Gunn) of a crowd; a
+  particle stress keeps them below close packing and collisions damp their
+  velocities. `[[spray.fill]]` lays a bed in at the start. New cases
+  `spray_fluidisation.toml` (pressure drop of a bed of glass beads) and
+  `spray_sugar_fluid_bed.toml` (a sugar fluid bed dryer-cooler), one check
+  command (`tools/check/sugar_fluid_bed.py`).
+- **Fixed: `t_mean_k` in `spray.csv` of wet solids** divided their enthalpy
+  by the specific heat of the liquid (98 K for sugar at 330 K); it is now
+  the mean temperature of the parcels.
+- **A slow or diverging run says why.** Every run writes the seconds of its phases per iteration (`timing.csv`), names each iteration that took much longer than the others with the reason (`RUN029`), and says what costs time and which setting helps, also while it runs (`foehn post timing DIR`, tool `post.timing`). Slow runs show a row of the log at least every half minute. A diverged SIMPLEC run whose pressure solver stood at its limit names SIMPLE as the fix (`DIV007`). Gallery 550, recipe 550.
+- **Rotating zones and blade sectors for the two-fluid model (step 36, part of CV5).**
+  `[[mrf]]` works with `[two_fluid]`: every phase has its own flux relative to
+  the turning zone and its own Coriolis force, and the added mass takes the
+  acceleration of the turning frame into account. Turned periodic pairs
+  (`rotation_angle`) also run in time, with k-ω SST, in rotating zones and
+  with the two-fluid model, so a pump or a propeller needs the mesh of one
+  blade passage. Checked against the drift of bubbles in turning water and
+  against the whole ring. New study: air in a stirred vessel with three
+  blades.
+- **An exhaust valve on the all-speed solver.** A valve of 41 mm at fixed lifts of 1 to 6 mm, and opening while a cylinder of 2 litres at 5 bar empties, against the bench of Winroth, Ford & Alfredsson (2018): choked in the gap, Mach 2 to 3 behind it. From a lift of 2 mm the fixed valve passes 3 to 7 % more than measured, at 1 mm 29 %. While it opens it passes what it passes at a fixed lift, within 2 %; the bench found 23 to 30 % less, which stays open. `examples/meshes/poppet_valve.py` makes the mesh for any lift from 1 to 8 mm. Gallery 552, recipe 552.
+- **Where cavitation erodes a wall (step 36, CV6).**
+  `[two_fluid.cavitation.erosion]` adds up the energy that collapsing vapour
+  gives up and sends it to the walls by the solid angle of every face:
+  `erosion.csv` over time, `erosion_<wall>.csv` with energy, mean power,
+  aggressiveness and largest pressure per face, and three fields. Run on the
+  erosion rig of LEGI Grenoble: the model finds the ring on the plate, 7 to
+  8 mm closer to the inlet than the deepest measured damage.
+- **Packing and holding (plastics, third stage).** A melt can now be compressed: `[vof.phase.pvt]` gives the melt of a filling its specific volume by pressure and temperature, as the two-domain Tait law of the data sheets or as a constant compressibility and expansion. A holding pressure then presses more melt into the full cavity while it cools, the pressure at the end of the flow path falls behind that at the gate as the part freezes, melt runs back when the gate lets go too early, and a part that cools without pressure leaves voids. `[output] derived = ["packing"]` writes `melt_density` and `volumetric_shrinkage`; the column `pvt_mass` of `vof.csv` is the weight of the part. A slit held at 400 bar for 2.7 s gains 5.8 % of its weight (4.7 % at 200 bar, 6.7 % at 600 bar). Behind a gate 0.6 mm high the gate freezes after 0.7 s: the weight of the part stops rising with the holding time (78.7, 80.8 and 80.9 mg for 0.45, 0.9 and 3 s), and the cavity pressure falls from 385 bar to that of the air in 1.7 s while the machine still pushes. Exact checks: a pressure spreads through a compressible melt between two walls like heat, within 1.5 % of the exact curve; a melt heated in a closed cavity builds β ΔT/κ to four digits; cooled, it leaves the exact void. The pressure equation of such a melt now moves it as a melt between walls moves (the momentum rows answer a unit pressure gradient), so the pressure of a full cavity settles at once; fillings without a `pvt` table are unchanged. New cases `mould_packing_slit.toml`, `mould_packing_gate.toml`, `melt_pressure_diffusion.toml`, `melt_heated_cavity.toml`; `python3 tools/check/mould_packing.py` checks the stage. Not yet: a no-flow temperature (frozen is the cap of the viscosity), stress in the frozen layer, a GPU run, a measured cavity pressure curve. Gallery 555, recipe 555.
+- **Hexahedral meshes refined where a finished run asks for it**
+  (`[mesh.refine]`, first step of L14). The cells with the largest pressure
+  gradient, turbulent kinetic energy or any other field of a result file are
+  halved, several quantities together within one share of the volume; wall
+  cells can keep their height and with it y⁺
+  ([gallery 557](docs/gallery/meshes.md#refine-by-result)). The
+  [quick start](docs/quickstart.md#8-split-the-hexahedra) has a new step
+  with it on the block mesh of the T-junction.
+- **Cavitation nuclei as parcels, and the hybrid with the vapour (step 36, CV7).**
+  `[nuclei]` carries the gas nuclei of a liquid through a transient flow.
+  Each follows the equation of Keller and Miksis, so small nuclei pass a low
+  pressure that lets large ones cavitate (Blake's threshold). With
+  `[nuclei.hybrid]` a bubble that outgrows a tenth of its cell becomes vapour
+  of the two-fluid model, and vapour that shrinks comes back as a parcel.
+- **Crystallisation by cooling rate (plastics, fourth stage).** A melt can now crystallise: `[vof.phase.crystallisation]` carries the model of Nakamura with the melt (the transported scalar `nakamura`, θ = ∫ K(T) dt; relative crystallinity 1 − exp(−θⁿ)), with the rate K(T) after Hoffman and Lauritzen (optionally with nuclei that grow in number with the undercooling) or as a bell curve. The crystals set their heat of fusion free in the energy equation and thicken the melt (a viscosity factor by crystallinity). `[output] derived = ["crystallinity"]` writes the mass share of crystal, and every probe has it as a column. A viscosity law also takes a `no_flow_temperature`, below which the melt has set. In the packing slit a melt of which half can crystallise sets at the wall after 2.4 s; its core holds at 117 °C for three seconds while it crystallises and is done at 9.5 s, 2.3 s later than without the heat; the pressure still in the cavity then stays locked in after the gate lets go. Exact checks: the Avrami curve at a constant temperature to round-off, the temperature rise of an insulated melt (25.00005 K of 25 K), and cooling at 5, 20 and 600 K/min against the integral of the rate (peak within 0.05 K). Against measurements: with the published kinetics of a polypropylene the peak lies 3.6 and 2.2 K above measured calorimeter peaks at 5 and 20 K/min (band 10 K, set beforehand) and 14 K below at 600 K/min, outside the band: fast cooling is an open gap. New cases `mould_crystallisation_slit.toml`, `crystallisation_isothermal.toml`, `crystallisation_insulated.toml`, `crystallisation_cooling.toml`; `python3 tools/check/crystallisation.py` checks the stage. Not yet: flow-induced crystallisation, a rate that follows the pressure, a specific volume that follows the crystallinity, a GPU run. Gallery 560, recipe 560.
+- **A cavitating propeller (step 36, CV5).** The Potsdam propeller VP1304,
+  one blade passage in the frame of the blade, with and without cavitation.
+  New on the way: the flux of a turning frame closes in cells with warped
+  faces, and a two-fluid run can start from the restart file of a steady run
+  of the liquid. `examples/meshes/pptc_propeller.py` writes the mesh from the
+  CAD file that SVA Potsdam offers for download.
+- **Whole moulding cycles with the mould and its coolant (plastics, fifth stage).** The cavity walls of a moulding can now be a mould: `[mould]` puts steel with its heat capacity behind the named walls (a plate per wall face, cut into layers) and a coolant with its heat transfer coefficient behind the steel. A run is one cycle; the next starts from the steel of the one before (`start_from`, the file `mould_walls.csv`), after a pause with the mould open (`open_time`), so that a few runs warm the mould up to its periodic state. The new table `mould.csv` is the heat account of a cycle: the heat through the gate, into the mould, to the coolant, held by the steel and left in the part, and `ejection_temperature` with `ejection_share` names the time from which the part can come out. In the crystallising slit behind 10 mm of steel and a coolant of 40 °C the cavity wall peaks at 51.5 °C in the first cycle and at 58.2 °C from the fourth on; the coolant then takes the 33.9 J per cycle that the part gives the steel, and the part is ready to eject at 11.5 s in place of 10.9 s in the cold mould. Exact checks: the wall temperature of a steady heat flow through melt, steel and coolant film (to 10⁻⁹), and the books of a closed mould (part + mould, mould = held + coolant, to round-off). The mould side of the account is exact in every cycle; the cavity side misses 1.3 % of the heat that comes in, lost during the filling, and with a compressible melt the heat of the volume it gives up leaves the books of the energy equation (5.6 %, shown as `shrinkage_heat`). New cases `mould_cycle_slit.toml`, `mould_wall_steady.toml`, `mould_cooled_box.toml`; `python3 tools/check/mould_cycle.py` checks the stage. Not yet: heat along the steel, cooling channels as geometry, ejector forces, a measured mould to compare with, a GPU run. Gallery 562, recipe 562.
+- **The stress, the shrinkage and the warpage of a moulded part (plastics, stage R2).** The stress march of the structure solver (`[solidification]`) now takes the melt pressure of a moulding run (`pressure`, `pressure_reference`): the melt carries its pressure, and every layer starts from the pressure at which it set, the frozen-in pressure. `set_field` and `set_above` let a field such as the crystallinity decide where the part is solid, `held` names the surfaces the mould holds, `release` the time it lets go of all of them at once, and a material can relax its stress with a `relaxation_time` over the temperature. The results gain the fields `frozen_pressure` and `set_temperature`. Two cases: the strip of the moulding cycle (7.0 MPa of compression at the skin, 2.9 MPa of tension in the core, 0.22 % shorter than the cavity) and the same strip moulded between a cold and a warm wall, which bows by 0.16 mm over its 40 mm. Checked against exact layer formulas for the stress, the shrinkage and the curvature. Ejector pins, ejection forces and friction are not part of this stage. Check command `python3 tools/check/moulding_stress.py`, gallery and recipe 564.
+- **The orientation of short fibres (plastics, stage P6).** `[fibres]` carries the orientation tensor of short fibres with the flow and turns it by the law of Folgar and Tucker: `interaction` (the coefficient C_I), `aspect_ratio`, `closure` (`hybrid`, `quadratic` or `linear`) and `initial`. The six components are the new fields `fibre_xx` to `fibre_zx`; in a filling the law acts in the melt. Three cases: a uniform shear flow in which every cell lies within 0.007 of the law along its streamline, a flow that spreads behind a narrow gate (0.91 of the fibres across the flow in the middle, 0.90 along it at the sides) and a slit that fills (two skins with 0.89 of the fibres along the flow around a core that keeps other directions). The law is exact for aligned fibres in a shear and in a stretch. The orientation does not act back on the flow, and the slowed kinetics of concentrated compounds are not part of this stage. Diagnostics FIB001 and FIB002, check command `python3 tools/check/fibre_orientation.py`, gallery and recipe 566.
+- **Large deflection, buckling and stiffness by fibre direction (plastics, stage R4).** The structural solver takes a plastic with short fibres: `[materials.<name>.fibres]` (modulus, Poisson's ratio, expansion, `volume_fraction`, `aspect_ratio`) with the orientation of a flow run (`[[fibre_fields]]`) or of the whole part (`orientation`) gives every solid element its own stiffness and expansion. Two new analyses for solids: `[analysis] buckling` gives the multiples of the loads at which the part buckles, `large_deflection` (with `load_steps` and `imperfection`) solves for displacements of any size. Example: a plate with the fibre pattern of a spreading flow, cooled by 100 K, buckles at 77 K and ends twisted by 5.6 mm; a strip shrinks 0.17 % along the flow and 0.85 % across. Static results of solids gain `stress_xx`, `stress_yy`, `stress_zz` in `structure.vtk`. New diagnostics STR006 and STR007. [Gallery 568](docs/gallery/plastics.md#fibre-warpage), [recipe 568](docs/recipes/plastics.md#fibre-warpage).
+- **The visible plumes of two cooling towers against photographs (fog track C12).** Lünen (1972) and Gardanne (1975), computed in the air measured that day with nothing fitted: the upper edge of the plume lies 22 m too high at Lünen and right on average at Gardanne (28 m r.m.s.); the plume of Lünen ends at 174 m where the photographs show 226 m, that of Gardanne, in air at 90 % humidity, stays visible far beyond the 330 m seen. New cases `fog_tower_luenen.toml` and `fog_tower_gardanne.toml`, mesh `examples/meshes/cooling_tower.py`, check `tools/check/fog_towers.py`. Gallery 569, recipe 569.
+- **Rising air cools.** `[energy] pressure_work = "hydrostatic"` adds the work of the hydrostatic pressure to the energy equation of an open domain: gas that rises cools by g/c_p, 9.8 K per km. For plumes, stacks and tall buildings in real air.
+- **The solver says when it caps the eddy viscosity.** TURB008 was documented but never raised. Now a run whose ν_t still sits on `turbulence.max_viscosity_ratio` at its end warns; wind over the ground needs a far higher cap than the default 10⁵.
+- **Cold liquids: viscosity fixed.** The viscosity of n-heptane, n-dodecane and water at low temperature was too low: by 49 % for n-heptane at 200 K, 39 % for n-dodecane near 300 K and 6 % for water at 296 K. The fits came from NIST tables with steps in the pressure, which have almost no rows at low temperature. They are refitted from the 1 K saturation tables, and a test pins them to the tables. Sprays with these liquids move by 1 to 4 % in droplet size.
+- **Resins that cure (plastics, stage P7).** `[vof.phase.cure]` gives a phase of a filling a chemical cure, for thermosets, rubber and casting resins: the rate of Kamal and Sourour (`rate`, `activation_energy`, `autocatalytic_rate`, `autocatalytic_energy`, `exponent_m`, `exponent_n`), an induction time for rubber (`induction_time`, `induction_energy`), the heat of the cure (`heat`) and a viscosity that rises to the gel point (`gel`, `viscosity_c1`, `viscosity_c2`), where the resin stops flowing. The degree of cure is the new field `cure` and the probe column `<name>_cure`. Four cases: the exact cure curve at a constant temperature (followed to 10⁻¹⁰), an insulated resin that warms by its heat of cure and runs away, a rubber that waits its induction time, and a hot mould filled with cool resin in which the walls gel after 9 s and the core overshoots the mould by 39 K. Check: `python3 tools/check/cure.py`. Not yet: a measured case, the early stop at the glass transition, cure shrinkage, GPU. Diagnostics CUR001, CUR002 ([gallery 572](docs/gallery/plastics.md#cure), [recipe 572](docs/recipes/plastics.md#cure)).
+- **A melt filling keeps its heat (plastics, repair).** In a run with two fluids the surface moved with the flux of one step and the temperature with the flux of the next: melt that entered a cell full of air came out too cold, and a filling lost about 1.3 % of its heat. Both now move with the same flux. A mould cycle misses 0.1 % of its heat in place of 1.3 %, and the heat balance of a filling (`heat.csv`) closes to round-off, where it lacked about half of the heat flows in a cold cavity before. `heat.csv` also books the heat that crystals and curing resins set free (new column `released`) and the heat of the volume a compressible melt gives up (new column `volume_heat`). Results of fillings change a little: the short shot at 80 bar runs 30.2 mm in place of 29.4 mm, the hot slit with a curing resin is full after 0.50 s in place of 0.47 s. Cases with `[vof.phase_change]` or with ice below a free surface are unchanged.
+- **Plastics on the GPU.** The laws of the plastics stages P1 to P7 run in device kernels in place of host loops: the viscosity by shear rate, temperature and pressure, the crystals, the cure of resins, the orientation of short fibres, the specific volume of the packing stage, the vents and the mobility of the melt. CPU and GPU use the same functions, and the states come to the host only when they are written. Nine mould cases give the numbers of before. The energy rows of two fluids and the mould plates still run on the host, and no run on a GPU has been made yet.
+- **Castings: freezing alloys, the gap to the mould and feeding (metals, first stage).** An alloy freezes on the lever rule, on Scheil's curve or on a table of your own (`path` of `[materials.<name>.melting]`), with the melt that is left at the solidus as eutectic. `[interfaces.<name>] casting_gap` gives the heat transfer between metal and mould while the metal is liquid, when it has set, and through the gap that opens as it shrinks. `[energy.melting.casting]` keeps for every place when it froze, how long that took, the cooling rate and the criterion of Niyama; `casting.csv` counts the pools of melt that do not touch, and the log names the hot spots, where pores are to be expected. New cases `casting_eutectic_front.toml` (an exact solution) and `casting_boss_mould.toml` (a boss that its feeder reaches only through a thicker plate). Gallery 584, recipe 584.
+- **A rendered video of the loaded hydrogen container** (gallery and recipe
+  588): the flame, the detonation and the relief plate of the 3D case on its
+  four coil springs, in the README. `tools/render/container_hero/` turns the
+  fields of a run into frames and renders them with Blender 4.5 LTS, and
+  `tools/check/container_hero.py` checks the tools. A demonstration, not a
+  validated blast.
+- **Broken STL bodies can be repaired.** `mesh.heal` writes a repaired copy of
+  a surface: near points joined, duplicates out, every piece wound the right
+  way; with `all` also holes filled, fins and small loose pieces removed and
+  crossings cut. The solids of the file stay, a hole closed flat becomes a
+  solid of its own. A run still repairs nothing by itself. `mesh.surface`
+  lists what can be repaired, with the same codes as KoflCraft's `kofl heal`
+  and MurmelCraft's Heal step.
+- **Fixed: a cavity wound like the outside passed the surface check** and
+  counted as solid in the flow. It is IMM008 now.
+- The search tree, exact tests, winding number, signed distance and STL reader
+  are the crate `mesh-query`, shared with KoflCraft and MurmelCraft. Results
+  are the same bit for bit.
+- **A measured moulding (plastics, stages P3 and R2).** The strip of ABS that Zoetelief, Douven and Ingen Housz (1996) moulded, with its pressures in the cavity and the stress left in it: the computed pressures are 2.4 and 5.2 MPa off at two transducers over 2 to 12 s, the stress 1.1 MPa over the thickness, all within limits set before the first run. One limit is not met: the lowest stress lies at the face and not just below it. New: `mould_compliance` in `[vof.phase.pvt]`, the give of the mould under pressure. Repaired: melt at the cap of its viscosity makes no heat of friction any more (long holding times broke down), the stress march takes the right temperatures from flat cells, and the direct solver no longer slows down by orders of magnitude when a face stays plane. Cases `mould_abs_strip.toml` and `structure/mould_abs_slab.toml`, check `python3 tools/check/moulding_measured.py`. Gallery 590, recipe 590.
+- **Fixed: `spray_a_dense.toml` closes its gas mass.** The case did three
+  outer iterations per time step and ended with a failed mass check (3.5·10⁻⁴
+  of the largest boundary flow). With `outer_iterations = 12` the account
+  closes to 10⁻⁸ and the liquid lengths of gallery 527 become 2 to 3 % longer
+  (9.1 and 8.6 mm at 0.1 ms).
+- **Segregation: the solute that the melt of a freezing alloy carries (metals, second stage).** `[materials.<name>.melting.solute]` (`initial`, `expansion`, `diffusivity`) gives an alloy with the path `lever` or `scheil` its solute. Only the melt carries it; a cell that gets richer melts at a lower temperature, and rich melt rises or sinks by `expansion`. New fields `solute` and `solute_melt`, new file `segregation.csv`. New cases `segregation_lead_tin.toml` (the ingot of Hebditch & Hunt, 3.6 percentage points off the tin measured at 24 places) and `segregation_feeding.toml` (a closed solution, copper within 0.1 %). Check: `python3 tools/check/segregation.py`. One density, no moving grains, no GPU kernel yet. Gallery 592, recipe 592.
+- **Engine in-cylinder flow, stage EN2: valves close and open during a run (#593, L55, D404).** While a valve is closed the mesh of its epoch is cut along the seat line, so nothing leaks, and the gas behind it has a mass and a thermodynamic pressure of its own: a cylinder closed from 200° to 540° keeps its mass to 2·10⁻¹⁶ and follows the isentrope of its volume to 0.028 % up to 15.42 bar. In a channel at most 5·10⁻¹⁹ kg/s pass the closed valve, 7·10⁻⁵ kg/s the open one. The reader takes the bundle formats 0.2 to 0.4 (seals, regions, transfers with negative sub-volumes); `history.csv` has `p0_<region>`, `events.csv` the seals. An opening valve equalises the pressures of its two sides within the event; more than `[engine] max_pressure_jump` (0.1) is refused (MOV016), because a blow-down is a compressible flow. `foehn motion example --valve` writes a chamber or a channel with a plate valve. One command checks all of it: `python3 tools/check/engine_valve_closure.py`. Gallery 593, recipe 593.
+- **The mass ledger books the change of the domain volume with a constant density** (#593): a fluid pushed out by a piston no longer ends with BAL001 and BAL002, and the storage of a variable density on a deforming mesh takes the weights of the time scheme.
+- **The structure of castings (metals, third stage).** New keys of `[energy.melting.casting]`: `dendrite_arm_spacing` (the secondary arms by their ripening time), `grain_size` (by growth restriction and cooling rate) and `hot_tear_index` (Clyne and Davies), each a field per cell. New cases `casting_directional_al_cu.toml` (arms against the measured law of Quaresma, Santos & Garcia: 8 to 24 % smaller) and `casting_hot_tear_index.toml` (a closed form, peak at 0.7 % copper). Laws over the cooling curve, no resolved grains, no strain in the tear index. Check: `python3 tools/check/microstructure.py`. Gallery 594, recipe 594.
+- **Bodies straight from CAD.** `[[immersed.body]] shape = "surface"` reads
+  STEP and MurmelCraft's surface file besides STL (`"stl"` stays as a name),
+  and so do surface data, injector drawings, SPH shapes and `mesh.surface`.
+  Named faces and painted patches can carry their own conditions. The log says
+  what was read, in which unit and how large it is (IMM010). A surface file that
+  states its unit (`length_unit`) is read in it.
+- **An STL is in millimetres by default** from case format 0.8 (`sph-0.2` for
+  SPH) on. **Older case files keep metres** and say so in the log; set `scale = 1` for a file in metres.
+  The tools `mesh.surface` and the Rust function `surface::file::read` have the
+  new default at once; `Surface::read_stl` is gone.
+- **Melt pools of welding and metal printing (metals, fourth stage).** `[energy.melting.pool]`: a moving Gaussian laser beam, radiation and evaporation of the surface, and the flow that the surface tension drives, on a surface that stays flat (no keyhole). New cases `melt_pool_conduction.toml` (0.3 % from the exact temperature), `melt_pool_layer.toml` (0.2 % from the exact flow) and `melt_pool_in625.toml` (three tracks that NIST measured: two numbers fitted on one track; the other two within 10 % in length and width, the depth 12 % off on one and 27 % on the slowest, which misses its limit of 20 %). Check: `python3 tools/check/melt_pool.py`. Gallery 597, recipe 597.
+- **Continuous casting (metals, fifth stage).** `[energy.melting] strand_velocity`: the solid of a melting metal is drawn away at a given speed through a fixed mesh. New cases `strand_front_exact.toml` (exact place of the front to 0.2 to 0.6 mm) and `dc_cast_ingot.toml` (the melt pool of an aluminium sheet ingot at three casting speeds: 3 and 9 % off the measured depth at the two higher speeds, 17 % at the lowest). Check: `python3 tools/check/continuous_casting.py`. Gallery 598, recipe 598.
+- **Restart with heat transfer coefficients repaired.** A run that continues takes over the wall temperature of walls with a `heat_transfer_coefficient`; with a conductivity that follows the temperature it differed in the twelfth digit from the run without a stop.
+- **Gas assisted moulding (plastics, first special process).** `[vof] full_stress = true` takes the whole viscous stress of two phases, both parts of it, which a thick melt beside a gas needs. New cases `gas_assist_slit.toml` and `gas_assist_tube.toml`: the skin that a finger of gas leaves (0.5 to 8 % off theory and measurement). Check: `python3 tools/check/gas_assist.py`. Gallery 599, recipe 599.
+- **Resin infusion (plastics, special process).** `[vof.preform]` fills the mesh with dry fibres of a porosity and a permeability (a number or an expression): the fibres hold resin and air by Darcy's law, and the front runs faster by the room they take up. New cases `infusion_strip.toml`, `infusion_radial.toml` and `infusion_plate.toml`: the front in a strip of 300 mm within 1.0 mm of the exact one, around a round gate within 1.3 mm, and a plate in which the resin runs ahead along a gap. Check: `python3 tools/check/infusion.py`. Gallery 600, recipe 600.
+- **Separation at a sharp edge, checked by itself.** A gas jet out of a slot meets the exact solution of Chaplygin (1902) within 0.4 % up to Mach 1, and a round sharp-edged orifice the measurements of Callaghan & Bowden (NACA TN 1947, accurate to 2 %) within 0.9 % at pressure ratios of 1.5 to 3. Two settings matter and are in the recipe: a `blending_threshold` of 0.05, so that the shock flux stays off at the edge, and `[solver.energy] relaxation = 1.0`, so that the energy balance closes. The page of the exhaust valve now says what its bench can prove: the difference is within a plausible error of the lift at fixed lifts, and the data for the opening valve contradict each other. `examples/meshes/orifice.py` makes the meshes. Gallery 601, recipe 601.
+- **Two melts in one mould (plastics, special process).** Both phases of `[vof]` may have a viscosity law (`[vof.phase.rheology]`), as in co-injection: a core melt behind a skin melt. New cases `two_melts_layers.toml` (exact profile of two power-law melts: 0.4 % off on 80 cells) and `two_melts_core.toml` (a core pushed into a slit full of skin melt; with like melts the boundary is 0.004 mm off the exact one after 9 mm). Check: `python3 tools/check/two_melts.py`. Gallery 602, recipe 602.
+- **Compression moulding (plastics, special process).** A charge of melt that is pressed flat: `[mesh_motion]` closes the mould, `[vof]` moves the melt. New case `compression_disc.toml`: the force of the press within 5.5 % of the exact one, for a melt of constant viscosity and for one that thins. Check: `python3 tools/check/compression.py`. Gallery 603, recipe 603.
+- **Foam moulding (plastics, special process).** `[vof.phase.foam]` gives a melt dissolved gas: it comes out into bubbles, the bubbles grow against the thick melt and push it into the rest of the mould. New fields `foam` (bubbles over melt) and `foam_gas`. New cases `foam_rise.toml`, `foam_mould.toml` and `foam_bubble.toml` (a bubble in polystyrene against the film of Han & Yoo 1981: at most 10 % off from 1.7 s on). Check: `python3 tools/check/foam.py`. Gallery 604, recipe 604.
+- **The stress that a casting keeps (metals, stage R3).** A slice of a strand travels through the steady result of a continuous casting (`[solidification.strand]`), and the hot metal creeps (`creep`: Norton, Garofalo) or follows one law of strain and rate (`ludwik`); expansion and hardening may follow the temperature. A round billet of AA6063 keeps the stress that neutrons measured within 14 to 24 MPa, and the faces of a sheet ingot come in by 17.1 and 22.7 mm (measured 19.2 and 23.5 mm). New result field `displacement_since_set`. Cases `dc_cast_billet.toml`, `structure/billet_residual_stress.toml`, `structure/ingot_pull_in.toml`; check `python3 tools/check/casting_stress.py`. Gallery 605, recipe 605.
+- **Engine in-cylinder flow, stage EN3: engine runs over the crank angle (#606, L55).** `[engine] cycles`, `end_angle`, `step_angle`, `fields_angles` and `fields_angle_interval` say a run in degrees; every table of the run has the column `crank_angle`. `[engine.cylinder]` writes `engine.csv`: volume, pressure, mass, temperature, kinetic energy, swirl and tumble ratio of the gas in the cylinder. `foehn engine estimate` gives steps, memory and wall time over every epoch mesh and holds the flow through the valves against the low-Mach form (ENG002). `foehn engine report` gives indicated work, mean effective pressure, strokes, trapped mass, polytropic exponents, swirl and tumble per cycle, their statistics, the mean cycle, charts, and phase averages of the fields over the cycles. One command checks all of it: `python3 tools/check/engine_crank_angle.py`. Gallery 606, recipe 606.
+- **A closing valve leaves no pressure on top of the closed cylinder** (#606): the pressure difference of the last gap (4 kPa in the example) stayed as a constant in the pressure field and the wall forces of the cylinder until the valve opened again. p₀, mass and temperature were not affected.
+- **`monitors.csv` keeps its last rows at an event of a motion bundle** (#606): rows still in the buffer were lost when `output.log_every` was larger than one.
+- **The hero video in 4K on an NVIDIA GPU** (recipe 588):
+  `tools/render/container_hero/gpu_remote.py` renders it on another machine
+  with one command and brings back the finished video. The video in the README
+  is now that render, at 1920 x 1080.
+- **Older jet cases checked again.** The jet start from still air sat on the default cap of the eddy viscosity in 14 % of its cells; with a higher cap its peak Mach number is 2.92 (was 2.89) and its lowest pressure 43.1 kPa (was 44.9). The round jet and the afterburner keep their results with either energy relaxation, and their check now demands a closed energy balance.
+- **Engine in-cylinder flow: the all-speed form runs through the events of a motion bundle, and a cylinder blows down through its opening valve (#610, L55, D404, D407).** With `[energy] density = "compressible"` an event keeps mass, momentum and total energy (`total_energy_before`, `total_energy_after` in `events.csv`), both time levels go over, and an opening valve equalises nothing: a cylinder at 5 bar empties through the opening gap in a supersonic jet, the gas left in it at most 0.32 % off its isentrope. Layer events run on ranks and across restarts. Species, real gases and the explicit method are refused across an event (MOV007). One command checks all of it: `python3 tools/check/engine_blowdown.py`. Gallery 610, recipe 610.
+- **Engine in-cylinder flow against measurements: a tumbling vortex and the jet around a valve (#611, L55, D404, stage EN4).** Two published experiments run on meshes that change their layers with the piston, as large-eddy simulations averaged over the cycles. In the square compression machine of Borée, Maurel & Bazile the vortex centre lies 2 to 23 mm from the measured one in a chamber of 100 mm, 10 mm on average; two positions of the intake stay 15 and 23 mm off on every mesh tried. In the cylinder with a fixed valve of Morse, Whitelaw & Yianneskis the mean velocity is 1.0 mean piston speeds off on average, with a jet of 8.7. `foehn motion example` writes both meshes (`--gate`, `--fixed-valve`). A first cycle from still air is wrong in kind and has to be left out. One command checks it: `python3 tools/check/engine_measurements.py`. Gallery 611, recipe 611.
+- **Sliding mesh: a time step no longer holds two solvers.** The solver of the old rotor angle (or of the old shape of a deforming mesh without fluid-structure coupling) is freed before the next one is built, on the CPU. On an imprinted 3D annulus the memory peak of a step fell from 1.8 to 1.1 times the level while it solves; results are unchanged.
+- **Right wall heat and friction on curved walls written in pieces (#616).** Meshers that keep a curved wall exact, such as KoflCraft, write the wall face of a cell as several small triangles. Each took its own distance to the cell centre, which under a thin first layer differs by many times from piece to piece. The pieces of one wall face now share one distance, in the diffusion coefficient and in the wall treatment of the turbulence models. In a ring gap with an exact answer the wall tables now give 1.02 of the exact heat on both walls, before 4.74 times on the inner and 0.64 times on the outer one, and a finer mesh that diverged now converges. Results on such meshes change; meshes with one flat face per wall cell stay the same to the last bit.
 
 ## 2.3.0 (2026-12-24) – liquids as particles, volume of fluid, GPU build-out, HDF5 security fix
 

@@ -9,9 +9,10 @@
 //!
 //! 1. takes the failed fields to the host, puts the last valid state back
 //!    ([`Flow::rewind`], [`crate::transient::Transient::rewind`]) and writes
-//!    it as `fields_last_valid.vtkhdf` and `restart.h5` (a restart from it
+//!    it as `fields_last_valid.vtkhdf` and [`RESTART`] (a restart from it
 //!    continues the run with changed settings; transient, not
-//!    bit-identically);
+//!    bit-identically). The restart files the run wrote before stay as they
+//!    are: a state that is still finite can already be far off;
 //! 2. writes `divergence.vtkhdf`, the failed fields on the failing cells
 //!    and three layers of neighbours, with the field `divergence_layer`
 //!    (0 failing, 1–3 neighbour layers) and the last valid fields beside
@@ -36,6 +37,10 @@ use foehncraft_mesh::{Geometry, Mesh};
 use serde::Serialize;
 use std::fmt::Write as _;
 use std::path::Path;
+
+/// The restart file of the last valid state. `--restart latest` does not take
+/// it, so its name must not begin with `restart_`.
+pub const RESTART: &str = "last_valid_restart.h5";
 
 /// Format name of `divergence.json` (D80).
 pub const FORMAT: &str = "foehncraft.divergence";
@@ -369,13 +374,22 @@ fn layers(mesh: &Mesh, failing: &[usize]) -> Vec<i32> {
     layer
 }
 
+/// The spray's part in a divergence: its parcels used up their sub-steps.
+pub(crate) fn spray_runaway(e: &anyhow::Error) -> Option<&foehncraft_particles::Runaway> {
+    e.downcast_ref()
+}
+
 /// Whether the error `e` of an iteration or step is a divergence: the
-/// check of the residuals (`RUN014`), a state of the all-speed form out of
+/// check of the residuals (`RUN014`), a spray whose parcels use up their
+/// sub-steps, a state of the all-speed form out of
 /// range (`CMP003`), a breakdown of a linear solver, or
 /// another error without a code of its own while the fields hold values
 /// that are not finite. Downloads the fields only for the
 /// second kind.
 pub(crate) fn is_divergence(e: &anyhow::Error, fl: &mut Flow) -> bool {
+    if spray_runaway(e).is_some() {
+        return true;
+    }
     match diag::of_error(e).code {
         diag::RUN_DIVERGED => true,
         // the all-speed form: a pressure or temperature out of the range of
@@ -393,10 +407,16 @@ pub(crate) fn is_divergence(e: &anyhow::Error, fl: &mut Flow) -> bool {
 /// The error of a failed run after its divergence report: a state of the
 /// all-speed form out of range keeps its own code (CMP003) and message,
 /// with the report's line after it; any other failure is the report's
-/// `RUN014`.
-pub(crate) fn keep_code(first: &Diagnostic, report: anyhow::Error) -> anyhow::Error {
+/// `RUN014`, with `hint` on the pressure solves that had not converged after
+/// it (CMP003 has it already).
+pub(crate) fn keep_code(first: &Diagnostic, report: anyhow::Error, hint: &str) -> anyhow::Error {
     if first.code != diag::CMP_NOT_POSITIVE {
-        return report;
+        if hint.is_empty() {
+            return report;
+        }
+        let mut d = diag::of_error(&report);
+        d.message += hint;
+        return diag::err(d);
     }
     let mut d = first.clone();
     d.message = format!("{}; {}", d.message, diag::of_error(&report).message);
@@ -727,7 +747,13 @@ pub fn analyse(
             causes.push(Cause {
                 code: diag::DIV_BOUNDARY,
                 cause: "boundary condition",
-                score: if back { 0.8 } else { 0.4 },
+                // on skewed cells without the remediation the flow back in
+                // through an outlet is a symptom of the run-away
+                score: if back {
+                    behind_untreated_cells(&causes, 0.8)
+                } else {
+                    0.4
+                },
                 evidence: format!("failing cells at the boundaries {}", names.join(", ")),
                 advice: if back {
                     "Flow enters through an outflow boundary: move it further downstream or \
@@ -818,47 +844,7 @@ pub fn analyse(
             });
         }
     }
-    // DIV007: SIMPLEC divides by a_P/α less the neighbour coefficients,
-    // which is small in cells with little storage: on meshes with very flat
-    // or skewed cells its pressure equation can be so badly conditioned
-    // that no iteration limit helps
-    if !transient
-        && s.algorithm(false) == crate::simplec::Algorithm::Simplec
-        && let Some(n) = [Some(&ctx.residuals), ctx.last_residuals.as_ref()]
-            .into_iter()
-            .flatten()
-            .map(|r| r.pressure_iterations)
-            .max()
-            .filter(|&n| n >= s.pressure.max_iter)
-    {
-        // skewed faces without the remediation break the pressure equation of
-        // either algorithm: the capped solve is then their symptom, and
-        // DIV003 stays in front
-        let score = causes
-            .iter()
-            .filter(|c| {
-                c.code == diag::DIV_CELL_QUALITY
-                    && c.fix.iter().any(|f| f.starts_with("solver.remediation="))
-            })
-            .map(|c| 0.95 * c.score)
-            .fold(0.85, f64::min);
-        causes.push(Cause {
-            code: diag::DIV_SIMPLEC,
-            cause: "SIMPLEC pressure equation",
-            score,
-            evidence: format!(
-                "steady SIMPLEC, and the pressure solver stopped at its limit of {n} iterations"
-            ),
-            advice: "Use SIMPLE, whose pressure equation is better conditioned, with its \
-                     lower relaxation factors."
-                .into(),
-            fix: vec![
-                "solver.algorithm=simple".into(),
-                "solver.momentum.relaxation=0.7".into(),
-                "solver.pressure.relaxation=0.3".into(),
-            ],
-        });
-    }
+    causes.extend(simplec_cause(ctx, &causes));
     causes.sort_by(|a, b| b.score.total_cmp(&a.score));
     (
         Report {
@@ -882,6 +868,56 @@ pub fn analyse(
         },
         layer,
     )
+}
+
+/// `score`, but below that of the skewed cells (DIV003) when the remediation
+/// that treats them is off: what such cells do to the flow is their symptom.
+fn behind_untreated_cells(causes: &[Cause], score: f64) -> f64 {
+    causes
+        .iter()
+        .filter(|c| {
+            c.code == diag::DIV_CELL_QUALITY
+                && c.fix.iter().any(|f| f.starts_with("solver.remediation="))
+        })
+        .map(|c| 0.95 * c.score)
+        .fold(score, f64::min)
+}
+
+/// DIV007: SIMPLEC divides by a_P/α less the neighbour coefficients, which is
+/// small in cells with little storage: on meshes with very flat or skewed
+/// cells its pressure equation can be so badly conditioned that no iteration
+/// limit helps. `causes`: those found before.
+fn simplec_cause(ctx: &Context, causes: &[Cause]) -> Option<Cause> {
+    let s = &ctx.case.solver;
+    if ctx.case.time.is_some() || s.algorithm(false) != crate::simplec::Algorithm::Simplec {
+        return None;
+    }
+    let n = [Some(&ctx.residuals), ctx.last_residuals.as_ref()]
+        .into_iter()
+        .flatten()
+        .map(|r| r.pressure_iterations)
+        .max()
+        .filter(|&n| n >= s.pressure.max_iter)?;
+    // skewed faces without the remediation break the pressure equation of
+    // either algorithm: the capped solve is then their symptom, and
+    // DIV003 stays in front
+    let score = behind_untreated_cells(causes, 0.85);
+    Some(Cause {
+        code: diag::DIV_SIMPLEC,
+        cause: "SIMPLEC pressure equation",
+        score,
+        evidence: format!(
+            "steady SIMPLEC, and the pressure solver stopped at its limit of {n} iterations"
+        ),
+        advice: "Use SIMPLE, whose pressure equation is better conditioned, with its \
+                 lower relaxation factors."
+            .into(),
+        fix: vec![
+            "solver.algorithm=simple".into(),
+            "solver.momentum.relaxation=0.7".into(),
+            "solver.pressure.relaxation=0.3".into(),
+        ],
+    })
 }
 
 fn round2(x: f64) -> f64 {
@@ -1129,6 +1165,45 @@ mod tests {
     fn rounding_of_the_fixes() {
         assert_eq!(round2(0.7 * 0.7), 0.49);
         assert_eq!(sig3(0.000123456), "1.23e-4");
+    }
+
+    /// A steady SIMPLEC run with a pressure solver at its limit: SIMPLE is the
+    /// fix. Not for SIMPLE itself, and not below the limit.
+    #[test]
+    fn the_simplec_cause() {
+        let case = |algorithm: &str| {
+            FlowCase::from_toml(
+                &format!(
+                    "[mesh.generate]\ntype = \"hex\"\ndimension = 2\ncells = [4, 4, 1]\n\
+                     [fluid]\nviscosity = 0.01\n\
+                     [solver]\nalgorithm = \"{algorithm}\"\n[solver.pressure]\nmax_iter = 7\n"
+                ),
+                Path::new("."),
+            )
+            .unwrap()
+        };
+        let cause = |case: &FlowCase, last: usize| {
+            let ctx = Context {
+                name: "cavity",
+                case,
+                at: 5,
+                done: 4,
+                time: None,
+                dt: None,
+                residuals: Residuals::default(),
+                last_residuals: Some(Residuals {
+                    pressure_iterations: last,
+                    ..Default::default()
+                }),
+                first_courant: None,
+            };
+            simplec_cause(&ctx, &[])
+        };
+        let c = cause(&case("simplec"), 7).unwrap();
+        assert_eq!((c.code, c.score), (diag::DIV_SIMPLEC, 0.85));
+        assert_eq!(c.fix[0], "solver.algorithm=simple");
+        assert!(cause(&case("simplec"), 6).is_none());
+        assert!(cause(&case("simple"), 7).is_none());
     }
 
     #[test]

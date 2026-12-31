@@ -1,0 +1,90 @@
+# Turbulent flat plate tilted by 2° against the mesh in boundary-fitted
+# layers, standard k-ε with scalable wall functions (L13 stage 3, D230 to
+# D232).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_layered_plate_keps.toml
+#
+# The plate, the free stream and the 150 x 130 box mesh of
+# immersed_cut_plate_keps.toml, but the mesh is cut 9 mm above the plate and
+# six layers from 1 mm up lie between: every wall cell is as high as the
+# next, so y⁺ falls smoothly along the plate (95 to 97 between 0.8 and
+# 1.0 m, the cut: 31 to 124), and so does the skin friction.
+#
+# Result (converged in 579 iterations, half a minute on 4 cores), C_f against
+# White's correlation, mean and scatter over the wall faces: +2.4 ± 0.7 % at
+# 0.6 to 0.8 m, +0.8 ± 0.2 % at 0.8 to 1.0 m, +0.5 ± 0.05 % at 1.0 to 1.15 m
+# (cut: +7.8 ± 10, +4.7 ± 8, +3.1 ± 9 %). The boundary layer becomes
+# turbulent about 0.25 m behind the leading edge. Gallery entry 639.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.0, 0.0]
+upper = [1.2, 1.0, 1.0]
+cells = [150, 130, 1]
+segments = { y = [ { to = 0.1, cells = 100, ratio = 1.0 }, { to = 1.0, cells = 30, ratio = 142.27 } ] }
+
+[fluid]
+density = 1.0
+viscosity = 2.0e-7
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-epsilon"
+wall_treatment = "scalable"
+ambient = { k = 2.25e-7, epsilon = 2.53125e-6 }
+
+[initial]
+velocity = [0.9993908270190958, 0.03489949670250097, 0.0]
+k = 2.25e-7
+epsilon = 2.53125e-6
+
+[immersed]
+method = "layered"
+
+[immersed.layers]
+first_height = 1e-3   # y+ about 95
+growth = 1.15
+count = 6
+
+[[immersed.body]]
+name = "plate"
+shape = "plane"
+centre = [0.0, 0.02, 0.0]
+normal = [-0.03489949670250097, 0.9993908270190958, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.9993908270190958, 0.03489949670250097, 0.0]
+k = 2.25e-7
+epsilon = 2.53125e-6
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.plate]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-7
+max_iterations = 2000
+log_every = 200
+
+[verification]
+require_convergence = true
+
+[output]
+vtkhdf = true
+wall_csv = true
+wall_probes = [ { name = "x097", boundary = "plate", point = [0.97, 0.053873146406995295, 0.5] } ]
+reference = { velocity = 1.0 }

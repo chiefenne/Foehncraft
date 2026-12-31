@@ -173,6 +173,28 @@ struct StepHeat {
     interfaces: Vec<f64>,
 }
 
+/// The absolute pressure (Pa) that the pressure of the state counts from,
+/// per cell: p₀ of the low-Mach form (of the closed region the cell lies
+/// in), else the operating pressure.
+fn pressure_base<'a>(case: &FlowCase, fl: &'a Flow) -> impl Fn(usize) -> f64 + 'a {
+    let whole = match fl.density.as_deref() {
+        Some(d) if d.is_compressible() => d.operating_pressure() - d.stiffness(),
+        Some(d) => d.p0,
+        None => case.fluid.conditions().pressure,
+    };
+    move |c| {
+        (fl.density.as_deref())
+            .and_then(|d| d.part_levels(c))
+            .map_or(whole, |p| p[0])
+    }
+}
+
+/// Whether the density follows the temperature at a thermodynamic pressure
+/// per closed region (the low-Mach form).
+fn low_mach(fl: &Flow) -> bool {
+    (fl.density.as_deref()).is_some_and(|d| !d.is_compressible())
+}
+
 /// Time-dependent boundary faces: boundary index and the face.
 struct AnalyticFaces {
     faces: Vec<(usize, usize)>,
@@ -441,6 +463,7 @@ pub fn run(
         seconds: 0.0,
         pressure_values: case.pressure_frame.as_ref().map(|f| f.json()),
         start_values: Vec::new(),
+        layer_height: None,
     };
     std::fs::write(out.join("case.resolved.toml"), case.resolved_toml()?)?;
     if !case.run.ranks.is_empty() {
@@ -531,6 +554,11 @@ pub fn run(
             for n in crate::logblocks::notes(case)
                 .into_iter()
                 .chain(crate::fluids::notes(&parts))
+                .chain(
+                    crate::seals::bundle(case)?
+                        .iter()
+                        .flat_map(crate::seals::describe),
+                )
             {
                 if !any {
                     lg.line("");
@@ -1055,7 +1083,7 @@ fn new_flow(
     let phys = crate::case::physics_on(case, &phys, mesh, geo)?;
     let rho = phys.rho;
     let analytic = case.analytic_at(t);
-    let arrays = bc::arrays(
+    let mut arrays = bc::arrays(
         mesh,
         geo,
         &case.boundary,
@@ -1068,6 +1096,9 @@ fn new_flow(
             hydrostatic: crate::buoyancy::hydrostatic(case),
         },
     )?;
+    // (the regions of closed valves take reference cells of their own,
+    // engine stage EN2)
+    arrays.closed_parts |= crate::seals::bundle(case)?.is_some();
     let mut disc = simplec::discretisation(mesh, geo, &arrays)?;
     crate::immersed::wall_function_faces(case, mesh, geo, &mut disc.0)?;
     crate::valve::seal_discretisation(&mut disc, sealed)?;
@@ -1118,7 +1149,16 @@ fn rebuild_flow(
     tr: &Transient,
     wall_distance: Option<Vec<f64>>,
     sealed: &[usize],
+    release: bool,
 ) -> Result<(Flow, Transient)> {
+    let state = fl.state()?;
+    let old = tr.old_levels(fl)?;
+    let mut vof = crate::vof::restart_part(fl)?;
+    if release {
+        // the old solver goes before the new one is built, else a step
+        // needs the memory of two solvers
+        fl.release();
+    }
     let (mut nfl, mut ntr, rho) = new_flow(
         case,
         tv,
@@ -1131,14 +1171,11 @@ fn rebuild_flow(
         wall_distance,
         sealed,
     )?;
-    let state = fl.state()?;
-    let old = tr.old_levels(fl)?;
     let (state, old) = match map {
         Some(map) => crate::sliding::carry(state, old, map, &nfl.disc, rho, nfl.phys.mu),
         None => (state, old),
     };
     let mut state = state;
-    let mut vof = crate::vof::restart_part(fl)?;
     if let (Some(map), Some(v)) = (map, vof.as_mut()) {
         crate::vof::carry(v, &mut state, map, &nfl.disc, rho, fl.vof.as_deref())?;
     }
@@ -1338,6 +1375,7 @@ fn couple_step(
                     tr,
                     None,
                     &[],
+                    false,
                 )?;
                 Ok((nfl, ntr, grid, closure))
             });
@@ -1512,6 +1550,18 @@ fn next_epoch<F: FnMut(&str)>(
         closure_limit: limit,
         rho,
         temperature,
+        seals: if bundle.has_seals() {
+            Some(crate::handover::Seals {
+                event: ev,
+                old: crate::seals::regions(Some(case), bundle, &old.mesh)?,
+                new: crate::seals::regions(Some(case), bundle, &new.mesh)?,
+                operating_pressure: case.fluid.conditions().pressure,
+                max_jump: case.engine.as_ref().map_or(0.0, |e| e.max_pressure_jump),
+            })
+        } else {
+            None
+        },
+        gas: crate::handover::IdealGas::of(case)?,
     };
     let (restart, mut record, target) = crate::handover::hand_over(restart, &event)?;
     record.from = from;
@@ -1519,6 +1569,9 @@ fn next_epoch<F: FnMut(&str)>(
     record.p0 = p0.map(|p| [p, p]);
     lg.line("");
     lg.line(&record.log_line());
+    for l in record.seal_lines() {
+        lg.line(&l);
+    }
     if grid.is_none() {
         lg.warn(&format!(
             "{}: epoch {to} of the motion bundle is not certified before the angle of the \
@@ -1527,7 +1580,7 @@ fn next_epoch<F: FnMut(&str)>(
             crate::diag::MOTION_BUNDLE_RANGE,
             record.crank_angle
         ));
-    } else if record.levels == 1 && levels >= 1 {
+    } else if record.levels == 1 && levels >= 1 && !ev.changes_seals() {
         lg.note(&format!(
             "event {index}: the level before lies outside the certified range of epoch {to} \
              (the last step covered more of the crank angle than the overlap of the epochs): \
@@ -1580,7 +1633,30 @@ fn run_one<F: FnMut(&str)>(
     let mut setups_past = acc.as_ref().map_or((0usize, 0usize), |a| a.setups_past);
     let mut work: Option<crate::sliding::Working> = match &imprint {
         Some((imp, notes)) => {
-            let w = imp.working(mesh0, geo0, time0.start_time)?;
+            // a continued run starts on the mesh of the rotor angle at the
+            // time of its restart file, which is the mesh of that file
+            let at = match case.run.restart.as_ref().filter(|_| single) {
+                Some(path) if restart::AVAILABLE => {
+                    let r = restart::read(path)?;
+                    let Some((_, clock, ..)) = r.transient else {
+                        return Err(crate::diag::err(
+                            crate::diag::Diagnostic::new(
+                                crate::diag::SLIDING_INTERFACE,
+                                format!(
+                                    "[[sliding]]: {} is the restart file of a steady run; a \
+                                     sliding mesh by imprinting continues only from a file of a \
+                                     run with the same sliding mesh",
+                                    path.display()
+                                ),
+                            )
+                            .key("run.restart"),
+                        ));
+                    };
+                    clock.time
+                }
+                _ => time0.start_time,
+            };
+            let w = imp.working(mesh0, geo0, at)?;
             for l in &notes.lines {
                 lg.line(l);
             }
@@ -1687,7 +1763,7 @@ fn run_one<F: FnMut(&str)>(
     let phys = crate::case::physics_on(&case, &phys, mesh, geo)?;
     let analytic0 = case.analytic_at(time0.start_time);
     let tv = TimeValues::new(&case)?;
-    let arrays = bc::arrays(
+    let mut arrays = bc::arrays(
         mesh,
         geo,
         &case.boundary,
@@ -1700,6 +1776,8 @@ fn run_one<F: FnMut(&str)>(
             hydrostatic: crate::buoyancy::hydrostatic(&case),
         },
     )?;
+    // (the regions of closed valves, engine stage EN2)
+    arrays.closed_parts |= crate::seals::bundle(&case)?.is_some();
     // a run on ranks (MPI step W7): this rank's part, its own arrays and
     // physics; the global ones stay for the output
     let mut on = match steer.ranks.clone() {
@@ -2386,11 +2464,18 @@ fn run_one<F: FnMut(&str)>(
     let vd_csv = crate::density::wanted(&case);
     if vd_csv {
         hhead.push_str(",p0,mass,rho_min,rho_max");
+        // the regions of a bundle whose valves close (engine stage EN2)
+        for n in (fl.density.as_deref().into_iter()).flat_map(|d| d.region_names()) {
+            let _ = write!(hhead, ",p0_{n}");
+        }
     }
     if deform.is_some() {
         hhead.push_str(",volume");
     }
-    let mut history = History::new(
+    // the crank angle of an engine run, a column of every table (EN3)
+    let axis = crate::crank::Axis::of(&case);
+    let mut history = History::with_axis(
+        axis,
         hist_dir,
         &suffix_name("history", desc, last),
         &crate::case::csv_preamble(
@@ -2480,7 +2565,8 @@ fn run_one<F: FnMut(&str)>(
                  {r}_matrix_temperature,{r}_gas_temperature"
             );
         }
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "moisture.csv",
             &crate::case::csv_preamble(
@@ -2514,7 +2600,8 @@ fn run_one<F: FnMut(&str)>(
                 ",{r}_liquid_fraction,{r}_liquid_volume,{r}_solid_volume,{r}_latent_heat"
             );
         }
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "melting.csv",
             &crate::case::csv_preamble(
@@ -2597,7 +2684,8 @@ fn run_one<F: FnMut(&str)>(
                  {r}_gas_temperature,{r}_exchange,{r}_nusselt,{r}_reynolds"
             );
         }
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "storage.csv",
             &crate::case::csv_preamble(
@@ -2635,7 +2723,8 @@ fn run_one<F: FnMut(&str)>(
             head.push_str(",inertia_scaling");
         }
         head.push_str(",imbalance,relative");
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "heat.csv",
             &crate::case::csv_preamble("heat", name, crate::csvhead::Solve::Transient, None, &head),
@@ -2645,9 +2734,13 @@ fn run_one<F: FnMut(&str)>(
     } else {
         None
     };
+    // (the sides of a closed seal are walls of some epochs only: the columns
+    // stay the same over the events, engine stage EN2)
+    let sometimes = crate::seals::patches(&case);
     let walls: Vec<String> = mesh
         .boundaries
         .iter()
+        .filter(|p| !sometimes.contains(&p.name))
         .filter(|p| {
             matches!(
                 case.boundary.get(&p.name),
@@ -2688,7 +2781,8 @@ fn run_one<F: FnMut(&str)>(
     }
     let monitors = last && (!walls.is_empty() || !probes.names.is_empty());
     let mut forces = if monitors {
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "forces.csv",
             &crate::case::csv_preamble("forces", name, crate::csvhead::Solve::Transient, None, &fh),
@@ -2706,7 +2800,8 @@ fn run_one<F: FnMut(&str)>(
         None
     };
     let mut mon_csv = match &user_mons {
-        Some(m) => Some(History::new(
+        Some(m) => Some(History::with_axis(
+            axis,
             out,
             "monitors.csv",
             &m.preamble(name, true),
@@ -2735,7 +2830,8 @@ fn run_one<F: FnMut(&str)>(
         }
     }
     let mut probe_csv = if monitors && !probes.names.is_empty() {
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             "probes.csv",
             &crate::case::csv_preamble("probes", name, crate::csvhead::Solve::Transient, None, &ph),
@@ -2760,7 +2856,8 @@ fn run_one<F: FnMut(&str)>(
                     .set(b.flow_force(&sol, geo, mesh.n_interior_faces()));
             }
             let head = crate::valve::Driven::csv_head();
-            Some(History::new(
+            Some(History::with_axis(
+                axis,
                 out,
                 &format!("body_{}.csv", b.body.name),
                 &crate::case::csv_preamble(
@@ -2780,7 +2877,8 @@ fn run_one<F: FnMut(&str)>(
     let mut structure_csv = match deform.as_ref().and_then(|d| d.structure()) {
         Some(s) => {
             let head = s.csv_head();
-            Some(History::new(
+            Some(History::with_axis(
+                axis,
                 out,
                 &format!("structure_{}.csv", s.name),
                 &crate::case::csv_preamble(
@@ -2818,7 +2916,8 @@ fn run_one<F: FnMut(&str)>(
     // the dissipation as heat whatever `viscous_heating` says
     let viscous_heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating)
         || crate::compressible::wanted(&case);
-    let mut balance_csv = History::new(
+    let mut balance_csv = History::with_axis(
+        axis,
         out,
         &suffix_name("balance", desc, last),
         &crate::case::csv_preamble(
@@ -2836,7 +2935,8 @@ fn run_one<F: FnMut(&str)>(
         None => String::new(),
     };
     let mut spray_csv = if spray.is_some() {
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("spray", desc, last),
             &crate::case::csv_preamble(
@@ -2856,7 +2956,8 @@ fn run_one<F: FnMut(&str)>(
     let mut les_csv = if case.vof.is_empty() || case.les.is_none() {
         None
     } else {
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("les_interface", desc, last),
             &crate::case::csv_preamble(
@@ -2875,7 +2976,8 @@ fn run_one<F: FnMut(&str)>(
         None
     } else {
         let head = crate::vof::csv_head(&case.vof);
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("vof", desc, last),
             &crate::case::csv_preamble("vof", name, crate::csvhead::Solve::Transient, None, &head),
@@ -2905,7 +3007,8 @@ fn run_one<F: FnMut(&str)>(
     let mut sph_csv = match &sph {
         Some(p) => {
             let head = p.csv_head();
-            Some(History::new(
+            Some(History::with_axis(
+                axis,
                 out,
                 &suffix_name("sph", desc, last),
                 &crate::case::csv_preamble(
@@ -2935,7 +3038,8 @@ fn run_one<F: FnMut(&str)>(
             case.two_fluid.blending.is_some(),
             case.two_fluid.energy.is_some(),
         );
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("two_fluid", desc, last),
             &crate::case::csv_preamble(
@@ -2981,7 +3085,8 @@ fn run_one<F: FnMut(&str)>(
         None => None,
         Some(_) => {
             let head = crate::nuclei::CSV_HEAD;
-            Some(History::new(
+            Some(History::with_axis(
+                axis,
                 out,
                 &suffix_name("nuclei", desc, last),
                 &crate::case::csv_preamble(
@@ -3010,7 +3115,8 @@ fn run_one<F: FnMut(&str)>(
         None
     } else {
         let head = crate::twofluid::CAVITATION_CSV_HEAD;
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("cavitation", desc, last),
             &crate::case::csv_preamble(
@@ -3033,7 +3139,8 @@ fn run_one<F: FnMut(&str)>(
         None
     } else {
         let head = crate::twofluid::EROSION_CSV_HEAD;
-        Some(History::new(
+        Some(History::with_axis(
+            axis,
             out,
             &suffix_name("erosion", desc, last),
             &crate::case::csv_preamble(
@@ -3058,7 +3165,8 @@ fn run_one<F: FnMut(&str)>(
         (Some(_), Some(sp)) => {
             let names = crate::species::Resolved::of(sp)?.names;
             let head = crate::chemistry::flow::Chemistry::csv_head(&names);
-            Some(History::new(
+            Some(History::with_axis(
+                axis,
                 out,
                 &suffix_name("chemistry", desc, last),
                 &crate::case::csv_preamble(
@@ -3075,7 +3183,8 @@ fn run_one<F: FnMut(&str)>(
         _ => None,
     };
     let mut fog_csv = match &fog {
-        Some(_) => Some(History::new(
+        Some(_) => Some(History::with_axis(
+            axis,
             out,
             &suffix_name("fog", desc, last),
             &crate::case::csv_preamble(
@@ -3088,6 +3197,31 @@ fn run_one<F: FnMut(&str)>(
             crate::fog::Fog::csv_head(),
             cont,
         )?),
+        None => None,
+    };
+    // the cylinder of an engine (engine stage EN3): `engine.csv`
+    let cylinder = if last {
+        crate::crank::Cylinder::new(&case, deform.as_ref().and_then(|d| d.bundle()), mesh0, geo0)?
+    } else {
+        None
+    };
+    let mut engine_csv = match &cylinder {
+        Some(c) => {
+            lg.line(&format!(
+                "the cylinder ([engine.cylinder]): {} of {} cells{}, engine.csv",
+                c.n_cells(),
+                mesh0.n_cells,
+                if c.closed { ", closed" } else { "" }
+            ));
+            Some(History::with_axis(
+                axis,
+                out,
+                "engine.csv",
+                &c.preamble(name),
+                crate::crank::HEADER,
+                cont,
+            )?)
+        }
         None => None,
     };
     let mut spray_lost_warned = false;
@@ -3332,6 +3466,14 @@ fn run_one<F: FnMut(&str)>(
         ),
         _ => {}
     }
+    // the state at the start (at an event and in a continued run its row is
+    // there already)
+    if let (None, Some(c), Some(f)) = (cont, &cylinder, engine_csv.as_mut()) {
+        let sol = out_sol!();
+        let geo = current(&work, &deform, mesh0, geo0).1;
+        let s = c.sample(&sol, geo, &pressure_base(&case, &fl), low_mach(&fl));
+        f.row(&c.row(first_step, tr.clock.time, &s));
+    }
     loop {
         // [[schedule]] (D128): the entries due before this step
         if !case.schedule.is_empty() {
@@ -3422,6 +3564,8 @@ fn run_one<F: FnMut(&str)>(
                     &mut storage_csv,
                     &mut forces,
                     &mut probe_csv,
+                    &mut engine_csv,
+                    &mut mon_csv,
                 ]
                 .into_iter()
                 .flatten()
@@ -3496,6 +3640,8 @@ fn run_one<F: FnMut(&str)>(
             let next = imp.working(mesh0, geo0, t0 + h)?;
             let prev = work.as_ref().context("the mesh of the rotor angle")?;
             let map = crate::sliding::face_map(prev, &next);
+            // the mesh of the old angle has done its part
+            drop(work.take());
             let d = turning_distance.as_mut().map(|(twd, _)| {
                 twd.at_angles(&next.angles, &next.geo.cell_centroid[..next.mesh.n_cells])
             });
@@ -3512,6 +3658,7 @@ fn run_one<F: FnMut(&str)>(
                     &tr,
                     d,
                     &[],
+                    true,
                 )?,
                 Some(o) => {
                     let (no, nfl, ntr) = rebuild_on_ranks(
@@ -3621,6 +3768,7 @@ fn run_one<F: FnMut(&str)>(
                         &tr,
                         None,
                         &sealed,
+                        true,
                     )?;
                     (nfl, ntr, grid)
                 }
@@ -3752,6 +3900,7 @@ fn run_one<F: FnMut(&str)>(
                 // D63: the last valid state, the snapshot and the report
                 lg.line(&crate::console::tagged("error", &format!("{e:#}")));
                 let first_error = crate::diag::of_error(&e);
+                let spray_runaway = crate::divergence::spray_runaway(&e).copied();
                 let ctx = crate::divergence::Context {
                     name,
                     case: &case,
@@ -3810,9 +3959,9 @@ fn run_one<F: FnMut(&str)>(
                             .as_ref()
                             .map(crate::motion::Deforming::restart_geometry);
                         if lead {
-                            restart::write(&out.join("restart.h5"), &rs)?;
+                            restart::write(&out.join(crate::divergence::RESTART), &rs)?;
                         }
-                        files.push("restart.h5");
+                        files.push(crate::divergence::RESTART);
                     }
                     Ok((failed, files))
                 })();
@@ -3846,7 +3995,11 @@ fn run_one<F: FnMut(&str)>(
                         )
                     }
                 };
-                let e = crate::divergence::keep_code(&first_error, e);
+                let mut hint = fl.unfinished_solves();
+                if let Some(r) = spray_runaway {
+                    hint = format!("; {r}{hint}");
+                }
+                let e = crate::divergence::keep_code(&first_error, e, &hint);
                 clock.flush()?;
                 history.flush()?;
                 balance_csv.flush()?;
@@ -4094,6 +4247,9 @@ fn run_one<F: FnMut(&str)>(
             if let (true, Some(d)) = (vd_csv, fl.density.as_deref()) {
                 let [p0, mass, lo, hi] = d.history_values(on.as_ref());
                 let _ = write!(sc, ",{p0:e},{mass:e},{lo:e},{hi:e}");
+                for p in d.region_values() {
+                    let _ = write!(sc, ",{p:e}");
+                }
             }
             if let Some(d) = &deform {
                 let _ = write!(sc, ",{:e}", d.volume());
@@ -4128,6 +4284,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(e) = rp.error {
                     row["error"] = e.into();
                 }
+                if let Some(a) = &axis {
+                    row["crank_angle"] = a.angle(rp.time).into();
+                }
                 if let Some(hb) = &heat {
                     row["heat"] = serde_json::to_value(hb)?;
                 }
@@ -4141,6 +4300,8 @@ fn run_one<F: FnMut(&str)>(
         crate::fibres::advance(&mut fl, tr.clock.dt_prev)?;
         // the resin cures for the step (step 41, P7)
         crate::cure::advance(&mut fl, tr.clock.dt_prev)?;
+        // the bubbles of a foam grow (step 41, P8)
+        crate::foam::advance(&mut fl)?;
         // the mould takes the heat of the step (step 41, P5)
         if fl.mould.is_some() {
             crate::mould::advance(&mut fl, tr.clock.dt_prev, tr.clock.time)?;
@@ -4404,15 +4565,32 @@ fn run_one<F: FnMut(&str)>(
                     crate::fog::hands_over(&case),
                 );
             }
-            // the walls of a structure change the volume, and with the
+            // the walls of a deforming mesh change the volume, and with a
             // constant density the mass in it: ρ dV/dt with the volumes the
             // boundary faces sweep, as the continuity equation takes it
-            if deform.as_ref().is_some_and(|d| d.structure().is_some())
+            if deform.is_some()
+                && fl.density.is_none()
+                && fl.vof.is_none()
+                && case.two_fluid.is_empty()
                 && let Some(g) = fl.grid.as_deref()
             {
-                let swept = g.rate.iter().skip(mesh.n_interior_faces());
+                // (on ranks the grid is that of the rank's part)
+                let swept = match on.as_ref() {
+                    None => g.rate[mesh.n_interior_faces()..]
+                        .iter()
+                        .copied()
+                        .exact_sum(),
+                    Some(o) => {
+                        let first = o.local.mesh.n_interior_faces();
+                        let mut part = foehncraft_core::exact::ExactSum::new();
+                        for (f, _) in o.boundary_faces() {
+                            part.add(g.rate[first + f]);
+                        }
+                        o.comm.sum_exact(&part)
+                    }
+                };
                 r.mass = Some(case.rho() * total_volume(geo, mesh.n_cells));
-                r.mass_rate = Some(case.rho() * swept.copied().exact_sum());
+                r.mass_rate = Some(case.rho() * swept);
             }
             // the tolerance may change during the run (D40)
             ledger.tolerance = case.balance.tolerance_energy;
@@ -4521,6 +4699,18 @@ fn run_one<F: FnMut(&str)>(
                         &mon_last,
                     ));
                 }
+            }
+        }
+        if let (Some(c), Some(f)) = (&cylinder, engine_csv.as_mut()) {
+            let sm = &schedules(&case)[1];
+            if if sm.interval.is_some() {
+                sm.fired(t0, rp.time, 1e-6 * h)
+            } else {
+                n.is_multiple_of(case.output.monitor_every)
+            } {
+                let sol = out_sol!();
+                let s = c.sample(&sol, geo, &pressure_base(&case, &fl), low_mach(&fl));
+                f.row(&c.row(n, rp.time, &s));
             }
         }
         clock.settings(&case.solver);
@@ -4737,6 +4927,7 @@ fn run_one<F: FnMut(&str)>(
                 fog_csv.as_mut(),
                 sph_csv.as_mut(),
                 mon_csv.as_mut(),
+                engine_csv.as_mut(),
             ]
             .into_iter()
             .flatten()
@@ -5003,7 +5194,7 @@ fn run_one<F: FnMut(&str)>(
                 dt = dt.min(m);
             }
         }
-        if restart_now && restart::AVAILABLE && imprint.is_none() {
+        if restart_now && restart::AVAILABLE {
             let mut rs = restart_of(
                 &mut fl,
                 &tr,
@@ -5071,7 +5262,10 @@ fn run_one<F: FnMut(&str)>(
     let (mesh, geo) = current(&work, &deform, mesh0, geo0);
     history.flush()?;
     balance_csv.flush()?;
-    if let Some(f) = mon_csv.as_mut() {
+    for f in [mon_csv.as_mut(), engine_csv.as_mut()]
+        .into_iter()
+        .flatten()
+    {
         f.flush()?;
     }
     if let Some(f) = spray_csv.as_mut() {
@@ -5318,7 +5512,7 @@ fn run_one<F: FnMut(&str)>(
         }
         lg.frame(&f);
     }
-    if last && (case.run.restart_final || stopped) && restart::AVAILABLE && imprint.is_none() {
+    if last && (case.run.restart_final || stopped) && restart::AVAILABLE {
         let (smesh, _) = match &on {
             Some(o) => (&o.local.mesh, &o.geo),
             None => (mesh, geo),
@@ -5584,12 +5778,18 @@ fn run_one<F: FnMut(&str)>(
                 .map(|f| sol.mass_flux[f] / r.1[f])
                 .collect();
             let scale = boundaries.iter().map(|p| umax * p.area).fold(0.0, f64::max);
+            // liquids at rest in a closed cavity leave a velocity of rounding
+            // size only, no scale for the rounding of the account: a flow
+            // that moves less than the rounding of the domain volume in a
+            // step counts as none
+            let rest = f64::EPSILON * total_volume(geo, nc) / tr.clock.dt_prev;
             let big = q
                 .iter()
                 .map(|x| x.abs())
                 .exact_sum()
                 .max(made.abs())
-                .max(scale);
+                .max(scale)
+                .max(if rest.is_finite() { rest } else { 0.0 });
             if big > 0.0 {
                 (q.iter().copied().exact_sum() - made) / big
             } else {
@@ -5601,9 +5801,9 @@ fn run_one<F: FnMut(&str)>(
     // takes room from the gas: the mass account of the ledger
     let mass_imbalance = match (
         &last_balance,
-        // a structure moves walls and the mass in the domain with them
-        // (stage MS6): the outflow alone does not vanish
-        deform.as_ref().is_some_and(|d| d.structure().is_some())
+        // a deforming mesh moves walls and the mass in the domain with
+        // them: the outflow alone does not vanish
+        deform.is_some()
             || case.chemistry.is_some()
             || case.fog.is_some()
             || (density.is_some() && (case.species.is_some() || case.spray.displaces_gas())),

@@ -640,10 +640,15 @@ fn cut_plate(sample: bool) -> (f64, f64) {
             "method = \"cut\"\n",
             &format!("method = \"cut\"\n[immersed.cut]\nwall_sample = {sample}\n"),
         );
-    let case = parse(&text);
-    let name = format!("cutplate{sample}");
-    let dir = out(&name);
-    let rep = run(&case, &name, &dir, |_| {}).unwrap();
+    plate_friction(&text, &format!("cutplate{sample}"))
+}
+
+/// Runs a case of the tilted plate: the mean of C_f/C_f,White − 1 over
+/// 0.8 < s < 1.15 and the relative standard deviation of C_f there.
+fn plate_friction(text: &str, name: &str) -> (f64, f64) {
+    let case = parse(text);
+    let dir = out(name);
+    let rep = run(&case, name, &dir, |_| {}).unwrap();
     // the k residual stalls near 1e-3 at the leading edge (the inlet), the
     // skin friction downstream is settled: judged by C_f, not by residuals
     assert!(
@@ -651,17 +656,23 @@ fn cut_plate(sample: bool) -> (f64, f64) {
         "{:?}",
         rep.failures
     );
-    // LIM011: the y+ range of the cut wall
-    let lim = foehncraft_flow::limitations::of_run(&case, &rep);
-    let y = lim
-        .iter()
-        .find(|l| l.code == diag::LIM_CUT_WALL)
-        .expect("LIM011");
-    assert!(
-        y.message.contains("`plate`") && y.message.contains("y⁺"),
-        "{}",
-        y.message
-    );
+    if case.immersed.is_layered() {
+        // (an ordinary wall: no limitation of the cut)
+        let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+        assert!(lim.iter().all(|l| l.code != diag::LIM_CUT_WALL), "{lim:?}");
+    } else {
+        // LIM011: the y+ range of the cut wall
+        let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+        let y = lim
+            .iter()
+            .find(|l| l.code == diag::LIM_CUT_WALL)
+            .expect("LIM011");
+        assert!(
+            y.message.contains("`plate`") && y.message.contains("y⁺"),
+            "{}",
+            y.message
+        );
+    }
     let csv = std::fs::read_to_string(dir.join("wall_plate.csv")).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let mut lines = csv.lines().filter(|l| !l.starts_with('#'));
@@ -719,7 +730,7 @@ fn cut_cylinder_cht(ks: f64, extra: &str) -> String {
 /// region (L13 stage 2d, D229): the cut cells of both sides share each cut
 /// face, the interface carries the series conductance, and the temperature
 /// converges at second order to the concentric-cylinder solution for the
-/// conductivity ratios 9 and 900 (measured 2.17 and 1.97 on both); the heat
+/// conductivity ratios 9 and 900 (measured 2.17 and 1.99 on both); the heat
 /// made in the solid leaves through the box walls to round-off (one flux
 /// per interface face, so the interface passes the flux unchanged).
 #[test]
@@ -743,7 +754,8 @@ fn cut_cylinder_cht_converges_at_second_order() {
         for o in orders {
             assert!((1.85..=2.3).contains(o), "k ratio {ks}: orders {orders:?}");
         }
-        assert!(l2[2] < 0.008, "k ratio {ks}: {l2:?}");
+        // measured 0.00464 and 0.00458
+        assert!(l2[2] < 0.005, "k ratio {ks}: {l2:?}");
         for s in &rep.solves {
             let e = s.scalars[0].energy.as_ref().unwrap();
             let imbalance = e.source + e.conduction + e.convection;
@@ -846,6 +858,82 @@ fn stl_patches_carry_their_own_conditions() {
     assert!(net.abs() < 1e-9 * b("xmax").mass_flow, "net {net}");
 }
 
+/// The same body as MurmelCraft's surface file (D589): its patches become
+/// the same boundaries with the same conditions, and the flow is the same.
+#[cfg(feature = "hdf5")]
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_surface_file_gives_the_flow_of_its_stl() {
+    let t = text("immersed_cut_blown_cylinder.toml")
+        .replace("cells = [440, 82, 1]", "cells = [110, 21, 1]")
+        .replace("[output]\n", "[output]\nvtkhdf = false\n")
+        .replace("wall_csv = true", "wall_csv = false");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../foehncraft-mesh/tests/data/surface/blown_cylinder.vtkhdf")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let u = t.replace("immersed_blown_cylinder.stl", &file);
+    assert_ne!(t, u);
+    let (a, b) = (
+        run_case(&parse(&t), "blown_stl"),
+        run_case(&parse(&u), "blown_file"),
+    );
+    let (a, b) = (&a.solves[0].boundaries, &b.solves[0].boundaries);
+    assert_eq!(a.len(), b.len());
+    for n in ["cylinder-slot", "cylinder-wall", "xmax"] {
+        let of = |s: &[foehncraft_flow::case::BoundarySummary]| {
+            let b = s.iter().find(|b| b.name == n).unwrap();
+            [b.area, b.mass_flow, b.force[0], b.force[1]]
+        };
+        for (p, q) in of(a).into_iter().zip(of(b)) {
+            // (the points of the surface file have more digits)
+            assert!((p - q).abs() <= 1e-4 * p.abs() + 1e-12, "{n}: {p} {q}");
+        }
+    }
+}
+
+/// The sphere of the array from a STEP file (D589): read in the unit it
+/// states, and the drag of the STL sphere on the same mesh.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_step_sphere_has_the_drag_of_the_stl_sphere() {
+    let t = text("immersed_cut_stl_sphere_array.toml")
+        .replace("cells = [32, 32, 32]", "cells = [16, 16, 16]")
+        .replace("wall_csv = false", "wall_csv = false\nvtkhdf = false");
+    let step = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../foehncraft-mesh/tests/data/surface/sphere.step")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    // 10 mm of radius times 20, about the origin
+    let u = t
+        .replace("case_format = \"0.7\"", "case_format = \"0.8\"")
+        .replace("shape = \"stl\"", "shape = \"surface\"\nscale = 20.0")
+        .replace("immersed_sphere.stl", &step)
+        .replace(
+            "upper = [1.0, 1.0, 1.0]",
+            "lower = [-0.5, -0.5, -0.5]\nupper = [0.5, 0.5, 0.5]",
+        );
+    let a = array_drag(&run_case(&parse(&t), "array_stl"));
+    let b = array_drag(&run_case(&parse(&u), "array_step"));
+    eprintln!("array drag: STL {a}, STEP {b}, series {ARRAY_K}");
+    assert!((b / a - 1.0).abs() < 5e-3, "STL {a}, STEP {b}");
+}
+
+/// Without `scale` a file without a unit is in millimetres from case format
+/// 0.8 and in metres in older files; the names of the body stay `stl` or
+/// `surface`.
+#[test]
+fn the_unit_of_a_surface_follows_the_case_format() {
+    let t = text("immersed_cut_stl_sphere_array.toml");
+    let old = parse(&t);
+    assert_eq!(old.immersed.body[0].scale, Some(1.0));
+    let new = parse(&t.replace("case_format = \"0.7\"", "case_format = \"0.8\""));
+    assert_eq!(new.immersed.body[0].scale, None);
+    assert_eq!(new.immersed.body[0].shape, old.immersed.body[0].shape);
+}
+
 #[test]
 fn patch_and_motion_settings_are_refused() {
     let tc = text("immersed_cut_taylor_couette.toml");
@@ -946,6 +1034,29 @@ fn refined_mms_converges_at_second_order() {
     }
 }
 
+/// The Schäfer–Turek cylinder on a box mesh graded towards the cylinder:
+/// drag, lift and pressure difference in the reference ranges with less
+/// than a third of the cells of the uniform D/40 mesh, and no cell split.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn graded_cylinder_reaches_the_reference() {
+    let t = text("immersed_graded_cylinder_re20.toml")
+        .replace("[output]\n", "[output]\nvtkhdf = false\n");
+    let rep = run_case(&parse(&t), "gradcyl");
+    // the case fails beyond 5 % of the range midpoint from any range
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let s = &rep.solves[0];
+    let b = s.benchmark.as_ref().unwrap();
+    let v: Vec<f64> = b.values.iter().map(|x| x.value).collect();
+    eprintln!("graded cylinder: {} cells, C_D, C_L, Δp {v:?}", s.cells);
+    assert!(s.cells < 45_000, "{}", s.cells);
+    // measured 5.594, 0.01046, 0.1171: C_L in its range, C_D 0.08 % above
+    // and Δp 0.06 % below theirs
+    assert!(b.values[0].deviation < 0.002, "C_D {}", v[0]);
+    assert_eq!(b.values[1].deviation, 0.0, "C_L {}", v[1]);
+    assert!(b.values[2].deviation < 0.002, "Δp {}", v[2]);
+}
+
 /// The Schäfer–Turek cylinder on a D/10 box mesh refined twice near the
 /// cylinder (L13 stage 2f): drag, lift and pressure difference in the
 /// reference ranges with a seventh of the cells of the uniform D/40 mesh.
@@ -981,4 +1092,508 @@ fn refine_settings_are_refused() {
     ] {
         assert_eq!(refused(&t.replace(from, to)), "IMM101", "{to}");
     }
+}
+
+/// Taylor–Couette flow with both cylinders in layers of controlled height,
+/// the cut half-way into the gap (L13 stage 3): second order as the cut at
+/// the wall, but several times more accurate on the same background mesh,
+/// in the velocity and in the torque of the inner cylinder.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layered_taylor_couette_is_closer_than_the_cut() {
+    let run = |file: &str, name: &str| {
+        let t = text(file)
+            .replace("levels = [0, 1, 2]", "levels = [0, 1]")
+            .replace("[output]\n", "[output]\nvtkhdf = false\n");
+        let rep = run_case(&parse(&t), name);
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+        let exact = 2.094_395e-6;
+        let torque: Vec<f64> = rep
+            .solves
+            .iter()
+            .map(|s| {
+                let b = s.boundaries.iter().find(|b| b.name == "inner").unwrap();
+                -b.torque.unwrap() / exact - 1.0
+            })
+            .collect();
+        let velocity: Vec<f64> = rep
+            .solves
+            .iter()
+            .map(|s| s.errors.as_ref().unwrap().l2)
+            .collect();
+        eprintln!(
+            "{name}: velocity {velocity:?}, orders {:?}, torque {torque:?}",
+            rep.orders
+        );
+        (velocity, torque, rep.orders)
+    };
+    let (cut, cut_t, _) = run("immersed_cut_taylor_couette.toml", "laycut");
+    let (lay, lay_t, orders) = run("immersed_layered_taylor_couette.toml", "laytc");
+    assert!(orders.iter().all(|o| *o > 1.6), "{orders:?}");
+    for i in 0..2 {
+        assert!(lay[i] < 0.35 * cut[i], "level {i}: {} {}", lay[i], cut[i]);
+        assert!(lay_t[i].abs() < 0.4 * cut_t[i].abs(), "{lay_t:?} {cut_t:?}");
+    }
+}
+
+/// What the layers do not take: their table without the method, layers in a
+/// body that is no solid region, a field body, no first height, a body outside the mesh.
+#[test]
+fn layer_settings_are_refused() {
+    let base = text("immersed_layered_taylor_couette.toml");
+    assert_eq!(
+        refused(&base.replace("method = \"layered\"", "method = \"cut\"")),
+        "IMM101"
+    );
+    assert_eq!(
+        refused(&base.replace("first_height = ", "# first_height = ")),
+        "IMM101"
+    );
+    let away = base.replace(
+        "[[immersed.body]]\nname = \"outer\"\nshape = \"cylinder\"\ncentre = [0.0, 0.0, 0.0]\nradius = 0.10\ninvert = true",
+        "[[immersed.body]]\nname = \"outer\"\nshape = \"cylinder\"\ncentre = [5.0, 0.0, 0.0]\nradius = 0.10",
+    );
+    assert_ne!(away, base);
+    assert_eq!(refused(&away), "IMM207");
+    let field = base.replace(
+        "shape = \"cylinder\"\ncentre = [0.0, 0.0, 0.0]\nradius = 0.05\nomega = 10.0",
+        "shape = \"field\"\nfraction = 1.0",
+    );
+    assert_ne!(field, base);
+    assert_eq!(refused(&field), "IMM207");
+    // y_plus: a height as well, no turbulence, a value below 0, a restart
+    let plate = text("immersed_layered_plate_keps.toml");
+    let y = |s: &str| plate.replace("first_height = 1e-3", s);
+    assert_ne!(y(""), plate);
+    for t in [
+        y("first_height = 1e-3\ny_plus = 60"),
+        y("y_plus = -1"),
+        base.replace("first_height = ", "y_plus = 1 # "),
+        y("y_plus = 60").replace("[solver]", "[run]\nrestart = \"restart.h5\"\n\n[solver]"),
+        y("y_plus = 60") + "\n[time]\nend_time = 1.0\ntime_step = 0.1\n",
+    ] {
+        assert_eq!(refused(&t), "IMM101", "{t}");
+    }
+    // layers inside the body without a solid region
+    for key in ["solid_first_height = 1e-3", "solid_count = 4"] {
+        let t = base.replace("count = 6", &format!("count = 6\n{key}"));
+        assert_ne!(t, base);
+        assert_eq!(refused(&t), "IMM101", "{key}");
+    }
+    let contact = text("immersed_layered_contact_transient.toml");
+    for (from, to) in [
+        ("solid_first_height = 8e-4", "solid_first_height = 0.0"),
+        ("solid_count = 6", "solid_count = 0"),
+    ] {
+        let t = contact.replace(from, to);
+        assert_ne!(t, contact);
+        assert_eq!(refused(&t), "IMM101", "{to}");
+    }
+}
+
+/// The heated cylinder of [`cut_cylinder_cht_converges_at_second_order`]
+/// with layers around it (L13 stage 3h): the solid cells end on the feet of
+/// the layers, the heat made in the solid leaves through the box walls to
+/// round-off, and the temperature lies closer to the exact one than with
+/// the cut at the wall (measured L2 0.0499 and 0.0161 on 20 and 40 cells
+/// across; cut: 0.0802 and 0.0180). The limits stand on the exact solution,
+/// so a better or worse cut does not move them.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layered_cylinder_cht_is_closer_than_the_cut() {
+    let cut = cut_cylinder_cht(90.0, "levels = [0, 1]\n");
+    let layered = text("immersed_layered_cylinder_cht.toml")
+        .replace("[verification]\n", "[verification]\nlevels = [0, 1]\n");
+    let l2 = |text: &str, name: &str| -> Vec<f64> {
+        let rep = run_case(&parse(text), name);
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+        for s in &rep.solves {
+            let e = s.scalars[0].energy.as_ref().unwrap();
+            let imbalance = e.source + e.conduction + e.convection;
+            assert!(imbalance.abs() < 1e-9 * e.source, "{e:?}");
+        }
+        rep.solves
+            .iter()
+            .map(|s| s.scalars[0].l2.unwrap())
+            .collect()
+    };
+    let (c, l) = (l2(&cut, "chtcut"), l2(&layered, "chtlay"));
+    eprintln!("heated cylinder: cut {c:?}, layers {l:?}");
+    assert!(l[0] < 0.055 && l[1] < 0.0175, "{l:?}");
+    assert!(l[0] < c[0] && l[1] < c[1], "{c:?} {l:?}");
+}
+
+/// Hot plastic in contact with cold water across a wall aslant to the cells
+/// (L13 stage 3h): the front is thinner than a cell of the background, and
+/// six layers on both sides of the wall follow it. Measured: temperature
+/// error 0.228 K (cut at the wall: 1.25 K), heat flow through the wall at
+/// most 3.2 % off the exact one during the run (cut: 27 %).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layers_on_both_sides_follow_a_temperature_front() {
+    let case =
+        text("immersed_layered_contact_transient.toml").replace("vtkhdf = true", "vtkhdf = false");
+    let dir = out("contact");
+    let rep = run(&parse(&case), "contact", &dir, |_| {}).unwrap();
+    let heat = std::fs::read_to_string(dir.join("heat.csv")).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let l2 = rep.solves[0].scalars[0].l2.unwrap();
+    let mut rows = heat.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<&str> = rows.next().unwrap().split(',').collect();
+    let at = |name: &str| head.iter().position(|h| *h == name).unwrap();
+    let (time, flow) = (at("time"), at("interface-block_heat"));
+    // e1 e2 / (e1 + e2) (T1 - T2) / sqrt(π (t + t0)) on the area of the wall
+    let (e1, e2) = ((0.2f64 * 2e6).sqrt(), (0.6f64 * 4e6).sqrt());
+    let area = 0.1 / 25f64.to_radians().cos() * 0.004;
+    let mut most = 0.0f64;
+    let mut n = 0;
+    for row in rows {
+        let v: Vec<f64> = row
+            .split(',')
+            .map(|x| x.parse().unwrap_or(f64::NAN))
+            .collect();
+        let exact =
+            e1 * e2 / (e1 + e2) * 100.0 * area / (std::f64::consts::PI * (v[time] + 5.0)).sqrt();
+        most = most.max((v[flow] / exact - 1.0).abs());
+        n += 1;
+    }
+    eprintln!(
+        "contact: L2 {l2:.3} K, heat flow off by at most {:.1} %",
+        100.0 * most
+    );
+    assert!(n > 100, "{n}");
+    assert!(l2 < 0.3 && most < 0.045, "{l2} {most}");
+}
+
+/// The first height from the y⁺ asked for (stage 3g): on the plate of
+/// [`layered_plate_has_a_smooth_skin_friction`] the run finds the height
+/// that puts 95 % of the wall at or below y⁺ 60, goes on from its last
+/// trial and leaves a case file with that height.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn first_height_follows_from_the_y_plus_asked_for() {
+    let case = parse(
+        &text("immersed_layered_plate_keps.toml")
+            .replace("cells = [150, 130, 1]", "cells = [75, 115, 1]")
+            .replace(
+                "{ to = 1.0, cells = 30, ratio = 142.27 }",
+                "{ to = 1.0, cells = 15, ratio = 302.14 }",
+            )
+            .replace("first_height = 1e-3", "y_plus = 60")
+            .replace("max_iterations = 2000", "max_iterations = 600")
+            .replace("vtkhdf = true", "vtkhdf = false"),
+    );
+    let dir = out("layheight");
+    let mut lines = Vec::new();
+    let rep = run(&case, "layheight", &dir, |l| lines.push(l.to_string())).unwrap();
+    let s = rep.layer_height.as_ref().unwrap();
+    let wall = &rep.solves[0].turbulence.as_ref().unwrap().walls;
+    let p95 = wall.iter().find(|w| w.boundary == "plate").unwrap().p95;
+    eprintln!("{s:?}\nat the end 95 % below {p95}");
+    assert!((p95 / 60.0 - 1.0).abs() < 0.2, "{p95}");
+    let last = s.looks.last().unwrap();
+    assert_eq!(last.first_height, s.first_height);
+    assert!((last.p95 / 60.0 - 1.0).abs() <= 0.15, "{last:?}");
+    // the case of the run has the height in place of y_plus, and no file of
+    // the trials
+    let resolved = std::fs::read_to_string(dir.join("case.resolved.toml")).unwrap();
+    assert!(!resolved.contains("y_plus"), "{resolved}");
+    let again = parse(&resolved);
+    let h = again.immersed.layers.unwrap().first_height.unwrap();
+    assert!((h / s.first_height - 1.0).abs() < 1e-12);
+    assert!(again.run.restart.is_none());
+    // the run went on from the last trial, with its table from the start
+    if foehncraft_flow::restart::AVAILABLE {
+        assert!(lines.iter().any(|l| l.contains("restart from")));
+        assert!(!dir.join("first_height/restart.h5").exists());
+        let csv = std::fs::read_to_string(dir.join("residuals.csv")).unwrap();
+        let first = csv
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .nth(1)
+            .unwrap()
+            .split(',')
+            .next()
+            .unwrap()
+            .parse::<f64>();
+        assert_eq!(first, Ok(1.0), "{csv:.300}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Stokes flow through the array of STL spheres on 16 cells across, with
+/// layers: the drag coefficient lies within 3 % of the series, where the cut
+/// alone is 9 % low.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layered_sphere_array_comes_closer_to_the_series() {
+    let r = run_case(
+        &parse(&text("immersed_layered_sphere_array.toml")),
+        "laysphere",
+    );
+    let k = array_drag(&r) / ARRAY_K - 1.0;
+    eprintln!("layered sphere array 16³: K {:+.2} %", 100.0 * k);
+    assert!(k.abs() < 0.03, "{k}");
+}
+
+/// The tilted turbulent plate of [`cut_plate`] with layers, on the coarse
+/// mesh of that test: every wall cell has the height asked for, so the skin
+/// friction follows White's correlation without the scatter of the cut.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn layered_plate_has_a_smooth_skin_friction() {
+    let case = text("immersed_layered_plate_keps.toml")
+        .replace("cells = [150, 130, 1]", "cells = [75, 115, 1]")
+        .replace(
+            "{ to = 1.0, cells = 30, ratio = 142.27 }",
+            "{ to = 1.0, cells = 15, ratio = 302.14 }",
+        )
+        .replace("max_iterations = 2000", "max_iterations = 1500")
+        .replace("vtkhdf = true", "vtkhdf = false");
+    let (mean, sd) = plate_friction(&case, "layplate");
+    eprintln!(
+        "tilted layered plate: C_f {:+.1} %, scatter {:.2} %",
+        100.0 * mean,
+        100.0 * sd
+    );
+    assert!(mean.abs() < 0.03, "{mean}");
+    // (the correlation itself falls by 7 % over the length looked at)
+    assert!(sd < 0.03, "{sd}");
+}
+
+/// A ball of metal, four coarse cells across, in a turbulent flow: one piece
+/// of its wall is so turned that the centres of its two cells lie the wrong
+/// way round along the normal of this piece (not along that of the whole
+/// wall between them). The resistance of the fluid side was negative there,
+/// and the run stopped with MAT005.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn turbulent_heat_through_a_bent_wall_face() {
+    let case = parse(
+        r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+cells = [6, 6, 6]
+[fluid]
+density = 1.0
+viscosity = 1e-4
+specific_heat = 1000.0
+conductivity = 0.14
+pressure_values = "gauge"
+[materials.metal]
+kind = "solid"
+density = 1000.0
+specific_heat = 500.0
+conductivity = 10.0
+[regions.ball]
+kind = "solid"
+zones = ["ball"]
+material = "metal"
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+[immersed]
+method = "layered"
+[immersed.layers]
+first_height = 0.04
+growth = 1.3
+count = 3
+[[immersed.body]]
+name = "ball"
+shape = "sphere"
+centre = [-0.08, -0.09, -0.1]
+radius = 0.55
+[energy]
+initial = 300.0
+[[energy.sources]]
+region = "ball"
+power = 100.0
+[initial]
+velocity = [1.0, 0.0, 0.0]
+k = 0.0015
+omega = 10.0
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+k = 0.0015
+omega = 10.0
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+max_iterations = 100
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-8
+max_iter = 300
+[verification]
+require_convergence = false
+"#,
+    );
+    let dir = out("bent_wall");
+    let rep = run(&case, "bent_wall", &dir, |_| {}).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let t = &rep.solves[0].scalars[0];
+    let wall = t
+        .boundaries
+        .iter()
+        .find(|b| b.boundary == "interface-ball")
+        .unwrap();
+    let heat = wall.heat_flow.unwrap();
+    eprintln!(
+        "ball: {} W, wall at {} K, {} to {} K",
+        heat, wall.mean, t.min, t.max
+    );
+    // what the source puts in goes through the wall (the inflow has 300 K)
+    assert!((heat - 100.0).abs() < 0.1, "{heat}");
+    assert!(t.min > 299.0 && wall.mean > 302.0 && t.max < 306.0);
+}
+
+/// A fin on a plate, turned against the mesh, in air at rest. The cells in
+/// the corner between them have walls on several sides, and their
+/// temperature gradient hangs on the face temperatures of all of these.
+///
+/// With one conductivity everywhere the body cannot be seen: the temperature
+/// between a cold and a hot side of the box is linear, on whatever mesh
+/// (measured: to 1e-10 K).
+/// With metal in air the heat made in the metal leaves through the box. The
+/// gradient used to take the face temperatures from its own last value, and
+/// in the corner cells it grew 2.7-fold from iteration to iteration.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn heat_round_an_inner_corner() {
+    let base = [
+        [-0.6, -0.5],
+        [0.6, -0.5],
+        [0.6, -0.2],
+        [0.1, -0.2],
+        [0.1, 0.5],
+        [-0.1, 0.5],
+        [-0.1, -0.2],
+        [-0.6, -0.2],
+    ];
+    let (s, c) = 20f64.to_radians().sin_cos();
+    let at = |i: usize, z: f64| {
+        let [x, y] = base[i];
+        [c * x - s * y, s * x + c * y, z]
+    };
+    let mut fin = Vec::new();
+    for [i, j, k] in [
+        [0, 1, 2],
+        [0, 2, 3],
+        [0, 3, 6],
+        [0, 6, 7],
+        [3, 4, 5],
+        [3, 5, 6],
+    ] {
+        fin.push([at(i, 0.55), at(j, 0.55), at(k, 0.55)]);
+        fin.push([at(i, -0.55), at(k, -0.55), at(j, -0.55)]);
+    }
+    for i in 0..8 {
+        let j = (i + 1) % 8;
+        fin.push([at(i, -0.55), at(j, -0.55), at(j, 0.55)]);
+        fin.push([at(i, -0.55), at(j, 0.55), at(i, 0.55)]);
+    }
+    let dir = out("corner");
+    std::fs::create_dir_all(&dir).unwrap();
+    let stl = dir.join("fin.stl");
+    std::fs::write(&stl, foehncraft_mesh::format::stl::to_binary(&fin)).unwrap();
+    let text = |metal: f64, air: f64, rest: &str| {
+        let mut t = format!(
+            r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+cells = [20, 20, 20]
+[fluid]
+density = 1.0
+viscosity = 1e-3
+specific_heat = 1000.0
+conductivity = {air}
+pressure_values = "gauge"
+[materials.metal]
+kind = "solid"
+density = 1000.0
+specific_heat = 500.0
+conductivity = {metal}
+[regions.fin]
+kind = "solid"
+zones = ["fin"]
+material = "metal"
+[immersed]
+method = "layered"
+[immersed.layers]
+first_height = 0.01
+growth = 1.3
+count = 5
+[[immersed.body]]
+name = "fin"
+shape = "stl"
+file = '{}'
+[initial]
+velocity = [0.0, 0.0, 0.0]
+[solver]
+tolerance = 1e-12
+max_iterations = 80
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 300
+preconditioner = "reduction"
+[verification]
+require_convergence = false
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax.energy]
+temperature = 400.0
+{rest}
+"#,
+            stl.display()
+        );
+        for side in ["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"] {
+            t += &format!("[boundary.{side}]\ntype = \"wall\"\n");
+        }
+        t
+    };
+    let linear = text(
+        1.0,
+        1.0,
+        "[energy]\ninitial = 350.0\nexact = \"350 + 50 * x\"",
+    );
+    let rep = run_case(&parse(&linear), "corner_linear");
+    let one = rep.solves[0].scalars[0].l2.unwrap();
+    let heated = text(
+        200.0,
+        0.026,
+        "[energy]\ninitial = 350.0\n[[energy.sources]]\nregion = \"fin\"\npower = 1.0",
+    );
+    let rep = run_case(&parse(&heated), "corner_metal");
+    let t = &rep.solves[0].scalars[0];
+    let e = t.energy.as_ref().unwrap();
+    let left = e.source + e.conduction + e.convection;
+    let _ = std::fs::remove_dir_all(&dir);
+    eprintln!(
+        "corner: linear {one:.1e} K off, metal {:.2} to {:.2} K, {left:.1e} W left",
+        t.min, t.max
+    );
+    assert!(one < 1e-8, "{one}");
+    assert!((e.source - 1.0).abs() < 1e-12 && left.abs() < 1e-6, "{e:?}");
+    // (nothing is colder than the cold side)
+    assert!(t.min > 299.9 && t.max < 450.0, "{} {}", t.min, t.max);
 }

@@ -11,6 +11,10 @@ Part of the [Recipes](../recipes.md): materials that change between solid and li
 | 516 | [Ice and water near 4 °C: tanks, pipes, stores](#ice-water) |
 | 584 | [Freeze a casting: alloy, mould gap, hot spots](#casting) |
 | 592 | [Let the melt carry the solute: segregation](#segregation) |
+| 594 | [Get arm spacing, grain size and the risk of hot tears](#microstructure) |
+| 597 | [Size the melt pool of a laser track](#melt-pool) |
+| 598 | [Draw a strand: continuous casting](#continuous-casting) |
+| 605 | [Get the stress of a cast strand](#casting-stress) |
 
 ---
 
@@ -380,3 +384,166 @@ segregation at first.
 few cells wide. Compare two meshes before you trust the number at one place;
 the pattern comes out on a coarse mesh already. Take steps in which a cell
 does not freeze through more than a tenth.
+
+---
+
+<a id="microstructure"></a>
+## 594. Get arm spacing, grain size and the risk of hot tears
+
+Add the keys you have numbers for to a casting ([recipe 584](#casting)):
+
+```toml
+[energy.melting.casting]
+dendrite_arm_spacing = { coefficient = 7.5e-6, exponent = 0.39 }   # m, for t in s
+grain_size = { smallest = 1.0e-4, growth = 5.0e-3 }                # m, m K sqrt(K/s)
+hot_tear_index = true
+```
+
+- **Arm spacing.** The coefficient and the exponent of λ₂ = C t_sⁿ: the values
+  above are those of aluminium with 4.5 % copper (Bower, Brody & Flemings
+  1966). Without `exponent` it is a third. From one micrograph and the
+  computed `local_solidification_time` at its place you get C for your alloy.
+- **Grain size.** `smallest` and `growth` from two samples or more, cast at
+  different cooling rates with the grain refiner you use: plot the size over
+  1/(Q √Ṫ). Q follows from the path (`lever`, `scheil`); for another path give
+  `restriction` (K). Pour a tenth of the freezing range above the liquidus or
+  hotter, else the field stays at −1.
+- **Tear index.** Compare: which place of the casting is highest, which alloy
+  is lower. Then look where the
+  casting is held by the mould: a tear needs a pull too.
+
+A field is −1 where the metal has not frozen, and where its key is missing.
+
+---
+
+<a id="melt-pool"></a>
+## 597. Size the melt pool of a laser track
+
+Start from `examples/cases/flow/melt_pool_in625.toml`:
+
+```toml
+[energy.melting.pool]
+surface = "zmax"                     # a slip-wall or symmetry, without its own heat
+emissivity = 0.4
+surface_tension_slope = -1.1e-4      # N/(m K), the clean metal, see below
+surface_active = { activity = 0.008, excess = 1.5e-5, entropy_factor = 0.00318, adsorption_heat = -1.47e5 }  # sulphur
+laser = { power = 179.2, absorptivity = 0.30, diameter = 1.7e-4, start = [0.0, 0.0, 0.0], velocity = [0.8, 0.0, 0.0] }
+evaporation = { boiling_temperature = 3190.0, latent_heat = 6.3e6, molar_mass = 0.0587 }
+```
+
+- **Mesh.** Half the plate is enough. Cells of a twentieth of the beam along
+  and across the track, thinner ones below the surface, coarser ones away from
+  the pool. Leave room of about a pool width to the sides and below.
+- **Time step.** The beam moves a fifth of a cell per step. The pool has its
+  full length once the beam has gone about two pool lengths.
+- **Absorbed share.** Fit `absorptivity` on the width of one track that you
+  cut and measured, and the `activity` of the sulphur on its depth, then keep both
+  for the other powers and speeds. For this
+  plate others fitted 0.38 (arXiv:1903.09076) and 0.43 in another machine
+  with a narrower beam.
+- **Beam.** `diameter` is D4σ, the 1/e² diameter of a Gaussian beam. From a
+  full width at half maximum multiply by 1.70.
+- **Surface tension.** A clean metal has a slope of −1 to −4 · 10⁻⁴ N/(m K):
+  the pool gets wide and flat. Some hundredths of a percent of sulphur or
+  oxygen turn the slope where the melt is not much hotter than its melting
+  point and make the pool narrow and deep. A value from a handbook is for
+  clean metal; say when you fitted yours.
+- **Sulphur.** `surface_active` holds the element that gathers at the
+  surface. `activity` is its share in mass per cent (alloy 625 may hold
+  0.015 % sulphur); the other three belong to the pair of metal and element
+  and are given here for sulphur in nickel (Sahoo, DebRoy & McNallan 1988).
+  The slope then is positive near the melting point, passes zero near
+  2100 K and ends at the slope of the clean metal. One constant slope
+  cannot fit a slow and a fast track at once: their surfaces have other
+  temperatures.
+- **Is it a keyhole?** If the hottest cells come near `boiling_temperature`
+  and the measured pool is deeper than half its width, this model does not
+  hold.
+- **The heat it takes up** stands in `heat.csv` under `source`, less the
+  losses.
+
+---
+
+<a id="continuous-casting"></a>
+## 598. Draw a strand: continuous casting
+
+Start from `examples/cases/flow/dc_cast_ingot.toml`:
+
+```toml
+[energy.melting]
+strand_velocity = [0.0, -0.001, 0.0]     # m/s, the same as at the inlet and the walls
+
+[boundary.ymax]                          # the metal level
+type = "velocity-inlet"
+velocity = [0.0, -0.001, 0.0]
+[boundary.ymax.energy]
+temperature = 938.15
+[boundary.ymin]                          # the strand leaves
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmax]                          # the face moves with the strand
+type = "wall"
+velocity = [0.0, -0.001, 0.0]
+[boundary.xmax.energy]
+heat_transfer_coefficient = "if(y > -0.05, 2000.0, if(y > -0.1, 200.0, 20000.0))"
+ambient_temperature = "if(y > -0.1, 373.15, 298.15)"
+```
+
+- **One speed in four places.** The strand, the inlet, the moving walls and
+  the initial velocity. If they differ, the solid slips along the wall or
+  piles up at the outlet.
+- **A nozzle in place of a whole inlet**: make the rest of the metal level a
+  slip wall and raise the speed of the melt so that the volume per second is
+  that of the strand.
+- **Length.** The outlet belongs well below the pool: twice its depth.
+- **Time.** The run marches in time until the pool stands still: about three
+  times the length divided by the speed, less with a good start temperature.
+- **Density** is that of the cold solid, so that the mass per second is right.
+- **Cooling.** Three zones are the least: metal against the mould, the gap
+  below, the water. The water decides the depth of the pool least once its
+  coefficient is high; the conductivity of the solid decides it most.
+- **Not together with** `[vof]`, `front = "sharp"`, `[energy.melting.casting]`,
+  `[energy.melting.pool]` or a solute.
+
+<a id="casting-stress"></a>
+## 605. Get the stress of a cast strand
+
+First the temperatures, a steady [continuous casting](#continuous-casting).
+Then a slice of the strand that travels through them:
+
+```toml
+[solidification]
+series = "../../../output/dc_cast_billet/fields.vtkhdf"   # one file, the end of the run
+cool_to = 293.15                    # K, after the slice has left the mesh
+cool_time = 3600.0                  # s
+cool_steps = 60
+flat = [{ part = "billet", surface = "zmax", along = "z" }]   # a slice of a long strand
+
+[solidification.strand]
+velocity = [0.0011, 0.0, 0.0]       # m/s in the flow mesh
+time = 700.0                        # s
+steps = 1400
+axis = "z"                          # only for a round strand on a wedge mesh
+
+[materials.aa6063.ludwik]           # K (Pa), n and m over T (K)
+consistency = [[293.0, 160e6], [673.0, 50e6], [903.0, 2e6]]
+hardening = [[293.0, 0.34], [673.0, 0.0]]
+rate = [[373.0, 0.0], [903.0, 0.31]]
+```
+
+- **Which law.** `ludwik` when tests with several rates are at hand: it needs
+  no yield stress. `creep` (Norton or Garofalo) for data of creep tests, with
+  `yield_stress` beside it if the cold metal yields.
+- **Solidus.** Set `solidus` of the structure to the temperature at which the
+  crystals begin to hang together (80 to 90 % solid), not to the last drop.
+  Above it a point carries nothing.
+- **Steps.** One step should not move the slice by more than half a cell of
+  the flow mesh.
+- **A slice or a length.** A slice with `flat` cuts is right far from the
+  ends. For the shape of the faces take a length of at least three times the
+  thickness and hold it with `fix` across its long side.
+- **What came in.** The result field `displacement_since_set` is how far a
+  point moved since it set: the change of shape of the casting. The plain
+  displacement counts from the start of the run.
+- **Travel time** times speed may be more than the mesh is long: a slice that
+  has left has the temperature of the last cells.

@@ -147,6 +147,13 @@ per dimension, 40 to 2500 times more accurate than a linear level-set cut
 on a sphere). Open: polygon pieces with implicit points (for a cut that
 builds a mesh) and ties of surfaces lying flat in mesh faces.
 
+**Status (#589).** The queries and predicates are the crate `mesh-query`,
+shared with KoflCraft and MurmelCraft (D589). The check also finds a cavity
+that is wound like the outside, and `mesh.heal` repairs a surface into a new
+file when asked; the run itself still repairs nothing (Q2). Since #595 a body
+comes from STL, a surface file of MurmelCraft or STEP, in millimetres unless
+the file or `scale` says otherwise.
+
 Sizing: surface check and predicates 2 PRs, winding numbers 1 PR, SDF 1 PR,
 surface–polygon intersection 2 to 3 PRs; code about 30 to 60 min per PR,
 CI separate. Gallery: none (core), except a **geometry page** with an image
@@ -440,6 +447,80 @@ comparison figure. Recipes: "grow layers on an STL", "tune the first layer".
 Sizing: 3a not sized yet; 3b to 3h code about 30 to 60 min per PR once 3a
 says go; runs 1 to 2 hours; 3D robustness on arbitrary CAD **not sized yet**.
 
+**Status (3a to 3f, #639, owner go 2026-12-29 for the whole build).** The
+prototype of 3a became the first step of the Rust builder
+(`foehncraft_mesh::layers`), judged on the shapes named there and on random
+scenes of turned spheres, boxes, L-profiles, wedges, plates and gaps. Built: the background cut at the
+offset surface φ = t(x), whose faces are the tops of the columns, so 3e needs
+no second surface mesh and 3f no imprint; feet at the exact closest points,
+slid and snapped onto sharp edges; a stack height limited along the wall by
+gaps, inner corners and the ends of the box; columns that fan out at convex
+edges, small ones joined (never across a bend of the wall), wrapped cells
+split, narrow strips closed; a local retreat of the outer surface where a
+column fails; the cut of stage 2 where no stack fits; 2D meshes, all cell
+types, `[immersed.refine]`, patches, turning walls and inverted bodies;
+the same mesh on any number of threads. `[immersed] method = "layered"`,
+`[immersed.layers]`, IMM207 to IMM209, and a gradient limiter that turbulent
+runs take by themselves. What the packages answered:
+
+- **3b:** the exact closest point gives directions and heights. A heat field
+  is wrong by a fraction of a background cell, more than the first layers are
+  high. The corner kink is handled by the columns, not by smoothing the field.
+- **3c:** the footprint of the background on the wall; its slivers are
+  joined, the wall area stays within 0.2 % of the exact one in every test.
+- **Accuracy:** the four-way comparison at the cylinder, Taylor–Couette flow,
+  the sphere array, natural convection in an annulus, the turbulent plate with
+  wall functions and resolved to the wall, and an airfoil at Re = 6·10⁶
+  ([gallery 639](../gallery/immersed.md#immersed-layers)).
+
+**Status of 3g (#640).** `[immersed.layers] y_plus` (the plan's
+`y_plus_target`) in place of `first_height`: a flat-plate guess, trial runs of
+100 to 600 iterations that measure y⁺ on 95 % of the wall area and correct
+the height, and a run that goes on from the last trial. NACA 0012 at Re = 1, 3
+and 6 million from one case file, tilted plates with k-ω SST and wall
+functions ([gallery 640](../gallery/immersed.md#immersed-layers-y-plus)).
+
+**Status of 3h (#643).** A body named as the zone of a solid region keeps its
+cells inside: they are cut at the wall and take over the feet of the layers as
+faces, or, with `solid_first_height` and `solid_count`, end one stack away
+from it with layers on the inner side too. Every wall face is one face of a
+fluid and a solid cell and lies ahead of both centres. Heated cylinder and
+two half spaces in contact against exact solutions, and the finned heat sink
+this section asked for, against a mesh fitted to it
+([gallery 643](../gallery/immersed.md#immersed-layers-solid)). Cells of the
+solid that folded on their way to the wall used to cost the stack at inner
+corners; their points move without folding now.
+The inner layers pay off for thin temperature fronts only, not in a steady
+run through a good conductor.
+
+Open: more of the stack on tetrahedra, gaps narrower than about
+four cells, a faster mesh builder for large 3D bodies.
+
+**Patent search (2026-12-30, after the rule of #648; the stage was built
+before it).** A search, not a legal clearance. Asked: Google web search and
+Google Patents in English and Chinese for layers between a wall and a
+background mesh that ends at a distance from it, for layers on cut cells, for
+layers on both sides of a solid wall, and for moving mesh points without
+folding. The basic idea is published and older than twenty years: Wang, Chen,
+Hariharan, Przekwas & Grove (AIAA paper 99-3300, 1999) and Wang & Srinivasan
+(Int. J. Numer. Methods Fluids 39, 2002, 703–717) stop a Cartesian mesh short
+of the body, join its front to the closest points of the wall and divide the
+gap into layers. The fold-free move follows a paper (Garanzha et al., ACM
+Trans. Graph. 40(4), 2021, arXiv 2102.03069); no patent on it turned up.
+
+| Patent or application | Holder, status as Google lists it | What its claims describe |
+|---|---|---|
+| CN 116229015 B | Sichuan University, active in China, filed 2023 | body-fitted Cartesian mesh with layers, the closest hit: refinement by a 2ᴺ tree, a search tree of the wall triangles built in a given way, whole cells that touch or lie in the body found by given tests and deleted, the front smoothed and pulled to the wall in steps. The layers here come from a cut at a smooth distance from the wall; no cell is deleted for touching the body and no front is smoothed or pulled |
+| US 2022/0414282 A1 | inventors in Dalian, application | layers that follow a harmonic field on a tetrahedral mesh of the layer space; no such field here |
+| CN 112632869 B | holder not shown, granted in China | the outer surface of the layers interpolated with radial functions between support lines, then divided; no background mesh and no such interpolation here |
+| CN 103559740 B | an aerodynamics laboratory in China, granted | layers steered by control lines that the user draws round the body; none here |
+| US 12,094,059 B1 | Ansys, active (read the same day for the layers of KoflCraft) | splits cells of existing layers during a run; nothing here splits layer cells |
+| US 8,473,261 B2 | Airbus, expired | joins and divides blocks of a structured mesh |
+| EP 2 851 819 A1 | Airbus, withdrawn | walks through the cells next to a wall to read boundary layer values |
+
+Not read: US 2012/0173219 A1, viscous and inviscid flow over an aircraft on
+one mesh (the page did not open).
+
 ## 6. Stage 4 – Automatic hand-off to a body-fitted mesh (D211, D233)
 
 The rule of D211 as a tool, in the study layer (D62), not in the solver.
@@ -557,7 +638,7 @@ Case file keys (D77 schema, Python mirror D61):
 `[immersed] method = "penalisation" | "cut" | "layered"`, `[[immersed.body]]`
 with `surface`, `units`, `kind = "solid" | "region"`, `material`, patch tags;
 `[immersed.cut] min_volume_fraction`, `merge = "neighbour"`;
-`[immersed.layers] first_height | y_plus_target`, `growth`, `count |
+`[immersed.layers] first_height | y_plus`, `growth`, `count |
 total_thickness`, `min_layers`; `[immersed.penalisation] eta`, `interpolation`.
 Diagnostics `IMM001`… with fix hints (D78): surface not closed, self
 intersection, body outside the domain, thin solid, first-layer height below

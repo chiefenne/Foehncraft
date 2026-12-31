@@ -315,6 +315,16 @@ impl Steer {
         }
     }
 
+    /// For a trial run inside this one: its requests and its clock, no
+    /// record, the output in `out`.
+    pub(crate) fn trial(&self, out: &Path) -> Self {
+        Self {
+            interrupts: self.interrupts.clone(),
+            start: self.start,
+            ..Self::quiet(out)
+        }
+    }
+
     /// The solve now runs on `cells` cells and `gpus` GPUs (the spend of a
     /// study budget counts from here, D198 (c)).
     pub(crate) fn set_cells(&mut self, cells: usize, gpus: usize) {
@@ -1199,6 +1209,14 @@ const BENCHMARKS: &[(&str, &str, bool, f64)] = &[
     ("Tesla T4", "cuda", true, 1049.0),
 ];
 
+/// Host memory of a run on `mesh` (bytes).
+pub(crate) fn host_memory(mesh: &Mesh) -> f64 {
+    let ni = mesh.n_interior_faces() as f64;
+    HOST_BYTES_BASE
+        + HOST_BYTES_PER_INTERIOR_FACE * ni
+        + HOST_BYTES_PER_BOUNDARY_FACE * (mesh.n_faces() as f64 - ni)
+}
+
 /// Output files of a case on `mesh` and their sizes, for `steps`
 /// iterations or steps.
 pub(crate) fn outputs(case: &FlowCase, mesh: &Mesh, steps: usize) -> Vec<OutputEstimate> {
@@ -1221,6 +1239,9 @@ pub(crate) fn outputs(case: &FlowCase, mesh: &Mesh, steps: usize) -> Vec<OutputE
     if transient {
         add("history.csv", 1, rows as f64 * 120.0);
         add("balance.csv", 1, rows as f64 * 240.0);
+        if case.engine.as_ref().is_some_and(|e| e.cylinder.is_some()) {
+            add("engine.csv", 1, rows as f64 * 230.0);
+        }
     } else {
         add("residuals.csv", 1, rows as f64 * 90.0);
         let brows = steps.checked_div(case.balance.every).unwrap_or(0) + 1;
@@ -1898,6 +1919,10 @@ pub struct ResultSummary {
     /// Discretisation uncertainty of a sweep (D67): per monitored quantity
     /// the observed order, the extrapolated value and the GCI.
     pub uncertainty: Vec<crate::uncertainty::Estimate>,
+    /// The search for the first layer height that gives the y⁺ asked for
+    /// (`[immersed.layers] y_plus`, L13 stage 3g).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer_height: Option<crate::layer_height::Search>,
     /// Output files with sizes and BLAKE3 hashes (D84).
     pub files: Vec<FileHash>,
     /// What the user must know before trusting the result (D199): codes
@@ -1968,6 +1993,7 @@ pub fn error_summary(
         time_orders: Vec::new(),
         scalar_orders: Vec::new(),
         uncertainty: Vec::new(),
+        layer_height: None,
         files: Vec::new(),
         limitations: Vec::new(),
     }
@@ -2288,6 +2314,7 @@ pub fn summary_of(
         time_orders: rep.time_orders.clone(),
         scalar_orders: rep.scalar_orders.clone(),
         uncertainty: rep.uncertainty.clone(),
+        layer_height: rep.layer_height.clone(),
         files: file_hashes(dir)?,
         limitations,
     })

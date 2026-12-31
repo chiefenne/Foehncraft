@@ -1112,6 +1112,7 @@ impl Transient {
                 }
                 fl.solve_scalars(scalar_step, &mut res)?;
             }
+            fl.stop_a_runaway(&res)?;
             if !res.finite() {
                 fl.diverged = Some(res.clone());
                 return Err(crate::diag::err(crate::diag::Diagnostic::new(
@@ -1394,6 +1395,7 @@ impl Transient {
             if stage == 2 && res.finite() {
                 fl.solve_scalars(scalar_step, &mut res)?;
             }
+            fl.stop_a_runaway(&res)?;
             if !res.finite() {
                 fl.diverged = Some(res.clone());
                 return Err(crate::diag::err(crate::diag::Diagnostic::new(

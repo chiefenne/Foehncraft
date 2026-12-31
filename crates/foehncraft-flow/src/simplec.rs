@@ -258,6 +258,21 @@ pub struct RemediationReport {
     /// extrapolated pressure, [`wall_feedback`], is at least
     /// [`WALL_FEEDBACK_LIMIT`] there. Zero with the least-squares gradient.
     pub wall_cells: usize,
+    /// Cells whose velocities the limiter and the bounded face velocity of
+    /// `changes` act on (D609, [`limited_cells`]); in all others both are
+    /// the linear reconstruction. All cells where the case sets one of the
+    /// two itself, zero without a limiter in `changes`.
+    pub limited_cells: usize,
+}
+
+impl RemediationReport {
+    /// Where the limiter of the changes acts, for the end of their list.
+    pub(crate) fn limited(&self) -> String {
+        match self.limited_cells {
+            0 => String::new(),
+            n => format!("; the velocities are limited in {n} cells"),
+        }
+    }
 }
 
 /// The per-face convection blend of the momentum equations (D174): the
@@ -473,6 +488,62 @@ pub(crate) fn skew_counts(disc: &Discretisation, skew: &[f64], lim: f64) -> (usi
         }
     }
     (skewed_faces, poor.iter().filter(|&&p| p).count())
+}
+
+/// Skewness of a face from which its cells are limited once the remediation
+/// (D50) switches the limiter on ([`limited_cells`]).
+pub const LIMITED_SKEWNESS: f64 = 0.5;
+
+/// ε² of the Venkatakrishnan limiter that leaves a slope as it is (ψ = 1 to
+/// the last digit for any velocity).
+const UNLIMITED: f64 = 1e30;
+
+/// The cells that the limiter of the remediation acts on (D609): the
+/// cells with five faces or fewer (tetrahedra, pyramids, prisms), those
+/// beside a face with a skewness above `lim`, and the neighbours of both.
+///
+/// Limited in all cells, a handful of poor faces changed the whole flow: on
+/// the polyhedra of a pipe junction the pressure drop fell by 8 to 10 % on
+/// 87 000 and on 178 000 cells alike. Limited in the poor cells alone, the run
+/// diverges, and on raw tetrahedra also with their neighbours; hexahedra
+/// and polyhedra away from the poor faces do not need it.
+pub fn limited_cells(
+    d: &Discretisation,
+    skew: &[f64],
+    lim: f64,
+    ranks: Option<&foehncraft_mesh::decompose::Ranks>,
+) -> Vec<bool> {
+    let n = d.cell_centroid.x.len();
+    // (one number per own and halo cell, for the exchange between ranks)
+    let mut mark = vec![0.0f64; n];
+    for c in 0..d.n_cells {
+        if d.cell_ptr[c + 1] - d.cell_ptr[c] <= 5 {
+            mark[c] = 1.0;
+        }
+    }
+    let pair = |f: usize| [d.owner[f] as usize, d.neighbour[f] as usize];
+    for (f, &v) in skew.iter().enumerate() {
+        if v > lim {
+            for c in pair(f) {
+                mark[c] = 1.0;
+            }
+        }
+    }
+    let share = |mark: &mut Vec<f64>| {
+        if let Some(r) = ranks {
+            r.exchange(&mut [mark]);
+        }
+    };
+    share(&mut mark);
+    let first = mark.clone();
+    for f in 0..d.n_interior {
+        let [a, b] = pair(f);
+        if first[a] + first[b] > 0.0 {
+            (mark[a], mark[b]) = (1.0, 1.0);
+        }
+    }
+    share(&mut mark);
+    mark.iter().map(|&m| m > 0.0).collect()
 }
 
 /// The weights of the Gauss gradient in the form of the least-squares
@@ -1562,6 +1633,10 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// A velocity component (m/s) that no flow has, the speed of light: above it
+/// a run has diverged, also when all its values are still finite.
+const RUNAWAY_SPEED: f64 = 299_792_458.0;
+
 impl Residuals {
     /// Every residual is finite (a NaN does not hide behind
     /// [`max`](Self::max), which skips it).
@@ -1833,6 +1908,15 @@ pub struct Flow {
     /// Net fluxes below this (kg/s) count as rest in a fluid that melts (0
     /// in any other case; [`Self::refresh_melt_drag`]).
     pub(crate) melt_rest: f64,
+    /// The last pressure solve ran into its iteration limit on a hierarchy
+    /// of an iteration before: the next one gets a new hierarchy. (At a
+    /// start from rest the coefficients change by orders of magnitude from
+    /// the first iteration to the second.) Not when a solve on a new
+    /// hierarchy ran into the limit as well: a setup per iteration would
+    /// then cost much and help nothing.
+    hierarchy_behind: bool,
+    /// The last solve on a new hierarchy stayed below its limit.
+    hierarchy_helps: bool,
     /// The pressure matrix of the last multigrid setup on the host, once
     /// [`Flow::setup_matrix`] has fetched it.
     pub(crate) amg_matrix: Option<Vec<f64>>,
@@ -1863,6 +1947,9 @@ pub struct Flow {
     pub(crate) source: Option<Buf3>,
     /// The cell-quality remediation (D50): the mesh check and the changes.
     pub remediation: RemediationReport,
+    /// ε² per cell of the Venkatakrishnan limiter of the velocities, as the
+    /// device holds it (empty without one), for the adjoint.
+    pub(crate) limiter_eps2: Vec<f64>,
     /// The passive scalars (D51), solved after the pressure correction of
     /// every outer iteration ([`Flow::add_scalars`]).
     pub(crate) scalars: Option<crate::scalar::Scalars>,
@@ -1962,6 +2049,12 @@ pub struct Flow {
     pub immersed: Option<crate::immersed::Attached>,
     /// The device buffer of the buoyancy source B_P V of the momentum rows.
     buoyancy_source: Option<Buf3>,
+    /// The pull of the surface tension on a melt pool per cell (N; step 41,
+    /// stage M4).
+    surface_pull: Option<Buf3>,
+    /// The push of the solid of a strand on the melt per cell, its drag
+    /// times its velocity (N; step 41, stage M5).
+    strand_push: Option<Buf3>,
     /// The variable density ρ(T, p₀) of stage 7c.
     pub density: Option<Box<crate::density::Variable>>,
     /// Two fluids by the volume-of-fluid method (L3, MP1).
@@ -2026,7 +2119,7 @@ pub(crate) struct BlockedDrive {
 
 /// The connected parts of the cells of `disc` (joined by interior and
 /// periodic faces): the part of every cell and the number of parts.
-fn cell_parts(disc: &Discretisation) -> (Vec<u32>, usize) {
+pub(crate) fn cell_parts(disc: &Discretisation) -> (Vec<u32>, usize) {
     let nc = disc.n_cells;
     let mut up: Vec<u32> = (0..nc as u32).collect();
     fn root(up: &mut [u32], mut c: u32) -> u32 {
@@ -2254,6 +2347,10 @@ impl Flow {
             Some(r) => r.comm.max(max_skewness),
             None => max_skewness,
         };
+        // the limiter acts near poor cells only (D609) where the
+        // remediation brought it and the case sets nothing like it
+        let near_only = settings.momentum.limiter == LimiterKind::None
+            && settings.face_velocity == FaceVelocity::Interpolated;
         let (settings, changes) = settings.remedied(max_skewness);
         let mut remediation = {
             let lim = settings.skewness_limit;
@@ -2265,6 +2362,7 @@ impl Flow {
                 max_skewness,
                 changes,
                 wall_cells: 0,
+                limited_cells: 0,
             }
         };
         // the Gauss pressure gradient: its weights, every boundary pressure
@@ -2297,11 +2395,29 @@ impl Flow {
                 false
             }
         };
-        let eps2 = if venkat {
+        let mut eps2 = if venkat {
             disc.venkat_eps2(settings.momentum.limiter_k)
         } else {
             Vec::new()
         };
+        if settings.face_velocity == FaceVelocity::Bounded && !remediation.changes.is_empty() {
+            let mut limited = disc.n_cells;
+            if near_only {
+                let lim = LIMITED_SKEWNESS.min(settings.skewness_limit);
+                let near = limited_cells(&disc, &skew, lim, target.ranks.as_ref());
+                limited = near[..disc.n_cells].iter().filter(|&&l| l).count();
+                for (e, near) in eps2.iter_mut().zip(near) {
+                    if !near {
+                        *e = UNLIMITED;
+                    }
+                }
+            }
+            let mut all = [limited as i64];
+            if let Some(r) = &target.ranks {
+                r.comm.all_sum_i64(&mut all);
+            }
+            remediation.limited_cells = all[0] as usize;
+        }
         let mut dev = device::create(
             &target.device,
             &Setup {
@@ -2644,6 +2760,8 @@ impl Flow {
             timings: Timings::default(),
             amg_setups: 0,
             melt_rest: 0.0,
+            hierarchy_behind: false,
+            hierarchy_helps: false,
             amg_matrix: None,
             amg_kept: (None, false),
             dev,
@@ -2658,6 +2776,7 @@ impl Flow {
             conv,
             source: None,
             remediation,
+            limiter_eps2: eps2,
             scalars: None,
             cht: None,
             radiation: None,
@@ -2697,6 +2816,8 @@ impl Flow {
             buoyancy: None,
             immersed: None,
             buoyancy_source: None,
+            surface_pull: None,
+            strand_push: None,
             density: None,
             vof: None,
             two_fluid: None,
@@ -3668,6 +3789,11 @@ impl Flow {
                 }
             }
         }
+        for src in [self.surface_pull, self.strand_push].into_iter().flatten() {
+            for (r, q) in w.rhs.all().into_iter().zip(src.all()) {
+                self.dev.lincomb(r, 1.0, r, 1.0, q)?;
+            }
+        }
         if let Some(src) = self.buoyancy_source {
             for (r, q) in w.rhs.all().into_iter().zip(src.all()) {
                 self.dev.lincomb(r, 1.0, r, 1.0, q)?;
@@ -3845,6 +3971,8 @@ impl Flow {
                     || (self.rheology.is_some() && self.vof.is_none()))
             {
                 1.0
+            } else if !compact && self.vof.as_ref().is_some_and(|v| v.section.full_stress) {
+                2.0
             } else {
                 0.0
             },
@@ -3903,10 +4031,13 @@ impl Flow {
             res.momentum[i] = r0 / scale;
             res.momentum_iterations[i] = it;
         }
-        // a melt that can be compressed (step 41, P3): the mobility of the
-        // corrector from the momentum rows, which know the walls
+        // a thick melt (step 41, P3): the mobility of the corrector from the
+        // momentum rows, which know the walls and the friction between cells
         if self.settings.simplec_corrector()
-            && let Some(v) = self.vof.as_deref_mut().filter(|v| v.squeezes())
+            && let Some(v) = self
+                .vof
+                .as_deref_mut()
+                .filter(|v| v.thick() || v.squeezes())
         {
             let diag = sym.then(|| w.diag.all());
             v.wall_mobility(self.dev.as_mut(), w.val, diag, w.dc, max)?;
@@ -4120,9 +4251,11 @@ impl Flow {
 
     /// Step 6: the pressure correction of the fluxes `m` into `w.pc`
     /// (shifted to zero in the reference cell); `rebuild` sets the
-    /// multigrid up first. Returns the CG iterations.
+    /// multigrid up first, as does a solve before that ran into its limit
+    /// on an old hierarchy. Returns the CG iterations.
     pub(crate) fn pressure_correction(&mut self, m: Buf, rebuild: bool) -> Result<usize> {
         let t = Instant::now();
+        let rebuild = rebuild || self.hierarchy_behind;
         let w = self.w;
         self.dev.pressure_faces(w.dc, w.cf)?;
         // the all-speed form (step 33, stage AS3): no coefficient on the
@@ -4205,6 +4338,10 @@ impl Flow {
             self.timings.pressure_solve += t.elapsed().as_secs_f64() - setup;
             it
         };
+        if rebuild {
+            self.hierarchy_helps = it < limit;
+        }
+        self.hierarchy_behind = !rebuild && it >= limit && self.hierarchy_helps;
         let t = Instant::now();
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;
@@ -4426,6 +4563,7 @@ impl Flow {
         self.corrections(self.w.m, s.alpha_p(false))?;
         self.dev.sync()?;
         self.timings.pressure_assembly += t.elapsed().as_secs_f64();
+        self.stop_a_runaway(&res)?;
         if !res.finite() {
             self.diverged = Some(res.clone());
             return Err(crate::diag::err(crate::diag::Diagnostic::new(
@@ -4445,6 +4583,34 @@ impl Flow {
         self.compressible_residual(res.max(), self.iteration);
         self.local_step_finish(res.max());
         Ok(res)
+    }
+
+    /// Stops a run whose velocity is still finite but above
+    /// [`RUNAWAY_SPEED`]: the bounded momentum diagonal keeps a flow that has
+    /// blown up finite, so that its residuals alone never show the
+    /// divergence (D63).
+    pub(crate) fn stop_a_runaway(&mut self, res: &Residuals) -> Result<()> {
+        if !res.finite() {
+            // the caller reports the residuals
+            return Ok(());
+        }
+        let mut top = 0.0f64;
+        for u in self.f.u.all() {
+            let (lo, hi) = self.dev.min_max(u)?;
+            top = top.max(hi).max(-lo);
+        }
+        if top <= RUNAWAY_SPEED {
+            return Ok(());
+        }
+        self.diverged = Some(res.clone());
+        Err(crate::diag::err(crate::diag::Diagnostic::new(
+            crate::diag::RUN_DIVERGED,
+            format!(
+                "the solution diverged in outer iteration {}: a velocity of {top:.3e} m/s, \
+                 faster than light",
+                self.iteration
+            ),
+        )))
     }
 
     /// Adds the turbulence model (stage 6): its start viscosity enters the
@@ -4586,6 +4752,21 @@ impl Flow {
     /// hierarchies so far, on both devices as [`Flow::multigrid_seconds`].
     /// Moves the host transfers booked by the flow device (and the energy
     /// device of a conjugate case) into the timings (GPU plan G0).
+    /// Frees the large arrays of a solver that is about to be replaced: the
+    /// device buffers, the linear solvers, the discretisation and the
+    /// boundary arrays. The settings, the VOF, density, compressible and
+    /// turbulence states that the hand-over reads stay; the fields must
+    /// have been read before, and nothing may be solved afterwards.
+    pub(crate) fn release(&mut self) {
+        self.book_transfers();
+        self.dev.release();
+        self.disc = Discretisation::default();
+        self.bc = BoundaryArrays::default();
+        self.amg_matrix = None;
+        self.amg_kept = (None, false);
+        self.valid = None;
+    }
+
     pub(crate) fn book_transfers(&mut self) {
         book_transfers(
             self.dev.as_mut(),
@@ -4858,6 +5039,16 @@ impl Flow {
                 let m = g.mass_flux(&d.rho_face);
                 let net = crate::motion::Grid::cell_sum(&self.disc, &m);
                 src = Some(rate.iter().zip(&net).map(|(r, n)| r - n).collect());
+                // (the storage of mass of the step for the ledger, with the
+                // weights of the time scheme as on a fixed mesh)
+                let mut sum = foehncraft_core::exact::ExactSum::new();
+                for &x in &rate {
+                    sum.add(x);
+                }
+                self.phys.mass_rate = Some(match self.dev.comm() {
+                    Some(comm) => comm.sum_exact(&sum),
+                    None => sum.value(),
+                });
                 ledger_rate = Some(rate);
                 match (g.flux, g.rate_buf) {
                     // (one rank: Ḟ_f ρ_f on the device, the bits of `m`, with
@@ -5502,6 +5693,8 @@ impl Flow {
             .and_then(|s| s.melt())
             .and_then(crate::melting::Melt::expansion);
         v.start_step();
+        // (the front runs through the pores: u/φ; `crate::infusion`)
+        let dt_front = v.preform.as_ref().map_or(dt, |p| dt / p.porosity);
         if let Some(s) = &v.subgrid {
             s.step_start(self.dev.as_mut())?;
         }
@@ -5514,7 +5707,7 @@ impl Flow {
             _ => {
                 // (in rotating zones with the flux relative to their faces)
                 let frames = self.frames.as_ref().and_then(|f| f.unit.as_ref());
-                v.advance(self.dev.as_mut(), m, frames.map(|u| u.device), dt, ni)?;
+                v.advance(self.dev.as_mut(), m, frames.map(|u| u.device), dt_front, ni)?;
             }
         }
         if let (Some(t), Some(n)) = (&t, next) {
@@ -5526,12 +5719,22 @@ impl Flow {
         if v.vents() {
             let t = self.scalars.as_ref().and_then(|s| s.energy_phi());
             v.vent_rates(self.dev.as_mut(), self.f.p, t, dt)?;
+            if let (Some(f), Some(s)) = (&mut v.foam, &self.scalars) {
+                let state = [
+                    s.field_buffer(crate::foam::SCALAR)?,
+                    s.field_buffer(crate::foam::GAS)?,
+                ];
+                f.begin(self.dev.as_mut(), state, dt)?;
+            }
         }
         let after = &v.rho_face;
         let ratio = hostloop::map_light(self.dev.as_ref(), after.len(), |f| before[f] / after[f]);
         let r = v.ratio_buf();
         self.dev.upload(r, &ratio)?;
         self.apply_vof(true, Some(a0))?;
+        if let Some(d) = self.vof.as_deref().and_then(|v| v.preform_drag()) {
+            self.set_immersed(&d)?;
+        }
         if self.vof_carries_scalars() {
             let conv = self.convecting_flux()?;
             let v = self.vof.as_deref_mut().expect("vof");
@@ -5678,6 +5881,37 @@ impl Flow {
         }
     }
 
+    /// The pull of the surface tension on a melt pool at the temperature of
+    /// now (step 41, stage M4).
+    fn refresh_surface_pull(&mut self) -> Result<()> {
+        if !self.scalars.as_ref().is_some_and(|s| s.pool_pulls()) {
+            return Ok(());
+        }
+        let Some(t) = self.fluid_temperature()? else {
+            return Ok(());
+        };
+        let pull = self.scalars.as_ref().map(|s| s.pool_pull(&t));
+        let nc = self.disc.n_cells;
+        let src = match self.surface_pull {
+            Some(b) => b,
+            None => *self.surface_pull.insert(Buf3 {
+                x: self.dev.alloc(nc)?,
+                y: self.dev.alloc(nc)?,
+                z: self.dev.alloc(nc)?,
+            }),
+        };
+        let mut x = [vec![0.0; nc], vec![0.0; nc], vec![0.0; nc]];
+        for (c, p) in pull.unwrap_or_default() {
+            for (x, p) in x.iter_mut().zip(p) {
+                x[c as usize] += p;
+            }
+        }
+        for (b, x) in src.all().into_iter().zip(&x) {
+            self.dev.upload(b, x)?;
+        }
+        Ok(())
+    }
+
     /// The fluid temperature per cell of the flow's cells: that of its own
     /// energy equation, or in a conjugate case of the energy view's.
     pub fn fluid_temperature(&mut self) -> Result<Option<Vec<f64>>> {
@@ -5769,12 +6003,32 @@ impl Flow {
             .map(|c| self.phys.rho_at(c) * self.disc.cell_volume[c].powf(2.0 / 3.0))
             .fold(f64::INFINITY, f64::min)
             * 1e-18;
+        let strand = match self.cht.as_deref() {
+            Some(c) => c.fe.scalars.as_ref(),
+            None => self.scalars.as_ref(),
+        }
+        .and_then(|s| s.strand_velocity());
+        if let Some(v) = strand {
+            let to = match self.strand_push {
+                Some(b) => b,
+                None => *self.strand_push.insert(Buf3 {
+                    x: self.dev.alloc(drag.len())?,
+                    y: self.dev.alloc(drag.len())?,
+                    z: self.dev.alloc(drag.len())?,
+                }),
+            };
+            for (b, v) in to.all().into_iter().zip(v) {
+                let push: Vec<f64> = drag.iter().map(|d| d * v).collect();
+                self.dev.upload(b, &push)?;
+            }
+        }
         self.set_immersed(&drag)
     }
 
     /// Recomputes the balanced-force arrays of the buoyancy from the
     /// current temperature and uploads them (nothing without buoyancy).
     pub fn refresh_buoyancy(&mut self) -> Result<()> {
+        self.refresh_surface_pull()?;
         if self.buoyancy.is_none() {
             return Ok(());
         }

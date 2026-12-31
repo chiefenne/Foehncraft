@@ -1121,6 +1121,10 @@ pub struct SpraySection {
     /// holes, which injectors may name.
     #[serde(rename = "device", skip_serializing_if = "Vec::is_empty")]
     pub devices: Vec<crate::device::Device>,
+    /// The case is older than format 0.8: a surface file without `scale`
+    /// in the included file is in metres (D589).
+    #[serde(skip)]
+    pub surfaces_in_metres: bool,
     /// Injectors whose own position or direction is far from the device
     /// hole they name (D342), for the warning SPR010 of the run.
     #[serde(skip)]
@@ -1139,7 +1143,9 @@ pub struct SpraySection {
     /// state is taken at the start of the sub-step; default 0.5).
     pub max_courant: f64,
     /// Largest number of sub-steps of one parcel in one time step (default
-    /// 100000); a parcel that needs more is counted as lost.
+    /// 100000); a parcel that needs more is counted as lost. When 100 of
+    /// them (more with a smaller limit) do in one two-way pass, gas and
+    /// drops have diverged and the run stops with `RUN014`.
     pub max_substeps: usize,
     /// Who follows the parcels: `host` (default) or `kernel`, the kernel on
     /// the flow device for the sprays it covers (the same numbers; slower
@@ -1946,6 +1952,7 @@ impl Default for SpraySection {
             liquid: Liquid::default(),
             injectors: Vec::new(),
             devices: Vec::new(),
+            surfaces_in_metres: false,
             device_warnings: Vec::new(),
             wall_mode: BoundaryMode::Stick,
             restitution_normal: 1.0,
@@ -2042,7 +2049,11 @@ impl SpraySection {
             }
             // the STL of a device lies next to the file that names it (D343)
             let fdir = path.parent().unwrap_or(Path::new("")).to_path_buf();
+            let metres = self.surfaces_in_metres;
             self.devices.extend(f.devices.into_iter().map(|mut d| {
+                if metres && d.geometry == crate::device::Geometry::Stl {
+                    d.scale = d.scale.or(Some(1.0));
+                }
                 if let Some(p) = &mut d.file {
                     *p = fdir.join(&*p);
                 }
@@ -2108,7 +2119,7 @@ impl SpraySection {
                 }
                 _ => {}
             }
-            if !(d.scale.is_finite() && d.scale > 0.0) {
+            if d.scale.is_some_and(|s| !(s.is_finite() && s > 0.0)) {
                 bail!(
                     "[[spray.device]] {}: scale must be positive and finite",
                     d.name

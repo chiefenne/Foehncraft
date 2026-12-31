@@ -238,6 +238,58 @@ fn bicgstab_reaches_its_tolerance() {
     );
 }
 
+/// One of three faces between the same two cells looks back at its owner:
+/// the discretisation takes their sum (here a plane of area 1, the cells
+/// one face), and refuses two cells whose only face looks back.
+#[test]
+fn a_shared_face_that_looks_back_counts_in_the_sum() {
+    use foehncraft_mesh::builder::MeshBuilder;
+    let line = [[1.0, 0.0], [1.0, 0.8], [0.9, 0.7], [0.9, 1.0]];
+    let left = [[0.0, 1.0], [0.0, 0.0]];
+    let right = [[2.0, 0.0], [2.0, 1.0]];
+    let flat: Vec<[f64; 2]> = [&line[..], &left, &right].concat();
+    let n = flat.len() as u32;
+    let mut points: Vec<[f64; 3]> = flat.iter().map(|p| [p[0], p[1], 0.0]).collect();
+    points.extend(flat.iter().map(|p| [p[0], p[1], 1.0]));
+    let mut b = MeshBuilder::new(points, 2);
+    b.allow_shared_pairs();
+    let up = |i: u32, j: u32| [i, j, j + n, i + n];
+    for i in 0..3 {
+        b.add_interior(&up(i, i + 1), 0, 1);
+    }
+    for (c, ring) in [[0, 1, 2, 3, 4, 5], [3, 2, 1, 0, 6, 7]].iter().enumerate() {
+        for (i, j) in [(3, 4), (4, 5), (5, 0)] {
+            b.add_boundary(&up(ring[i], ring[j]), c as u32, "wall");
+        }
+        let top: Vec<u32> = ring.iter().map(|&i| i + n).collect();
+        let below: Vec<u32> = ring.iter().rev().copied().collect();
+        b.add_boundary(&top, c as u32, "wall");
+        b.add_boundary(&below, c as u32, "wall");
+    }
+    let mesh = b.finish().unwrap();
+    mesh.validate().unwrap();
+    let geo = foehncraft_mesh::Geometry::compute(&mesh);
+    let x = |c: usize| geo.cell_centroid[c];
+    let dot = foehncraft_mesh::geometry::dot;
+    let to = foehncraft_mesh::geometry::sub(x(1), x(0));
+    let back = (0..3).filter(|&f| dot(geo.face_area[f], to) < 0.0).count();
+    assert_eq!(back, 1);
+    let mut p = Problem {
+        velocity: [0.0; 3],
+        ..Default::default()
+    };
+    p.boundary.insert(
+        "wall".into(),
+        foehncraft_fv::problem::Boundary::zero_gradient(),
+    );
+    let d = Discretisation::new(&mesh, &geo, &p).unwrap();
+    let s = [1.0, 0.1, 0.0];
+    let want = dot(s, s) / dot(to, s);
+    let got: f64 = d.dgeo[..3].iter().sum();
+    assert!((got / want - 1.0).abs() < 1e-12, "{got} vs {want}");
+    assert!(d.dgeo[..3].iter().all(|&g| g > 0.0));
+}
+
 /// Two cells that share several faces (the pieces of a merged cut cell
 /// around a bend, L13 D228) are one face to the two-point flux: over the
 /// pieces of each pair Σ |S|²/(d·S) and Σ k are those of the summed area

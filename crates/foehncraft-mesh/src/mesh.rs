@@ -209,6 +209,20 @@ pub struct Mesh {
     pub face_flip: Vec<bool>,
 }
 
+/// An edge of a cell that is not closed: each edge of its faces (turned out
+/// of the cell) must run as often one way as the other. More than once each
+/// way is a cell pinched along the edge, such as two cut cells merged that
+/// touch there.
+pub(crate) fn open_edge(edges: &mut [(u32, u32)]) -> Option<(u32, u32)> {
+    edges.sort_unstable();
+    let count =
+        |e: (u32, u32)| edges.partition_point(|&x| x <= e) - edges.partition_point(|&x| x < e);
+    edges
+        .iter()
+        .find(|&&(a, b)| count((a, b)) != count((b, a)))
+        .copied()
+}
+
 impl Mesh {
     /// Number of faces.
     pub fn n_faces(&self) -> usize {
@@ -552,21 +566,10 @@ impl Mesh {
             if seen.windows(2).any(|w| w[0] == w[1]) {
                 return Err(format!("cell {c}: a face is listed twice"));
             }
-            edges.sort_unstable();
-            for w in edges.windows(2) {
-                if w[0] == w[1] {
-                    return Err(format!(
-                        "cell {c}: edge {:?} used twice in one direction",
-                        w[0]
-                    ));
-                }
-            }
-            for &(a, b) in &edges {
-                if edges.binary_search(&(b, a)).is_err() {
-                    return Err(format!(
-                        "cell {c} is not closed: edge ({a}, {b}) has no partner"
-                    ));
-                }
+            if let Some((a, b)) = open_edge(&mut edges) {
+                return Err(format!(
+                    "cell {c} is not closed: edge ({a}, {b}) has no partner"
+                ));
             }
         }
         Ok(())
