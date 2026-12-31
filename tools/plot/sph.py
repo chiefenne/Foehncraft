@@ -525,6 +525,7 @@ def fzg(out, run):
     loss = -d["gear_tz"] + (RATIO * d["pinion_tz"] if what == "pair" else 0.0)
     # the mean over a turn of the wheel at full speed, so that the teeth do not show
     n = max(round(np.pi * PITCH_WHEEL / speed / np.median(np.diff(d["time"]))), 1)
+    n = min(n, len(loss))  # a run shorter than a turn
     a.plot(d["time"], loss, color="#9cc3ee", lw=0.6, label="particles")
     a.plot(d["time"][n - 1:], np.convolve(loss, np.ones(n) / n, mode="valid"), color="#1f6fd0", lw=1.6, label="particles, mean over a turn of the wheel")
     ramp = speed / RUN_UP
