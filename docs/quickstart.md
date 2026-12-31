@@ -26,8 +26,10 @@ with an AI assistant. If a step does not work, look at
 
 Install the three programs with the installer
 [Kraxn](https://github.com/chiefenne/MurmelCraft/blob/main/docs/kraxn.md): tick MurmelCraft, KoflCraft and
-FoehnCraft. The other ways are in the [README](../README.md#install). A
-graphics card for computing is not needed. Then make a folder and get the
+FoehnCraft. The other ways are in the [README](../README.md#install). You
+need KoflCraft 1.1.0 or newer (`kofl info` shows the version), so update an
+older installation first. A graphics card for computing is not needed. Then
+make a folder and get the
 input files (macOS, Linux, or Git Bash on Windows):
 
 ```sh
@@ -737,6 +739,7 @@ terminal. Ask it how many cells it added and where.
 | The MurmelCraft window does not open, or closes at once | It needs a graphics driver: Metal on macOS, Vulkan on Linux, DirectX 12 on Windows. |
 | The STL opens but no panel is on the right | **Prepare ▸ Define patches** opens it. |
 | A click takes only a part of a face, or nothing | The tool **Flat** must be on. The pointer must be on the face itself, not on its edge. |
+| `IN002` … unknown field `units` | Your KoflCraft is older than 1.1.0. Update it (with Kraxn, or `git pull` and `cargo install --locked --path crates/mesh-cli`) and check with `kofl info`. Do not delete the line: the mesh would be 1 000 times too large for the case. |
 | The mesher stops with `PATCH001` … has no role | A patch still has the role Unspecified. Choose the role in the list, or click **Auto**, and save again. |
 | The result opens without colours | Up to version 1.1.0 of MurmelCraft a result opens in the colours of its patches. Choose a field in Colour by; the list has to be scrolled. |
 | The pressure drop is thousands of pascals, not about 300 | The mesh is 1 000 times too small: your `t_junction.toml` or `mesh_coarse.json` is an older copy. Download the input files again and make the mesh into a new folder. |
