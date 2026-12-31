@@ -1,1 +1,0 @@
-- **One way in for beginners: the quick start.** The README shows it in one line under the title and first in the link row. The separate "Tutorial: your first mesh" is gone from the menus; its steps (build from source, make a small mesh, check it with VTK) are now [recipe 636](docs/recipes/meshes.md#first-mesh), and `docs/tutorial.md` points to both.
