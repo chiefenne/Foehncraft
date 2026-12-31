@@ -730,19 +730,38 @@ outlines never cut and come within 0.001 mm, so shift, tip circles and
 centre distance belong together, and within 0.74 mm when both are scaled to
 98 %.
 
-Run so far, on the CPU with 2 mm at the teeth and 4 mm far from them, at
-10 m/s:
+**The rig is not met: the torque is too high.** On a GPU (RTX 2080,
+2026-12-31, with D606 to D608 and D611, no particle lost), mean of the
+0.345 s after the run-up:
 
-| Run | Particles of oil | Steps | Loss torque | Measured churning torque |
+| Run | Size at the teeth | Loss torque | Measured churning torque | Difference, band 0.1 |
 |---|---:|---:|---:|---:|
-| wheel | 15 303 | 65 916 | 0.023 N m | 0.005 N m |
-| pair | 28 134 | 88 713 | 0.068 N m (wheel 0.045, pinion 0.023) | 0.085 N m |
+| wheel, 10 m/s | 2 mm | 0.086 N m | 0.005 N m | +0.081 |
+| wheel, 20 m/s | 2 mm | 0.214 N m | 0.040 N m | +0.174 |
+| wheel, 20 m/s | 1 mm | 0.249 N m | 0.040 N m | +0.209 |
+| wheel, 30 m/s | 2 mm | 0.369 N m | 0.165 N m | +0.204 |
+| wheel, 40 m/s | 2 mm | 0.354 N m | 0.215 N m | +0.139 |
+| pair, 10 m/s | 2 mm | 0.210 N m | 0.085 N m | +0.125 |
+| pair, 20 m/s | 2 mm | 0.618 N m | 0.380 N m | +0.238 |
+| pair, 30 m/s | 2 mm | 1.030 N m | 0.620 N m | +0.410 |
 
-No particle is lost. Both runs lie within the band, but at this speed the
-measured torques are smaller than the band of 0.1 N m themselves: the runs
-show that the cases work. The band tells something from 20 m/s on (wheel
-0.04, 0.165 and 0.215 N m at 20, 30 and 40 m/s; pair 0.38 and 0.62 N m at 20
-and 30 m/s).
+- Only the wheel at 10 m/s lies in the band, where the band is 20 times the
+  measured torque. The torque of the wheel does not rise from 30 to 40 m/s.
+  The two halves of the averaged time differ by more than 0.05 N m for the
+  wheel at 30 m/s and the pair at 20 and 30 m/s: not settled.
+- Finer particles do not cure it: with 1 mm the wheel at 20 m/s has 16 %
+  more torque than with 2 mm. The other speeds and the pair were not run with
+  1 mm.
+- The first runs, before D606 to D611 (CPU, 2 mm, 10 m/s), had 0.023 N m for
+  the wheel and 0.068 N m for the pair (wheel 0.045, pinion 0.023), both in
+  the band. So these changes to walls and foam raise the torque here three to
+  four times. Which of them does it was not looked at.
+- The first rig is too low at 1000 rpm and too high at 3000 rpm
+  ([findings of S6](#findings-of-s6)), this one too high throughout: no
+  single factor corrects both. Do not take the losses of gears from the
+  particle solver.
+
+Seen in the first runs at 10 m/s, before D606:
 
 - The wheel digs a trough in the run-up and then skims the oil. Its torque
   has a peak once in a turn, always at the same angle of the wheel: a few
@@ -752,10 +771,6 @@ and 30 m/s).
   this speed. Single particles leave the mesh at up to 37 m/s, three times
   the speed of the tips; the bound on the speed of the pair (twice the tip
   speed) is there for them.
-- Not run yet: 1 mm at the teeth, the speeds from 20 m/s on, a GPU. With
-  1 mm the runs take about 0.6, 2, 3 and 5 hours for the wheel at 10 to
-  40 m/s on a GPU with 25 million particle steps per second, since the time
-  step falls with the speed and the run-up takes up to a second.
 
 ## Findings of S8
 

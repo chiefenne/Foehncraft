@@ -756,9 +756,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   of the exact solutions, with four particles across the gap
   ([gallery 521](gallery/particles.md#sph-disc)). A second measured gear
   rig, with one wheel and with a pair of meshing gears as two turning walls,
-  has its cases and its check command; at its lowest speed the loss torques
-  lie within the accuracy of the rig's torque sensor, the higher speeds
-  wait for runs on a GPU
+  has its cases and its check command; its torque is not met, too high by
+  0.08 to 0.41 N m where 0.1 is allowed, so the losses of gears are not to be
+  taken from the particles
   ([gallery 553](gallery/particles.md#sph-gear-second-rig)).
   A case can name further fluids (`[fluids.<name>]`), air among them:
   every particle carries its fluid, and two fluids meet with the pressure

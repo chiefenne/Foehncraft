@@ -307,8 +307,12 @@ python3 tools/check/sph_gear_fzg.py --speeds 10,20 # these speeds only
    run. It passes within 0.1 N m of the measured torque, the stated accuracy
    of the torque sensor of the rig, and the torque must rise from each speed
    to the next.
-2. The runs are long, hours on a GPU at the high speeds, since the time step
-   falls with the speed. Stop the command with Ctrl-C when the machine is
+   **It does not pass today**: the torque is too high, by up to 0.41 N m
+   ([gallery 553](../gallery/particles.md#sph-gear-second-rig)), so do not
+   take the losses of gears from these runs.
+2. The runs are long, on an RTX 2080 up to 50 minutes each with `--size 2`
+   and 1.5 hours for the wheel at 20 m/s with 1 mm, since the time step falls
+   with the speed. Stop the command with Ctrl-C when the machine is
    needed and call it again: it goes on from the restart files, and finished
    runs are kept. `--fresh` starts all of them again.
 3. The loss torque of the pair is taken at the shaft of the wheel: the power

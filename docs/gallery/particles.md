@@ -297,10 +297,14 @@ in Munich with its type C gears, as H. Liu describes and measures it
 The gears come up to their speed at 40 m/s², in a quarter of a second, and
 the 0.345 s after that are averaged, as in the runs of the thesis.
 
+**The torque does not match the rig: it is too high at every speed** (table
+below). The two pictures and their torques are from the first runs, before the
+walls and the foam were changed (#625, #638, #644).
+
 Each gear throws the oil up its own side of the housing and digs a trough
 under itself; the teeth come to the mesh from above and dry. The loss torque
 at the shaft of the wheel, the power that both gears lose over the speed of
-the wheel, is 0.068 N m; the rig measured 0.085 N m. The grey band is the
+the wheel, is 0.068 N m in this picture; the rig measured 0.085 N m. The grey band is the
 accuracy of its torque sensor, 0.1 N m, which is the band of the check
 (D515).
 
@@ -310,25 +314,32 @@ The wheel alone, in oil 44 mm deep: it has dug its trough within the
 run-up and then only skims the oil, with 0.023 N m where 0.005 N m is
 measured.
 
-| Run, particles of 2 mm at the teeth and 4 mm far from them | Particles of oil | Loss torque | Measured churning torque | Difference |
+With today's solver, on a GPU (RTX 2080):
+
+| Run | Size at the teeth | Loss torque | Measured churning torque | Difference, band 0.1 N m |
 |---|---:|---:|---:|---:|
-| the wheel, 10 m/s | 15 303 | 0.023 N m | 0.005 N m | +0.018 N m |
-| the pair, 10 m/s | 28 134 | 0.068 N m | 0.085 N m | −0.017 N m |
+| the wheel, 10 m/s | 2 mm | 0.086 N m | 0.005 N m | +0.081 N m |
+| the wheel, 20 m/s | 2 mm | 0.214 N m | 0.040 N m | +0.174 N m |
+| the wheel, 20 m/s | 1 mm | 0.249 N m | 0.040 N m | +0.209 N m |
+| the wheel, 30 m/s | 2 mm | 0.369 N m | 0.165 N m | +0.204 N m |
+| the wheel, 40 m/s | 2 mm | 0.354 N m | 0.215 N m | +0.139 N m |
+| the pair, 10 m/s | 2 mm | 0.210 N m | 0.085 N m | +0.125 N m |
+| the pair, 20 m/s | 2 mm | 0.618 N m | 0.380 N m | +0.238 N m |
+| the pair, 30 m/s | 2 mm | 1.030 N m | 0.620 N m | +0.410 N m |
 
 ```sh
 python3 tools/check/sph_gear_fzg.py                # NVIDIA GPU: the wheel at 10 to 40 m/s, the pair at 10 to 30 m/s, 1 mm at the teeth
-python3 tools/check/sph_gear_fzg.py --backend cpu --size 2 --speeds 10   # the two runs above, 37 and 72 minutes on four cores
+python3 tools/check/sph_gear_fzg.py --backend cpu --size 2 --speeds 10   # coarse, 37 and 72 minutes on four cores
 
 cargo build --release -p foehncraft-cli
 target/release/foehn call sph.run --input examples/cases/tools/sph_gear_fzg_pair.json
 python3 -m tools.plot.sph fzg pair.png output/sph_gear_fzg_pair
 ```
 
-**What to know.** These two runs are the lowest speed with coarse particles.
-There the measured torques are smaller than the band, so the runs say that
-the cases work, not yet that the solver meets the rig: that is for 20 to
-40 m/s, where 0.04 to 0.62 N m are measured, with 1 mm at the teeth on a
-GPU. Both gears of the pair are scaled to 98 %, as in the finite volume
+**What to know.** Do not take the losses of gears from these cases; they show
+where the oil goes. Finer particles do not cure the torque, and the changes to
+walls and foam since the first runs raised it three to four times at 10 m/s
+([findings of S7b](../requirements/step40-sph.md#findings-of-s7b)). Both gears of the pair are scaled to 98 %, as in the finite volume
 runs of the thesis, because real flanks touch and no particle fits between
 them; the gap in the mesh is then 0.7 mm. The thesis does not give the
 height of the housing and the oil temperature of these runs; 180 mm and
