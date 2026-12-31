@@ -22,7 +22,7 @@ temperature = 303.15                   # K: the properties' reference, 30 °C
 
 [turbulence]
 model = "k-omega-sst"
-wall_treatment = "automatic"           # wall functions here: mean y+ about 33
+wall_treatment = "automatic"           # wall functions here: mean y+ about 31
 
 [energy]
 initial = 293.15                       # K: the pipe starts full of cold water

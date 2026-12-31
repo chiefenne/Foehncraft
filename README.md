@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  New here? Take the <b><a href="docs/quickstart.md">quick start</a></b>: hot water mixes into cold water in a pipe junction, computed in about 40 seconds.
+  New here? Take the <b><a href="docs/quickstart.md">quick start</a></b>: hot water mixes into cold water in a pipe junction, computed in about 30 seconds.
 </p>
 
 ---

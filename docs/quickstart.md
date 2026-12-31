@@ -4,7 +4,7 @@ You take a pipe junction from its STL file to a picture of the flow. Hot
 water (60 °C) enters a pipe of cold water (20 °C) through a side branch. You
 name the openings, make the mesh, compute the flow and the temperature, and
 look at the result. This takes about half an hour; the computation itself
-about 40 seconds. Then you do it again on finer meshes and see what changes.
+about 30 seconds. Then you do it again on finer meshes and see what changes.
 
 <p align="center"><img src="figures/quickstart/mixing.jpg" width="800" height="481" alt="Streamlines of the hot water, coloured by temperature: they enter through the branch, bend into the pipe and mix"></p>
 
@@ -27,7 +27,7 @@ with an AI assistant. If a step does not work, look at
 Install the three programs with the installer
 [Kraxn](https://github.com/chiefenne/MurmelCraft/blob/main/docs/kraxn.md): tick MurmelCraft, KoflCraft and
 FoehnCraft. The other ways are in the [README](../README.md#install). You
-need KoflCraft 1.1.0 or newer (`kofl info` shows the version), so update an
+need KoflCraft 1.2.0 or newer (`kofl info` shows the version), so update an
 older installation first. A graphics card for computing is not needed. Then
 make a folder and get the
 input files (macOS, Linux, or Git Bash on Windows):
@@ -140,7 +140,7 @@ a few percent more or fewer cells and iterations.) The mesh is in the folder
 
 | Entry | Coarse mesh | What it should be |
 |---|---|---|
-| `cells` | 27 198 | what your computer can handle |
+| `cells` | 21 966 | what your computer can handle |
 | `inverted_faces`, `tangled_cells` | 0 and 0 | always 0 |
 | `patches` | five, with their roles | every opening is there and has the right role |
 
@@ -149,7 +149,9 @@ Then look at it: open `mesh_coarse/foehncraft.vtkhdf` in MurmelCraft and click
 
 ![The mesh in MurmelCraft, seen on the mirror plane](https://raw.githubusercontent.com/chiefenne/KoflCraft/main/docs/figures/quickstart/mesh-window.png)
 
-You see polyhedral cells inside and flat layers along the wall. The
+You see polyhedral cells inside and flat layers along the wall. At the inlets
+and the outlet every polyhedron goes on as three layer cells that grow
+towards the opening. The
 [KoflCraft quick start](https://github.com/chiefenne/KoflCraft/blob/main/docs/quickstart.md) explains every
 setting, the report and why the first layer is 1.2 mm thick.
 
@@ -205,16 +207,16 @@ Every 25 iterations one line appears:
 ```
       -- scaled residuals ----------------------------------- -- linear iterations -
  Iter      ResU     ResV     ResW     ResM     ResK    ResOm      U    V    W     P
-    1  3.43E-02 4.41E-02 3.37E-02 7.39E-03 3.01E-01 8.97E-01      4    5    5     8
-   25  1.49E-03 5.01E-03 2.90E-03 1.74E-03 3.59E-02 4.77E-03      5    4    6     3
-   50  5.05E-04 1.96E-03 8.83E-04 2.23E-04 4.47E-03 1.90E-03      4    4    5     3
+    1  3.43E-02 4.52E-02 3.46E-02 7.74E-03 3.04E-01 8.97E-01      5    5    5     8
+   25  1.47E-03 4.88E-03 2.70E-03 1.71E-03 3.58E-02 4.65E-03      5    4    4     3
+   50  4.97E-04 1.90E-03 8.63E-04 2.32E-04 4.71E-03 1.89E-03      4    4    4     7
   ...
-  145  7.27E-07 2.62E-06 1.11E-06 1.10E-06 9.65E-06 3.85E-06      4    4    4     3
+  148  7.40E-07 2.72E-06 1.13E-06 1.10E-06 9.86E-06 3.85E-06      4    4    5     3
 ```
 
 The columns are the residuals: how far the equations are from being
 fulfilled. They must fall. The run stops when the first six are below 10⁻⁵,
-here after 145 iterations and about 40 s on four cores of a small server.
+here after 148 iterations and about 30 s on four cores of a small server.
 
 At the end look for the line **Exit code**. `0` means that the run converged
 and every built-in check passed.
@@ -239,7 +241,7 @@ inlet:
 | | Coarse mesh | Expected |
 |---|---|---|
 | Outlet temperature | 306.51 K | 306.51 K |
-| Pressure drop from the cold inlet to the outlet | 314 Pa | |
+| Pressure drop from the cold inlet to the outlet | 313 Pa | |
 
 The outlet temperature is right. It shows that no heat is lost, but it does
 not show that the temperature is right in every place. That is what the finer
@@ -285,8 +287,8 @@ nobody knows how much the mesh changes the result.
 1. Hide the streamlines with the eye in front of their row, and click
     **Right** on the view cube again.
 2. Press Shift + P and click two pipe diameters behind the branch, in the
-    middle of the pipe. The probe shows the temperature there, about 320 K
-    (47 °C). It depends a little on where you click.
+    middle of the pipe. The probe shows the temperature there, about 317 K
+    (44 °C). It depends on where you click; the picture is from an older mesh.
 
     ![A probe behind the branch reads 320.5 K](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/06-probe.png)
 
@@ -295,7 +297,7 @@ nobody knows how much the mesh changes the result.
 1. Choose **y_plus** in the list Colour by. It says how thick the first cell
     at the wall is, measured in the scale of the turbulence there. This mesh
     uses wall functions, which work best with values of about 30 and more. The
-    average here is 33. It is lower where the water is slow, in front of the
+    average here is 31. It is lower where the water is slow, in front of the
     branch.
 
     ![y+ on the pipe wall: mostly between 20 and 45, higher where the jet speeds up the water](https://raw.githubusercontent.com/chiefenne/MurmelCraft/main/docs/images/quickstart/07-y-plus.png)
@@ -437,11 +439,11 @@ file instead; the quotes of `--set` work differently there.
 
 | | Coarse | Finer |
 |---|---|---|
-| Cells | 27 198 | 87 644 |
-| Iterations | 145 | 252 |
-| Time on four cores | about 40 s | about 2½ min |
+| Cells | 21 966 | 70 838 |
+| Iterations | 148 | 214 |
+| Time on four cores | about 30 s | about 1½ min |
 | Outlet temperature | 306.51 K | 306.51 K |
-| Pressure drop | 314 Pa | 316 Pa |
+| Pressure drop | 313 Pa | 316 Pa |
 
 (FoehnCraft before version 2.4.5 gives 298 Pa and 291 Pa, because it smoothed
 the speeds in all cells when a mesh had a few badly shaped ones.)
@@ -463,8 +465,8 @@ python3 compare.py run_coarse run_fine
 
 <p align="center"><img src="figures/quickstart/profiles.png" width="800" height="373" alt="Temperature over the height of the pipe, two and six diameters behind the branch, on both meshes"></p>
 
-Two diameters behind the branch the meshes differ by 2.3 K on average and by
-up to 5.8 K. Six diameters behind it, 0.8 K and 1.9 K remain. So the coarse
+Two diameters behind the branch the meshes differ by 2.4 K on average and by
+up to 5.8 K. Six diameters behind it, 1.3 K and 2.7 K remain. So the coarse
 mesh is good enough for the pressure drop and for the picture of the flow. It
 is not good enough for the exact temperature close to the branch.
 
@@ -541,22 +543,22 @@ python3 judge.py run_reference run_coarse run_block run_p run_ti run_fine
 
 | Mesh | Cells | Mean error of the temperature up to 3 D behind the branch | from 3 D to 8 D | Pressure drop |
 |---|---|---|---|---|
-| Coarse | 27 198 | 2.8 K | 1.8 K | 314 Pa |
+| Coarse | 21 966 | 3.0 K | 1.9 K | 313 Pa |
 | Blocks | 22 672 | 2.2 K | 1.1 K | 314 Pa |
-| Refined by pressure gradient | 56 599 | 1.0 K | 0.8 K | 319 Pa |
-| Refined by turbulence intensity | 58 258 | 1.0 K | 0.6 K | 320 Pa |
-| Finer everywhere | 87 644 | 1.4 K | 1.0 K | 316 Pa |
+| Refined by pressure gradient | 51 271 | 1.2 K | 0.9 K | 318 Pa |
+| Refined by turbulence intensity | 53 146 | 1.3 K | 0.8 K | 313 Pa |
+| Finer everywhere | 70 838 | 1.4 K | 0.9 K | 316 Pa |
 | Reference | 177 668 | – | – | 318 Pa |
 
 - **The pressure drop** is the same on all of them within 2 %.
-- **Blocks** are closer to the reference than the coarse mesh with 17 % fewer
+- **Blocks** are closer to the reference than the coarse mesh with about as many
   cells.
 - **The pressure gradient** is largest where the jet hits the main flow and
   turns. The cells go there and into the mouth of the branch.
 - **The turbulence intensity** is largest in the layer between the jet and
   the cold water. The cells follow the jet, which is where the two waters mix.
-- **Both refined meshes** are closer to the reference than the finer mesh,
-  with a third fewer cells. Their cells of 1.4 mm sit where the two waters
+- **Both refined meshes** are at least as close to the reference as the finer
+  mesh, with a quarter fewer cells. Their cells of 1.4 mm sit where the two waters
   meet, and what happens there decides the temperature further behind too.
 
 The reference is itself a computation on a finite mesh, so the errors are
@@ -685,14 +687,14 @@ beforehand):
 
 | # | Call | What came back |
 |---|---|---|
-| 1 | `case.check` | the case can be run; 27 198 cells, about 250 MB of memory and 50 MB of files |
+| 1 | `case.check` | the case can be run; 21 966 cells, about 240 MB of memory and 50 MB of files |
 | 2 | `flow.run` | exit code 0; the last monitor row and eight limitations |
 | 3 | `result.read` | the same summary again, from the folder |
 
 `[run.limits]` in the case file allows a run of at most 30 minutes and 2 GB.
 Without such limits an assistant cannot start a run at all.
 
-A good answer from these numbers: *"The run converged after 145 iterations.
+A good answer from these numbers: *"The run converged after 148 iterations.
 The outlet is at 306.51 K, and the heat balance of the two inlets gives
 306.51 K, so no heat is lost. Do not trust the exact temperature near the
 branch yet: this is one mesh only (LIM004), and the wall functions are only
@@ -739,6 +741,7 @@ terminal. Ask it how many cells it added and where.
 | The MurmelCraft window does not open, or closes at once | It needs a graphics driver: Metal on macOS, Vulkan on Linux, DirectX 12 on Windows. |
 | The STL opens but no panel is on the right | **Prepare ▸ Define patches** opens it. |
 | A click takes only a part of a face, or nothing | The tool **Flat** must be on. The pointer must be on the face itself, not on its edge. |
+| `IN001` … settings format_version 3: this build reads 1 to 2 | Your KoflCraft is older than 1.2.0. Update it as in the next row. |
 | `IN002` … unknown field `units` | Your KoflCraft is older than 1.1.0. Update it (with Kraxn, or `git pull` and `cargo install --locked --path crates/mesh-cli`) and check with `kofl info`. Do not delete the line: the mesh would be 1 000 times too large for the case. |
 | The mesher stops with `PATCH001` … has no role | A patch still has the role Unspecified. Choose the role in the list, or click **Auto**, and save again. |
 | The result opens without colours | Up to version 1.1.0 of MurmelCraft a result opens in the colours of its patches. Choose a field in Colour by; the list has to be scrolled. |
