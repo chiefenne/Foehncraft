@@ -13,6 +13,7 @@
 //! checks it in CI). Every file writes into its own temporary folder, so the
 //! files can share the process.
 
+mod adapt;
 mod broken_inputs;
 mod canonical_local_mesh;
 mod cgns;
@@ -31,6 +32,7 @@ mod multizone;
 mod openfoam;
 mod predicates;
 mod ray;
+mod refine;
 mod stl_cut;
 mod su2;
 mod surface;

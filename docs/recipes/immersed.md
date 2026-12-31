@@ -19,6 +19,7 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 | 359 | [Keep a cut body as a solid region (conjugate heat transfer)](#cut-cht) |
 | 360 | [Give a cut body inlets, outlets and a turning wall](#cut-patches) |
 | 361 | [Refine the mesh near a body](#refine) |
+| 656 | [Make the box mesh fine at the body without splitting cells](#graded-box) |
 
 ---
 
@@ -417,29 +418,38 @@ The boundary summary of every wall of the body (`result.json`, the log) then has
 ---
 
 <a id="refine"></a>
-## 361. Make the box mesh fine at the body
+## 361. Refine the mesh near a body
 
-**Grade the box mesh.** Give each direction a chain of segments: one with small, even cells where the body is, and one on each side in which the cells grow:
+**Start from a coarse box mesh and let the bodies refine it.** Add `[immersed.refine]` to a case with `[[immersed.body]]` bodies (cut or penalised):
 
 ```toml
 [mesh.generate]
 type = "hex"
 dimension = 2
 upper = [2.2, 0.41, 0.01]
-cells = [290, 147, 1]          # the sums of the segments
+cells = [220, 41, 1]           # h = D/10 away from the body
 
-[mesh.generate.segments]       # ratio: last cell of the segment over its first
-x = [ { to = 0.07, cells = 16, ratio = 0.3125 }, { to = 0.33, cells = 104, ratio = 1 }, { to = 2.2, cells = 170, ratio = 12 } ]
-y = [ { to = 0.07, cells = 20, ratio = 0.5 }, { to = 0.33, cells = 104, ratio = 1 }, { to = 0.41, cells = 23, ratio = 2 } ]
+[immersed]
+method = "cut"
+
+[immersed.refine]
+levels = 2                     # halve the cells near the bodies twice: D/40
+distance = 0.08                # the finest level within 0.08 m of a surface,
+                               # the next one within 0.16 m, ...
+# layers = 4                   # or: each level 4 of its own cells wide (default)
+
+[[immersed.body]]
+name = "cylinder"
+shape = "cylinder"
+centre = [0.2, 0.2, 0.0]
+radius = 0.05
 ```
 
-**Let the cells meet with the same width.** For a segment of length L whose cells grow from a to b, take `cells` ≈ 1 + L ln(b/a) / (b − a) and `ratio` = b/a. Between 1.02 and 1.15 from cell to cell is a good growth.
+The hexahedra of the mesh near the surfaces are halved before the cut, 2:1 balanced, into hexahedra with hanging-node faces; a planar mesh (one cell thick) is refined in its plane. The log (IMM206) gives the cells per level, the faces between levels and the largest non-orthogonality and skewness.
 
-**Choose the width of the fine part.** Make it wide enough for the flow features at the body: here 0.08 m (0.8 D) on each side of the cylinder, which puts the lift of the Schäfer–Turek cylinder into the reference range ([gallery 361](../gallery/immersed.md#refine)). Behind the body let the cells grow slowly, for the wake.
+**Choose the widths.** Make the finest band wide enough for the flow features at the body: the lift of the Schäfer–Turek cylinder ([gallery 361](../gallery/immersed.md#refine)) is 5 % below the reference range with the finest band 0.02 m (0.2 D) wide and inside it at 0.08 m (0.8 D); drag and pressure difference were within 0.2 % of their ranges already at 0.02 m. Use `distance` for a convergence study (`[verification] levels`): the refined region is then the same in metres on every level, while `layers` narrows it with the cells.
 
-**What it costs.** The fine rows and columns run through the whole box, so a graded box has more cells than a mesh that is fine only around the body. For a body in a large room, or several bodies, make a polyhedral mesh with a size source in KoflCraft and give it as `mesh.file`: the cut works on it as well.
-
-**Coming from `[immersed.refine]`?** It split cells and was removed in 2.4.4. Case files that hold it are refused with a hint to this recipe.
+**Limits.** Only hexahedra are refined; tetrahedra, prisms and polyhedra are kept whole. The refinement follows the distance to the bodies only, not the solution, and never coarsens. A mesh with periodic pairs is refined before the pairing. One rank only.
 
 ---
 
@@ -522,3 +532,28 @@ extrusion_axis = "z"         # "x", "y" or "z"; absent: one variable per cell
 **Check.** The solid fraction in `fields.vtkhdf` is the same in every layer; `python3 -m tools.plot.topology_extrusion` draws the spread along the axis.
 
 **Limits.** The columns are found from the cell centroids to 1e-6 of the design box, so the mesh has to be an extrusion along the axis (a structured or extruded mesh); IMM101 refuses a wrong `extrusion_axis`. Primitives such as straight fins come in stage T4b.
+
+---
+
+<a id="graded-box"></a>
+## 656. Make the box mesh fine at the body without splitting cells
+
+**Grade the box mesh.** Give each direction a chain of segments: one with small, even cells where the body is, and one on each side in which the cells grow:
+
+```toml
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.2, 0.41, 0.01]
+cells = [290, 147, 1]          # the sums of the segments
+
+[mesh.generate.segments]       # ratio: last cell of the segment over its first
+x = [ { to = 0.07, cells = 16, ratio = 0.3125 }, { to = 0.33, cells = 104, ratio = 1 }, { to = 2.2, cells = 170, ratio = 12 } ]
+y = [ { to = 0.07, cells = 20, ratio = 0.5 }, { to = 0.33, cells = 104, ratio = 1 }, { to = 0.41, cells = 23, ratio = 2 } ]
+```
+
+**Let the cells meet with the same width.** For a segment of length L whose cells grow from a to b, take `cells` ≈ 1 + L ln(b/a) / (b − a) and `ratio` = b/a. Between 1.02 and 1.15 from cell to cell is a good growth.
+
+**Choose the width of the fine part.** Make it wide enough for the flow features at the body: here 0.08 m (0.8 D) on each side of the cylinder, which puts the lift of the Schäfer–Turek cylinder into the reference range ([gallery 656](../gallery/immersed.md#graded-box)). Behind the body let the cells grow slowly, for the wake.
+
+**When to take it.** A graded box has no faces between two levels, so nothing of [recipe 361](#refine) has to be watched. It costs more cells, because the fine rows and columns run through the whole box. For a body in a large room, or several bodies, split the cells near the bodies with `[immersed.refine]`, or make a polyhedral mesh with a size source in KoflCraft and give it as `mesh.file`: the cut works on it as well.

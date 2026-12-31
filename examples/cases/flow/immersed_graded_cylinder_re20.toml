@@ -13,7 +13,7 @@
 # C_D 5.594, C_L 0.01046, Δp 0.1171 Pa (uniform D/40: 5.595, 0.0106,
 # 0.1171; uniform D/10: 5.554, 0.0078, 0.1140), SIMPLEC, 2 472 iterations.
 # The run fails if any value lies further from its range than 5 % of the
-# range midpoint. Result: see gallery 361.
+# range midpoint. Result: see gallery 656.
 
 case_format = "0.7"
 

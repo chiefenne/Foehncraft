@@ -3,7 +3,6 @@
 //! of one rank on every decomposition.
 
 use foehncraft_core::rng;
-use foehncraft_mesh::builder::MeshBuilder;
 use foehncraft_mesh::decompose::{LocalMesh, extract};
 use foehncraft_mesh::generate::{BoxSpec, Kind};
 use foehncraft_mesh::geometry::{norm, sub};
@@ -11,6 +10,7 @@ use foehncraft_mesh::handover::HandOver;
 use foehncraft_mesh::locate::{Locator, TrackEnd, Walk, WalkEnd, step_limit};
 use foehncraft_mesh::partition::{Method, partition};
 use foehncraft_mesh::query::{Bvh, MeshFaces, SurfaceFaces};
+use foehncraft_mesh::refine::{RefineOptions, refine};
 use foehncraft_mesh::{Geometry, Mesh};
 
 /// Turns every point about an oblique axis, so no wall lies in a
@@ -31,79 +31,6 @@ fn mesh(kind: Kind, n: [usize; 3], perturb: f64) -> Mesh {
     s.perturb = perturb;
     s.upper = [2.0, 1.0, 0.5];
     s.generate().unwrap()
-}
-
-/// Two blocks of cubes in one box of 2 x 1 x 0.5, cells of 1/4 for x < 1
-/// beside cells of 1/8: each large cell at x = 1 meets four small ones.
-fn large_beside_small() -> Mesh {
-    const N: [usize; 3] = [16, 8, 4]; // small cells
-    let node = |p: [usize; 3]| (p[0] + 17 * (p[1] + 9 * p[2])) as u32;
-    let mut points = Vec::new();
-    for k in 0..=N[2] {
-        for j in 0..=N[1] {
-            for i in 0..=N[0] {
-                points.push([i, j, k].map(|v| v as f64 / 8.0));
-            }
-        }
-    }
-    // the cell that holds the small cube at p, the large ones first
-    let cell = |p: [usize; 3]| -> u32 {
-        (if p[0] < 8 {
-            p[0] / 2 + 4 * (p[1] / 2 + 4 * (p[2] / 2))
-        } else {
-            32 + p[0] - 8 + 8 * (p[1] + 8 * p[2])
-        }) as u32
-    };
-    let mut b = MeshBuilder::new(points, 32 + 256);
-    for d in 0..3 {
-        let (u, v) = ((d + 1) % 3, (d + 2) % 3);
-        // a face of side `s` at p, normal +d, with the nodes in the middle of
-        // the edges of a large face that lie on x = 1
-        let ring = |p: [usize; 3], s: usize| {
-            let mut out = Vec::new();
-            let corners = [[0, 0], [s, 0], [s, s], [0, s]].map(|c| {
-                let mut q = p;
-                q[u] += c[0];
-                q[v] += c[1];
-                q
-            });
-            for i in 0..4 {
-                let (a, e) = (corners[i], corners[(i + 1) % 4]);
-                out.push(node(a));
-                if s == 2 && a[0] == 8 && e[0] == 8 {
-                    out.push(node(std::array::from_fn(|k| (a[k] + e[k]) / 2)));
-                }
-            }
-            out
-        };
-        let mut p = [0; 3];
-        for w in 0..=N[d] {
-            for q in 0..N[v] {
-                for r in 0..N[u] {
-                    (p[d], p[u], p[v]) = (w, r, q);
-                    // the large side ends in small faces at x = 1
-                    let s = if p[0] < 8 { 2 } else { 1 };
-                    if p.iter().any(|x| x % s != 0) {
-                        continue;
-                    }
-                    let mut below = p;
-                    let nodes = ring(p, s);
-                    if w == 0 {
-                        let back: Vec<u32> = nodes.into_iter().rev().collect();
-                        b.add_boundary(&back, cell(p), "low");
-                    } else {
-                        below[d] -= 1;
-                        if w == N[d] {
-                            b.add_boundary(&nodes, cell(below), "high");
-                        } else {
-                            b.add_interior(&nodes, cell(below), cell(p));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    b.finish().unwrap()
 }
 
 /// A unit direction from three keyed uniform numbers.
@@ -354,14 +281,23 @@ fn the_plane_walk_gives_the_chords_of_the_tetrahedron_walk() {
     let of = |kind, perturb| mesh(kind, [7, 5, 4], perturb);
     // cells beside smaller ones: a side cut up between several neighbours,
     // whose faces lie in one plane
-    let joined = large_beside_small();
+    let refined = refine(
+        &of(Kind::Hex, 0.0),
+        &RefineOptions {
+            levels: 2,
+            keep_direction: None,
+        },
+        |c| norm(sub(c.centre, [1.0, 0.5, 0.25])) < 0.3 + c.radius,
+    )
+    .unwrap();
+    assert!(refined.report.hanging_faces > 0);
     for (kind, mut m, all_convex) in [
         ("tet", of(Kind::Tet, 0.25), true),
         ("hex", of(Kind::Hex, 0.0), true),
         ("warped hex", of(Kind::Hex, 0.25), false),
         ("poly", of(Kind::Poly, 0.25), false),
         ("mixed", of(Kind::Mixed, 0.25), false),
-        ("joined hex", joined, true),
+        ("refined hex", refined.mesh, true),
     ] {
         rotate(&mut m);
         let g = Geometry::compute(&m);

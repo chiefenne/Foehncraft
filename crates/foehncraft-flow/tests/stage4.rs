@@ -235,6 +235,17 @@ fn unknown_keys_and_values_get_a_hint() {
         e.to_string().contains("did you mean `velocity-inlet`"),
         "{e}"
     );
+    // a key that was removed says what to write instead
+    let e = FlowCase::from_toml(
+        "[mesh.refine]\nresult = \"x\"\nby = [\"k\"]\nkeep_height = [\"walls\"]\n",
+        Path::new("."),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string().contains("`keep_height` was removed in 2.4.4")
+            && e.to_string().contains("`keep`"),
+        "{e}"
+    );
 }
 
 #[test]

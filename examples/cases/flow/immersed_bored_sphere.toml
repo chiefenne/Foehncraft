@@ -6,13 +6,13 @@
 # sphere of 20 mm diameter with a bore of 6 mm along x. The STEP file states
 # its unit (millimetres), so the body needs no `scale`. Its exact faces are
 # cut into triangles within 1/10000 of its size (`resolution = "fine"`, the
-# default), and the triangles cut the body out of a box mesh with
-# cells of 0.5 mm around it that grow towards the walls.
+# default), and the triangles cut the body out of a box mesh of 1 mm cells,
+# halved once near it.
 #
 # Laminar flow at Re = U D / nu = 40.
 #
 # Result: drag 5.04e-7 N, no side force (below 1e-4 of the drag), converged
-# in 399 iterations; gallery 595.
+# in 242 iterations; gallery 595.
 
 case_format = "0.8"
 
@@ -20,12 +20,7 @@ case_format = "0.8"
 type = "hex"
 lower = [-0.025, -0.02, -0.02]
 upper = [0.045, 0.02, 0.02]
-cells = [80, 58, 58]
-
-[mesh.generate.segments]
-x = [ { to = -0.011, cells = 11, ratio = 0.166667 }, { to = 0.011, cells = 44, ratio = 1 }, { to = 0.045, cells = 25, ratio = 6 } ]
-y = [ { to = -0.011, cells = 7, ratio = 0.166667 }, { to = 0.011, cells = 44, ratio = 1 }, { to = 0.02, cells = 7, ratio = 6 } ]
-z = [ { to = -0.011, cells = 7, ratio = 0.166667 }, { to = 0.011, cells = 44, ratio = 1 }, { to = 0.02, cells = 7, ratio = 6 } ]
+cells = [70, 40, 40]
 
 [mesh]
 renumber = "rcm"
@@ -36,6 +31,9 @@ viscosity = 1.8e-5
 
 [immersed]
 method = "cut"
+[immersed.refine]
+levels = 1
+distance = 2e-3
 
 [[immersed.body]]
 name = "sphere"
