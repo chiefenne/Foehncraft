@@ -159,7 +159,7 @@ A release is a Git tag `v<version>` (D46; `v0.1` to `v0.7`, then `v1.0.0`, `v1.0
    `1.3.0` (the number without the `v`), first with *dry run* checked (prints the notes), then without.
 
 A subrelease such as 2.4.1 holds only fixes and is made from the branch
-`release-2-4`, which starts at the tag `v2.4.0`. Each fix is merged to main
+`release-2-4`, which starts at the commit of release 2.4.0. Each fix is merged to main
 first and copied to the branch with `git cherry-pick -x <commit>`; the
 changelog section and the version go through steps 1 and 2 there, with
 *Use workflow from* and the input `branch` both set to `release-2-4`. The
@@ -221,10 +221,20 @@ maintainer's go, because it changes what others see.
    id=$(gh api repos/chiefenne/Foehncraft/releases/tags/v2.4.0 --jq .id)
    gh api -X PATCH repos/chiefenne/Foehncraft/releases/$id -F draft=true
    ```
+
+   `gh release edit v2.4.0 --repo chiefenne/Foehncraft --draft=true` does the
+   same. Both need a token that may write the contents of the repository;
+   with a read-only token GitHub answers `Resource not accessible by personal
+   access token` (for a fine-grained token set Contents to "Read and write").
+   Check from outside that a program file of the release now answers 404.
+   The page of the tag stays, with the source archives only.
 4. **Remove the tags**, if the source of the version must go from the downloads
    too: GitHub offers the source of every tag as an archive. Write down the
    commit of each tag first (`git rev-list -n1 v2.4.0`), then
-   `git push origin --delete v2.4.0`.
+   `git push origin --delete v2.4.0`. Delete the tag in every clone as well
+   (`git tag -d v2.4.0`), or the next `git push --tags` brings it back. A
+   draft whose tag is gone must not be published again: GitHub would make
+   the tag anew on today's main.
 5. **Tell the users** in the notes of the new release and in `CHANGELOG.md`:
    which versions are withdrawn, what to install instead, what changes for
    them. Stay neutral about legal reasons and let a lawyer read the text when

@@ -1462,6 +1462,15 @@ Found with the circuits behind the walls (SF7c, #356):
   drag reached its range with a fine band of 0.2 D, the lift stayed 5 %
   below it until the band was 0.8 D wide: the lift comes from the whole
   near field, not from the wall cells.
+- **Split cells on a wall with wall functions keep a steady run from
+  settling.** `[mesh.refine]` halves a cell in all three directions, so the
+  y⁺ of a split wall cell falls from 30 to 15 while the whole cell beside it
+  keeps 30. On the T-junction of the quick start the run then did not settle
+  (its residuals stayed near 1e-3 from iteration 75 to 250, where it was
+  stopped); with the two cells on the wall left whole
+  (`keep = { walls = 0.003 }`) it converges in 133 iterations. One kept
+  cell is not enough: the 2:1 rule still splits it once where the cell above
+  it was split twice. Keep as many cells from the wall as `levels` (#656).
 
 <a id="immersed-layers"></a>
 ## Boundary-fitted layers on immersed bodies
@@ -1490,8 +1499,9 @@ Learned while building `[immersed] method = "layered"` (L13 stage 3):
   Put lift and drag into the log and stop when they stand still.
 - **Do not end the fine cells right behind the body.** The layers can be
   perfect while the wake falls into cells a hundred times wider: the wake
-  spreads at once and the pressure behind the body drops. Let the cells of the
-  box mesh grow slowly there; it took 3 % off the drag of the airfoil.
+  spreads at once and the pressure behind the body drops. `layers` of
+  `[immersed.refine]` counts the rings of fine cells per level; 16 instead of 6
+  took 3 % off the drag of the airfoil at twice the cells.
 - **Keep a planar mesh thin.** The surfaces of a 2D case are prisms over the
   depth of the mesh. With a depth of 1 m and cells of 2 mm every rule that
   compares an area with a length squared goes wrong; a depth near the size of

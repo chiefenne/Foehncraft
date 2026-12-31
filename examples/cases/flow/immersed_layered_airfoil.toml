@@ -5,14 +5,14 @@
 #
 # The airfoil comes as a triangle surface (immersed_naca0012.stl, made by
 # examples/meshes/naca0012_surface.py) and is in no mesh: a box mesh that
-# reaches 200 chords in every direction has cells of 2 mm at it that grow
-# away from it, is cut 6 mm above its surface, and the space between is filled with
+# reaches 200 chords in every direction is halved near it down to 2 mm,
+# cut 6 mm above its surface, and the space between is filled with
 # 31 layers from 4 um up, which fan out around the sharp trailing edge.
 #
 # Result against the wind tunnel (Ladson 1988, NASA TM 4074, transition
-# fixed, alpha = 10.1): C_L 1.058 (1.07 to 1.08), C_D 0.0134 (0.0118 to 0.0120).
-# Converged in 2750 iterations, 28 minutes on 2 cores. The drag is 12 to 14 %
-# high; 0.0145 on cells of 4 mm: gallery entry 639.
+# fixed, alpha = 10.1): C_L 1.061 (1.07 to 1.08), C_D 0.0133 (0.0118 to 0.0120).
+# Converged in 2574 iterations, 20 minutes on 2 cores. The drag is 12 % high;
+# 0.0145 with levels = 4, 0.0130 with levels = 6: gallery entry 639.
 #
 # C_L and C_D stand in the log and in monitors.csv at every iteration: judge
 # the run by them, not by the residuals (docs/pitfalls.md).
@@ -24,11 +24,11 @@ type = "hex"
 dimension = 2
 lower = [-200.0, -200.0, 0.0]
 upper = [201.0, 200.0, 0.05]
-cells = [446, 213, 1]
+cells = [108, 84, 1]
 
 [mesh.generate.segments]
-x = [ { to = -0.03, cells = 69, ratio = 7.14286e-05 }, { to = 0.08, cells = 55, ratio = 1 }, { to = 0.5, cells = 98, ratio = 4 }, { to = 0.95, cells = 105, ratio = 0.25 }, { to = 1.05, cells = 50, ratio = 1 }, { to = 201, cells = 69, ratio = 14000 } ]
-y = [ { to = -0.075, cells = 69, ratio = 7.14286e-05 }, { to = 0.075, cells = 75, ratio = 1 }, { to = 200, cells = 69, ratio = 14000 } ]
+x = [ { to = -0.5, cells = 34, ratio = 0.00179393 }, { to = 2.0, cells = 40, ratio = 1.0 }, { to = 201.0, cells = 34, ratio = 557.436 } ]
+y = [ { to = -0.5, cells = 34, ratio = 0.00179393 }, { to = 0.5, cells = 16, ratio = 1.0 }, { to = 200.0, cells = 34, ratio = 557.436 } ]
 
 [mesh]
 renumber = "rcm"
@@ -54,6 +54,10 @@ method = "layered"
 [immersed.layers]
 first_height = 4e-6   # y+ about 0.5
 growth = 1.2
+
+[immersed.refine]
+levels = 5   # 62.5 mm cells around the airfoil down to 2 mm at its surface
+layers = 16   # rings of fine cells kept around it, for the wake
 
 [[immersed.body]]
 name = "airfoil"

@@ -16,7 +16,7 @@ The whole way is on this page. Three programs work one after the other:
 | [2](#2-make-the-mesh-koflcraft) | KoflCraft | fills the pipe with cells |
 | [3](#3-read-the-case-file) to [6](#6-look-at-the-numbers) | **Foehncraft** | computes flow and temperature |
 | [7](#7-look-at-the-result-murmelcraft) and [8](#8-look-closer-and-get-to-know-the-window) | MurmelCraft | you look at the result and get to know the window |
-| [9](#9-the-finer-mesh) to [11](#11-refine-only-where-it-matters) | all three | finer meshes, blocks and local refinement |
+| [9](#9-the-finer-mesh) to [12](#12-split-the-hexahedra) | all three | finer meshes, blocks and local refinement |
 
 [Part A](#part-a-by-hand) does it by hand, [Part B](#part-b-with-an-ai-assistant)
 with an AI assistant. If a step does not work, look at
@@ -502,7 +502,6 @@ Without it, this mesh does not converge in 1 000 iterations. The result does
 not depend on it.
 
 <a id="7-refine-only-where-it-matters"></a>
-<a id="8-split-the-hexahedra"></a>
 
 ## 11. Refine only where it matters
 
@@ -561,7 +560,60 @@ python3 judge.py run_reference run_coarse run_block run_p run_ti run_fine
 The reference is itself a computation on a finite mesh, so the errors are
 differences between meshes, not distances from the truth.
 
-## 12. What this case leaves out
+<a id="8-split-the-hexahedra"></a>
+
+## 12. Split the hexahedra
+
+Blocks can be refined without a new mesh. Foehncraft reads the finished run
+and splits the hexahedra into eight where a quantity is large. It can use
+several quantities at once, here the pressure gradient and the turbulent
+kinetic energy `k`. (This step needs Foehncraft 2.4.5 or newer.)
+
+```sh
+foehn flow t_junction.toml --set 'mesh.file="mesh_block/foehncraft.vtkhdf"' --set solver.algorithm=coupled --set 'mesh.refine={result="run_block/fields.vtkhdf", by=["grad(pressure)", "k"], share=0.06, levels=2, keep={walls=0.003, inlet_cold=0.025, inlet_hot=0.025, outlet=0.025}}' --out run_hex
+python3 judge.py run_reference run_block run_hex
+```
+
+The run takes about 1½ minutes. What the settings mean:
+
+- `by`: each quantity ranks the cells from the largest value down, and a cell
+  counts with its better rank. So both have the same say, whatever their unit.
+- `share`: 6 % of the volume is refined, for both together.
+- `levels`: the better half of it is split twice.
+- `keep`: nothing changes within 25 mm of the inlets and the outlet, and
+  within 3 mm of the wall. That leaves the two cells on the wall whole, so
+  y⁺ stays at 30 and the wall functions still fit. With split cells on the
+  wall this run does not settle.
+
+<p align="center"><img src="figures/quickstart/hex-refined.jpg" width="800" height="448" alt="The temperature behind the branch with the cells drawn in, four times: the blocks, the blocks refined by the pressure gradient around the mouth of the branch, by the turbulent kinetic energy along the jet, and by both, with small cells in both places"></p>
+
+For the other two pictures, write only one quantity into `by`. (`k` alone
+marks the same cells as the turbulence intensity of step 11, because one
+follows from the other.)
+
+| Mesh | Cells | Mean error of the temperature up to 3 D behind the branch | from 3 D to 8 D | Pressure drop |
+|---|---|---|---|---|
+| Blocks | 22 672 | 2.2 K | 1.1 K | 314 Pa |
+| Split by pressure gradient | 90 775 | 1.9 K | 1.5 K | 315 Pa |
+| Split by turbulent kinetic energy | 72 092 | 2.3 K | 1.1 K | 319 Pa |
+| Split by both | 84 223 | 2.5 K | 1.8 K | 311 Pa |
+
+- **The small cells sit where each quantity is large:** around the mouth of
+  the branch for the pressure gradient, along the jet for `k`, in both places
+  for both. The refined volume is the same each time.
+- **The answer does not come closer to the reference.** All block meshes of
+  this case stay about 2 K from it near the branch, also with every cell
+  outside `keep` split once (134 273 cells: 1.7 K and 1.1 K). On blocks the
+  hot jet stays together for longer than on the polyhedra of the reference.
+  This case has no measurement that could say which is right.
+- **Among the block meshes the pressure gradient does most.** Measured
+  against the blocks with every cell split once, it is 1.2 K away near the
+  branch and the blocks themselves 1.8 K, with two thirds of the cells.
+- **Do not read too much into half a kelvin.** With `share=0.03` the pressure
+  gradient alone gives 2.5 K and 1.9 K with 58 890 cells. The flow behind the
+  mouth reacts strongly to where exactly the cells are.
+
+## 13. What this case leaves out
 
 - **Buoyancy.** Warm water is lighter and rises a little. At these speeds the
   effect is small (Richardson number about 0.03), so the case has no gravity.
@@ -693,6 +745,7 @@ terminal. Ask it how many cells it added and where.
 | The run diverged (`RUN014`) | The report `divergence.md` in the run folder names the place and the likely causes. Check first the size of the mesh: a mesh of KoflCraft is in metres, so its case needs no `scale`. On your own mesh, try `--set solver.momentum.relaxation=0.5`. |
 | The run stops at 1 000 iterations | It did not converge, and the exit code is not 0. Look at `residuals.svg`. Curves that still fall need more iterations: `--set solver.max_iterations=2000`. |
 | `MESH006` … for a mesh from `refine.py` | KoflCraft refuses a few combinations of sizes. Run `refine.py` again with a slightly different size, for example `--size 1.7`. |
+| `MESH007` … `[mesh.refine]` | The message names the setting. Only hexahedra can be split, so use the block mesh, not the coarse one. |
 | The run is much slower than here | Close other programs that compute. `--threads 4` sets the number of threads. A laptop on battery is slower. |
 | Not enough memory | The coarse run needs about 0.3 GB, so this is rare. Your own meshes: `--check` shows the estimate. |
 | The run does not use the graphics card | That is normal. The case runs on the processor; a graphics card pays off with millions of cells ([GPU recipes](recipes/gpu.md)). |

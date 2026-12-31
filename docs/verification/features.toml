@@ -4672,7 +4672,6 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-mesh/tests/cut.rs::cut_is_independent_of_threads", what = "the cut mesh is bitwise the same on 1 and 4 threads (D93)" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/immersed.rs::cut_poiseuille_converges_at_second_order", what = "plane Poiseuille flow between two cut walls off the cell faces: mass flow error 1.24, 0.29, 0.066 % on 16, 32, 64 cells across, order 2.1 (penalised walls: 20.5, 8.5, 2.3 %)" },
   { kind = "reference-data", case = "immersed_cut_cylinder_re20", what = "Schäfer & Turek 2D-1 on a plain box mesh (h = D/20) with the cylinder cut out: C_D 5.588 in range, C_L 1.4 % and Δp 1.0 % below the range (with face points; without: C_D 5.583, C_L 2.1 % below); the run fails beyond 5 % of the range midpoint", doc = "docs/gallery/immersed.md#cut-cylinder" },
-  { kind = "reference-data", case = "immersed_graded_cylinder_re20", test = "crates/foehncraft-flow/tests/immersed.rs::graded_cylinder_reaches_the_reference", what = "the same cylinder on a box mesh graded to D/40 at the cylinder (41 398 cells): C_D 5.594, C_L 0.01046, dp 0.1171 Pa (uniform D/40, 143 088 cells: 5.595, 0.0106, 0.1171); test: C_L in its range, C_D and dp within 0.2 % of theirs", doc = "docs/gallery/immersed.md#refine" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/immersed.rs::cut_settings_are_refused", what = "IMM101 for [immersed.cut] without method = \"cut\", IMM201 for a threshold out of range, IMM202 for regions" },
 ]
 gaps = [
@@ -4749,6 +4748,30 @@ gaps = [
 ]
 
 [[feature]]
+id = "immersed.refine"
+area = "Immersed bodies"
+title = "Near-body refinement of hexahedra with hanging-node faces (L13 stage 2f)"
+switch = "[immersed.refine] levels, layers | distance"
+decisions = ["D57", "D93", "D229"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/refine.rs::a_band_around_a_sphere_keeps_volume_and_area", what = "a band around a sphere refined twice in an 8^3 box mesh: every cell closed (validate, closure below 1e-13), no inverted face or negative volume, the cells of each input cell fill it to 1e-13, the boundary faces of every boundary add up to its area vector to 1e-12, 2:1 across faces and around every node, the same nodes and faces on a second run" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/refine.rs::perturbed_hexahedra_are_refined_into_closed_cells", what = "the same checks on warped hexahedra (nodes moved by up to 20 %), three levels: the parts fill each input cell to 1e-12 (measured 2e-15)" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/refine.rs::a_planar_mesh_is_refined_in_its_plane", what = "a planar mesh refined three times in its plane: every node on the two z planes, every cell with one face on each" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/refine.rs::one_point_refined_three_times_is_balanced", what = "a point next to an input face refined three times: the 2:1 balance refines 20 more cells, across the face too" },
+  { kind = "exact", case = "immersed_refine_mms", test = "crates/foehncraft-flow/tests/immersed.rs::refined_mms_converges_at_second_order", what = "heat conduction with a manufactured solution on perturbed hexahedra refined twice near a circle (faces between levels on both sides): L2 error 5.54e-2, 1.46e-2, 3.76e-3 K on 16, 32, 64 input cells across, order 2.04 and 1.99 from the cell counts (1.93, 1.95 from the input width); test band 1.85 to 2.3; the same mesh hash on a second run", doc = "docs/gallery/immersed.md#refine" },
+  { kind = "reference-data", case = "immersed_refine_cylinder_re20", test = "crates/foehncraft-flow/tests/immersed.rs::refined_cylinder_reaches_the_reference", what = "the Schaefer-Turek cylinder at Re 20 on the D/10 box mesh refined to D/40 within 0.08 m of the cylinder (19 140 cells): C_D 5.593, C_L 0.01063, dp 0.1171 Pa (uniform D/40 cut, 143 088 cells: 5.595, 0.0106, 0.1171); test: C_L in its range, C_D and dp within 0.2 % of theirs", doc = "docs/gallery/immersed.md#refine" },
+  { kind = "reference-data", case = "immersed_graded_cylinder_re20", test = "crates/foehncraft-flow/tests/immersed.rs::graded_cylinder_reaches_the_reference", what = "the same cylinder without split cells, on a box mesh graded to D/40 at the cylinder (41 398 cells): C_D 5.594, C_L 0.01046, dp 0.1171 Pa (uniform D/40, 143 088 cells: 5.595, 0.0106, 0.1171); test: C_L in its range, C_D and dp within 0.2 % of theirs", doc = "docs/gallery/immersed.md#graded-box" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/immersed.rs::refine_settings_are_refused", what = "IMM101 for levels outside 1 to 6, a negative distance, layers below 1, layers and distance together; the mesh operation refuses a 3D mesh with a direction to keep (other_cells_are_kept_and_bad_settings_refused)" },
+]
+gaps = [
+  "only hexahedra are refined; tetrahedra, prisms, pyramids and polyhedra are kept whole (and may then meet cells two levels finer)",
+  "static: marked by the distance to the bodies only, before the run; no coarsening, no repartitioning (L14 on this kernel; marking by a result: feature mesh.refine-by-result)",
+  "the lift of the cylinder needs a fine band of about 0.8 D; with 0.2 D it is 5 % below the reference range",
+  "one rank only, like the cut; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): after 200 iterations CPU and GPU differ as much as two CPU runs one bit apart (8.9e-2 of the range of the vorticity), 4.8 times as fast as the CPU",
+]
+
+[[feature]]
 id = "immersed.layers"
 area = "Immersed bodies"
 title = "Boundary-fitted layers on immersed bodies, the cut away from the wall (L13 stage 3)"
@@ -4767,9 +4790,9 @@ evidence = [
   { kind = "reference-data", case = "immersed_layered_plate_keps", test = "crates/foehncraft-flow/tests/immersed.rs::layered_plate_has_a_smooth_skin_friction", what = "the turbulent plate tilted by 2 degrees, k-epsilon with wall functions: C_f +0.8 % of White's correlation at 0.8 to 1.0 m with a scatter of 0.2 % over the wall faces (cut: 8 %), y+ 94 to 100 (cut 28 to 128)", doc = "docs/gallery/immersed.md#immersed-layers" },
   { kind = "consistency", case = "immersed_layered_plate_sst", what = "k-omega SST resolved to the wall (first cell 5 um, y+ 0.5): C_f within 0.3 % of the mesh made for the plate (immersed_layered_plate_sst_fitted) from 0.2 m on", doc = "docs/gallery/immersed.md#immersed-layers" },
   { kind = "reference-data", case = "immersed_layered_plate_sst_fitted", what = "the plate in the bottom face of the box, the reference of the row above: C_f 0.934 to 0.948 of White's correlation between 0.2 and 1.15 m", doc = "docs/gallery/immersed.md#immersed-layers" },
-  { kind = "reference-data", case = "immersed_layered_airfoil", what = "NACA 0012 at 10 degrees and Re = 6e6, k-omega SST: C_L 1.058, C_D 0.0134 on cells 2 mm long (1.052 and 0.0145 on 4 mm; 1.065 and 0.0130 on 1 mm, on a mesh of the split cells removed in #650) against 1.071 to 1.081 and 0.0117 to 0.0120 of Ladson (1988, transition fixed); the pressure on the upper side lies on Gregory & O'Reilly (1970)", doc = "docs/gallery/immersed.md#immersed-layers" },
+  { kind = "reference-data", case = "immersed_layered_airfoil", what = "NACA 0012 at 10 degrees and Re = 6e6, k-omega SST: C_L 1.061, C_D 0.0133 on cells 2 mm long (1.054 and 0.0145 on 4 mm, 1.065 and 0.0130 on 1 mm) against 1.071 to 1.081 and 0.0117 to 0.0120 of Ladson (1988, transition fixed); the pressure on the upper side lies on Gregory & O'Reilly (1970)", doc = "docs/gallery/immersed.md#immersed-layers" },
   { kind = "consistency", case = "immersed_layered_annulus_convection", what = "natural convection between two horizontal cylinders at Ra = 1e4: equivalent conductivity 1.982 on 88 cells across against 1.979 of our fitted mesh (Kuehn & Goldstein 1976: 2.005 to 2.010)", doc = "docs/gallery/immersed.md#immersed-layers" },
-  { kind = "consistency", case = "immersed_layered_airfoil_y_plus", test = "crates/foehncraft-flow/tests/immersed.rs::first_height_follows_from_the_y_plus_asked_for", what = "the first height found from y_plus = 1 on the NACA 0012 at 10 degrees: 29.7, 14.6 and 7.6 um at Re = 1e6, 3e6 and 6e6 (flat plate 47.1, 17.0, 8.9 um), 95 % of the wall ends below y+ 1.00, 1.43 and 1.37; tilted plates: k-omega SST asked 1, ends at 0.98, k-epsilon asked 60, ends at 58.8", doc = "docs/gallery/immersed.md#immersed-layers-y-plus" },
+  { kind = "consistency", case = "immersed_layered_airfoil_y_plus", test = "crates/foehncraft-flow/tests/immersed.rs::first_height_follows_from_the_y_plus_asked_for", what = "the first height found from y_plus = 1 on the NACA 0012 at 10 degrees: 30.3, 12.2 and 6.8 um at Re = 1e6, 3e6 and 6e6 (flat plate 47.1, 17.0, 8.9 um), 95 % of the wall ends below y+ 1.06, 1.16 and 1.24; tilted plates: k-omega SST asked 1, ends at 0.98, k-epsilon asked 60, ends at 58.8", doc = "docs/gallery/immersed.md#immersed-layers-y-plus" },
   { kind = "exact", test = "crates/foehncraft-mesh/tests/layers.rs::fins_on_a_base", what = "a heat sink with fins two to three cells thick and gaps of four, turned against the mesh, cut out and kept as a solid: volume within 0.2 %, wall area within 0.5 %, layers on more than 80 % of the wall, every wall face ahead of the centres on both sides" },
   { kind = "exact", test = "crates/foehncraft-mesh/tests/layers.rs::a_fin_on_a_plate", what = "a fin on a plate kept as a solid, straight and turned about one and two axes, two to three cells thick: volume within 1e-4, wall area within 3e-4 (the edges and corners stay), layers on the whole wall and the full stack on 98 to 100 % of it, no pair of air cells steeper than 81 degrees, and no cell whose explicit diffusion part gives back more than 0.8 of its own value (from 1 on a diffusion equation grows)" },
   { kind = "exact", test = "crates/foehncraft-mesh/src/layers/unfold.rs::folded_cubes_are_unfolded", what = "a block of cubes with inner points pushed through their neighbours: no cell is folded afterwards, the outside does not move" },
@@ -4784,10 +4807,31 @@ gaps = [
   "the drag of the airfoil stays 9 to 10 % above the measurement on 1 mm cells (12 % on the mesh of the case file), 7 % above the same model on a mesh fitted to the airfoil (C_D 0.0130 against 0.0121): the friction is the same, the excess is pressure drag from a loss of 2 to 3 % in total pressure where the flow passes the nose through the cells at the outer edge of the layers",
   "making the mesh of a large 3D body takes a while: a quarter of a minute for a heat sink on 1 mm cells, a minute on 0.5 mm",
   "where the wall meets the side of the box at an angle the layers run out to nothing on the acute side, with a few badly skewed cells there",
-  "the height found from `y_plus` holds for the flow of the first few hundred iterations: on an airfoil whose lift still grows y+ ends up to 43 % above the value asked for",
+  "the height found from `y_plus` holds for the flow of the first few hundred iterations: on an airfoil whose lift still grows y+ ends up to 24 % above the value asked for",
   "gaps narrower than about four background cells keep little of the stack; 2 of 184 random scenes, both with a very narrow gap, end in IMM207",
   "polyhedral and above all tetrahedral backgrounds keep less of the stack at inner corners: on a fin on a plate, turned about two axes, the full stack stands on 91 % of the wall with polyhedra (hexahedra 99 %), and with tetrahedra less than half of the wall has layers at all; no flow case on them yet",
   "the body does not move; one rank only, like the cut; the GPU path is not checked on layered meshes",
+]
+
+[[feature]]
+id = "mesh.refine-by-result"
+area = "Meshes"
+title = "Refinement of hexahedra where a finished run asks for it (first step of L14)"
+switch = "[mesh.refine] result, by, share, levels, keep"
+decisions = ["D57", "D93"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/adapt.rs::each_quantity_halves_its_layer", what = "a box of 10 x 10 x 10 cells with p = x^2/2 and k = y: a tenth of the volume is the last layer in x for grad(p) and the last layer in y for k; the volume is kept to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/adapt.rs::two_quantities_share_the_volume", what = "both quantities together halve parts of both layers, in all the volume of one layer" },
+  { kind = "consistency", test = "crates/foehncraft-mesh/tests/adapt.rs::another_mesh_steers_and_levels_nest", what = "a result on a coarser and on a finer mesh marks the same layers; the second level takes the better half of the first" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-mesh/tests/adapt.rs::bad_settings_are_refused", what = "every setting out of range, an unknown boundary, a wedge, a mesh without hexahedra, a missing field and a missing result file end in an error that names the cause" },
+]
+gaps = [
+  "no case with an exact or measured flow yet: on the heated T-junction the block meshes, split or not, stay about 2 K (mean, three diameters behind the branch) from a polyhedral reference mesh, also with every cell split once; the case has no measurement, so which kind of mesh is right is open (gallery 557)",
+  "with wall functions the cells on the wall have to be left whole with `keep`: with split wall cells (y+ 30 beside 15) the steady run of the T-junction did not converge",
+  "the marking is a ranking, not an error estimate: nothing says when the mesh is fine enough",
+  "only hexahedra are halved; new wall nodes lie on the faces of the input mesh, not on the curved wall",
+  "between runs only: no coarsening, no refinement during a run; not tested on ranks or a GPU",
 ]
 
 [[feature]]

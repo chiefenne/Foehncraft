@@ -112,6 +112,9 @@ pub struct MeshSection {
     pub seed: u64,
     /// Boundary renaming, `old = "new"`.
     pub boundaries: BTreeMap<String, String>,
+    /// Halve the hexahedra where a finished run asks for it (L14).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refine: Option<crate::adapt::RefineSection>,
 }
 
 impl MeshSection {
@@ -119,6 +122,9 @@ impl MeshSection {
     pub fn resolve_paths(&mut self, dir: &Path) {
         if let Some(f) = &mut self.file {
             *f = dir.join(&*f);
+        }
+        if let Some(r) = &mut self.refine {
+            r.result = dir.join(&r.result);
         }
     }
 }
@@ -141,6 +147,7 @@ impl Default for MeshSection {
             renumber: Ordering::None,
             seed: 2026,
             boundaries: BTreeMap::new(),
+            refine: None,
         }
     }
 }
@@ -299,8 +306,25 @@ pub struct MeshReport {
     pub timings: Vec<(String, f64)>,
 }
 
-/// Builds or reads the mesh of a case.
+/// Builds or reads the mesh of a case and refines it (`[mesh.refine]`).
 pub fn build_mesh(case: &MeshSection) -> Result<(Mesh, String, Vec<String>)> {
+    let (mut mesh, mut source, warnings) = base_mesh(case)?;
+    if let Some(s) = &case.refine {
+        let wedge = case.wedge.or(case.generate.as_ref().and_then(|g| g.wedge));
+        if wedge.is_some() {
+            return Err(anyhow::Error::new(crate::adapt::RefineError(
+                "a wedge is one cell thick and cannot be refined yet".into(),
+            )));
+        }
+        let (refined, what) = crate::adapt::refine_by_result(&mesh, s)?;
+        mesh = refined;
+        source += &format!("; {what}");
+    }
+    Ok((mesh, source, warnings))
+}
+
+/// The mesh of a case before its refinement.
+fn base_mesh(case: &MeshSection) -> Result<(Mesh, String, Vec<String>)> {
     let given = [
         case.file.is_some(),
         case.generate.is_some(),
