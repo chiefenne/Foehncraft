@@ -1,0 +1,69 @@
+# A single gear wheel churns in the oil of a second measured rig (3D, step 40).
+#
+#   foehn call sph.run --input examples/cases/tools/sph_gear_fzg_wheel.json
+#
+# The no-load loss rig of the FZG in Munich with its type C wheel, as H. Liu
+# describes and measures it (Numerische Berechnung der Ölströmung und der
+# Leerlaufverluste von Stirnrädern, TU München 2025,
+# https://mediatum.ub.tum.de/doc/1772121/document.pdf): 24 teeth of module
+# 4.5 mm, 14 mm wide, profile shift 0.1715, tip circle 118.35 mm
+# (fzg_c_wheel_z24.stl, from tools/mesh/spur_gear_stl.py, in mm). The housing
+# is 268 mm long and 56 mm wide inside; the wheel sits on the right one of the
+# two axes, 88.25 mm from the right wall. The height is not given: 180 mm
+# with the axis in the middle, read from the pictures of the thesis. The oil
+# stands 3 modules (13.5 mm) above the lowest tooth tip, 44.3 mm deep.
+#
+# Reference state of the thesis: mineral oil FVA 3 (ISO VG 100) at 40 degrees,
+# 10 m/s at the pitch circle of 109.8 mm (1739 rpm), counter-clockwise, run
+# up at 40 m/s2 in 0.25 s, then 0.345 s that are averaged. Measured churning
+# torque: about 0.005 N m at 10 m/s, 0.04 at 20, 0.165 at 30 and 0.215 at
+# 40 m/s. The check tools/check/sph_gear_fzg.py runs these speeds with
+# particles of 1 mm at the teeth on a GPU.
+
+case_format = "sph-0.1"
+
+[sph]
+dimension = 3
+spacing = 0.004
+growth = 0.1                # the spacing grows by 0.1 m per metre from the wheel (the default)
+walls = "wall-function"
+turbulence = "sigma"
+gravity = [0.0, -9.81, 0.0]
+max_speed = 16.168          # one and a half times the speed of the tips
+
+[fluid]
+density = 864.0             # 880 kg/m3 at 15 degrees
+viscosity = 0.08208         # 95 mm2/s
+tension = 9.0e4             # the pressure of the air: at more it cavitates (Pa)
+
+[[fill]]
+shape = "box"
+lower = [-0.17975, -0.09, -0.028]
+upper = [0.08825, -0.045675, 0.028]
+
+[[wall]]
+name = "housing"
+shape = "box"
+solid = "outside"
+lower = [-0.17975, -0.09, -0.028]
+upper = [0.08825, 0.09, 0.028]
+
+[[wall]]
+name = "gear"
+shape = "stl"
+file = "fzg_c_wheel_z24.stl"
+scale = 0.001
+omega = [0.0, 0.0, 182.14936247723134]
+ramp = 0.25                 # 40 m/s2 at the pitch circle
+
+[[refine]]
+wall = "gear"
+spacing = 0.002
+distance = 0.003            # this size up to 3 mm from the wheel
+
+[time]
+end = 0.595                 # 0.345 s after the run-up
+
+[output]
+particles_every = 0.0595
+monitor_every = 0.00069     # 50 in a turn

@@ -158,9 +158,33 @@ acceleration and one for the density rate in each step.
   every particle carries its fluid, with one speed of sound for all of them,
   after Rezavand, Zhang & Hu 2020), surface tension and wetting (S9), and a
   time step of its own for every size (S10). The long runs go to a GPU, with
-  one check command that goes on from the restart file of a run. A second
-  measured gear (the rig of Mauz 1988) joins when the width of its gear is
-  known; the open sources do not give it.
+  one check command that goes on from the restart file of a run. The second
+  measured rig is that of D515; the rig of Mauz (1988) stays out, since the
+  open sources give its gear and its torques but not its housing.
+- **D515** A second measured gear rig (maintainer's choices of 2026-12-25):
+  the no-load loss rig of the FZG in Munich with its type C gears, as H. Liu
+  describes and measures it (Numerische Berechnung der Ölströmung und der
+  Leerlaufverluste von Stirnrädern, TU München 2025,
+  <https://mediatum.ub.tum.de/doc/1772121/document.pdf>). One wheel (24 teeth
+  of module 4.5 mm, 14 mm wide) and the pair with its pinion of 16 teeth turn
+  in a housing of 268 x 180 x 56 mm, in mineral oil FVA 3 that stands 3
+  modules above the lowest tooth tip. A run takes its wall up to the speed at
+  40 m/s² and goes on for 0.345 s, as the runs of the thesis do. It passes
+  when the mean loss torque of these 0.345 s lies within 0.1 N m of the
+  measured churning torque, which is the stated accuracy of the torque sensor
+  of the rig, and when the torque rises from each speed to the next: the
+  wheel at 10, 20, 30 and 40 m/s at the pitch circle, the pair at 10, 20 and
+  30 m/s. The band is not widened afterwards; the 15 % of D512 stay for the
+  first rig. The measured churning torque is the loss with oil less the loss
+  of the same gears without oil, so runs without air compare with it; with
+  air as particles (S8) the loss less that of the bare shaft is the
+  reference. The thesis does not give the height of the housing and the oil
+  temperature of these runs: 180 mm with the axes in the middle, read from
+  its pictures, and 40 degrees (95 mm²/s) are taken. In the pair both gears
+  are scaled to 98 % about their axes, as in the finite volume runs of the
+  thesis (after Concli & Gorla 2012): real flanks touch, and neither a cell
+  nor a particle fits between them. Check command
+  `python3 tools/check/sph_gear_fzg.py`.
 - **D516** Several fluids as particles (stage S8; maintainer's choices
   "air as particles" of 2026-12-24 and of 2026-12-25). `[fluids.<name>]`
   names a further fluid with its density and viscosity, a `[[fill]]` names
@@ -333,6 +357,7 @@ acceleration and one for the density rate in each step.
 | S5 | two-way coupling with the finite volumes | a drop through the interface, sloshing with air | Opus, highest effort |
 | S6 | the gear in the measured rig, 1 mm and 0.5 mm at the teeth, runs of about a second on a GPU | torque within 15 % of the fit at 1000 and 3000 rpm, 1 mm against 0.5 mm within 10 % | Fable |
 | S7 | friction at the walls | a disc in a housing within 10 % at two speeds, a laminar disc against the exact solution | Fable or Opus |
+| S7b | a second measured gear rig (D515): one wheel and a pair of gears | loss torque within 0.1 N m of the measured churning torque, rising with the speed | Fable or Opus |
 | S8 | several fluids, air as particles, CPU and GPU | two layers at rest, sloshing with air against the exact period and against S5, the gear with air | Fable or Opus, highest effort |
 | S9 | surface tension and wetting at the free surface of a liquid | an oscillating drop, a contact angle | Fable |
 | S10 | the same results in less time: the search for the neighbour lists, the loads on the walls, the seconds of the passes (planned as a time step of its own for every size, D518) | the same bytes and less time on the gear with 1 mm at the teeth, before against after | Fable |
@@ -694,6 +719,58 @@ What stays open:
 - Two faults stopped the first runs with 1 mm: a particle inside a tooth
   whose density could only rise, and forces that read a tension without its
   limit ([pitfalls](../pitfalls.md#sph-inside-walls)).
+
+## Findings of S7b
+
+The second measured rig (D515) is set up and runs: the wheel alone and the
+pair, with `tools/check/sph_gear_fzg.py`. The gears come from
+`tools/mesh/spur_gear_stl.py` with their profile shifts (0.1715 and 0.1817)
+and shortened tips; turned through one pitch against each other the two
+outlines never cut and come within 0.001 mm, so shift, tip circles and
+centre distance belong together, and within 0.74 mm when both are scaled to
+98 %.
+
+**The rig is not met: the torque is too high.** On a GPU (RTX 2080,
+2026-12-31, with D606 to D608 and D611, no particle lost), mean of the
+0.345 s after the run-up:
+
+| Run | Size at the teeth | Loss torque | Measured churning torque | Difference, band 0.1 |
+|---|---:|---:|---:|---:|
+| wheel, 10 m/s | 2 mm | 0.086 N m | 0.005 N m | +0.081 |
+| wheel, 20 m/s | 2 mm | 0.214 N m | 0.040 N m | +0.174 |
+| wheel, 20 m/s | 1 mm | 0.249 N m | 0.040 N m | +0.209 |
+| wheel, 30 m/s | 2 mm | 0.369 N m | 0.165 N m | +0.204 |
+| wheel, 40 m/s | 2 mm | 0.354 N m | 0.215 N m | +0.139 |
+| pair, 10 m/s | 2 mm | 0.210 N m | 0.085 N m | +0.125 |
+| pair, 20 m/s | 2 mm | 0.618 N m | 0.380 N m | +0.238 |
+| pair, 30 m/s | 2 mm | 1.030 N m | 0.620 N m | +0.410 |
+
+- Only the wheel at 10 m/s lies in the band, where the band is 20 times the
+  measured torque. The torque of the wheel does not rise from 30 to 40 m/s.
+  The two halves of the averaged time differ by more than 0.05 N m for the
+  wheel at 30 m/s and the pair at 20 and 30 m/s: not settled.
+- Finer particles do not cure it: with 1 mm the wheel at 20 m/s has 16 %
+  more torque than with 2 mm. The other speeds and the pair were not run with
+  1 mm.
+- The first runs, before D606 to D611 (CPU, 2 mm, 10 m/s), had 0.023 N m for
+  the wheel and 0.068 N m for the pair (wheel 0.045, pinion 0.023), both in
+  the band. So these changes to walls and foam raise the torque here three to
+  four times. Which of them does it was not looked at.
+- The first rig is too low at 1000 rpm and too high at 3000 rpm
+  ([findings of S6](#findings-of-s6)), this one too high throughout: no
+  single factor corrects both. Do not take the losses of gears from the
+  particle solver.
+
+Seen in the first runs at 10 m/s, before D606:
+
+- The wheel digs a trough in the run-up and then skims the oil. Its torque
+  has a peak once in a turn, always at the same angle of the wheel: a few
+  particles of oil ride in one gap of the teeth, held by the tension that
+  the liquid may take, and strike the oil once in a turn.
+- In the pair the teeth come to the mesh from above, so they arrive dry at
+  this speed. Single particles leave the mesh at up to 37 m/s, three times
+  the speed of the tips; the bound on the speed of the pair (twice the tip
+  speed) is there for them.
 
 ## Findings of S8
 

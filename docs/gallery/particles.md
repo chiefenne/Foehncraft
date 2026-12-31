@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 499a | [A gear churns in an oil bath](#sph-gear) | S4 | `walls = "wall-function"`, `turbulence`, `ramp` |
 | 499b | [A drop falls into a pool, particles inside a finite-volume flow](#sph-in-a-flow) | S5 | `[sph]` of a flow case, `forcing`, `blend` |
 | 521 | [A disc turns in a housing: the friction of walls that turn](#sph-disc) | S7 | `walls = "wall-function"` on turning walls |
+| 553 | [A second measured gear rig: one wheel and a pair of gears](#sph-gear-second-rig) | S7b | two turning `[[wall]]`s with `pivot`, gears with a profile shift from `tools/mesh/spur_gear_stl.py` |
 | 556 | [Two fluids as particles: water under air, and a gear in oil and air](#sph-two-fluids) | S8 | `[fluids.<name>]`, `fill.fluid` |
 | 571 | [Surface tension: a drop swings, and drops take the contact angle of a wall](#sph-surface-tension) | S9 | `fluid.surface_tension`, `wall.contact_angle`, `contact_hysteresis`, `fill.stretch` |
 | 576 | [The same numbers in less time: where the time of a particle run goes](#sph-speed) | S10 | `summary.passes`, `tools/check/sph_speed.py` |
@@ -282,6 +283,69 @@ in a liquid at rest stays laminar up to a local Reynolds number of
 times the stress.
 
 ---
+<a id="sph-gear-second-rig"></a>
+## 553. A second measured gear rig: one wheel and a pair of gears
+
+<img src="../figures/gallery/sph_gear_fzg_pair.png" alt="Two meshing gears in a housing, cut through the middle: the smaller pinion on the left and the wheel on the right have each dug a trough into the oil and throw it up their own side wall, the particles coloured by their speed up to 2 m/s; beside it a close-up of the dry mesh of the teeth; below, the loss torque over the time, which rises to 0.1 N m while the gears come up to speed and then stays near 0.07 N m, just under the line of the measured 0.085 N m and inside the grey band of 0.1 N m around it." width="800" height="602">
+
+A pinion of 16 teeth and a wheel of 24 teeth (module 4.5 mm, 14 mm wide)
+turn at 10 m/s at their pitch circles in a housing of 268 x 180 x 56 mm,
+the wheel at 1739 rpm counter-clockwise. The oil stood 62 mm deep, 3 modules
+above the lowest tip of the pinion. This is the no-load loss rig of the FZG
+in Munich with its type C gears, as H. Liu describes and measures it
+([thesis, TU München 2025](https://mediatum.ub.tum.de/doc/1772121/document.pdf)).
+The gears come up to their speed at 40 m/s², in a quarter of a second, and
+the 0.345 s after that are averaged, as in the runs of the thesis.
+
+**The torque does not match the rig: it is too high at every speed** (table
+below). The two pictures and their torques are from the first runs, before the
+walls and the foam were changed (#625, #638, #644).
+
+Each gear throws the oil up its own side of the housing and digs a trough
+under itself; the teeth come to the mesh from above and dry. The loss torque
+at the shaft of the wheel, the power that both gears lose over the speed of
+the wheel, is 0.068 N m in this picture; the rig measured 0.085 N m. The grey band is the
+accuracy of its torque sensor, 0.1 N m, which is the band of the check
+(D515).
+
+<img src="../figures/gallery/sph_gear_fzg_wheel.png" alt="One gear wheel in the same housing: the oil lies in a trough under the wheel and rises at the right wall, the teeth run just above it; the loss torque over the time stays near 0.02 N m with a short peak once in a turn, above the line of the measured 0.005 N m and inside the grey band." width="800" height="602">
+
+The wheel alone, in oil 44 mm deep: it has dug its trough within the
+run-up and then only skims the oil, with 0.023 N m where 0.005 N m is
+measured.
+
+With today's solver, on a GPU (RTX 2080):
+
+| Run | Size at the teeth | Loss torque | Measured churning torque | Difference, band 0.1 N m |
+|---|---:|---:|---:|---:|
+| the wheel, 10 m/s | 2 mm | 0.086 N m | 0.005 N m | +0.081 N m |
+| the wheel, 20 m/s | 2 mm | 0.214 N m | 0.040 N m | +0.174 N m |
+| the wheel, 20 m/s | 1 mm | 0.249 N m | 0.040 N m | +0.209 N m |
+| the wheel, 30 m/s | 2 mm | 0.369 N m | 0.165 N m | +0.204 N m |
+| the wheel, 40 m/s | 2 mm | 0.354 N m | 0.215 N m | +0.139 N m |
+| the pair, 10 m/s | 2 mm | 0.210 N m | 0.085 N m | +0.125 N m |
+| the pair, 20 m/s | 2 mm | 0.618 N m | 0.380 N m | +0.238 N m |
+| the pair, 30 m/s | 2 mm | 1.030 N m | 0.620 N m | +0.410 N m |
+
+```sh
+python3 tools/check/sph_gear_fzg.py                # NVIDIA GPU: the wheel at 10 to 40 m/s, the pair at 10 to 30 m/s, 1 mm at the teeth
+python3 tools/check/sph_gear_fzg.py --backend cpu --size 2 --speeds 10   # coarse, 37 and 72 minutes on four cores
+
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/sph_gear_fzg_pair.json
+python3 -m tools.plot.sph fzg pair.png output/sph_gear_fzg_pair
+```
+
+**What to know.** Do not take the losses of gears from these cases; they show
+where the oil goes. Finer particles do not cure the torque, and the changes to
+walls and foam since the first runs raised it three to four times at 10 m/s
+([findings of S7b](../requirements/step40-sph.md#findings-of-s7b)). Both gears of the pair are scaled to 98 %, as in the finite volume
+runs of the thesis, because real flanks touch and no particle fits between
+them; the gap in the mesh is then 0.7 mm. The thesis does not give the
+height of the housing and the oil temperature of these runs; 180 mm and
+40 degrees are taken. The runs have no air; the measured torque they are
+compared with is the loss with oil less the loss of the same gears without
+oil.
 
 <a id="sph-two-fluids"></a>
 ## 556. Two fluids as particles: water under air, and a gear in oil and air
