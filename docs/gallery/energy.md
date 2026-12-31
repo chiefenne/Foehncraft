@@ -4406,17 +4406,17 @@ with a symmetry plane, insulated walls, constant properties, no buoyancy
 
 | | Coarse | Finer |
 |---|---|---|
-| Cells | 27 198 | 87 644 |
-| Mean first-cell y⁺ | 31 | 31 |
-| Iterations, time on 4 cores | 145, about 40 s | 252, about 2½ min |
+| Cells | 21 966 | 70 838 |
+| Mean first-cell y⁺ | 31 | 30 |
+| Iterations, time on 4 cores | 148, about 30 s | 214, about 1½ min |
 | Outlet temperature (heat balance: 306.51 K) | 306.51 K | 306.51 K |
-| Pressure drop | 314 Pa | 316 Pa |
+| Pressure drop | 313 Pa | 316 Pa |
 
 <img src="../figures/quickstart/profiles.png" alt="Temperature over the height of the pipe, two and six diameters behind the branch, on both meshes" width="800" height="373">
 
 Between the two meshes the temperature profile two diameters behind the
-branch moves by 2.3 K on average and at most 5.8 K, six diameters behind it
-by 0.8 K and 1.9 K. **Limits.** Two meshes give no error estimate, and there
+branch moves by 2.4 K on average and at most 5.8 K, six diameters behind it
+by 1.3 K and 2.7 K. **Limits.** Two meshes give no error estimate, and there
 is no measurement to compare with: the case teaches the steps and validates
 nothing.
 
@@ -4435,10 +4435,10 @@ coarse run has its largest pressure gradient or turbulence intensity:
 <img src="../figures/quickstart/blocks-and-refined.jpg" alt="The temperature behind the branch with the cells drawn in, four times: the coarse mesh, the blocks, the mesh refined by the pressure gradient, and the mesh refined by the turbulence intensity" width="800" height="400">
 
 Against a mesh of 177 668 cells, the mean error of the temperature in the
-first three diameters behind the branch is 2.8 K on the coarse mesh, 2.2 K
-on the blocks, 1.0 K on both refined meshes (56 599 and 58 258 cells) and
-1.4 K on the mesh that is finer everywhere (87 644 cells). The pressure
-drop is 314 to 320 Pa on all of them. Before version 2.4.5 the polyhedral
+first three diameters behind the branch is 3.0 K on the coarse mesh, 2.2 K
+on the blocks, 1.2 and 1.3 K on the refined meshes (51 271 and 53 146 cells)
+and 1.4 K on the mesh that is finer everywhere (70 838 cells). The pressure
+drop is 313 to 318 Pa on all of them. Before version 2.4.5 the polyhedral
 meshes gave 286 to 298 Pa: a few skewed faces switched the limiter of the
 mesh remediation on in every cell (D609)
 ([quick start, step 7](../quickstart.md#7-refine-only-where-it-matters)).
