@@ -27,7 +27,7 @@ Part of the [Example gallery](../gallery.md): the built-in test mesher in 2D and
 | 303 | [Four ranks, one vortex street with methane: species and statistics on ranks](#run-ranks-species) | 8 | species transport, the variable density and `[output.statistics]` (field moments, phase averages) on ranks, the MLP vertex limiter across ranks, the inlet profile of the whole boundary; every output file byte for byte one rank (MPI step W7, D71, D84, D93, D237) |
 | 304 | [A sliding rotor on five ranks: conformal stepping on ranks](#run-ranks-sliding) | 8 | the old levels of the rotor cells that land on other ranks gathered from all ranks; history, probes, torque, fields and restart byte for byte one rank (MPI step W7, turning zones, D182, D93) |
 | 305 | [A five-blade mixer on five ranks: the sliding mesh by imprinting on ranks](#run-ranks-imprint) | 8 | every rank imprints the interface on the whole mesh each step and takes its part; history, torque, ledger, boundaries and fields byte for byte one rank (MPI step W7, turning zones, D182, D93) |
-| 557 | [Cells where the last run asks for them: a new mesh from a size field](#refine-by-result) | 8 | `examples/quickstart/refine.py`: size boxes for KoflCraft where the pressure gradient or the turbulence intensity of a finished run is largest |
+| 557 | [Cells where the last run asks for them: a block mesh refined by pressure gradient and turbulent kinetic energy](#refine-by-result) | 8 | `[mesh.refine]`: hexahedra split by one or several quantities of a result, wall cells keep their height (first step of L14, D57) |
 
 ---
 
@@ -1101,34 +1101,51 @@ python3 -m tools.mesh.render_mesh output/mixer_imprint/ranks.vtkhdf rank.png \
 ---
 
 <a id="refine-by-result"></a>
-## 557. Cells where the last run asks for them: a new mesh from a size field
+## 557. Cells where the last run asks for them: a block mesh refined by pressure gradient and turbulent kinetic energy
 
-<img src="../figures/quickstart/blocks-and-refined.jpg" alt="The temperature behind the branch of a T-junction with the cells drawn in, four times: the coarse mesh, the blocks, the mesh refined by the pressure gradient with small cells where the hot jet enters the pipe, and the mesh refined by the turbulence intensity with small cells along the jet behind the branch" width="800" height="400">
+<img src="../figures/quickstart/hex-refined.jpg" alt="The temperature behind the branch of a T-junction with the cells drawn in, four times: the blocks, the blocks refined by the pressure gradient around the mouth of the branch, by the turbulent kinetic energy along the jet, and by both, with small cells in both places" width="800" height="448">
 
 Hot water enters a pipe through a branch
-([gallery 528](energy.md#quickstart-t-junction)). A script reads the finished
-run on the coarse mesh, finds the tenth of the pipe where a quantity is
-largest and asks KoflCraft for cells of 1.4 mm there. KoflCraft then makes a
-new mesh from these sizes; no cell of the old one is split. The pressure
-gradient puts the cells around the mouth of the branch, where the jet leaves
-the wall; the turbulence intensity puts them along the jet.
+([gallery 528](energy.md#quickstart-t-junction)), on a KoflCraft mesh of 27
+blocks. `[mesh.refine]` reads the finished run and halves the hexahedra in
+all three directions where the size of the pressure gradient or the turbulent
+kinetic energy is largest: 6 % of the volume, the better half of it twice.
+The pressure gradient puts the cells around the mouth of the branch, where
+the jet leaves the wall; the turbulent kinetic energy puts them along the
+jet. Used together, each quantity ranks the cells and a cell takes its best
+rank, so both places get cells and the refined volume stays the same. The
+two cells on the wall stay whole (`keep = { walls = 0.003 }`), so the wall
+functions see the same cells as before: the mean y⁺ is 30.4 before and
+30.3 after.
 
-Mean difference of the temperature from a mesh of 177 668 cells:
+Mean difference of the temperature from a polyhedral mesh of 177 668 cells:
 
-| Mesh | Cells | up to 3 D behind the branch | 3 D to 8 D |
-|---|---|---|---|
-| Coarse | 27 198 | 2.8 K | 1.8 K |
-| Pressure gradient | 56 599 | 1.0 K | 0.8 K |
-| Turbulence intensity | 58 258 | 1.0 K | 0.6 K |
-| Finer everywhere | 87 644 | 1.4 K | 1.0 K |
+| Mesh | Cells | Iterations | up to 3 D behind the branch | 3 D to 8 D |
+|---|---|---|---|---|
+| Blocks | 22 672 | 198 | 2.2 K | 1.1 K |
+| Pressure gradient | 90 775 | 170 | 1.9 K | 1.5 K |
+| Turbulent kinetic energy | 72 092 | 247 | 2.3 K | 1.1 K |
+| Both | 84 223 | 133 | 2.5 K | 1.8 K |
+| Every cell outside `keep` once | 134 273 | 133 | 1.7 K | 1.1 K |
 
-Both refined meshes are closer to the reference than the mesh that is finer
-everywhere, with a third fewer cells.
+**What this shows and what it does not.** The cells land where the two
+quantities are large, the wall functions keep their cells, and the runs
+converge. The temperature does not come closer to the polyhedral reference:
+all block meshes stay about 2 K from it near the branch, with every cell
+split once too, and on blocks the hot jet stays together for longer than on
+polyhedra. Among the block meshes themselves, measured against the one with
+every cell split once, the pressure gradient brings the difference near the
+branch from 1.8 K to 1.2 K and both quantities together to 1.5 K. Half a
+kelvin between two rows is within what a small change of the marking does:
+the pressure gradient with half the volume (58 890 cells) gives 2.5 K and
+1.9 K against the reference. The case has no measurement, so which kind of
+mesh is right is open.
 
-**What this does not show.** The reference is itself a computation on a
-finite mesh.
+| | |
+|---|---|
+| Case | `examples/quickstart/t_junction.toml` with `--set 'mesh.refine={...}'` ([quick start, step 8](../quickstart.md#8-split-the-hexahedra)) |
+| Tests | `crates/foehncraft-mesh/tests/adapt.rs`, `refine.rs` |
 
-Case and commands: [quick start, step 11](../quickstart.md#7-refine-only-where-it-matters).
 How to use it: [recipe 557](../recipes/meshes.md#refine-by-result).
 
 [↑ back to top](#meshes)

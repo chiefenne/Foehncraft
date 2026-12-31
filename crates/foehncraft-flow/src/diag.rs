@@ -192,7 +192,7 @@ codes! {
     IMM_CUT_REPORT = "IMM203", Note, "The cut of the immersed bodies: cells cut, removed, split into pieces and merged, the smallest kept volume fraction, the wall area of every body against its exact area where simple (an STL body: the area of its triangles, when the surface is clean and lies inside the mesh), the closure of the cut cells, the cells cut with fewer wall and face points so that the discretisation takes their faces (the fallback), and the merged cells that share several faces with a neighbour (faces not in one plane are kept apart).";
     IMM_CUT_QUALITY = "IMM204", Warning, "Cut cells the merge could not fix: a small cut cell without a neighbour to merge into, or faces whose normal does not point from the cell centroid to its neighbour (the run refuses them). Fix: refine the mesh near the body, or move the body by a small fraction of a cell.";
     IMM_THIN_SOLID = "IMM205", Error, "A cut body kept as a solid region (L13 stage 2d, D229) is thinner than about two cells: its deepest solid cell lies less than one cell width inside the surface, or small solid cells found no solid neighbour to merge into. Thin solids are not resolved on cut cells (owner decision Q4). Fix: refine the mesh in the body, or model the wall as a thin wall on a region interface (`[interfaces.<name>] thin_wall`, D189).";
-    IMM_REFINE_REPORT = "IMM206", Note, "Retired in 2.4.4 with `[immersed.refine]`, which split cells; the version no longer reports it. Case files with the table are refused with `CASE002` and a hint to graded meshes.";
+    IMM_REFINE_REPORT = "IMM206", Note, "The near-body refinement of `[immersed.refine]` (L13 stage 2f): cells before and after, cells per level, input cells refined by the distance to the surfaces and by the 2:1 balance, cells kept whole (not hexahedra), faces between cells of different levels and faces with hanging nodes, and the largest non-orthogonality, skewness and closure of the refined mesh.";
     // datums and their reports (SP1b, D262 to D267)
     DATUM_CONFIG = "DAT001", Error, "A `[[datum]]` table that cannot be used: a name used twice or with other characters than letters, digits, `_` and `-`, an unknown type, a missing or invalid key of its type (plane point and normal, bound, boundary, zones, STL file, box corners, cylinder, zone), or bad histogram bins.";
     DATUM_EMPTY = "DAT002", Error, "A `[[datum]]` that meets no face or cell of the mesh (a plane outside the domain, an interface between zones that do not touch, an empty volume).";
@@ -359,7 +359,7 @@ codes! {
     MESH_OPERATOR_LINEAR = "MESH004", Warning, "The operator check (D236): the least-squares gradient of a linear field is not exact on some cells (a degenerate or badly conditioned stencil); the cells are listed worst first.";
     MESH_OPERATOR_HESSIAN = "MESH005", Warning, "The operator check (D236): with `turbulence.curvature_correction`, the velocity Hessian (DS/Dt) is not consistent for a quadratic field on some cells (error above `solver.operator_tolerance`), so the correction does not converge with the mesh there; the cells are listed worst first.";
     MESH_OPERATOR_GRADIENT = "MESH006", Warning, "The operator check (D236): with `turbulence.qcr`, the velocity gradient is first order on some cells (error above `solver.operator_tolerance` for a quadratic field), so the divergence of the explicit QCR stress does not converge with the mesh there; the cells are listed worst first.";
-    MESH_REFINE = "MESH007", Error, "Retired in 2.4.4 with `[mesh.refine]`, which split cells; the version no longer reports it. Case files with the table are refused with `CASE002` and a hint to graded meshes.";
+    MESH_REFINE = "MESH007", Error, "A `[mesh.refine]` table that cannot be used: no quantity, a share, a number of levels or a distance out of range, a boundary the mesh does not have, a wedge, or a mesh in which no hexahedron could be halved.";
     MESH_READ = "MESH003", Error, "A mesh file that cannot be read: missing, of an unknown format, truncated or damaged (the reader says where); D202.";
     // the run (D40, D62, D64, D83)
     RUN_STOP_FILE = "RUN001", Note, "Stopped by the `.stop` control file.";
@@ -669,7 +669,7 @@ macro_rules! need {
 /// The diagnostic of an error: the first one in its chain, with the full
 /// message of the chain (context included). An error without one gets its
 /// code from what failed (D202): a mesh file that cannot be read `MESH003`,
-/// a TOML error of a case file `CASE001`, `CASE002`, `CASE003` or `CASE009`
+/// a `[mesh.refine]` table that cannot be used `MESH007`, a TOML error of a case file `CASE001`, `CASE002`, `CASE003` or `CASE009`
 /// (the readers of the mesh, scalar, Poisson and benchmark cases), a file
 /// that cannot be read `CASE006`; `GEN001` otherwise.
 pub fn of_error(e: &anyhow::Error) -> Diagnostic {
@@ -682,6 +682,11 @@ pub fn of_error(e: &anyhow::Error) -> Diagnostic {
             e.chain()
                 .any(|c| c.is::<foehncraft_mesh::case::ReadError>())
                 .then(|| Diagnostic::new(MESH_READ, ""))
+        })
+        .or_else(|| {
+            e.chain()
+                .any(|c| c.is::<foehncraft_mesh::adapt::RefineError>())
+                .then(|| Diagnostic::new(MESH_REFINE, ""))
         })
         .or_else(|| {
             e.chain()

@@ -30,6 +30,7 @@
 //! - [`decompose`]: local meshes with halo cells and the halo exchange plan;
 //! - [`vtkhdf`]: VTKHDF output (D41), with the feature `hdf5`.
 
+pub mod adapt;
 pub mod annulus;
 pub mod block;
 pub mod builder;
@@ -50,6 +51,7 @@ pub mod partition;
 pub mod periodic;
 pub mod quality;
 pub mod query;
+pub mod refine;
 pub mod renumber;
 pub mod revolved;
 pub mod rotated_grid;
