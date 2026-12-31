@@ -8,6 +8,7 @@ Nothing yet.
 
 | Version | Stage | Highlights |
 |---|---|---|
+| 2.4.5 (2026-12-31) | results that were off | The quick start junction has the right pressure drop on meshes with a few skewed cells (velocity limiter near those faces only); melt pools whose surface tension depends on temperature and sulphur, within 6 % of two of three measured laser tracks; the continuous casting explained; `[mesh.refine]` and `[immersed.refine]` for hexahedra are back; a new verification manual |
 | 2.4.4 (2026-12-30) | mesh refinement | Refinement makes a new mesh instead of splitting cells: `[mesh.refine]` and `[immersed.refine]` are removed; replaces 2.4.0 to 2.4.3 |
 | 2.4.3 (2026-12-30) | fixes, GPU check | Melting, casting, plastics, two-fluid, cavitation and moving-structure models ran on a graphics card for the first time and agree with the CPU; parcels and radiation bundles stay in the right cell on refined meshes; a spray that diverges stops with a message; weld lines between two cells that fill together are found; no false energy warning on turned periodic pairs |
 | 2.4.2 (2026-12-28) | fixes for large runs | A run starts from rest at a high Reynolds number with SIMPLE, SIMPLEC and PISO; a diverged run keeps its good restart file and stops when speeds become absurd; a sliding mesh by imprinting continues from its restart files bit for bit; the pressure multigrid follows a sudden change |
@@ -132,6 +133,56 @@ CPU: i9-9900K, 2026-11-14, both PASS; O13 closed). The Cargo version of the
 crates stays 0.0.0; the release is the Git tag `v0.0` (D46).
 
 ---
+
+## 2.4.5 (2026-12-31) – three results that were off
+
+**In one paragraph.** Foehncraft 2.4.5 finds the cause of three results that
+did not fit their reference or measurement, and repairs two of them in the
+solver. The pressure drop of the quick start junction no longer depends on a
+few skewed cells, a laser melt pool knows what traces of sulphur do to its
+surface, and the third, the continuous casting, turns out to be no fault of
+the solver. Hexahedra can be split again where a mesh needs to be finer. The
+verification manual is new, from a run of the whole catalogue with this
+version. Results change on meshes with a few skewed cells, and nowhere else;
+case files are unchanged.
+
+- **A few skewed faces no longer change the whole flow (D609).** The
+  automatic mesh remediation limited the velocities in every cell when a
+  mesh had a few faces with a skewness above 0.9. On polyhedra that lowered
+  the pressure drop of the quick start junction by up to 10 % and moved its
+  temperatures by up to 4 K, on fine meshes too. The limiter now acts near
+  those faces only; tetrahedra, pyramids and prisms run as before. The log
+  names the number of limited cells. The quick start has new numbers and
+  pictures: 314 to 320 Pa on all its meshes.
+- **Continuous casting: why the slow ingot is off (docs).** The measured
+  values of the alloy do not explain the pool that is too shallow at 50
+  mm/min. At 60 mm/min a thermocouple of the same group puts the front near
+  415 mm where their table says 480 mm; with the values of the alloy
+  Foehncraft gives 409 mm.
+- **Melt pools: sulphur turns the pull of the surface (D610).**
+  `[energy.melting.pool.surface_active]` lets the slope of the surface
+  tension depend on the temperature through traces of sulphur or oxygen
+  (Sahoo, DebRoy & McNallan 1988). On three laser tracks that NIST measured,
+  the slowest pool is now 14 % too deep in place of 27 %, and the fastest is
+  within 4 % in length, width and depth. The width of the slowest pool is
+  12 % too small and misses its limit of 10 %.
+- **Hexahedra can be split again.** `[mesh.refine]` and `[immersed.refine]`,
+  removed in 2.4.4, are back as they were in 2.4.3, and the example cases
+  that use them with them. `keep_height` of `[mesh.refine]` stays removed; a
+  case file that holds it is refused with a hint. To leave the cells on a
+  wall whole for wall functions, name the wall in `keep` with a distance that
+  covers as many cells as `levels`
+  ([recipe 557](docs/recipes/meshes.md#refine-by-result)): with split wall
+  cells the steady run of the quick start junction did not converge. The
+  quick start does so where it splits the hexahedra and has new numbers there.
+  Against its
+  reference mesh the split block meshes come no closer than the blocks
+  themselves; the page says what is open. The two ways of 2.4.4 stay: a
+  new KoflCraft mesh from a finished run (quick start, "Refine only where it
+  matters") and a box
+  mesh that is fine at the body from the start
+  ([recipe 656](docs/recipes/immersed.md#graded-box), case
+  `immersed_graded_cylinder_re20.toml`).
 
 ## 2.4.4 (2026-12-30) – refinement by a new mesh
 
