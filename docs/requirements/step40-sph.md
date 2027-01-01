@@ -374,7 +374,7 @@ acceleration and one for the density rate in each step.
   planned, the go is still to come). Six cases in two dimensions, each in
   minutes on the CPU: a column that hangs in a tube closed at the top, a
   siphon, a plate moved square to itself deep under a free surface, the same
-  plate reaching through the surface, a cylinder that leaves water, and one
+  plate reaching through the surface, a cylinder that leaves oil, and one
   blade on a shaft that turns under a surface. Each is judged against an
   exact value or a measurement where there is one. Where a body moves, two
   twins are computed with it: the same body in the same tank closed by a lid
@@ -434,7 +434,7 @@ acceleration and one for the density rate in each step.
 | S11 | a reference density for the pressure in a full container, so that a heavy second fluid does not cost the waves their height, and a start without rows (D580) | water that sloshes under a gas a fifth as heavy keeps 85 % of its height over a period; fluids at rest over a reference density with the bands of S8; the checks of S8 as before | Fable |
 | S12 | surface tension between a liquid and a gas as particles, in a form that keeps the momentum (D596) | a drop in air, water on walls, a meniscus in a tube | Sonnet or Opus |
 | S13 | what a wall feels (D612): the load of every wall in push, suction and friction for each of its parts, the wetted share, the volumes of the liquid and of the gaps that are open to the air or not, the angular momentum budget of the liquid, a switch for each of the rules D606 to D611 | the shares add up to the load of before; still water, rotating cylinders and a closed gap against exact values; the same bytes with the outputs on and off. Implemented 2027-01-01 (#671), [findings](#findings-of-s13) | Opus |
-| S14 | six general checks of a liquid under air pressure (D613): a hanging column, a siphon, a plate deep under a surface, the plate through the surface, a cylinder leaving water, a blade turning under a surface, with twins in the finite volumes and in a full container | each against an exact value, a measurement or a twin, with bands fixed before the first judged run; the lines that need the air pressure are stated as not met until S15 | Opus |
+| S14 | six general checks of a liquid under air pressure (D613): a hanging column, a siphon, a plate deep under a surface, the plate through the surface, a cylinder leaving oil, a blade turning under a surface, with twins in the finite volumes and in a full container | each against an exact value, a measurement or a twin, with bands fixed before the first judged run; the lines that need the air pressure are stated as not met until S15 | Opus |
 | S15 | the air pressure of the particle liquid (D614) on two routes under one key, the history rule of the free surface and air reach by regions with closed pockets, compared by runs; then the rules D606 to D611 switched off one at a time (D615) | all lines of S14 within their bands at two sizes with the default route; no change with the limit of the air pressure; every older check within its band; the same bytes as before with the key off | Fable, highest effort |
 | S16 | the gears after the air pressure (D616): the switch-off study again at 30 m/s with the outputs of S13, the gear runs of the comparison of S15, then both measured rigs with the route that is kept | the bands of D512 and D515 as they stand | Opus; GPU runs by the maintainer |
 
@@ -480,11 +480,36 @@ Only S13 has the maintainer's go; each further stage starts on its own go.
   | siphon, vented crest | flow rate | exact: none | 2 % of the closed siphon | passes |
   | plate deep under a surface | drag over a travel of 1 to 4 heights, suction share, wetted share of the rear face | twin in a full container, twin in the finite volumes | 10 % of each twin; 0.05; 98 % | an open gap, about half the drag |
   | plate through the surface | drag, depth of the air gap, suction share | twin in the finite volumes | 15 %; 10 % or two spacings; below 0.05 | passes |
-  | cylinder leaving water | height of the lifted water, time at which the layer over it breaks | measured (Greenhow & Lin 1983, through Zhang et al. 2023b) | after the sources are read | parts too early |
+  | cylinder leaving oil | height of the lifted oil over the radius when its top passes the level of rest, at Fr = U²/(g a) of 2, 4 and 7; wetted share until then | measured (Ashraf et al. 2024): 0.95, 1.10, 1.22; twin in the finite volumes | 15 %; 10 %; 98 % | not known |
   | blade under a surface, deep | torque over turns 2 to 4, suction share, rest of the budget | both twins | 10 % and 15 %; 0.05; 2 % | a gap behind the blade |
   | blade under a surface, shallow | torque, air carried under the surface | twin in the finite volumes | 15 %; the air after the twin ran at two sizes | not known |
 
-  Every case is sized so that the pull is two to three times the head of
+  The sources behind the moving bodies (read 2027-01-01):
+  - Cylinder: the photographs of Greenhow & Lin 1983 do not serve as a
+    number. Zhang et al. 2023b (arXiv 2310.11179, figure 8) match them with
+    frames whose times differ by 0.075 s at the start and by 0.013 s at the
+    end. Ashraf, Vincent, Falla, Terrapon, Scheid & Dorbolo 2024 (arXiv
+    2406.16445) measured a cylinder that leaves water or silicone oil of
+    50 cSt at a constant speed, seven runs for every point: the height of
+    the lifted liquid in oil (figure 3b, read off) is 0.87, 1.00 and 1.11
+    radii at Fr = 2, 4 and 7 with a radius of 25 mm and 1.03, 1.20 and 1.34
+    with 12.5 mm. The authors put the difference down to the size of their
+    tank (0.785 m long, 0.275 m wide). A case in two dimensions lies between
+    the two in this respect, so the reference is the middle of the two
+    curves, and a band of 15 % holds both of them (9 %) and the scatter of
+    their points. With 12.5 mm the Reynolds number is 250 to 460. The pull
+    behind the cylinder, estimated as ½ ρ U², is only half of the head of
+    liquid above its rear at Fr = 2, equal to it at 4 and 1.75 times as large
+    at 7, where the cylinder passes the surface. So this check guards the
+    model with a measurement; it may pass on the code of today, and the
+    plates and the blade are the ones that tell the cause.
+  - Plate: no published drag curve serves as a reference. At a Reynolds
+    number of 1000 Xu & Nitsche 2014 (arXiv 1401.3365, figure 20b) and
+    Koumoutsakos & Shiels 1996 (J. Fluid Mech. 328) differ by tens of
+    percent over the first two lengths of travel, and Xu & Nitsche state
+    that their drag converges slowly. The two twins stay the reference.
+
+  Every other case is sized so that the pull is two to three times the head of
   liquid above (plate: 10 mm high, 100 mm deep, 2 m/s); slower, the code of
   today would pass for the wrong reason. The moving bodies run in a thick
   liquid at a Reynolds number of about 200, with 10 and 20 particles over the
@@ -541,7 +566,8 @@ Only S13 has the maintainer's go; each further stage starts on its own go.
 - **S16.** The switch-off study of S7b ran at 10 m/s, where the measured
   torque of 0.005 N m lies far below the accuracy of the sensor. It is
   repeated at 30 m/s (measured 0.165 N m, computed 0.369 N m) with the shares
-  of S13, as soon as S13 is merged. The judged gear runs follow the choice of
+  of S13, after the air pressure of S15 and not before (maintainer's card of
+  2027-01-01). The judged gear runs follow the choice of
   the route. If their lines are not met, the findings are written down and no
   band is widened.
 - **Open points.** A closed region smaller than about two cells can lose its
