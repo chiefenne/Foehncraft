@@ -136,6 +136,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-mesh/tests/vtkhdf_read.rs::koflcraft_channel_matches_its_evidence", what = "the channel reproduces its mesh-evidence.json: counts, total volume, patch faces and areas, zones" },
   { kind = "consistency", test = "crates/foehncraft-mesh/tests/vtkhdf_read.rs::blocked_file_without_point_ids_joins_by_coordinates", what = "partitions without GlobalPointIds joined by coordinates, same mesh" },
   { kind = "consistency", test = "crates/foehncraft-mesh/tests/vtkhdf_read.rs::own_output_reads_back_as_its_mesh", what = "FoehnCraft's own fields.vtkhdf reads back with the same cells, volumes, zones and boundaries" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-mesh/tests/vtkhdf_read.rs::several_faces_between_two_cells_need_the_mark", what = "cells with two faces between them come back from .vtkhdf and .vtu files with the mark, whole and in three parts with closed cells, and are refused without it" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-mesh/tests/vtkhdf_read.rs::broken_counts_are_refused", what = "counts beyond the file and point ids beyond the points refused with a message" },
 ]
 gaps = ["the KoflCraft fixtures in the repository hold one block each; the two-block sweep (99,160 cells) is checked by hand", "no flow case of the catalogue reads a VTKHDF file"]

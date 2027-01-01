@@ -40,6 +40,9 @@
 //!   their coordinates when the block has none (a file without them must
 //!   not have coincident distinct nodes on a boundary). Roles and the
 //!   writer's root attributes are not part of the mesh and are left out.
+//! - Two cells share several faces only in a file whose `/VTKHDF` has the
+//!   attribute `several_faces_per_cell_pair` = 1
+//!   ([`SEVERAL_FACES`](super::SEVERAL_FACES)); else it is an error.
 //! - Memory: the partitions are read twice, one at a time. The first pass
 //!   reads the counts of each cell and the cell order; the second puts the
 //!   nodes of each cell straight where they belong in the arrays of the
@@ -47,8 +50,8 @@
 
 use super::vtk::{REGION_NAMES, id_names};
 use super::{
-    CellKind, ElementMesh, MeshFile, MeshFormat, Polyhedra, ReadOptions, check_face_stream,
-    declared,
+    CellKind, ElementMesh, MeshFile, MeshFormat, Polyhedra, ReadOptions, SEVERAL_FACES,
+    check_face_stream, declared,
 };
 use hdf5_metno as h5;
 use std::collections::{BTreeMap, HashMap};
@@ -978,6 +981,7 @@ pub fn read_with_point_fields(
         points: vec![[0.0; 3]; n_points],
         face_word: "boundary faces",
         group_word: "patch",
+        several_faces: int_attr(&root, SEVERAL_FACES) == Some(1),
         ..Default::default()
     };
     let zone_of: HashMap<i64, u32> = zone_ids
