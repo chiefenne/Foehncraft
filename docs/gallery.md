@@ -26,7 +26,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502, 526, 558, 554, 551, 561 |
 | [Particles without a mesh](gallery/particles.md) | liquids that splash and break up as particles (smoothed particle hydrodynamics): a collapsing column, a stirred drum, water on a block | 471, 497, 499a, 499b, 521, 553, 556, 571, 576, 580, 596, 666, 672 |
 | [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
-| [Plastics: melts and moulding](gallery/plastics.md) | melts whose viscosity follows the shear rate, the temperature and the pressure: a slit die, exact power-law profiles | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604 |
+| [Plastics: melts and moulding](gallery/plastics.md) | melts whose viscosity follows the shear rate, the temperature and the pressure: a slit die, exact power-law profiles | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604, 676 |
 | [Structures](gallery/structure.md) | the linear structural solver for reeds and other parts the flow moves: beams, MITC shells and quadratic solids, clamp springs and their fit to a measured frequency, contact with a seat and a stop, static, modal and transient analyses, thermal loads, temperatures mapped from a flow case (MS5, MS6) | 295, 297, 299, 300, 302, 308, 515, 532 |
 | [Immersed bodies](gallery/immersed.md) | bodies in the flow without a body-fitted mesh: Brinkman penalisation of primitive bodies (L13 stage 1) | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 639, 640, 643, 656, 392a, 392b, 392c |
 | [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307, 593, 606, 610, 611, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
@@ -437,6 +437,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="graded-box"></a>656 | [A cylinder on a graded box mesh: fine cells only where the body is](gallery/immersed.md#graded-box) | [Immersed bodies](gallery/immersed.md) |
 | <a id="sph-nozzles"></a>666 | [Nozzles that pour: a falling jet, and a row of nozzles over a plate](gallery/particles.md#sph-nozzles) | [Particles without a mesh](gallery/particles.md) |
 | <a id="sph-flow-laws"></a>672 | [A paste with a yield stress: between two cylinders, and a block that slumps to a heap](gallery/particles.md#sph-flow-laws) | [Particles without a mesh](gallery/particles.md) |
+| <a id="paste-laws"></a>676 | [How hard must a heat sink press on its paste?](gallery/plastics.md#paste-laws) | [Plastics: melts and moulding](gallery/plastics.md) |
 
 ## Adding a feature
 

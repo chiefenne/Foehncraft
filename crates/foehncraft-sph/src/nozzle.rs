@@ -111,6 +111,10 @@ pub struct Nozzle {
     /// taken out.
     #[serde(default)]
     pub along: Option<[f64; 3]>,
+    /// Temperature (K) of the liquid that comes out (default: that of its
+    /// fluid), with `[energy]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
     /// The name of a fluid of `[fluids]` (default: that of `[fluid]`).
     #[serde(default)]
     pub fluid: Option<String>,
@@ -369,6 +373,8 @@ pub(crate) struct Plug {
     /// The number of the fluid, and its density.
     fluid: u8,
     density: f64,
+    /// Its temperature.
+    temperature: f64,
     /// Mass of a particle.
     pub(crate) mass: f64,
     dx: f64,
@@ -387,6 +393,7 @@ pub(crate) struct Fresh {
     pub(crate) nozzle: u8,
     pub(crate) fluid: u8,
     pub(crate) density: f64,
+    pub(crate) temperature: f64,
     pub(crate) mass: f64,
 }
 
@@ -401,7 +408,12 @@ pub(crate) struct Grain {
 }
 
 impl Plug {
-    fn new(n: &Nozzle, g: Grain, (fluid, density): (u8, f64), base: &Path) -> Result<Self, Error> {
+    fn new(
+        n: &Nozzle,
+        g: Grain,
+        (fluid, density, temperature): (u8, f64, f64),
+        base: &Path,
+    ) -> Result<Self, Error> {
         let (planar, dx) = (g.dimension == 2, g.spacing);
         let Some(direction) = unit(n.direction.unwrap_or(g.gravity)) else {
             return bad(
@@ -487,6 +499,7 @@ impl Plug {
                 .collect(),
             fluid,
             density,
+            temperature: n.temperature.unwrap_or(temperature),
             mass,
             dx,
             // (the last half keeps a layer that joins late away from what
@@ -555,7 +568,8 @@ impl Nozzles {
                     }
                 },
             };
-            Plug::new(n, g, (fluid as u8, materials[fluid].density), &c.base)
+            let m = &materials[fluid];
+            Plug::new(n, g, (fluid as u8, m.density, m.temperature), &c.base)
         };
         if c.nozzle.len() > NOZZLES {
             return Err(Error::new(
@@ -637,6 +651,7 @@ impl Nozzles {
                     nozzle: k as u8 + 1,
                     fluid: p.fluid,
                     density: p.density,
+                    temperature: p.temperature,
                     mass: p.mass,
                 }));
             }
