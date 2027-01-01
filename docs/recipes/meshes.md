@@ -328,6 +328,13 @@ Three more readers (D191, D192) and a writer.
   `.vtu`. The partitions are read one at a time, twice (sizes, then nodes
   straight into place), never the file whole. A run's own `fields.vtkhdf`
   reads back as its mesh too.
+- **Several faces between two cells.** Where a wall bends, a layered mesh can
+  have two cells with more than one face between them. Such a mesh is read
+  only from a VTKHDF or `.vtu` file that says so with
+  `several_faces_per_cell_pair` = 1 (an attribute of `/VTKHDF`, a string
+  array in the field data of a `.vtu`). `foehn` writes the mark by itself
+  when it is needed, so its own layered meshes read back. In any other file
+  `cells … share more than one face` is an error: the mesh is broken.
 - **Writing a VTU.** `output.vtu = true` in the mesh case, or `--vtu`:
 
 ```
@@ -1028,7 +1035,7 @@ its quality report without a run.
   that is finer everywhere, before you trust the answer.
 - **Or make a new mesh.** For a mesh without hexahedra, or without faces
   between two levels, let the result choose the cell sizes of a new KoflCraft
-  mesh ([quick start, step 11](../quickstart.md#7-refine-only-where-it-matters)).
+  mesh ([quick start, second part](../quickstart-refine.md#2-refine-only-where-it-matters)).
   A box mesh of `[mesh.generate]` can be made fine in one place from the
   start ([recipe 656](immersed.md#graded-box)).
 

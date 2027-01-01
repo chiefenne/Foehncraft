@@ -34,7 +34,10 @@
 //! (entries `id=name`, as [`write_vtu`] writes them); else a zone is `fluid`
 //! (one zone) or `zone<id>`, a boundary `boundary<id>`. Surface cells without
 //! a region array form the boundary `default`; boundary faces that no surface
-//! cell names go to `default` as for every format.
+//! cell names go to `default` as for every format. Two cells share several
+//! faces only in a file with the string array `several_faces_per_cell_pair`
+//! (one entry, `1`) in its field data ([`SEVERAL_FACES`]); else it is an
+//! error.
 //!
 //! **Writing.** [`write_vtu`] writes the mesh as a `.vtu` file: every cell a
 //! polyhedron, every boundary face a polygon, the region array and the names
@@ -42,8 +45,8 @@
 //! (also in ParaView).
 
 use super::{
-    CellKind, ElementMesh, MeshFile, MeshFormat, Polyhedra, ReadOptions, check_face_stream,
-    declared, inflate,
+    CellKind, ElementMesh, MeshFile, MeshFormat, Polyhedra, ReadOptions, SEVERAL_FACES,
+    check_face_stream, declared, inflate,
 };
 use crate::mesh::Mesh;
 use std::collections::{BTreeMap, HashMap};
@@ -198,6 +201,9 @@ impl Grid {
             points,
             face_word: "surface cells",
             group_word: "region",
+            several_faces: names
+                .get(SEVERAL_FACES)
+                .is_some_and(|v| v.first().is_some_and(|x| x == "1")),
             ..Default::default()
         };
         let single = zone_ids.len() == 1;
@@ -1940,7 +1946,8 @@ fn find(h: &[u8], n: &[u8]) -> Option<usize> {
 /// Writes `mesh` as a VTK XML unstructured grid (`.vtu`): every cell a
 /// polyhedron, every boundary face a polygon, the cell-data array `region`
 /// (cell zone of a cell, boundary of a face) and the names of the zones and
-/// boundaries as field data. `binary` selects appended binary data (little
+/// boundaries as field data, with the mark [`SEVERAL_FACES`] when two cells
+/// share several faces. `binary` selects appended binary data (little
 /// endian, uncompressed) instead of ASCII.
 pub fn write_vtu(mesh: &Mesh, path: &Path, binary: bool) -> Result<(), String> {
     let n_cells = mesh.n_cells;
@@ -2092,6 +2099,9 @@ pub fn write_vtu(mesh: &Mesh, path: &Path, binary: bool) -> Result<(), String> {
     x.push_str("<FieldData>\n");
     x.push_str(&string_array("zone_names", &zone_names));
     x.push_str(&string_array("boundary_names", &bound_names));
+    if mesh.has_shared_pairs() {
+        x.push_str(&string_array(SEVERAL_FACES, b"1\0"));
+    }
     x.push_str("</FieldData>\n");
     x.push_str(&format!(
         "<Piece NumberOfPoints=\"{}\" NumberOfCells=\"{n_out}\">\n<Points>\n",

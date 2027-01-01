@@ -107,7 +107,13 @@ pub struct LayerOptions {
     pub growth: f64,
     /// Number of layers.
     pub count: usize,
-    /// Background cells to keep in the middle of a gap between two walls.
+    /// First layers that keep their height where the stack is thinner than
+    /// the full one; the layers outside them take the loss
+    /// ([`mesh_layers::Stack`]). 0: every layer gets thinner alike.
+    pub keep_first: usize,
+    /// Background cells to keep in the middle of a gap between two walls
+    /// where that leaves the stacks more than 30 % of the gap
+    /// ([`mesh_layers::GapRule`]).
     pub core_cells: f64,
     /// Stacks thinner than this fraction of the full one are left out: the
     /// cut runs along the wall there.
@@ -133,13 +139,15 @@ pub struct LayerOptions {
 
 impl Default for LayerOptions {
     fn default() -> Self {
+        let gap = mesh_layers::GapRule::default();
         Self {
             first_height: 0.0,
             growth: 1.2,
             count: 5,
-            core_cells: 2.0,
+            keep_first: 0,
+            core_cells: gap.core_cells,
             min_thickness: 0.1,
-            slope: 0.5,
+            slope: gap.slope,
             min_column: 0.3,
             slide: 40,
             min_fraction: 0.3,
@@ -156,15 +164,25 @@ impl LayerOptions {
         self.first_height * geometric_sum(self.growth, self.count)
     }
 
-    /// The heights of the layer edges over the stack, `count + 1` numbers
-    /// from 0 (wall) to 1.
+    /// The heights of the layers and how they give way in a thinner stack,
+    /// by the rule KoflCraft uses too.
+    pub fn stack(&self) -> mesh_layers::Stack {
+        mesh_layers::Stack::geometric(self.first_height, self.growth, self.count, self.keep_first)
+    }
+
+    /// The heights of the layer edges over the full stack, `count + 1`
+    /// numbers from 0 (wall) to 1.
     pub fn fractions(&self) -> Vec<f64> {
-        let all = geometric_sum(self.growth, self.count);
-        let mut s: Vec<f64> = (0..=self.count)
-            .map(|k| geometric_sum(self.growth, k) / all)
-            .collect();
-        s[self.count] = 1.0;
-        s
+        fractions(&self.stack(), 1.0)
+    }
+
+    /// The rule for the gaps between two walls, KoflCraft's too.
+    pub(super) fn gap_rule(&self) -> mesh_layers::GapRule {
+        mesh_layers::GapRule {
+            core_cells: self.core_cells,
+            slope: self.slope,
+            ..Default::default()
+        }
     }
 
     /// Layers until the outermost is half as high as the background cells of
@@ -244,6 +262,17 @@ pub fn cell_width(mesh: &Mesh, body: &dyn WallBody) -> Option<f64> {
     let mut h: Vec<f64> = near.iter().map(|w| w.width).filter(|&h| h > 0.0).collect();
     h.sort_by(f64::total_cmp);
     h.get(h.len() / 2).copied()
+}
+
+/// The heights of the layer edges, from 0 (wall) to 1, over a stack that has
+/// the share `share` (above 0) of its full height.
+fn fractions(stack: &mesh_layers::Stack, share: f64) -> Vec<f64> {
+    let share = share.clamp(1e-6, 1.0);
+    let n = stack.count();
+    let all = stack.distance(n, share);
+    let mut s: Vec<f64> = (0..=n).map(|k| stack.distance(k, share) / all).collect();
+    s[n] = 1.0;
+    s
 }
 
 /// 1 + r + … (n terms).
@@ -402,7 +431,9 @@ pub fn cut_layered_both(
     let iopt = LayerOptions {
         first_height: opt.solid_first_height,
         count: opt.solid_count,
+        keep_first: 0,
         core_cells: CORE,
+        slope: SLOPE,
         min_thickness: 0.05,
         ..*opt
     };
@@ -702,6 +733,11 @@ fn open(mesh: &Mesh, n_fluid: usize, names: &[String], solid: &[bool]) -> Result
 /// Background cells of a solid body to keep between the layers of two of its
 /// sides.
 const CORE: f64 = 1.0;
+
+/// Largest slope of the depth of the layers inside a solid body along the
+/// wall. Steeper than outside: where a stack fails at a corner of the body a
+/// flatter one takes the layers from half of its surface.
+const SLOPE: f64 = 0.5;
 
 /// A place where a column fails.
 #[derive(Debug, Clone, Copy)]

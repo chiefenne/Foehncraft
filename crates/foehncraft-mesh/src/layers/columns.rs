@@ -1465,6 +1465,8 @@ impl Builder<'_> {
         let m = self.mesh;
         let nl = self.opt.count;
         let s: Vec<f64> = self.opt.fractions();
+        let stack = self.opt.stack();
+        let keeps = stack.kept() > 0;
         let start = m.boundaries[first_wall].start;
         // the columns in the order of their first piece
         let mut number = vec![u32::MAX; pieces.len()];
@@ -1526,6 +1528,10 @@ impl Builder<'_> {
                 same.put(c.p, (points.len() - 1) as u32);
                 (points.len() - 1) as u32
             });
+            // (the height of the stack here, along the wall normal)
+            let t = dot(sub(c.x, c.p), c.n);
+            let thinner = keeps.then(|| super::fractions(&stack, t / self.full));
+            let s = thinner.as_ref().unwrap_or(&s);
             for k in 1..nl {
                 pid[i * (nl + 1) + k] = points.len() as u32;
                 points.push(add(c.p, scale(sub(c.x, c.p), s[k])));

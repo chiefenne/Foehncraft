@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**329 features: 51 verified, 277 partial, 1 unverified.**
+**330 features: 51 verified, 278 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -291,6 +291,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [The particle solver with the same results in less time: the search for the neighbour lists, the loads on the walls with the forces, the seconds of the passes (L56, step 40 stage S10)](#sph-speed) | partial |
 | Particles without a mesh | [A reference density for the pressure of particles in a full container, and a start without rows (L56, step 40 stage S11)](#sph-reference) | partial |
 | Particles without a mesh | [Surface tension between a liquid and a gas as particles (L56, step 40 stage S12)](#sph-gas_surface) | partial |
+| Particles without a mesh | [Nozzles that pour particles (L57, step 42 stage PO2)](#sph-nozzles) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
@@ -472,6 +473,7 @@ Gaps:
 - consistency: [`koflcraft_channel_matches_its_evidence`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): the channel reproduces its mesh-evidence.json: counts, total volume, patch faces and areas, zones
 - consistency: [`blocked_file_without_point_ids_joins_by_coordinates`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): partitions without GlobalPointIds joined by coordinates, same mesh
 - consistency: [`own_output_reads_back_as_its_mesh`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): FoehnCraft's own fields.vtkhdf reads back with the same cells, volumes, zones and boundaries
+- contract (diagnostics): [`several_faces_between_two_cells_need_the_mark`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): cells with two faces between them come back from .vtkhdf and .vtu files with the mark, whole and in three parts with closed cells, and are refused without it
 - contract (diagnostics): [`broken_counts_are_refused`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): counts beyond the file and point ids beyond the points refused with a message
 
 Gaps:
@@ -5531,6 +5533,28 @@ Gaps:
 - the pull at the contact line is corrected for the angle in a way chosen on the runs of the check, not derived: the 45 and 135 degree drops were not used for the choice, and the second fails the band
 - a closed container with a wetting wall needs a start pressure and a high speed of sound (100 Pa, 4 m/s): the liquid under tension drifts otherwise
 - not for particles inside a finite-volume flow (refused)
+
+<a id="sph-nozzles"></a>
+
+### Nozzles that pour particles (L57, step 42 stage PO2)
+
+**partial** (a model without reference data; gaps written) · id `sph.nozzles` · switch `nozzle` · decisions D666
+
+- exact: [`a_jet_keeps_its_mass_and_thins_in_free_fall`](../../crates/foehncraft-sph/tests/nozzles.rs): a jet of water out of a round nozzle of 10 mm, particles of 1.25 mm: the free particles and those that left the domain are the mass poured, which is the integral of the flow to one layer; the speed within 3 % of free fall and the cross section within 8 % of the free jet
+- exact: [`a_flow_and_its_integral`](../../crates/foehncraft-sph/src/nozzle/tests.rs): a flow over time with ramps and a step: its value and its exact integral
+- exact: [`the_sites_fill_the_openings`](../../crates/foehncraft-sph/src/nozzle/tests.rs): the sites of round openings and slots, single and in rows, rings and grids: their area and centre are those of the opening, no two closer than a particle
+- consistency: [`a_plug_goes_with_its_flow_and_path`](../../crates/foehncraft-sph/src/nozzle/tests.rs): the plug of a nozzle goes the way of its flow along the path, and new layers join without a gap
+- consistency: [`a_moving_nozzle_goes_on_from_a_restart`](../../crates/foehncraft-sph/tests/nozzles.rs): a run with a nozzle that moves, continued from its restart file, has the bits of the run that never stopped, on the CPU solver and with the GPU kernels, and the two agree; a flow changed for the time before the restart is refused
+- consistency: [`a_nozzle_pours_another_fluid`](../../crates/foehncraft-sph/tests/nozzles.rs): a second fluid poured into a tank of another one: every particle has the density and the mass of its fluid, on the CPU solver and with the GPU kernels
+- exact: recorded run (python3 tools/check/sph_nozzles.py (cloud, 4 cores, 2027-01-01)): a jet of water with particles of 1 mm: poured 11.771 g of 11.781 g asked for, as much in the jet and gone through the bottom (band one layer, 0.079 g), at 30 to 90 mm the speed at most 1.1 % below free fall (band 3 %), the cross section at most 6.6 % above the free jet (band 8 %), the flow within 1.2 % (band 3 %); three nozzles in a row over a plate: 157.25 g of 157.50 g, all on the plate (band 0.67 g), the load on the plate 1.3 % above the weight (band 3 %); after the first run the cross section was changed from the mean to the median of r^2, the heights from 20-80 to 30-90 mm, and the plate was made larger; the bands stayed; not in CI ([results](../gallery/particles.md#sph-nozzles))
+
+Gaps:
+
+- no measurement of a pour yet: that is stage PO6 of step 42
+- over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet
+- one viscosity for each fluid: no flow law with a yield stress and no temperature (stages PO3 and PO4)
+- no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)
+- not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)
 
 <a id="sph-coupled"></a>
 
