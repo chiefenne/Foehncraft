@@ -14,7 +14,9 @@
 - A slot pours the same syrup in two dimensions, 20 particles or cells
   across. While it pours, from 0.3 s on, both solvers give the radius of the
   covered area within 5 %, the mean thickness there and the greatest height
-  within 10 %, and the mass and the load as above.
+  within 10 %, and the load on the plate within 5 % of each other. The load
+  is not held against the weight here: as long as a thick jet hangs on its
+  opening, the opening bears a part of it. The mass is judged as above.
 - The two nozzles have eight particles or cells across, and the lid of the
   mesh holds the last thread, which the particles let go. Their spread is
   printed for both solvers and not judged.
@@ -88,8 +90,12 @@ def judge_mass(case, solver, rows):
     return ok, f"{1e3 * end['poured']:.2f} of {1e3 * end['asked']:.2f} g, band {1e3 * band:.2f} g, left {1e3 * end['left']:.3f} g"
 
 
+def last_rows(rows):
+    return [r for r in rows if r["time"] > rows[-1]["time"] - 0.1 + 1e-9]
+
+
 def judge_load(rows):
-    last = [r for r in rows if r["time"] > rows[-1]["time"] - 0.1 + 1e-9]
+    last = last_rows(rows)
     load = sum(r["load"] for r in last) / len(last)
     weight = sum(r["volume"] for r in last) / len(last) * DENSITY * GRAVITY
     off = load / weight - 1
@@ -113,6 +119,12 @@ def judge_same(a, b):
     return ok, f"{pairs} times: radius {100 * worst['radius']:+.1f} % (band {100 * RADIUS:.0f} %), mean thickness {100 * worst['mean_height']:+.1f} % and greatest height {100 * worst['height']:+.1f} % (band {100 * THICKNESS:.0f} %); {end}"
 
 
+def judge_loads(a, b):
+    """The loads of both solvers while the jet still hangs on its opening."""
+    a, b = (sum(r["load"] for r in last_rows(x)) / len(last_rows(x)) for x in (a, b))
+    return abs(b / a - 1) <= LOAD, f"{a:.3f} N particles, {b:.3f} N volume of fluid, {100 * (b / a - 1):+.1f} % (band {100 * LOAD:.0f} %)"
+
+
 def one(foehn, case, runs):
     """The steps of one pour file."""
     pour, short = CASES / f"{case}.toml", case.replace("_", " ")
@@ -129,11 +141,14 @@ def one(foehn, case, runs):
             for solver, of in rows.items():
                 ok, text = judge_mass(case, solver, of)
                 report(ok, f"pour {short}, {solver}: mass", text)
-                ok, text = judge_load(of)
-                report(ok, f"pour {short}, {solver}: load", text)
+                if case != "syrup_slot":
+                    ok, text = judge_load(of)
+                    report(ok, f"pour {short}, {solver}: load", text)
             ok, text = judge_same(rows["particles"], rows["vof"])
             if case == "syrup_slot":
                 report(ok, f"pour {short}: both solvers alike", text)
+                ok, text = judge_loads(rows["particles"], rows["vof"])
+                report(ok, f"pour {short}: the same load", text)
             else:
                 print(f"      {short}, not judged: {text}", flush=True)
 

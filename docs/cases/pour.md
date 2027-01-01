@@ -8,7 +8,8 @@ and two solvers can run it: particles without a mesh
 
 | File | What | Solvers | See |
 |---|---|---|---|
-| `syrup_two_nozzles.toml` | two round nozzles pour 33 g of a thick syrup onto a plate (3D, 2 mm) | 3 120 particles; 30 000 cells | [gallery 670](../gallery/particles.md#pour-both-solvers) |
+| `syrup_slot.toml` | a slot of 10 mm pours a syrup of 5 Pa s onto a plate (2D, 0.5 mm): fine enough to compare the solvers | 2 700 particles; 21 120 cells | [gallery 670](../gallery/particles.md#pour-both-solvers) |
+| `syrup_two_nozzles.toml` | two round nozzles pour 54 g of the same syrup onto a plate (3D, 2 mm) | 5 300 particles; 41 400 cells | [gallery 670](../gallery/particles.md#pour-both-solvers) |
 
 Tools ([list](../tools.md)):
 
@@ -32,7 +33,7 @@ as `pour.json` and `pour.csv`.
 |---|---|
 | `pour_format` | `"pour-0.1"` |
 | `[pour]` | `dimension` 2 or 3 (default 3; in 2D y points up, and masses and forces are per metre); `resolution`: spacing of the particles and width of the cells (m); `region`: lower and upper corner of the space of the run (m), liquid that leaves it is counted; `gravity` (default 9.81 m/s² down); `end` (s); `report_every` (s, default a twentieth of `end`); `solvers`: `["particles"]` (default), `["vof"]` or both |
-| `[materials.<name>]` | `density` (kg/m³), `viscosity` (Pa s), `surface_tension` (N/m, default 0) |
+| `[materials.<name>]` | `density` (kg/m³); `viscosity` (Pa s) or `rheology`, a [flow law](sph.md#particle-case-file-keys) for both solvers (yield stress, thinning); `surface_tension` (N/m, default 0) |
 | `[[nozzle]]` | the keys of a [particle case](sph.md#particle-case-file-keys): `name`, `shape`, `diameter` or `length` and `width`, `position` or `path`, `direction`, `along`, `array`, `flow`; `fluid` names the material and may be left out when there is only one |
 | `[target]` | what the liquid lands on, a shape of a particle case: `box` with `lower` and `upper`, `sphere`, `cylinder`, or `surface` with the file of a closed surface |
 | `[air]` | `density` and `viscosity` of the gas, volume of fluid only (default 1.2 kg/m³, 1.8·10⁻⁵ Pa s) |
@@ -50,7 +51,7 @@ An error in the file has the code `POUR001`
 | Target | walls of particles | a `box` that carries the whole region is the floor of the mesh; any other shape is cut out of it (`[immersed]`) |
 | Mass | the integral of the flow to one layer | the speed of an opening is the flow over the area of its faces, so the volume is exact on any mesh |
 | Sides of the region | liquid that leaves is removed and counted | open |
-| Thick liquids | the time step falls with the viscosity | complete viscous stress at the surface (`[vof] full_stress`), 4 outer iterations |
+| Thick liquids | an implicit viscous step, so that the time step does not fall with the viscosity | complete viscous stress at the surface (`[vof] full_stress`), 4 outer iterations |
 
 What a solver cannot take is refused before anything is written.
 
