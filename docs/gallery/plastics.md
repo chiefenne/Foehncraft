@@ -1410,7 +1410,7 @@ take its place:
 
 | Law | L2 error of the velocity, 512 / 2048 / 8192 cells | Observed orders |
 |---|---|---|
-| Herschel-Bulkley, 100 Pa, 20 Pa sⁿ, n = 0.5 | 6.44 · 10⁻³ / 1.84 · 10⁻³ / 4.94 · 10⁻⁴ | 1.81, 1.90 |
+| Herschel-Bulkley, 100 Pa, 20 Pa sⁿ, n = 0.5 | 6.44 · 10⁻³ / 1.84 · 10⁻³ / 4.94 · 10⁻⁴ | 1.80, 1.90 |
 | Casson, 100 Pa, 2 Pa s | 6.20 · 10⁻³ / 1.53 · 10⁻³ / 4.03 · 10⁻⁴ | 2.02, 1.92 |
 | Cross, 200 to 2 Pa s | 4.42 · 10⁻³ / 1.14 · 10⁻³ / 2.99 · 10⁻⁴ | 1.95, 1.93 |
 | Carreau-Yasuda, 200 to 2 Pa s | 4.40 · 10⁻³ / 1.13 · 10⁻³ / 2.85 · 10⁻⁴ | 1.96, 1.99 |
