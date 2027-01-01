@@ -7,10 +7,10 @@ use std::path::Path;
 
 /// Keeps what a run reports.
 #[derive(Default)]
-struct Keep {
-    rows: Vec<Monitor>,
-    first: Option<Frame>,
-    last: Option<Frame>,
+pub struct Keep {
+    pub rows: Vec<Monitor>,
+    pub first: Option<Frame>,
+    pub last: Option<Frame>,
 }
 
 impl Observer for Keep {
@@ -25,7 +25,7 @@ impl Observer for Keep {
     }
 }
 
-fn case(file: &str, change: &[(&str, &str)]) -> Case {
+pub fn case(file: &str, change: &[(&str, &str)]) -> Case {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/sph");
     // Git on Windows checks the case files out with CRLF
     let mut text = std::fs::read_to_string(dir.join(file))

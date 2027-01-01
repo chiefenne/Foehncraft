@@ -17,12 +17,13 @@ use crate::case::{
 use crate::couple::{Around, Outside};
 use crate::fill::{self, Kernel, Quality, Start};
 use crate::grid::Grid;
+use crate::nozzle::{Fresh, Nozzles, Poured};
 use crate::restart::{Checkpoint, Head};
 use crate::shape::norm;
 use crate::{Error, codes};
 use foehncraft_core::Real;
 use foehncraft_kernels::sph::{self, PairReal, Params, View};
-use foehncraft_kernels::sph_step::{ALONE, KIND_SHIFT, SURFACE};
+use foehncraft_kernels::sph_step::{ALONE, KIND_SHIFT, Leads, NOZZLE_SHIFT, SURFACE, nozzle_of};
 use foehncraft_kernels::turb::sgs;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -119,6 +120,9 @@ pub struct Monitor {
     pub upper: [f64; 3],
     /// Loads on the walls, in case order: the mean since the row before.
     pub loads: Vec<Load>,
+    /// What came out of the nozzles, with nozzles.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poured: Option<Poured>,
 }
 
 /// The particles at a time.
@@ -151,6 +155,9 @@ pub struct Frame {
     /// The fluid of every particle, a number of [`Case::materials`], with
     /// several fluids; else empty. Walls have that of the fluids.
     pub fluid: Vec<u8>,
+    /// The nozzle that a particle is still in, from 1 on, or 0, with
+    /// nozzles; else empty.
+    pub nozzle: Vec<u8>,
 }
 
 impl Frame {
@@ -189,6 +196,7 @@ impl Frame {
                 let walls = std::iter::repeat_n(c.fluids.len() as u8 + 1, s.walls.len());
                 s.fluid.iter().copied().chain(walls).collect()
             },
+            nozzle: Vec::new(),
         }
     }
 }
@@ -269,6 +277,9 @@ pub struct Summary {
     pub wall_particles: usize,
     /// Particles that left the domain.
     pub lost: usize,
+    /// What came out of the nozzles, with nozzles.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poured: Option<Poured>,
     /// Neighbour lists built.
     pub lists: usize,
     /// Particles split and pairs merged (`[[refine]]`).
@@ -319,6 +330,11 @@ pub(crate) struct Liquid {
     pub(crate) h: Vec<f64>,
     /// The fluid of every particle, with several fluids, else empty.
     pub(crate) kind: Vec<u8>,
+    /// The nozzle that holds every particle, from 1 on, or 0, with nozzles,
+    /// else empty.
+    pub(crate) nozzle: Vec<u8>,
+    /// Several fluids: new particles get a fluid and a mass.
+    pub(crate) several: bool,
 }
 
 /// A fluid of a run with several.
@@ -375,6 +391,9 @@ impl Liquid {
         if !l.kind.is_empty() {
             take(&mut l.kind, &from);
         }
+        if !l.nozzle.is_empty() {
+            take(&mut l.nozzle, &from);
+        }
         l.cell = order.par_iter().map(|&k| cells[k as usize]).collect();
         l.centre = l
             .cell
@@ -392,7 +411,30 @@ impl Liquid {
         for (f, k) in out.iter_mut().zip(&self.kind) {
             *f |= u32::from(*k) << KIND_SHIFT;
         }
+        for (f, k) in out.iter_mut().zip(&self.nozzle) {
+            *f |= u32::from(*k) << NOZZLE_SHIFT;
+        }
         out
+    }
+
+    /// Adds the layers that are missing in the plugs of the nozzles.
+    pub(crate) fn join(&mut self, fresh: &[Fresh], next: &mut u32) {
+        for p in fresh {
+            self.x.push(p.x);
+            self.v.push([0.0; 3]);
+            self.drift.push([0.0; 3]);
+            self.rho.push(p.density);
+            self.rate.push(0.0);
+            self.surface.push(false);
+            self.alone.push(false);
+            self.id.push(*next);
+            *next = next.wrapping_add(1);
+            self.nozzle.push(p.nozzle);
+            if self.several {
+                self.kind.push(p.fluid);
+                self.m.push(p.mass);
+            }
+        }
     }
 }
 
@@ -718,6 +760,10 @@ pub struct Solver<R> {
     pub(crate) loads: MeanLoads,
     /// What is around the liquid of a coupled run.
     pub(crate) outside: Option<Outside>,
+    /// The nozzles, and the mass of the liquid of the start and of their
+    /// layers.
+    pub(crate) nozzles: Nozzles,
+    pub(crate) given: f64,
 }
 
 /// The weight per area that every particle of several fluids bears at the
@@ -976,9 +1022,18 @@ impl<R: PairReal> Solver<R> {
         let pull = (materials.iter())
             .map(|m| (m.surface_tension / (m.density * s.spacing)).sqrt())
             .fold(0.0, f64::max);
+        let nozzles = Nozzles::new(c)?;
         let expected = s.max_speed.unwrap_or_else(|| {
             let fall = 2.0 * (top - bottom).max(0.0).sqrt();
-            fall.max(wall_speed).max(fill_speed).max(pull)
+            // liquid from a nozzle falls onto the lowest wall, or out of the
+            // domain
+            let low = start.walls.iter().map(|w| head(&w.x));
+            let low = low.fold(f64::INFINITY, f64::min);
+            let (lo, hi) = start.domain;
+            let edge = [0, 1, 2].map(|d| if s.gravity[d] < 0.0 { lo[d] } else { hi[d] });
+            let low = if low.is_finite() { low } else { head(&edge) };
+            let falls = nozzles.speed(s.gravity, low);
+            fall.max(wall_speed).max(fill_speed).max(pull).max(falls)
         });
         if !(expected.is_finite() && expected > 0.0) {
             return Err(Error::new(
@@ -1177,6 +1232,12 @@ impl<R: PairReal> Solver<R> {
                 rho,
                 v: start.v,
                 kind: start.fluid,
+                nozzle: if nozzles.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![0; n]
+                },
+                several: several_fluids,
             },
             walls: Walls {
                 x0: start.walls.iter().map(|w| w.x).collect(),
@@ -1269,7 +1330,12 @@ impl<R: PairReal> Solver<R> {
             escape: Vec::new(),
             loads: MeanLoads::default(),
             outside: None,
+            nozzles,
+            given: 0.0,
         };
+        out.given = (0..n).map(|i| out.liquid.mass(i, out.mass)).sum();
+        let speed = out.nozzles.plug_speed();
+        out.limits.max_speed = out.limits.max_speed.max(speed);
         out.rebuild()?;
         out.offsets();
         out.velocities();
@@ -1340,7 +1406,13 @@ impl<R: PairReal> Solver<R> {
                 "the restart file has no particles, or a wall particle without a wall",
             ));
         }
+        self.nozzles.resume(&h.nozzles, h.listed_at)?;
         let is = |bit: u32| k.flags.iter().map(|f| f & bit != 0).collect();
+        let nozzle: Vec<u8> = if self.nozzles.is_empty() {
+            Vec::new()
+        } else {
+            k.flags.iter().map(|f| nozzle_of(*f) as u8).collect()
+        };
         let kind: Vec<u8> = if self.kinds.is_empty() {
             Vec::new()
         } else {
@@ -1367,6 +1439,8 @@ impl<R: PairReal> Solver<R> {
             m: k.m,
             h: k.h,
             kind,
+            nozzle,
+            several: self.liquid.several,
         };
         self.walls = Walls {
             x: k.wall_x.clone(),
@@ -1386,6 +1460,9 @@ impl<R: PairReal> Solver<R> {
         self.rebuild()?;
         if let Some(s) = h.sizes {
             self.counts = s.into();
+        }
+        if !self.nozzles.is_empty() {
+            (self.counts.next, self.given) = (h.next, h.given);
         }
         if self.liquid.x.len() != n {
             return Err(Error::new(
@@ -1448,7 +1525,64 @@ impl<R: PairReal> Solver<R> {
             loads: self.loads.clone(),
             level: self.level,
             reference: self.reference[0],
+            nozzles: self.nozzles.state(self.listed_at),
+            next: if self.nozzles.is_empty() {
+                0
+            } else {
+                self.counts.next
+            },
+            given: if self.nozzles.is_empty() {
+                0.0
+            } else {
+                self.given
+            },
         }
+    }
+
+    /// Lets the missing layers of the nozzles join.
+    fn join(&mut self) {
+        if self.nozzles.is_empty() {
+            return;
+        }
+        let fresh = self.nozzles.fresh(self.time);
+        self.given += fresh.iter().map(|p| p.mass).sum::<f64>();
+        self.liquid.join(&fresh, &mut self.counts.next);
+    }
+
+    /// At the start of a step: sets the particles past the openings free and
+    /// gives those in the nozzles the velocity of their plug. As
+    /// [`foehncraft_kernels::sph_step::Lead`].
+    fn lead_plugs(&mut self, leads: &Leads) {
+        let l = &mut self.liquid;
+        l.v.par_iter_mut()
+            .zip(&mut l.drift)
+            .zip(&mut l.nozzle)
+            .zip(&l.x)
+            .with_min_len(GRAIN)
+            .for_each(|(((v, drift), nozzle), x)| {
+                let k = usize::from(*nozzle);
+                if k == 0 {
+                } else if leads.passed(k, *x) {
+                    *nozzle = 0;
+                } else {
+                    *v = leads.velocity[k - 1];
+                    *drift = [0.0; 3];
+                }
+            });
+    }
+
+    /// What came out of the nozzles and what left the domain.
+    fn poured(&self) -> Option<Poured> {
+        if self.nozzles.is_empty() {
+            return None;
+        }
+        let here = total(self.liquid.x.len(), |i| self.liquid.mass(i, self.mass));
+        Some(self.nozzles.poured(self.time).with_left(
+            self.given - here,
+            self.lost,
+            self.mass,
+            self.liquid.several,
+        ))
     }
 
     /// Splits and merges the particles; returns whether there are others.
@@ -1475,6 +1609,7 @@ impl<R: PairReal> Solver<R> {
     /// is time for it, and builds the lists.
     pub(crate) fn rebuild(&mut self) -> Result<(), Error> {
         let t0 = Instant::now();
+        self.join();
         self.sort();
         self.counts.lists += 1;
         let mut sizes = 0.0;
@@ -1987,11 +2122,16 @@ impl<R: PairReal> Solver<R> {
         around: Option<&dyn Around>,
     ) -> Result<f64, Error> {
         let dt = self.limits.time_step().min(most);
+        let leads = (!self.nozzles.is_empty()).then(|| {
+            let (leads, speed) = self.nozzles.leads(self.time, dt);
+            self.limits.max_speed = self.limits.max_speed.max(speed);
+            leads
+        });
         let way = self.limits.way(dt);
         let gone = self
             .gone()
             .max(self.limits.wall_speed * (self.time - self.listed_at));
-        let full = self.outside.as_ref().is_some_and(Outside::due);
+        let full = self.outside.as_ref().is_some_and(Outside::due) || self.nozzles.due(self.time);
         if gone + way > 0.5 * SKIN * self.limits.h || full {
             if let Some(a) = around {
                 self.pass_edges(a);
@@ -2001,6 +2141,9 @@ impl<R: PairReal> Solver<R> {
         }
         let t0 = Instant::now();
         let mut clock = t0;
+        if let Some(leads) = &leads {
+            self.lead_plugs(leads);
+        }
         let before = self.seconds.pairs;
         let half = 0.5 * dt;
         let l = &mut self.liquid;
@@ -2044,6 +2187,11 @@ impl<R: PairReal> Solver<R> {
         lap!(clock, self.passes.forces);
         if let Some(a) = around {
             self.press(a, &mut accel);
+        }
+        for (a, k) in accel.iter_mut().zip(&self.liquid.nozzle) {
+            if *k > 0 {
+                *a = [0.0; 3];
+            }
         }
         self.seconds.pairs += t1.elapsed().as_secs_f64();
 
@@ -2276,6 +2424,7 @@ impl<R: PairReal> Solver<R> {
             lower: [0, 1, 2].map(|d| edge(d, true)),
             upper: [0, 1, 2].map(|d| edge(d, false)),
             loads,
+            poured: self.poured(),
         }
     }
 
@@ -2302,6 +2451,7 @@ impl<R: PairReal> Solver<R> {
             liquid: n,
             volume: (0..l.m.len()).map(|i| l.m[i] / self.rest(i)).collect(),
             fluid: l.kind.clone(),
+            nozzle: l.nozzle.clone(),
         };
         if walls {
             let w = &self.walls;
@@ -2320,6 +2470,9 @@ impl<R: PairReal> Solver<R> {
             f.volume.extend(&w.volume);
             if !f.fluid.is_empty() {
                 f.fluid.resize(all, self.kinds.len() as u8);
+            }
+            if !f.nozzle.is_empty() {
+                f.nozzle.resize(all, 0);
             }
             f.id.extend((0..w.x.len()).map(|i| (n + i) as u32));
         }
@@ -2493,7 +2646,7 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
     let t0 = Instant::now();
     let start = fill::start(c)?;
     let (n, nw, quality) = (start.x.len(), start.walls.len(), start.quality);
-    if n == 0 {
+    if n == 0 && c.nozzle.is_empty() {
         return Err(Error::new(codes::FILL, "the case has no `[[fill]]`"));
     }
     let mut s: Box<dyn Stepper> = match (c.run.backend, c.sph.precision) {
@@ -2574,12 +2727,14 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         save(&mut *s, o)?;
     }
     let k = s.numbers()?;
+    let poured = s.monitor(0.0)?.poured;
     Ok(Summary {
         steps: step,
         time,
         particles: n,
         wall_particles: nw,
         lost: k.lost,
+        poured,
         lists: k.lists,
         split: k.changed[0],
         merged: k.changed[1],

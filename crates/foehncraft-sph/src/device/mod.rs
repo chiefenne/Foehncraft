@@ -13,6 +13,7 @@ use crate::adapt::{Counts, Field};
 use crate::case::{Backend, Case};
 use crate::fill::Start;
 use crate::grid::Grid;
+use crate::nozzle::{Nozzles, Poured};
 use crate::restart::{Checkpoint, Head};
 use crate::solve::{
     Frame, LOOK, Load, MeanLoads, Monitor, Motion, Passes, SAMPLE, SKIN, Solver, Stepper, TIMED,
@@ -216,6 +217,9 @@ impl Liquid {
             } else {
                 Vec::new()
             },
+            // (without nozzles all are 0, and no one reads them)
+            nozzle: flags.iter().map(|f| k::nozzle_of(*f) as u8).collect(),
+            several: self.fluids,
             ..Default::default()
         })
     }
@@ -413,6 +417,9 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     built: usize,
     seconds: Timings,
     passes: Passes,
+    /// As in the CPU solver.
+    nozzles: Nozzles,
+    given: f64,
 }
 
 impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
@@ -433,8 +440,9 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         let cells = h.grid.len() * h.grid.per();
         let several = h.field.is_some();
         let fluids = !h.kinds.is_empty();
-        // (room for particles that split)
-        let room = if several { n + n / 4 } else { n };
+        // (room for particles that split or come in)
+        let more = several || !h.nozzles.is_empty();
+        let room = if more { n + n / 4 } else { n };
         let e_ = &mut e;
         let liquid = [
             Liquid::new(e_, room, several, fluids)?,
@@ -540,6 +548,8 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             seconds: Timings::default(),
             passes: Passes::default(),
             motions: h.motions,
+            nozzles: h.nozzles,
+            given: h.given,
             e,
         };
         s.place_walls()?;
@@ -768,6 +778,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             self.place_walls()?;
         }
         self.listed_at = self.time;
+        self.join()?;
         self.counts.lists += 1;
         let mut sizes = 0.0;
         if self.field.is_some() && self.counts.lists >= LOOK {
@@ -812,27 +823,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         let time = self.time;
         let other = l.adapt(&field, &self.motions, time, numbers, &mut self.counts, near)?;
         if other {
-            self.lost += l.sort(&self.host);
-            let n = l.x.len();
-            if n > self.room {
-                self.grow(n + n / 4)?;
-            }
-            self.n = n;
-            let e = &mut self.e;
-            self.liquid[0].set(e, &l)?;
-            self.start[0].set(e, &l.start)?;
-            self.listed.set(e, &l.x)?;
-            let r = R::from_f64;
-            let offsets: Vec<[R; 4]> = (l.x.iter().zip(&l.centre))
-                .map(|(x, c)| [r(x[0] - c[0]), r(x[1] - c[1]), r(x[2] - c[2]), R::ZERO])
-                .collect();
-            self.px.set(e, &offsets)?;
-            let fluid = |k: &u8| {
-                let k = &self.kinds[usize::from(*k)];
-                [r(k.rho0), r(k.viscosity)]
-            };
-            let fluid: Vec<[R; 2]> = l.kind.iter().map(fluid).collect();
-            self.pf.set(e, &fluid)?;
+            self.put(&mut l)?;
         } else {
             self.liquid[0].h.set(&mut self.e, &l.h)?;
         }
@@ -841,12 +832,67 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         self.ph.set(&mut self.e, &h)
     }
 
+    /// Sorts particles on the host and puts them in place of those of the
+    /// device.
+    fn put(&mut self, l: &mut crate::solve::Liquid) -> Result<(), Error> {
+        self.lost += l.sort(&self.host);
+        let n = l.x.len();
+        if n > self.room {
+            self.grow(n + n / 4)?;
+        }
+        self.n = n;
+        let e = &mut self.e;
+        self.liquid[0].set(e, l)?;
+        self.start[0].set(e, &l.start)?;
+        self.listed.set(e, &l.x)?;
+        let r = R::from_f64;
+        let offsets: Vec<[R; 4]> = (l.x.iter().zip(&l.centre))
+            .map(|(x, c)| [r(x[0] - c[0]), r(x[1] - c[1]), r(x[2] - c[2]), R::ZERO])
+            .collect();
+        self.px.set(e, &offsets)?;
+        let fluid = |k: &u8| {
+            let k = &self.kinds[usize::from(*k)];
+            [r(k.rho0), r(k.viscosity)]
+        };
+        let fluid: Vec<[R; 2]> = l.kind.iter().map(fluid).collect();
+        self.pf.set(e, &fluid)
+    }
+
+    /// Lets the missing layers of the nozzles join, on the host: once for
+    /// every spacing that a plug goes on.
+    fn join(&mut self) -> Result<(), Error> {
+        if self.nozzles.is_empty() {
+            return Ok(());
+        }
+        let fresh = self.nozzles.fresh(self.time);
+        if fresh.is_empty() {
+            return Ok(());
+        }
+        self.e.sync().map_err(device)?;
+        self.given += fresh.iter().map(|p| p.mass).sum::<f64>();
+        let mut l = self.liquid[0].get(&mut self.e, self.n)?;
+        l.join(&fresh, &mut self.counts.next);
+        self.put(&mut l)
+    }
+
+    /// What came out of the nozzles and what left the domain.
+    fn poured(&mut self) -> Result<Option<Poured>, Error> {
+        if self.nozzles.is_empty() {
+            return Ok(None);
+        }
+        let l = self.liquid[0];
+        let m = l.m.get(&mut self.e, l.masses(self.n))?;
+        let left = self.given - m.iter().sum::<f64>();
+        let out = self.nozzles.poured(self.time);
+        Ok(Some(out.with_left(left, self.lost, self.mass, l.fluids)))
+    }
+
     /// Makes room for more particles; what the arrays hold is lost.
     fn grow(&mut self, room: usize) -> Result<(), Error> {
         let e = &mut self.e;
         for l in &mut self.liquid {
             l.free(e)?;
-            *l = Liquid::new(e, room, true, l.fluids)?;
+            *l = Liquid::new(e, room, l.several, l.fluids)?;
         }
         let blocks = (self.cells + 1).div_ceil(BLOCK);
         self.sums.renew(e, blocks.max((2 * room).div_ceil(BLOCK)))?;
@@ -855,7 +901,9 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         self.accel.renew(e, room)?;
         self.px.renew(e, room)?;
         self.pv.renew(e, room)?;
-        self.ph.renew(e, room)?;
+        if self.field.is_some() {
+            self.ph.renew(e, room)?;
+        }
         if !self.kinds.is_empty() {
             self.pf.renew(e, room)?;
         }
@@ -999,9 +1047,14 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
     fn step(&mut self) -> Result<f64, Error> {
         let lim = self.limits;
         let dt = lim.time_step();
+        let leads = (!self.nozzles.is_empty()).then(|| self.nozzles.leads(self.time, dt));
+        if let Some((_, speed)) = &leads {
+            self.limits.max_speed = self.limits.max_speed.max(*speed);
+        }
+        let lim = self.limits;
         let way = lim.way(dt);
         let gone = self.gone.max(lim.wall_speed * (self.time - self.listed_at));
-        if gone + way > 0.5 * SKIN * lim.h {
+        if gone + way > 0.5 * SKIN * lim.h || self.nozzles.due(self.time) {
             self.rebuild()?;
         }
         // (the step before ended with the read of its largest values)
@@ -1013,6 +1066,14 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         let s = self.liquid[0].state(n);
         let pack = self.packed();
         let grid = self.grid;
+        let mut plugs = leads.map(|(leads, _)| k::LeadArgs {
+            s,
+            accel: Raw::EMPTY,
+            leads,
+        });
+        if let Some(a) = &plugs {
+            self.launch::<k::Lead>(n, a)?;
+        }
         self.launch::<R::Half>(
             n,
             &k::HalfArgs {
@@ -1068,6 +1129,10 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         let l = self.forces(sampled)?;
         if sampled {
             self.mean.add(&l);
+        }
+        if let Some(a) = &mut plugs {
+            a.accel = accel;
+            self.launch::<k::Lead>(n, a)?;
         }
         self.lap(timed, &mut clock, |p| &mut p.forces)?;
         self.launch::<R::Kick>(n, &k::KickArgs { s, accel, dt, pack })?;
@@ -1197,6 +1262,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             lower,
             upper,
             loads,
+            poured: self.poured()?,
         })
     }
 
@@ -1235,6 +1301,11 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             } else {
                 Vec::new()
             },
+            nozzle: if self.nozzles.is_empty() {
+                Vec::new()
+            } else {
+                flags.iter().map(|f| k::nozzle_of(*f) as u8).collect()
+            },
         };
         if walls {
             let nw = self.nw;
@@ -1250,6 +1321,9 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             }
             if l.fluids {
                 f.fluid.resize(n + nw, self.kinds.len() as u8);
+            }
+            if !f.nozzle.is_empty() {
+                f.nozzle.resize(n + nw, 0);
             }
             f.id.extend((0..nw).map(|i| (n + i) as u32));
         }
@@ -1280,6 +1354,17 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             loads: self.mean.clone(),
             level: self.level,
             reference: self.reference[0],
+            nozzles: self.nozzles.state(self.listed_at),
+            next: if self.nozzles.is_empty() {
+                0
+            } else {
+                self.counts.next
+            },
+            given: if self.nozzles.is_empty() {
+                0.0
+            } else {
+                self.given
+            },
         };
         let own = |n: usize| if l.several { n } else { 0 };
         let e = &mut self.e;
