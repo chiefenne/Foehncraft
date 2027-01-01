@@ -5284,6 +5284,29 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.vof-nozzles"
+area = "Flow"
+title = "Nozzles inside the mesh of the volume of fluid (step 42, stage PO5)"
+switch = "[[vof.nozzle]]"
+decisions = ["D678"]
+model = true
+evidence = [
+  { kind = "exact", case = "vof_thick_sheet", what = "a falling sheet of 5 Pa s against the equation of a slender sheet (extensional viscosity 4 mu): speed within 0.2 % from one slot width below the opening on (band 3 %), flow at every height within 3.5 % (band 5 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
+  { kind = "exact", case = "vof_moving_slot", what = "the layer behind a moving slot is flow over speed thick: 6.03 against 6.00 mm (band 3 %), the liquid in the mesh is the integral of the flow (band 1 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
+  { kind = "consistency", case = "vof_thick_drop", what = "a thick drop becomes round at the same rate with two time steps, one four times the other (band 5 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::the_liquid_grows_by_what_is_poured", what = "the liquid in the mesh grows by the integral of the flow, at rest, tilted and on a path" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::a_shut_nozzle_keeps_its_liquid", what = "a nozzle that is shut for 0.3 s keeps its liquid within 0.1 % (0.005 %)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/quality.rs::the_gas_beside_a_thick_liquid_adds_no_stress", what = "the transposed stress of a face between liquid and gas takes the gradients weighted by the densities, to 1e-12; before, the air beside honey on cut cells sped itself up to 15 m/s" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::a_moving_nozzle_continues_bitwise", what = "a run stopped while the nozzle moves goes on bit by bit" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::what_does_not_go_together_is_refused", what = "VOF001 with the reason" },
+]
+gaps = [
+  "a thick drop that its surface tension pulls round is 14 % (10 cells on the radius) and 11 % (20 cells) slower than the limit without inertia: the cells of the surface carry a share of the viscosity of the liquid",
+  "no measurement of a thread or a layer",
+  "one rank; never run on a GPU; no temperature of the liquid of a nozzle",
+]
+
+[[feature]]
 id = "sph.pour-file"
 area = "Particles without a mesh"
 title = "One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)"
@@ -5296,12 +5319,12 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-tools/src/pour/tests.rs::a_pour_runs_with_both_solvers", what = "a short pour in two dimensions, 8 particles or cells across: poured to 2 %, load on the plate equal to the weight to 5 %, radius within 15 % and height within 20 % of each other" },
   { kind = "consistency", test = "crates/foehncraft-tools/src/pour/tests.rs::a_flow_law_goes_to_both_solvers", what = "a flow law of the pour file reaches the particles and the mesh" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/mould.rs::a_plate_that_vents_carries_the_weight", what = "syrup that sinks onto a plate that vents: the load is the weight within 10 % while it sinks and within 2 % once it lies" },
-  { kind = "consistency", run = "python3 tools/check/pour.py (cloud, 4 cores, 2027-01-01)", what = "slot 20 particles or cells across, both solvers from 0.3 s on: radius 4.3 % (band 5 %), mean thickness 6.4 % and greatest height 5.2 % (band 10 %), load 0.1 % (band 5 %); two nozzles: load on the plate against the weight +0.4 % (particles) and -1.7 % (volume of fluid), band 5 %; mass to 1 %", doc = "docs/gallery/particles.md#pour-both-solvers" },
+  { kind = "consistency", run = "python3 tools/check/pour.py (cloud, 4 cores, 2027-01-01)", what = "slot 20 particles or cells across, both solvers from 0.3 s on: radius 4.3 % (band 5 %), mean thickness 4.9 % and greatest height 7.8 % (band 10 %), load 0.3 % (band 5 %); two nozzles: load on the plate against the weight +0.4 % (particles) and -2.4 % (volume of fluid), band 5 %; mass to 1 %", doc = "docs/gallery/particles.md#pour-both-solvers" },
 ]
 gaps = [
   "no measurement of a pour yet: that is stage PO6 of step 42; the two solvers are held against each other",
-  "on the mesh one liquid, and nozzles at rest in the lid that point straight down (stage PO5)",
-  "two nozzles of eight cells in three dimensions are shown, not judged: the lid holds the last thread, which the particles let go",
+  "on the mesh one liquid",
+  "two nozzles of eight cells in three dimensions: their spread is shown, not judged",
 ]
 
 [[feature]]
@@ -5324,6 +5347,25 @@ gaps = [
   "no measurement of a hot pour yet: that is stage PO6 of step 42",
   "constant density, conductivity and specific heat: no buoyancy, no expansion",
   "on the CPU only; not with particles of several sizes or inside a finite-volume flow (refused)",
+]
+
+[[feature]]
+id = "sph.pour-spread"
+area = "Particles without a mesh"
+title = "Honey and cement paste on a plate and on a surface, with both solvers (L57, step 42 stage PO6)"
+switch = "pour.run with examples/cases/pour/honey_pool.toml, paste_pool.toml, honey_hills.toml"
+decisions = ["D679"]
+model = true
+evidence = [
+  { kind = "exact", run = "python3 tools/check/pour_spread.py --only honey pool (cloud, 4 cores, 2027-01-01)", what = "honey of 5 Pa s fed at a constant rate, 1 mm: the edge against Huppert (1982) +3.6 % with particles and +2.2 % as a volume of fluid (band 5 %), mass within its band; not in CI", doc = "docs/gallery/particles.md#pour-honey-paste" },
+  { kind = "exact", run = "python3 tools/check/pour_spread.py --only paste (cloud, 4 cores, 2027-01-01)", what = "cement paste (15.3 Pa) at rest, 1 mm, against the plastic layer of Liu et al. (2016): half width +3.9 and +1.8 %, mean height -1.5 and -1.2 % (bands 5 %; particles, volume of fluid); not in CI", doc = "docs/gallery/particles.md#pour-honey-paste" },
+  { kind = "consistency", run = "python3 tools/check/pour_spread.py --only hills (cloud, 4 cores, 2027-01-01)", what = "honey over two hills from an STL file, nozzle on a path, eight particles or cells across: 88.98 and 88.28 of 88.00 g, load against the weight +0.1 and -3.4 % (band 5 %), radius of the covered area mesh against particles -12.7 % at 1 s, -5.9 % at 3 s (band 15 %); not in CI", doc = "docs/gallery/particles.md#pour-honey-paste" },
+]
+gaps = [
+  "no measurement of a pour: the published spreads of cement paste hang on how the cone is lifted, so exact results judge the solvers here",
+  "the height in the middle of the paste at rest is printed, not judged: the formula has a ridge there, and the last paste of the lifted slot stands on it",
+  "a thread of paste hangs about 2 s on a particle nozzle that is shut, 0.2 s on the mesh",
+  "the pool of honey over hills has no exact result; one solver is held against the other at eight particles or cells across the nozzle",
 ]
 
 [[feature]]

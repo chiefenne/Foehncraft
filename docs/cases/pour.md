@@ -10,6 +10,9 @@ and two solvers can run it: particles without a mesh
 |---|---|---|---|
 | `syrup_slot.toml` | a slot of 10 mm pours a syrup of 5 Pa s onto a plate (2D, 0.5 mm): fine enough to compare the solvers | 2 700 particles; 14 400 cells | [gallery 670](../gallery/particles.md#pour-both-solvers) |
 | `syrup_two_nozzles.toml` | two round nozzles pour 54 g of the same syrup onto a plate (3D, 2 mm) | 5 300 particles; 41 400 cells | [gallery 670](../gallery/particles.md#pour-both-solvers) |
+| `honey_pool.toml` | honey of 5 Pa s, fed at a constant rate out of a slot, spreads as a thin pool (2D, 1 mm), against the exact pool of Huppert (1982) | 2 800 particles at the end; 10 200 cells | [gallery 679](../gallery/particles.md#pour-honey-paste) |
+| `paste_pool.toml` | cement paste with a yield stress of 15.3 Pa out of a slot, until it lies still (2D, 1 mm), against the exact shape at rest | 800 particles at the end; 7 740 cells | [gallery 679](../gallery/particles.md#pour-honey-paste) |
+| `honey_hills.toml` | a nozzle on a path pours honey over two hills (3D, 3.3 mm); `two_hills.stl` is the surface, made by `tools/mesh/pour_hills_stl.py` | 1 900 particles at the end; 68 000 cells | [gallery 679](../gallery/particles.md#pour-honey-paste) |
 
 Tools ([list](../tools.md)):
 
@@ -46,10 +49,10 @@ An error in the file has the code `POUR001`
 
 | | Particles | Volume of fluid |
 |---|---|---|
-| Nozzle | a plug of particles in the opening, in any place and direction, also on a path | an opening in the lid of the mesh: at rest, straight down, all nozzles at one height |
+| Nozzle | a plug of particles in the opening, in any place and direction, also on a path | a tube of cells that stands in the mesh ([`[[vof.nozzle]]`](../gallery/multiphase.md#vof-nozzles)), in any place and direction, also on a path; at least four cells across |
 | Liquids | several | one |
 | Target | walls of particles | a `box` that carries the whole region is the floor of the mesh; any other shape is cut out of it (`[immersed]`) |
-| Mass | the integral of the flow to one layer | the speed of an opening is the flow over the area of its faces, so the volume is exact on any mesh |
+| Mass | the integral of the flow to one layer | a source behind the opening gives the flow, so the volume is exact on any mesh |
 | Sides of the region | liquid that leaves is removed and counted | open |
 | Thick liquids | an implicit viscous step, so that the time step does not fall with the viscosity | complete viscous stress at the surface (`[vof] full_stress`), 4 outer iterations |
 | Air under the liquid | there is none | the target lets the air out of its cells (`[vof.venting]` with `open = true`; within 4 time steps under the weight of 5 cells of liquid) |
@@ -60,10 +63,6 @@ spreads too fast. That is why the target vents. To see the pour without it,
 set `[native.vof.vof.venting]` with a very high `pressure_scale`.
 
 What a solver cannot take is refused before anything is written.
-
-The lid of the mesh is closed beside the openings, and the liquid sticks to
-it: when the flow stops, the last thread hangs from the lid, where the
-nozzle of the particles lets go of it.
 
 ## The report
 

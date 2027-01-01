@@ -241,6 +241,7 @@ pub fn momentum_face_jacobian(
         nonorth: c(inp.nonorth),
         convection: c(inp.convection),
         transposed: c(inp.transposed),
+        rho: &[],
         trace_free: c(inp.trace_free),
         outflow_stress: c(inp.outflow_stress),
     };

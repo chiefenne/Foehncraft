@@ -22,9 +22,9 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Boundary conditions](recipes/boundary-conditions.md) | slip walls, wedges for axisymmetric flow, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute or gauge pressure values (D239) | 29, 67, 425, 426, 220 |
 | [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d, 527, 545, 549 |
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
-| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526, 558, 554, 551, 561 |
+| [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526, 558, 554, 551, 561, 678 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
-| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 553, 521, 556, 571, 576, 580, 596, 666, 671, 672, 674 |
+| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 553, 521, 556, 571, 576, 580, 596, 666, 671, 672, 670, 674, 679 |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604, 676 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
@@ -446,10 +446,13 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="immersed-layers-solid"></a>643 | [Cool a solid body in boundary-fitted layers (conjugate heat transfer)](recipes/immersed.md#immersed-layers-solid) | [Immersed bodies](recipes/immersed.md) |
 | <a id="graded-box"></a>656 | [Make the box mesh fine at the body without splitting cells](recipes/immersed.md#graded-box) | [Immersed bodies](recipes/immersed.md) |
 | <a id="sph-nozzles"></a>666 | [Pour a liquid out of nozzles](recipes/particles.md#sph-nozzles) | [Particles without a mesh](recipes/particles.md) |
+| <a id="pour-both-solvers"></a>670 | [Pour a liquid onto a surface with both solvers](recipes/particles.md#pour-both-solvers) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-wall-loads"></a>671 | [See what a wall feels: push, suction and friction on its parts, the empty spaces, the angular momentum](recipes/particles.md#sph-wall-loads) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-flow-laws"></a>672 | [Give particles a flow law: pastes, and liquids that thin](recipes/particles.md#sph-flow-laws) | [Particles without a mesh](recipes/particles.md) |
 | <a id="sph-temperature"></a>674 | [Give particles a temperature: a cold plate, air, friction](recipes/particles.md#sph-temperature) | [Particles without a mesh](recipes/particles.md) |
 | <a id="paste-laws"></a>676 | [Set up a paste with a yield stress, and press it](recipes/plastics.md#paste-laws) | [Plastics: melts and moulding](recipes/plastics.md) |
+| <a id="vof-nozzles"></a>678 | [Pour a thick liquid out of a nozzle that stands in the mesh](recipes/multiphase.md#vof-nozzles) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
+| <a id="pour-honey-paste"></a>679 | [Pour honey or cement paste onto a surface of your own](recipes/particles.md#pour-honey-paste) | [Particles without a mesh](recipes/particles.md) |
 
 ## Adding a feature
 

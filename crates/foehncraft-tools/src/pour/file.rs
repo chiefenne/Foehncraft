@@ -189,6 +189,16 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Whether a point lies behind an opening, in the tube of its nozzle.
+    pub fn in_a_tube(&self, x: [f64; 3], t: f64) -> bool {
+        let (h, planar) = (self.file.pour.resolution, self.file.pour.dimension == 2);
+        self.mouths.iter().any(|m| {
+            let (at, e) = (m.way.at(t), m.mouths.direction);
+            let behind: f64 = (0..3).map(|d| -(x[d] - at[d]) * e[d]).sum();
+            behind > 0.0 && behind < 7.0 * h && m.inside(at, x, planar) > -1.5 * h
+        })
+    }
+
     /// Reads a pour file.
     pub fn read(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)

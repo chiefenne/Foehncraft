@@ -3397,6 +3397,22 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   steps and more outer iterations changed nothing in the sheet. With
   `full_stress` the faces now divide by the mean density of their cells,
   which gives each face exactly its pressure difference (#670).
+- **The gas beside a thick liquid sped itself up.** Honey that runs over a
+  surface cut out of the mesh: at the edge of the pool the air reached 15 m/s
+  within 20 ms and the time step fell from 4e-3 to 5e-5 s. The transposed
+  stress of a face took half its gradient from the air, a thousand times
+  that of the honey, times the viscosity of the honey: a force on the air
+  that grows with its own gradient. Not the cause were the vent of the wall
+  and the pressure force (the run fell without either), and a larger
+  implicit share at the walls did not help. The gradient of the face is now
+  weighted by the densities, so the stress at the surface is that of the
+  liquid (#678).
+- **Do not hold a nozzle as hard as you can.** The force that holds the
+  closed end of a tube on a path was 1 000 and 10 000 times ρ/Δt: the CG
+  broke down ((r, z) < 0) after 0.6 and 0.06 s. Times the density of liquid
+  over air the coefficients differ by a million and more, too much for the
+  multigrid in single precision. A nozzle on its way is now held 100
+  times, which keeps the air out; one that stands 10 000 times (#678).
 - **The transposed stress did not survive the front.** As a flux, with an
   implicit share, with weights per face that end it at the front, and as a
   force per cell from the gradient of the viscosity inside the melt: each
