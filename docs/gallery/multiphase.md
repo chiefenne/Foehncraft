@@ -1058,9 +1058,9 @@ viscosity against stretching is four times that against shear, Trouton 1906):
 
 | From 10 mm below the slot on | Off the exact curve | Band of the check |
 |---|---:|---:|
-| Speed, cells of 1 mm | +0.6 % | 3 % |
+| Speed, cells of 1 mm | +0.3 % | 3 % |
 | Speed, cells of 0.5 mm (the picture) | +0.5 % | 3 % |
-| Flow at every height, 1 mm | −3.7 % | 5 % |
+| Flow at every height, 1 mm | −4.5 % | 5 % |
 
 The pressure is the point of the second and fourth picture. A sheet that is
 stretched draws in from the sides, and only a pressure below that of the air
@@ -1071,7 +1071,7 @@ too small and the sheet fell up to 12 % too fast, whatever the time step.
 
 **A slot moves over a plate at 0.1 m/s and lays a layer.** The path of the
 nozzle is a few points in time (`path`). Behind it the layer must be as thick
-as the flow over the speed, 6.00 mm (dashed). It is 6.09 mm (+1.5 %, band
+as the flow over the speed, 6.00 mm (dashed). It is 6.02 mm (+0.3 %, band
 3 %), and the liquid in the mesh is the integral of the flow.
 
 **How it works.** Behind the opening the cells of a short tube are held: its

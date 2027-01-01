@@ -463,6 +463,7 @@ fn momentum_inputs<'a, T: Real>(
         nonorth: T::ONE,
         convection: T::ONE,
         transposed: T::ZERO,
+        rho: &[],
         trace_free: T::ZERO,
         outflow_stress: T::ZERO,
     }

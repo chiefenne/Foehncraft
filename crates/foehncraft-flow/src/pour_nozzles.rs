@@ -31,7 +31,6 @@
 //! The keys are those of `[[nozzle]]` of a particle case
 //! ([`foehncraft_sph::nozzle::Nozzle`]), with the same meaning.
 
-use crate::device::FlowDevice;
 use crate::diag::{self, Diagnostic};
 use crate::simplec::Flow;
 use crate::spray::MomentumSource;
@@ -53,6 +52,9 @@ const FORCING: f64 = 20.0;
 /// The same while the nozzle is shut. A pool or a thread that hangs on the
 /// opening pulls at the liquid in the tube as hard as gravity does, and with
 /// the long steps of a slow pool the weaker force lets the tube run empty.
+/// Behind the plug the force is always that strong: a thread pulls more out
+/// of a tube than its source gives, and the rest came in as air through the
+/// closed end (9 % of the honey of a pool).
 const SHUT: f64 = 1e4;
 /// Fewest cells across an opening.
 const ACROSS: f64 = 4.0;
@@ -227,6 +229,8 @@ struct Share {
     speed: f64,
     /// The weight of the source (m²: the sum is the area of the opening).
     source: f64,
+    /// Behind the plug: the source and the closed end.
+    deep: bool,
 }
 
 /// The nozzles of a run.
@@ -391,6 +395,7 @@ impl Nozzles {
                     liquid: inner * out * part(length - s),
                     speed: inner * speed,
                     source: self.volume[c] * inner * fall / (to - from_) / self.depth,
+                    deep: s > from_,
                 })
             })
             .collect();
@@ -454,7 +459,6 @@ impl Nozzles {
             let q = (of_case(t1 + dt) - of_case(t1) + CATCH_UP * (of_case(t1) - done)) / dt;
             let q = q.max(0.0);
             let shut = of_case(t1 + dt) <= of_case(t1);
-            let forcing = if shut { SHUT } else { FORCING };
             now.push(q);
             let speed = q / openings / (n.hole.area() * self.depth);
             let (a, b) = (n.way.at(t0), n.way.at(t1));
@@ -466,6 +470,7 @@ impl Nozzles {
                     let c = s.cell as usize;
                     rate[c] += q / openings * s.source / whole / self.volume[c];
                     if s.tube > given[c].0 {
+                        let forcing = if shut || s.deep { SHUT } else { FORCING };
                         let u =
                             [0, 1, 2].map(|d| moves[d] + speed * s.speed * n.mouths.direction[d]);
                         given[c] = (s.tube, u, forcing);

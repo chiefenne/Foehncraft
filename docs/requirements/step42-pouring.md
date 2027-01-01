@@ -171,6 +171,10 @@ of their own.
   paste the tube ran empty in 3 s. With a stronger force on a nozzle that
   pours and moves the layer comes out wavy (17 % between its highest and
   lowest place at ten times the force).
+  The source and the closed end behind the plug always have the strong force.
+  A thread pulls more out of the tube than the source gives; with the weaker
+  force the rest came in as air through the closed end, 9 % of a pool of
+  honey, which then was too flat and 7 % too fast at its edge.
 - **The source** is a volume per time in the continuity equation and in the
   transport of the volume fraction (Xia, Lu, Dabiri & Tryggvason 2018). Its
   sum is the flow of the case, so the amount is right on any mesh, for any
@@ -190,6 +194,10 @@ of their own.
   thousand times lighter than the liquid beside it. The pressure correction
   sped the liquid there up to 1 000 m/s. Their faces now take the larger
   density.
+- On cut cells the air beside the liquid sped itself up through the
+  transposed stress ([pitfalls](../pitfalls.md)). The gradient of a face in
+  that term is now weighted by the densities of its two cells. The falling
+  sheet came a little closer to its exact speed (+0.4 instead of +0.6 %).
 - A thick drop that its surface tension pulls round is 11 to 14 % slower than
   the limit without inertia (14 per second; 20 and 10 cells on the radius).
   The cells of the surface have a share of the viscosity of the liquid.
