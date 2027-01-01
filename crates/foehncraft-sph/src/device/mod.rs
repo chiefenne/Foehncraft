@@ -805,6 +805,8 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         };
         let e = &mut self.e;
         let mut l = self.liquid[0].get(e, self.n)?;
+        // (a case with zones of fine particles has no nozzles)
+        l.nozzle.clear();
         let (nw, w) = (self.nw, self.walls[0]);
         let walls = crate::solve::Walls {
             x: self.wall_x.get(e, nw)?,
