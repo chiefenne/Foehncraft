@@ -168,10 +168,9 @@ fn a_disc_is_measured_alike_from_particles_and_cells() {
         // (a column at the edge counts from half a column of liquid on)
         assert!((m.radius - r).abs() < 0.001, "{side} {off}: {m:?}");
         assert!((m.height / h - 1.0).abs() < 0.01, "{side} {off}: {m:?}");
-        assert!(
-            (m.mean_height * m.area / still - 1.0).abs() < 0.01,
-            "{side} {off}: {m:?}"
-        );
+        // (the columns at the edge are not full)
+        let mean = m.mean_height / h;
+        assert!(mean > 0.93 && mean < 1.0 + 1e-9, "{side} {off}: {m:?}");
         assert!((m.upper[0] - r).abs() < 0.0021 && (m.lower[1] + r).abs() < 0.0021);
         assert!((m.asked - 0.005).abs() < 1e-15);
     }

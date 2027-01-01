@@ -39,7 +39,8 @@ pub struct Row {
     /// See `lower`.
     pub upper: [f64; 2],
     /// The thickest place of the liquid on the target, without what stands
-    /// below a nozzle that pours (m).
+    /// below a nozzle that pours, and without a thread that still hangs
+    /// there (m).
     pub height: f64,
     /// The mean thickness there (m).
     pub mean_height: f64,
@@ -115,12 +116,23 @@ pub fn measure(plan: &Plan, t: f64, pieces: &[Piece]) -> Row {
             .fold(lo[up], f64::max);
         2.0 * (2.0 * (top - lo[up]) / -plan.gravity[up]).sqrt()
     };
+    // and those where a thread still hangs, more than half the way up to the
+    // nozzle: in a thick liquid it needs longer
     let pours: Vec<_> = (plan.mouths.iter())
-        .filter(|m| m.rate.sum(t) > m.rate.sum((t - fall).max(0.0)))
+        .filter(|m| m.rate.sum(t) > 0.0)
+        .map(|m| {
+            let at = m.way.at(t);
+            let flows = m.rate.sum(t) > m.rate.sum((t - fall).max(0.0));
+            let most = if flows {
+                0.0
+            } else {
+                0.5 * plan.target.distance(at)
+            };
+            (m, at, most)
+        })
         .collect();
-    let below = |x: [f64; 3]| {
-        let at = |m: &&super::file::Mouth| m.inside(m.way.at(t), x, planar) > -2.0 * h;
-        pours.iter().any(at)
+    let stream = |x: [f64; 3], thick: f64| {
+        (pours.iter()).any(|(m, at, most)| thick > *most && m.inside(*at, x, planar) > -2.0 * h)
     };
     let mut out = Row {
         time: t,
@@ -146,7 +158,7 @@ pub fn measure(plan: &Plan, t: f64, pieces: &[Piece]) -> Row {
                 low[d] = low[d].min(x - 0.5 * w[d]);
                 high[d] = high[d].max(x + 0.5 * w[d]);
             }
-            if !below([x[0], if planar { 0.0 } else { x[1] }, 0.0]) {
+            if !stream([x[0], if planar { 0.0 } else { x[1] }, 0.0], thick) {
                 free += one;
                 lies += column[k];
                 out.height = out.height.max(thick);

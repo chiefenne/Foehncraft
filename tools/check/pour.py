@@ -6,13 +6,14 @@
 
 - The pour file examples/cases/pour/syrup_two_nozzles.toml gives a case for
   each solver, and each solver accepts its case.
-- Two round nozzles pour 33 g of a syrup of 5 Pa s onto a plate, with
+- Two round nozzles pour 54 g of a syrup of 5 Pa s onto a plate, with
   particles and as a volume of fluid. In each run the mass poured is the
   integral of the flow (particles: to one layer of every nozzle; volume of
   fluid: to 1 %), nothing leaves the region, and over the last 0.1 s the
   plate bears the weight of the liquid within 5 %.
 - Both against each other, once the nozzles are shut: the radius of the
-  covered area within 5 %, the greatest height within 10 %.
+  covered area within 5 %, the mean thickness there and the
+  greatest height within 10 %.
 
 There is no measurement of this pour. Every step prints PASS or FAIL, its
 numbers and its seconds; the last line is "ALL N STEPS PASSED". Logs and
@@ -33,9 +34,9 @@ ROOT = Path(__file__).resolve().parents[2]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
 WORK = TARGET / "pour"
 POUR = ROOT / "examples/cases/pour/syrup_two_nozzles.toml"
-GRAVITY, DENSITY, SPACING, NOZZLES, DIAMETER = 9.81, 1400.0, 0.002, 2, 0.01
-MASS, LOAD, RADIUS, HEIGHT = 0.01, 0.05, 0.05, 0.10
-SHUT = 0.6  # s, the end of the flow
+GRAVITY, DENSITY, SPACING, NOZZLES, DIAMETER = 9.81, 1400.0, 0.002, 2, 0.016
+MASS, LOAD, RADIUS, THICKNESS = 0.01, 0.05, 0.05, 0.10
+SHUT = 0.5  # s, the end of the flow
 
 results = []
 only = []
@@ -92,7 +93,7 @@ def judge_load(rows):
 
 def judge_same(a, b):
     """Both solvers at every time after the nozzles are shut."""
-    worst = {"radius": 0.0, "height": 0.0}
+    worst = {"radius": 0.0, "mean_height": 0.0, "height": 0.0}
     pairs = 0
     for p in a:
         q = min(b, key=lambda r: abs(r["time"] - p["time"]))
@@ -102,9 +103,9 @@ def judge_same(a, b):
         for k in worst:
             off = q[k] / p[k] - 1
             worst[k] = off if abs(off) > abs(worst[k]) else worst[k]
-    ok = pairs >= 5 and abs(worst["radius"]) <= RADIUS and abs(worst["height"]) <= HEIGHT
-    end = f"at the end {1e3 * a[-1]['radius']:.1f} and {1e3 * b[-1]['radius']:.1f} mm wide, {1e3 * a[-1]['height']:.1f} and {1e3 * b[-1]['height']:.1f} mm high"
-    return ok, f"{pairs} times: radius {100 * worst['radius']:+.1f} % (band {100 * RADIUS:.0f} %), height {100 * worst['height']:+.1f} % (band {100 * HEIGHT:.0f} %); {end}"
+    ok = pairs >= 5 and abs(worst["radius"]) <= RADIUS and abs(worst["mean_height"]) <= THICKNESS and abs(worst["height"]) <= THICKNESS
+    end = f"at the end {1e3 * a[-1]['radius']:.1f} and {1e3 * b[-1]['radius']:.1f} mm radius, greatest height {1e3 * a[-1]['height']:.1f} and {1e3 * b[-1]['height']:.1f} mm"
+    return ok, f"{pairs} times: radius {100 * worst['radius']:+.1f} % (band {100 * RADIUS:.0f} %), mean thickness {100 * worst['mean_height']:+.1f} % and greatest height {100 * worst['height']:+.1f} % (band {100 * THICKNESS:.0f} %); {end}"
 
 
 def main():

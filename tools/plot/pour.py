@@ -95,7 +95,7 @@ def scene(solver, path, top, plate):
     mid = 0.5 * (lo + hi)
     size = float(max(hi - lo))
     p.camera_position = [(mid[0] - 0.55 * size, mid[1] - 1.35 * size, 0.95 * size), (mid[0], mid[1], 0.12 * size), (0, 0, 1)]
-    p.camera.view_angle = 25
+    p.camera.view_angle = 29
     p.set_background("white")
     p.enable_anti_aliasing("ssaa")
     im = p.screenshot(return_img=True)
