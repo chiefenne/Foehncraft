@@ -7,6 +7,7 @@
 //!   distances;
 //! - [`fill`]: the particles at the start: a lattice, or packed onto the
 //!   shapes;
+//! - [`nozzle`]: liquid that comes in through openings;
 //! - [`adapt`]: particles of several sizes, split and merged;
 //! - [`grid`]: the search cells;
 //! - [`solve`]: the time steps on the CPU threads, in f64 or f32;
@@ -22,6 +23,7 @@ pub mod couple;
 pub mod device;
 pub mod fill;
 pub mod grid;
+pub mod nozzle;
 pub mod output;
 pub mod restart;
 pub mod shape;

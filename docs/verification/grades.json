@@ -3788,6 +3788,23 @@
    "range": {}
   },
   {
+   "id": "sph.nozzles",
+   "title": "Nozzles that pour particles (L57, step 42 stage PO2)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measurement of a pour yet: that is stage PO6 of step 42",
+    "over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet",
+    "one viscosity for each fluid: no flow law with a yield stress and no temperature (stages PO3 and PO4)",
+    "no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)",
+    "not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)"
+   ],
+   "range": {}
+  },
+  {
    "id": "sph.coupled",
    "title": "Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)",
    "grade": "partial",

@@ -64,6 +64,20 @@ pub struct Head {
     /// the file hold the pressure less the weight of that density.
     #[serde(default, skip_serializing_if = "is_nought")]
     pub reference: f64,
+    /// The layers of the nozzles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nozzles: Vec<crate::nozzle::Layers>,
+    /// Number of the next new particle, with nozzles.
+    #[serde(default, skip_serializing_if = "is_zero32")]
+    pub next: u32,
+    /// Mass of the liquid of the start and of all layers of the nozzles,
+    /// with nozzles.
+    #[serde(default, skip_serializing_if = "is_nought")]
+    pub given: f64,
+}
+
+fn is_zero32(n: &u32) -> bool {
+    *n == 0
 }
 
 fn is_zero(n: &usize) -> bool {

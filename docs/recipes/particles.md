@@ -15,6 +15,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 576 | [See where the time of a particle run goes, and keep its numbers when you make it faster](#sph-speed) |
 | 580 | [Keep the waves in a full tank of two fluids: a reference density and a shaken start](#sph-reference-density) |
 | 596 | [Give a liquid its surface tension against a gas](#sph-gas-surface) |
+| 666 | [Pour a liquid out of nozzles](#sph-nozzles) |
 
 ---
 
@@ -752,3 +753,47 @@ viscosity of water alone. Not inside a finite-volume flow, and no GPU has
 run it yet.
 
 ([gallery 596](../gallery/particles.md#sph-gas-surface))
+
+---
+
+<a id="sph-nozzles"></a>
+## 666. Pour a liquid out of nozzles
+
+1. Give the case a free surface, gravity and a domain that holds the nozzle,
+   its plug and the surface below. Liquid that leaves the domain is gone and
+   counted, so a jet may fall out of the bottom.
+
+   ```toml
+   [[nozzle]]
+   name = "arm"
+   diameter = 0.01             # m; or shape = "slot" with length and width
+   position = [0.0, 0.0, 0.04] # the centre of the opening
+   flow = 0.03                 # kg/s
+   ```
+
+2. Let the flow start and stop softly with a table in place of the number:
+   `flow = [[0.0, 0.0], [0.05, 0.03], [1.75, 0.03], [1.8, 0.0]]` (s, kg/s).
+3. Several equal nozzles are one entry. The `flow` is that of each of them:
+   `array = { kind = "row", count = 3, pitch = 0.025 }`, or `kind = "ring"`
+   with `count` and `radius`, or `kind = "grid"` with two counts and pitches.
+   `along` turns the row, and a slot with it.
+4. Move the nozzle with `path` in place of `position`: points
+   `[[t, x, y, z], ...]` or the name of a file with such lines.
+5. Resolve the opening with at least eight particles across. A thick liquid
+   needs small steps (the step falls with Δx² ρ / μ), so start coarse.
+6. Compare `poured`, `asked` and `left` in `sph.csv`: poured and asked differ
+   by less than one layer of particles.
+7. Draw the run and check the solver:
+
+   ```sh
+   python3 -m tools.plot.sph pour pour.png output/sph_pour_row_on_plate
+   python3 tools/check/sph_nozzles.py                  # the CPU threads
+   python3 tools/check/sph_nozzles.py --backend cuda   # an NVIDIA GPU, and against the CPU
+   ```
+
+**Limits.** At most 16 entries. Not with `[[refine]]`, a start pressure or a
+reference density, and not inside a finite-volume flow. A liquid has one
+viscosity so far: flow laws with a yield stress, as concrete has, and the
+temperature are the next stages. No GPU has run the nozzles yet.
+
+([gallery 666](../gallery/particles.md#sph-nozzles))
