@@ -1,0 +1,86 @@
+# A paste that slides along both walls of a slit, against its exact profile
+# (step 41, wall slip).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/paste_slit_slip.toml
+#
+# The slit is that of paste_slit.toml, 1 mm high, the paste one that thins
+# with the shear rate (40 Pa sⁿ, n = 0.5). At the walls it slides: the
+# friction holds it back with τ = k sᵐ, s the speed of the paste against the
+# wall. The stress at the walls is 250 Pa whatever the walls do, so the exact
+# profile is that of a paste that sticks, moved on by the speed
+# s = (250 Pa/k)^(1/m) = 3 mm/s. `[analytic] type = "law-slit"` takes the law
+# of the walls from the case. The errors must fall at second order.
+#
+# With the yield stress of paste_slit.toml the order on randomly moved points
+# drops on fine meshes, with and without slip (docs/pitfalls.md).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.002, 0.001, 0.0001]
+cells = [32, 16, 1]
+perturb = 0.15
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 2500.0
+material = "paste"
+pressure_values = "gauge"
+
+[materials.paste]
+density = 2500.0
+
+[materials.paste.rheology]
+model = "power_law"
+consistency = 40.0     # Pa sⁿ
+index = 0.5
+max = 5.0e3            # Pa s
+relaxation = 0.5       # of the viscosity between outer iterations; a steady run
+
+[boundary.xmin]
+type = "velocity-inlet"
+profile = "analytic"
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.slip]            # τ = k sᵐ: 3 mm/s at 250 Pa
+consistency = 4564.0        # k (Pa (s/m)ᵐ)
+index = 0.5                 # m
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.slip]            # τ = k sᵐ: 3 mm/s at 250 Pa
+consistency = 4564.0        # k (Pa (s/m)ᵐ)
+index = 0.5                 # m
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-9
+max_iterations = 5000
+
+# a slow, thick flow: close to 1 the steady march is shorter
+[solver.momentum]
+relaxation = 0.97
+
+[analytic]
+type = "law-slit"
+upper = 0.001
+pressure_gradient = 5.0e5   # Pa/m, 250 Pa at the walls
+x_outlet = 0.002
+
+[verification]
+levels = [0, 1, 2]
+expected_order = [1.8, 2.2]
+require_convergence = true
+
+[output]
+vtkhdf = true
+wall_csv = false

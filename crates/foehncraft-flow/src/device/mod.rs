@@ -1732,6 +1732,36 @@ pub enum AllSpeedOp {
     },
 }
 
+/// The step and the arrays of [`FlowDevice::wall_slip`].
+#[derive(Debug, Clone, Copy)]
+pub struct WallSlipOps {
+    /// [`foehncraft_kernels::wall_slip::SLIP_VELOCITY`] and the others.
+    pub op: u64,
+    /// k (below 0: no law) and m per boundary face.
+    pub law: [Buf; 2],
+    /// The speed of the smoothing (m/s).
+    pub floor: f64,
+    /// The fluid sticks where the friction is this many times stiffer than
+    /// μ D (∞: never).
+    pub hold: f64,
+    /// The rows have the Laplacian form of the viscous stress.
+    pub laplacian: bool,
+    /// The velocity per cell.
+    pub u: Buf3,
+    /// Its gradient.
+    pub grad_u: [Buf3; 3],
+    /// The velocity of the wall per boundary face.
+    pub wall: Buf3,
+    /// The coefficient of the normal stress per face, updated in place.
+    pub cp: Buf,
+    /// Output: the velocity of the liquid per boundary face.
+    pub ub: Buf3,
+    /// Output: the implicit coefficient per cell.
+    pub sink: Buf,
+    /// The deferred parts per face, updated in place.
+    pub bf: Buf3,
+}
+
 /// One operation of the plastics stages on the device (step 41; stages P1,
 /// P4, P6 and P7), for one rank: the laws of
 /// [`foehncraft_kernels::plastics`] over the cells or the faces.
@@ -2516,6 +2546,8 @@ pub trait FlowDevice {
     fn all_speed(&mut self, op: AllSpeedOp) -> Result<f64>;
     /// One operation of the plastics stages (step 41; one rank).
     fn plastics(&mut self, op: &PlasticsOp) -> Result<()>;
+    /// A step of the partial slip at walls ([`crate::slip`]), for one rank.
+    fn wall_slip(&mut self, a: &WallSlipOps) -> Result<()>;
     /// Uploads the inflow flags (1 per boundary face of an inflow) of the
     /// two-fluid face arrays (MP3).
     fn two_fluid_inflow(&mut self, inflow: &[u32]) -> Result<()>;

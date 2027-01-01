@@ -379,3 +379,23 @@ been run on a GPU yet.
   2027-01-01 (web search for patents on simulation with Casson, Cross and
   regularised yield-stress laws): nothing found but papers; this is no legal
   clearance.
+- **D685** Partial slip at walls. A wall holds the liquid back with the friction
+  g(s) = β s (Navier 1823) or k sᵐ along itself, s = |û − V|, V its velocity.
+  û is the linear extrapolation from the cell, û = u_P + ∇u_P·(x_f − x_P);
+  the boundary value of the gradient is û itself, so that at the end of the
+  iteration the gradient is the fit to the neighbouring cells. The stress of
+  the face is g(s), a force in the momentum rows, implicit along the wall with
+  a slope of 1.5 · ½ (1 + m) g/s (it sets the path, not the end). Across the
+  wall nothing changes. Beside a gas (`[vof]`) the fluid sticks where that
+  slope is above 20 μ/d. Judged on the slit profile of `law-slit` moved on by
+  the slip, sliding Couette flow with its heat, the torque between sliding
+  cylinders (the friction is the whole shear stress, so a liquid that turns
+  as a solid does not rub), and the force of a press, derived from u_r = r f(x):
+  F = π μ V R⁴ · 3/(2 h³ (1 + 6 b/h)) + π R² μ V/h · (1 + 2 s).
+  Patent search of 2027-01-01 (Google Patents and Espacenet; claims read): **not
+  used** are a slip speed as the mean of the speed at a distance d and that of
+  the wall with a weight from viscosity, d and friction (US 9,135,380,
+  EP 2674885, JP 5564074, KR 102110989, CN 103488862, shown as in force), and a
+  slip speed from the volume fractions of several materials (JP 7743747). The
+  law here belongs to the wall, the speed comes from the cells alone, and no
+  balance with μ and d is solved for it. This is no legal clearance.

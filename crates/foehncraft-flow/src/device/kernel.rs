@@ -3097,6 +3097,48 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         }
     }
 
+    fn wall_slip(&mut self, a: &super::WallSlipOps) -> Result<()> {
+        use foehncraft_kernels::wall_slip as ws;
+        self.not_on_ranks("partial slip at walls on the device")?;
+        let ins: Vec<Buf> = (a.grad_u.iter().flat_map(|b| b.all()))
+            .chain(a.u.all())
+            .chain(a.wall.all())
+            .chain(a.law)
+            .collect();
+        let outs: Vec<Buf> = (a.ub.all().into_iter())
+            .chain(a.bf.all())
+            .chain([a.sink, a.cp])
+            .collect();
+        check(&outs, &ins)?;
+        ensure!(
+            (a.law.iter().all(|b| self.r(*b).len as usize >= self.nb))
+                && self.r(a.sink).len as usize >= self.nc,
+            "flow device: the arrays of the wall slip do not fit the mesh"
+        );
+        let args = e::WallSlipArgs {
+            m: self.m,
+            op: a.op,
+            k: self.r(a.law[0]),
+            index: self.r(a.law[1]),
+            floor: a.floor,
+            hold: a.hold,
+            laplacian: if a.laplacian { 1.0 } else { 0.0 },
+            u: self.r3(a.u),
+            g: self.rg(&a.grad_u),
+            wall: self.r3(a.wall),
+            cp: self.r(a.cp),
+            ub: self.r3(a.ub),
+            sink: self.r(a.sink),
+            bf: self.r3(a.bf),
+        };
+        let n = if a.op == ws::SLIP_CELLS {
+            self.nc
+        } else {
+            self.nb
+        };
+        self.go::<e::WallSlip>(n, &args)
+    }
+
     fn plastics(&mut self, op: &PlasticsOp) -> Result<()> {
         use foehncraft_kernels::plastics as pl;
         self.not_on_ranks("the plastics stages on the device")?;

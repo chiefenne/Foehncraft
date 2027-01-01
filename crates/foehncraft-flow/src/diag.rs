@@ -283,6 +283,8 @@ codes! {
     MELTING_UNSUPPORTED = "MEL002", Error, "A setting that does not work with melting and solidification yet (step 41): a steady run, a turbulence model, a Runge–Kutta scheme, a moving mesh, rotating zones, a variable density, species, scalars, sprays, a `[fluid]` that melts beside `[vof]` (there the phase melts, `[[vof.phase]] melting`), two phases that melt, the sharp front, a `path` other than linear or `[energy.melting.casting]` in a phase, two fluids, radiation, porous regions of a melting material, an accelerated, cycle-averaged or frozen-flow energy march, a conductivity per direction, or ranks.";
     RHEOLOGY = "RHE001", Error, "An invalid viscosity law (`[materials.<name>.rheology]`, step 41, stage P1): a value its `model` needs is missing or not > 0, a key of another model, a `shift` without its values or `reference_temperature`, limits that do not fit (`min` < `max`, 0 < `relaxation` ≤ 1), `[fluid] viscosity` beside the law, or `[analytic] type = \"law-slit\"` for a fluid without a law.";
     RHEOLOGY_UNSUPPORTED = "RHE002", Error, "A setting that does not work with a viscosity law yet (step 41, stage P1): a turbulence model, `[les]`, `[vof]`, `[two_fluid]`, `[species]`, `[regions]`, a material that melts, a variable density, a Runge–Kutta scheme, the coupled algorithm or several ranks.";
+    SLIP = "SLP001", Error, "An invalid friction law of a wall (`[boundary.<name>.slip]`, step 41): neither `friction` nor both of `consistency` and `index`, or both forms at once, a negative friction, or an `index` outside 0.1 to 3.";
+    SLIP_UNSUPPORTED = "SLP002", Error, "A setting that does not work with partial slip at a wall yet (`[boundary.<name>.slip]`, step 41): a turbulence model, `[les]`, `[two_fluid]`, a variable density, `[immersed]` bodies, a material that melts, a `mass_flux` through the wall, a Runge–Kutta or the Crank–Nicolson scheme, the coupled algorithm or several ranks.";
     PVT = "PVT001", Error, "An invalid law of the specific volume of a phase (`[vof.phase.pvt]`, step 41, stage P3): a value its `model` needs is missing or not > 0, a key of the other model, an `expansion` without `reference_temperature`, or a melt that is denser than the solid at the transition.";
     PVT_UNSUPPORTED = "PVT002", Error, "A setting that does not work with a phase that can be compressed (`[vof.phase.pvt]`, step 41, stage P3): a `pvt` table in both phases, a phase without a `rheology` table, a volume that follows the temperature without `[energy]`, or `[vof.phase_change]`.";
     CRYSTALLISATION = "CRY001", Error, "An invalid crystallisation of a phase (`[vof.phase.crystallisation]`, step 41, stage P4): a value its `model` needs is missing or not > 0, a key of the other model, an `exponent` below 1, a `glass_temperature` − 30 K that is not below the `melting_temperature`, an `ultimate` outside (0, 1], a negative `heat`, or a viscosity factor without all three of its numbers.";
@@ -743,9 +745,9 @@ mod tests {
                     "REG", "MESH", "TURB", "MRF", "SLD", "ROT", "STAT", "ENE", "THM", "CHT",
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
-                    "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
-                    "MEL", "NOZ", "EXC", "NUC", "RHE", "PVT", "CRY", "MLD", "FIB", "CUR", "FOM",
-                    "POUR",
+                    "SES", "SLP", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD",
+                    "SPH", "MEL", "NOZ", "EXC", "NUC", "RHE", "PVT", "CRY", "MLD", "FIB", "CUR",
+                    "FOM", "POUR",
                 ]
                 .contains(&p)
                     || p == "ADJ",

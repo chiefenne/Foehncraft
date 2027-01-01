@@ -1800,6 +1800,7 @@ impl FlowCase {
         crate::moisture::validate(self)?;
         crate::melting::validate(self)?;
         crate::rheology::validate(self)?;
+        crate::slip::validate(self)?;
         crate::pvt::phase(self)?;
         crate::crystallisation::phase(self)?;
         crate::mould::plate(self)?;
@@ -2126,7 +2127,9 @@ impl FlowCase {
                 .with_operating_pressure(self.fluid.conditions().pressure);
             let (t, p) = crate::rheology::conditions(self);
             match crate::rheology::law(self) {
-                Ok(Some(l)) => a.with_law(l.kernel(), t, p),
+                Ok(Some(l)) => a
+                    .with_law(l.kernel(), t, p)
+                    .with_slip(self.boundary.values().find_map(|b| b.slip())),
                 _ => a,
             }
         })
@@ -6063,6 +6066,14 @@ pub(crate) fn wall_face_values(
     for i in 0..3 {
         fv[i] = -mu * (dg * (ub[i] - up[i]) + dot(k, fl.grad_u[i].get(c)));
     }
+    if let Some(q) = crate::slip::of_face(fl, geo, f, ni) {
+        // the liquid slips: the normal part as above, along the wall the
+        // friction law
+        let n = dot(fv, s) / ss;
+        for i in 0..3 {
+            fv[i] = n * s[i] + q.force[i];
+        }
+    }
     let a = ss.sqrt();
     let n = [s[0] / a, s[1] / a, s[2] / a];
     if fl.phys.full_stress {
@@ -6123,7 +6134,8 @@ fn wall_normal_stress(fl: &Solution, geo: &Geometry, f: usize) -> f64 {
 /// −u_θ/r of the shear stress) and the true one.
 pub(crate) fn wall_face_transposed(fl: &Solution, geo: &Geometry, f: usize, ni: usize) -> [f64; 3] {
     let ub = fl.ub.get(f - ni);
-    if ub == [0.0; 3] {
+    // (the friction of a wall where the liquid slips is the full stress)
+    if ub == [0.0; 3] || crate::slip::of_face(fl, geo, f, ni).is_some() {
         return [0.0; 3];
     }
     let c = fl.disc.owner[f] as usize;

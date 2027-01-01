@@ -39,6 +39,7 @@ pub use crate::plastics::{
     FoamStepArgs, MeltMobility, MeltMobilityArgs, MeltViscosity, MeltViscosityArgs, MeltVolume,
     MeltVolumeArgs,
 };
+pub use crate::wall_slip::{WallSlip, WallSlipArgs};
 
 /// A device array: address and length. The address is that of host memory
 /// for the CPU loops and of GPU memory for the PTX entries.
@@ -6307,7 +6308,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 139] = [
+pub const NAMES: [&str; 140] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -6447,6 +6448,7 @@ pub const NAMES: [&str; 139] = [
     MeltVolume::NAME,
     MeltMobility::NAME,
     FoamStep::NAME,
+    WallSlip::NAME,
 ];
 
 #[cfg(test)]
@@ -6518,6 +6520,7 @@ mod tests {
             size_of::<MeltVolumeArgs>(),
             size_of::<MeltMobilityArgs>(),
             size_of::<FoamStepArgs>(),
+            size_of::<WallSlipArgs>(),
         ];
         for s in sizes {
             assert!(s + 8 <= 4096, "argument block of {s} bytes");
@@ -6855,6 +6858,7 @@ mod tests {
             .chain(include_str!("les.rs").lines())
             .chain(include_str!("parcel_track.rs").lines())
             .chain(include_str!("plastics.rs").lines())
+            .chain(include_str!("wall_slip.rs").lines())
         {
             if let Some(rest) = line.strip_prefix("impl Entry for ") {
                 let entry = rest.trim_end_matches(" {").trim();
@@ -6941,7 +6945,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 139);
+        assert_eq!(NAMES.len(), 140);
         // Σ|x − y| and Σ|x| per block (D498 stage D)
         let (mut num, mut den) = ([0.0; 1], [0.0; 1]);
         let a = ChangeArgs {

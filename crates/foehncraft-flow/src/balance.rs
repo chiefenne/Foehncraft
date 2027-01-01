@@ -433,6 +433,17 @@ pub fn rates(
                 }
                 vw.push(w);
                 phi[fc] = e;
+            } else if let Some(q) = crate::slip::of_face(sol, geo, fc, ni) {
+                // the friction F on the wall moves with the wall; what it
+                // takes from the liquid beyond that is heat
+                let n = s.map(|x| x / norm(s));
+                let (un, vn) = (dot(up, n), dot(ub, n));
+                let normal = dd * (vn - un);
+                let wall_v = [0, 1, 2].map(|i| ub[i] - q.slip[i]);
+                let w = -dot(q.force, wall_v) + normal * vn;
+                vw.push(w);
+                let total = -dot(q.force, up) + normal * un;
+                phi[fc] = w - total;
             } else if kind == MOM_SYMMETRY {
                 // the normal velocity goes to zero at the face: no work,
                 // dissipation μ d (u_P·n̂)²

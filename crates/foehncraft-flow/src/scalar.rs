@@ -902,6 +902,9 @@ struct EnergyField {
     /// The friction heat per cell (W/m³) of a melt beside a gas
     /// ([`crate::rheology`]), in place of the one of the cell gradients.
     friction: Option<Vec<f64>>,
+    /// The heat of the friction at walls where the liquid slips
+    /// ([`crate::slip`]), per cell (W/m³).
+    slip_heat: Option<Vec<f64>>,
     /// The potential −g·x (J/kg) of the cells and of the faces, for
     /// `pressure_work = "hydrostatic"` (empty without it).
     potential: (Vec<f64>, Vec<f64>),
@@ -5327,6 +5330,14 @@ impl Scalars {
         }
     }
 
+    /// Sets or clears the heat of the friction at slipping walls per cell
+    /// (W/m³, [`crate::slip`]).
+    pub(crate) fn set_slip_heat(&mut self, heat: Option<Vec<f64>>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.slip_heat = heat;
+        }
+    }
+
     /// Sets or clears the latent heat of the phase change of a
     /// volume-of-fluid case (MP2): per interface cell (cell, Q + G T_sat,
     /// G) in W and W/K.
@@ -7238,6 +7249,7 @@ impl Scalars {
             dependent: sec.temperature_dependent,
             viscous_heating: sec.viscous_heating,
             friction: None,
+            slip_heat: None,
             potential,
             source,
             capacity,
@@ -8311,6 +8323,11 @@ fn refresh_energy(
         // and the work of the viscous stress, from the flow
         if let Some(te) = &e.total_energy {
             for (h, q) in heat.iter_mut().zip(te) {
+                *h += q;
+            }
+        }
+        if let (true, Some(q)) = (e.viscous_heating, &e.slip_heat) {
+            for (h, q) in heat.iter_mut().zip(q) {
                 *h += q;
             }
         }

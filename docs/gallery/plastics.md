@@ -21,6 +21,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 603 | [How hard must the press push?](#compression-moulding) | P8 | `[mesh_motion]` with `[vof]` and `[vof.venting]` |
 | 604 | [How does gas fill a mould?](#foam-moulding) | P8 | `[vof.phase.foam]` |
 | 676 | [Thermal paste: pressed flat, and four laws on their exact profiles](#paste-laws) | P1 | `[materials.<name>.rheology]` `casson`, `cross` with `infinite_shear`; `[analytic] type = "law-slit"` |
+| 685 | [Does the paste stick or slide?](#paste-slip) | – | `[boundary.<name>.slip]` |
 
 ---
 
@@ -1425,7 +1426,8 @@ on 17, 33 and 65 cells over the height: it halves with the cell size. Under
 air, as in the press, this does not show.
 
 **What it does not do.** The paste sticks to both plates. Real pastes slide on
-a thin film of their oil, so the force in gaps of some 0.1 mm is too high.
+a thin film of their oil, so the force in gaps of some 0.1 mm is too high;
+[the next entry](#paste-slip) lets it slide.
 The yield stress does not weaken with the time of shearing, and the paste does
 not spring back. No measured paste yet. The press follows a given way, not a
 given force.
@@ -1440,3 +1442,68 @@ target/release/foehn flow examples/cases/flow/paste_under_oil.toml --out output/
 One command checks all of it and draws the pictures:
 `python3 tools/check/paste.py`. Recipe:
 [676](../recipes/plastics.md#paste-laws).
+
+---
+
+<a id="paste-slip"></a>
+## 685. Does the paste stick or slide?
+
+<img src="../figures/gallery/paste_slip_press.png" alt="Four cuts through a dab of paste between two plates at gaps of 0.35, 0.30, 0.25 and 0.20 mm, coloured by the speed outwards over its mean. In the left half the paste sticks: slow blue and green layers at both plates, a fast orange middle. In the right half it slides: one even yellow from plate to plate. Below, the force of the press over the time: to 67 N when the paste sticks, to 27 N when it slides, the computed points close to the curves of a thin layer" width="800" height="514">
+
+**A thick paste slides.** Pastes, melts and rubber do not stick to a wall the
+way water does: they slide along it, held back by a friction. For a press
+that matters. The dab of [676](#paste-laws) needs 67 N at the end
+when it sticks to both plates, and 27 N when they hold it with
+10⁵ Pa for each m/s of sliding. The sliding paste hardly shears any more, it moves
+outwards like a slab. The friction is a round value, no product.
+
+**One table per wall.** `[boundary.<name>.slip]` takes `friction` (τ = β s), or
+`consistency` and `index` (τ = k sᵐ), where s is the speed of the liquid
+against the wall. The liquid's speed at the wall comes from the cells of the
+liquid alone; the law then gives the force that goes into the momentum
+equations, and with `viscous_heating` its heat.
+
+**Against exact solutions:**
+
+| Check | Result |
+|---|---|
+| Paste in a slit, three friction laws, 512 to 8192 cells on randomly moved points | orders 1.90 to 1.98; L2 error 2.8 to 4.2 · 10⁻⁴ on the finest mesh |
+| Liquid between two plates, one moving, both sliding | stress μU/(h + 2b) to 4 · 10⁻⁹; friction and shear heat it by all the work of the plate, to 1 · 10⁻⁸ |
+| Torque between two cylinders, both sliding | 2.0 and 1.1 % off on 16 and 32 cells across the gap |
+| Both cylinders turning at one speed: nothing may rub | 34 and 5 % of that torque is left on 16 and 32 cells, an error of the mesh that falls faster than second order |
+| Force of a press, slip length 0.1 mm | +0.5 % on average, at most 1.1 % |
+| Force of a press, slip length 1 mm | +2.8 % on average, at most 5.8 % |
+
+The limit for the press was 3 % on average, set before the runs. The exact
+force has a part that the usual thin-layer formula leaves out: the stretching
+of the layer, 5 % of the force at the start for the slip length of 1 mm. The
+paste with the yield stress has no such exact solution; it is compared with a
+thin layer without that part (+2.9 % on average when it slides, −2.4 % when it sticks).
+
+<img src="../figures/gallery/paste_slip_slit.png" alt="Left the velocity across a slit: the cells of three friction laws lie on one exact curve, which is that of a sticking paste moved on by 3 mm/s. Middle the three friction laws, which meet at 3 mm/s and 250 Pa. Right the errors over the cell size, all three parallel to the line of second order" width="800" height="274">
+
+**What it does not do.**
+
+- The friction is a given law; nothing predicts it from the filler or the oil.
+  No measured paste yet. The law does not depend on temperature or pressure,
+  and there is no stress below which the paste sticks.
+- Beside a gas (`[vof]`) a fluid sticks where the friction is stiffer than 20
+  times its own hold on the wall, μ/d. That is how air sticks. It also drops the slip of
+  a paste that slides at less than about 1/20 of the speed in the cell at
+  the wall.
+- With a yield stress and randomly moved points the order falls on fine
+  meshes, with slip (1.71 on 128 × 64 cells) and without (0.8 on
+  256 × 128). On regular cells it is 1.96.
+- Laminar, one rank, no variable density, no melting, no `[immersed]` bodies:
+  `SLP002` names the setting. Not run on a GPU.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/paste_slit_slip.toml --out output/paste_slit_slip
+target/release/foehn flow examples/cases/flow/taylor_couette_slip.toml --out output/taylor_couette_slip
+target/release/foehn flow examples/cases/flow/paste_press_slip.toml --out output/paste_press_slip
+```
+
+One command checks all of it and draws the pictures:
+`python3 tools/check/paste_slip.py`. Recipe:
+[685](../recipes/plastics.md#paste-slip).

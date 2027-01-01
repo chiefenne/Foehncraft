@@ -4140,3 +4140,21 @@ Lessons of the Spray A validation of gallery 545.
   Look at the percentiles of the drop diameter, not only at the Sauter mean.
 - **Change the drops last.** `c_rt` 0.5 or 0.7 moves the liquid length from
   8.7 to 10.4 mm and the vapour penetration by 0.1 mm at most.
+
+Lessons of the wall slip of gallery 685.
+
+- **A gas beside a paste must not slide.** The friction that holds a paste is
+  a hundred times stiffer than what air can pull with. Solved as slip, the
+  edge cells of a pressed dab ran away after 350 to 950 quiet steps, always at
+  the same step. More outer iterations only hid it. Where the friction is
+  stiffer than 20 μ/d beside a gas, the fluid sticks.
+- **Do not use that switch where there is no gas.** In a slit it turned
+  second order into 1.4 and kept one law from converging, because cells
+  changed sides between iterations.
+- **Strong slip stretches the layer.** The thin-layer force of a press leaves
+  out the normal stress, π R² μ V/h (1 + 2 s). It looked like an error of the
+  solver of 5 %, and no mesh cured it. Check what the reference leaves out
+  before you look for the bug.
+- **A yield stress loses order on randomly moved points** from 128 × 64 cells
+  on, with or without slip. Judge a wall condition with a law without a yield
+  stress.
