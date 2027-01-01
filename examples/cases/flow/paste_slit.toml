@@ -1,0 +1,80 @@
+# Slit flow of a paste with a yield stress: the exact check of the laws that
+# have no check of their own in a flow (step 41, D550).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/paste_slit.toml
+#
+# A paste (Herschel and Bulkley: yield stress 100 Pa, consistency 20 Pa sⁿ,
+# index 0.5) is pressed through a gap of 1 mm. The stress grows from nothing
+# in the middle to 250 Pa at the walls; where it is below the yield stress,
+# in the middle 40 % of the gap, the paste moves as a plug.
+#
+# `[analytic] type = "law-slit"` is the exact profile of any law that the
+# fluid has, with its smoothing and its cap: change `model` and its keys, and
+# the check goes with them (recipe of this case). The inlet carries the exact
+# profile, and the errors against it must fall with the mesh at second order.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.002, 0.001, 0.0001]
+cells = [32, 16, 1]
+perturb = 0.15
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 2500.0
+material = "paste"
+pressure_values = "gauge"
+
+[materials.paste]
+density = 2500.0
+
+[materials.paste.rheology]
+model = "herschel_bulkley"
+yield_stress = 100.0   # Pa
+consistency = 20.0     # Pa sⁿ
+index = 0.5
+max = 5.0e3            # Pa s, about a thousand times the viscosity at the wall
+relaxation = 0.5       # of the viscosity between outer iterations; a steady run
+
+[boundary.xmin]
+type = "velocity-inlet"
+profile = "analytic"
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-9
+max_iterations = 5000
+
+# a slow, thick flow: close to 1 the steady march is shorter
+[solver.momentum]
+relaxation = 0.97
+
+[analytic]
+type = "law-slit"
+upper = 0.001
+pressure_gradient = 5.0e5   # Pa/m, 250 Pa at the walls
+x_outlet = 0.002
+
+[verification]
+levels = [0, 1, 2]
+expected_order = [1.8, 2.2]
+require_convergence = true
+
+[output]
+vtkhdf = true
+wall_csv = false

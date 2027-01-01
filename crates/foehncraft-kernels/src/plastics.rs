@@ -40,7 +40,7 @@ fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
 
 /// η = k γ̇ⁿ⁻¹ (`c` = k, n).
 pub const CURVE_POWER: u64 = 0;
-/// Cross (`c` = η₀, τ*, n).
+/// Cross (`c` = η₀, τ*, n, η∞).
 pub const CURVE_CROSS: u64 = 1;
 /// Carreau and Yasuda (`c` = η₀, η∞, λ, a, n).
 pub const CURVE_CARREAU: u64 = 2;
@@ -50,6 +50,8 @@ pub const CURVE_HERSCHEL: u64 = 3;
 /// Cross with the zero-shear viscosity of Williams, Landel and Ferry (`c` =
 /// D₁, D₂, D₃, A₁, A₂, τ*, n).
 pub const CURVE_CROSS_WLF: u64 = 4;
+/// Casson with Papanastasiou's regularisation (`c` = τ_y, m, η_p).
+pub const CURVE_CASSON: u64 = 5;
 /// No change of the curve with the temperature.
 pub const SHIFT_NONE: u64 = 0;
 /// Arrhenius (`s` = E, T_ref).
@@ -122,10 +124,14 @@ impl ViscosityLaw {
         if self.curve == CURVE_POWER {
             c[0] * math::pow(rate, c[1] - 1.0)
         } else if self.curve == CURVE_CROSS {
-            cross(c[0], c[1], c[2], rate)
+            // η₀ and τ* set where the thinning starts, whatever η∞
+            c[3] + (1.0 - c[3] / c[0]) * cross(c[0], c[1], c[2], rate)
         } else if self.curve == CURVE_CARREAU {
             c[1] + (c[0] - c[1])
                 * math::pow(1.0 + math::pow(c[2] * rate, c[3]), (c[4] - 1.0) / c[3])
+        } else if self.curve == CURVE_CASSON {
+            let root = math::sqrt(c[2]) + math::sqrt(c[0] * -exp_m1(-c[1] * rate) / rate);
+            root * root
         } else {
             c[0] * -exp_m1(-c[1] * rate) / rate + c[2] * math::pow(rate, c[3] - 1.0)
         }
