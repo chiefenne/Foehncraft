@@ -16,6 +16,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 580 | [Keep the waves in a full tank of two fluids: a reference density and a shaken start](#sph-reference-density) |
 | 596 | [Give a liquid its surface tension against a gas](#sph-gas-surface) |
 | 666 | [Pour a liquid out of nozzles](#sph-nozzles) |
+| 670 | [Pour a liquid onto a surface with both solvers](#pour-both-solvers) |
 | 671 | [See what a wall feels: push, suction and friction on its parts, the empty spaces, the angular momentum](#sph-wall-loads) |
 | 672 | [Give particles a flow law: pastes, and liquids that thin](#sph-flow-laws) |
 | 674 | [Give particles a temperature: a cold plate, air, friction](#sph-temperature) |
@@ -948,6 +949,40 @@ writes them, a row for every row of `sph.csv`; they change no bit of the run.
 law takes the shear rate and the temperature; its pressure is 1 atm.
 
 ([gallery 672](../gallery/particles.md#sph-flow-laws))
+
+<a id="pour-both-solvers"></a>
+## 670. Pour a liquid onto a surface with both solvers
+
+1. Write a pour file: `[pour]` with the `resolution`, the `region` and the
+   `end`, one `[materials.<name>]`, one or more `[[nozzle]]` and the
+   `[target]` ([keys](../cases/pour.md)).
+2. Take the resolution from the nozzle: at least 8 particles or cells across
+   an opening to see the pour, 20 to compare numbers.
+3. Give every flow a soft start and a soft stop, a ramp of some hundredths
+   of a second.
+4. Look at the cases first, without a run:
+
+   ```sh
+   echo '{"pour": "my_pour.toml", "out": "plan"}' | foehn call pour.plan --input -
+   ```
+
+5. Run it, one solver or both (`solvers = ["particles", "vof"]`):
+
+   ```sh
+   echo '{"pour": "my_pour.toml", "out": "pour"}' | foehn call pour.run --input -
+   ```
+
+6. Read `pour.csv`: a row per solver and time with the mass poured, the
+   covered area, its radius, the height and the load on the target.
+7. What only one solver knows goes into `[native.particles]` or
+   `[native.vof]`, with the keys of its own case.
+8. Check the tools: `python3 tools/check/pour.py`.
+
+**Which solver?** Particles for moving or tilted nozzles, several liquids,
+thin threads and any surface. The mesh where the air matters, and for a
+second opinion.
+
+([gallery 670](../gallery/particles.md#pour-both-solvers))
 
 <a id="sph-temperature"></a>
 ## 674. Give particles a temperature: a cold plate, air, friction

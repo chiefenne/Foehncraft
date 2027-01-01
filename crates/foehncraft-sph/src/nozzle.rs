@@ -203,6 +203,11 @@ impl Rate {
         self.sums[j] + 0.5 * (t - self.points[j][0]) * (self.points[j][1] + self.at(t))
     }
 
+    /// The points, in order.
+    pub fn points(&self) -> &[[f64; 2]] {
+        &self.points
+    }
+
     /// The largest value.
     pub fn largest(&self) -> f64 {
         self.points.iter().map(|p| p[1]).fold(0.0, f64::max)
@@ -216,7 +221,8 @@ pub struct Way {
 }
 
 impl Way {
-    fn new(n: &Nozzle, base: &Path) -> Result<Self, Error> {
+    /// The way of a nozzle; a path file is read relative to `base`.
+    pub fn new(n: &Nozzle, base: &Path) -> Result<Self, Error> {
         let points = match (&n.path, n.position) {
             (None, Some([x, y, z])) => vec![[0.0, x, y, z]],
             (Some(Track::Points(p)), None) => p.clone(),
@@ -248,6 +254,11 @@ impl Way {
                 [1, 2, 3].map(|d| a[d] + s * (b[d] - a[d]))
             }
         }
+    }
+
+    /// The points `[t, x, y, z]`, in order.
+    pub fn points(&self) -> &[[f64; 4]] {
+        &self.points
     }
 
     /// The largest speed.
@@ -360,6 +371,90 @@ fn sites(
     Ok(out)
 }
 
+/// Where the openings of a `[[nozzle]]` lie and which way they look.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mouths {
+    /// The way the liquid leaves (unit length).
+    pub direction: [f64; 3],
+    /// The direction of a row and of the length of a slot (unit length; in
+    /// 2D across the opening).
+    pub along: [f64; 3],
+    /// The direction across both (unit length).
+    pub across: [f64; 3],
+    /// The centre of every opening, from that of the pattern.
+    pub centres: Vec<[f64; 3]>,
+}
+
+impl Mouths {
+    /// The openings of a nozzle in a case of 2 or 3 dimensions.
+    pub fn new(n: &Nozzle, dimension: usize, gravity: [f64; 3]) -> Result<Self, Error> {
+        let planar = dimension == 2;
+        let Some(direction) = unit(n.direction.unwrap_or(gravity)) else {
+            return bad(
+                &n.name,
+                "`direction` must have a length (default: that of gravity)",
+            );
+        };
+        if planar && direction[2] != 0.0 {
+            return bad(&n.name, "`direction` lies in the plane of a 2D case");
+        }
+        let first = n.along.unwrap_or(if direction[0].abs() > 0.9 {
+            [0.0, 1.0, 0.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        });
+        let first = if planar {
+            [-direction[1], direction[0], 0.0]
+        } else {
+            first
+        };
+        let s = dot(first, direction);
+        let Some(e) = unit([0, 1, 2].map(|d| first[d] - s * direction[d]))
+            .filter(|_| s.abs() < 0.999_999 * dot(first, first).sqrt())
+        else {
+            return bad(&n.name, "`along` must not point along `direction`");
+        };
+        let f = crate::solve::cross(direction, e);
+        let pos = |v: f64| v.is_finite() && v > 0.0;
+        let middle = |i: usize, k: usize| i as f64 - 0.5 * (k as f64 - 1.0);
+        let put = |a: f64, b: f64| [0, 1, 2].map(|d| a * e[d] + b * f[d]);
+        let centres: Vec<[f64; 3]> = match n.array {
+            None => vec![[0.0; 3]],
+            Some(Array::Row { count, pitch }) if count > 0 && pos(pitch) => (0..count)
+                .map(|i| put(middle(i, count) * pitch, 0.0))
+                .collect(),
+            Some(Array::Ring { count, radius }) if count > 0 && pos(radius) && !planar => (0
+                ..count)
+                .map(|i| {
+                    let a = std::f64::consts::TAU * i as f64 / count as f64;
+                    put(
+                        radius * foehncraft_core::math::cos(a),
+                        radius * foehncraft_core::math::sin(a),
+                    )
+                })
+                .collect(),
+            Some(Array::Grid {
+                count: [k, m],
+                pitch: [p, q],
+            }) if k > 0 && m > 0 && pos(p) && pos(q) && !planar => (0..k * m)
+                .map(|i| put(middle(i / m, k) * p, middle(i % m, m) * q))
+                .collect(),
+            _ => {
+                return bad(
+                    &n.name,
+                    "`array` needs counts and distances above 0; a ring and a grid need a 3D case",
+                );
+            }
+        };
+        Ok(Self {
+            direction,
+            along: e,
+            across: f,
+            centres,
+        })
+    }
+}
+
 /// A `[[nozzle]]` ready to pour.
 #[derive(Debug, Clone)]
 pub(crate) struct Plug {
@@ -415,64 +510,9 @@ impl Plug {
         base: &Path,
     ) -> Result<Self, Error> {
         let (planar, dx) = (g.dimension == 2, g.spacing);
-        let Some(direction) = unit(n.direction.unwrap_or(g.gravity)) else {
-            return bad(
-                &n.name,
-                "`direction` must have a length (default: that of gravity)",
-            );
-        };
-        if planar && direction[2] != 0.0 {
-            return bad(&n.name, "`direction` lies in the plane of a 2D case");
-        }
-        let first = n.along.unwrap_or(if direction[0].abs() > 0.9 {
-            [0.0, 1.0, 0.0]
-        } else {
-            [1.0, 0.0, 0.0]
-        });
-        let first = if planar {
-            [-direction[1], direction[0], 0.0]
-        } else {
-            first
-        };
-        let s = dot(first, direction);
-        let Some(e) = unit([0, 1, 2].map(|d| first[d] - s * direction[d]))
-            .filter(|_| s.abs() < 0.999_999 * dot(first, first).sqrt())
-        else {
-            return bad(&n.name, "`along` must not point along `direction`");
-        };
-        let f = crate::solve::cross(direction, e);
-        let one = sites(n, dx, planar, e, f)?;
-        let pos = |v: f64| v.is_finite() && v > 0.0;
-        let middle = |i: usize, k: usize| i as f64 - 0.5 * (k as f64 - 1.0);
-        let put = |a: f64, b: f64| [0, 1, 2].map(|d| a * e[d] + b * f[d]);
-        let centres: Vec<[f64; 3]> = match n.array {
-            None => vec![[0.0; 3]],
-            Some(Array::Row { count, pitch }) if count > 0 && pos(pitch) => (0..count)
-                .map(|i| put(middle(i, count) * pitch, 0.0))
-                .collect(),
-            Some(Array::Ring { count, radius }) if count > 0 && pos(radius) && !planar => (0
-                ..count)
-                .map(|i| {
-                    let a = std::f64::consts::TAU * i as f64 / count as f64;
-                    put(
-                        radius * foehncraft_core::math::cos(a),
-                        radius * foehncraft_core::math::sin(a),
-                    )
-                })
-                .collect(),
-            Some(Array::Grid {
-                count: [k, m],
-                pitch: [p, q],
-            }) if k > 0 && m > 0 && pos(p) && pos(q) && !planar => (0..k * m)
-                .map(|i| put(middle(i / m, k) * p, middle(i % m, m) * q))
-                .collect(),
-            _ => {
-                return bad(
-                    &n.name,
-                    "`array` needs counts and distances above 0; a ring and a grid need a 3D case",
-                );
-            }
-        };
+        let m = Mouths::new(n, g.dimension, g.gravity)?;
+        let one = sites(n, dx, planar, m.along, m.across)?;
+        let (direction, centres) = (m.direction, m.centres);
         let near = |a: &[f64; 3], b: &[f64; 3]| {
             let d = [0, 1, 2].map(|d| a[d] - b[d]);
             dot(d, d) < (0.5 * dx).powi(2)

@@ -3856,6 +3856,22 @@
    "range": {}
   },
   {
+   "id": "sph.pour-file",
+   "title": "One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measurement of a pour yet: that is stage PO6 of step 42; the two solvers are held against each other",
+    "on the mesh one liquid, and nozzles at rest in the lid that point straight down (stage PO5)",
+    "two nozzles of eight cells in three dimensions are shown, not judged: the lid holds the last thread, which the particles let go"
+   ],
+   "range": {}
+  },
+  {
    "id": "sph.temperature",
    "title": "Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)",
    "grade": "partial",

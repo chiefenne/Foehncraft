@@ -5,8 +5,10 @@ other materials ... a pouring nozzle (or arrangement of nozzles) and a plate
 (or arbitrary surface) to pour onto ... aligned as good as possible with
 existing FV, multi-phase tools like VOF and/or Euler-Euler"), planned in six
 decisions; go for the stages PO1 to PO6 after the release 2.5.0, started
-2027-01-01. **Stages PO2 (#666), PO3 (#672) and PO4 (#674) implemented
-2027-01-01**, gallery [666](../gallery/particles.md#sph-nozzles),
+2027-01-01. **Stages PO1 (#670), PO2 (#666), PO3 (#672) and PO4 (#674)
+implemented 2027-01-01**, gallery
+[670](../gallery/particles.md#pour-both-solvers),
+[666](../gallery/particles.md#sph-nozzles),
 [672](../gallery/particles.md#sph-flow-laws) and
 [674](../gallery/particles.md#sph-temperature). The later stages (PO7 to
 PO11: stiffening at rest, setting, moulds, printing, stones) each need a go
@@ -28,7 +30,7 @@ of their own.
 | Stage | Content | Check | State |
 |---|---|---|---|
 | PO2 | particles: nozzles that feed in liquid, arrays, flow over time, a path; liquid that leaves the domain | the mass to a layer of particles; a falling jet thins as free fall demands | implemented |
-| PO1 | the pour file for both solvers and the common report | both solvers read the same file; the volume poured is the integral of the flow | next (moved behind PO2 and PO3: the file needs a solver that pours, and the comparison the smooth wall load of the implicit step) |
+| PO1 | the pour file for both solvers and the common report | both solvers read the same file; the volume poured is the integral of the flow; radius and height alike on a fine slot | implemented |
 | PO3 | particles: the flow laws of `[[vof.phase]] rheology` with an implicit viscous step | exact profiles with and without a yield stress (between cylinders, because the particles have no periodic sides); a heap that comes to rest on its yield stress | implemented on the CPU; kernels for the GPU open |
 | PO4 | particles: temperature, heat through walls and to the air, friction heat, viscosity by temperature | exact conduction; the friction heat between two cylinders | implemented on the CPU |
 | PO5 | volume of fluid: thick jets and drops, nozzles inside the mesh that move | exact and published results | planned |
@@ -123,6 +125,34 @@ of their own.
   the load on a plate under a pour swung between 0.6 and 1.7 of the weight.
   The implicit step has it at 1.00, and it stays stable with a viscosity 400
   times the explicit limit.
+
+## The pour file (D670)
+
+`pour-0.1`, tools `pour.plan`, `pour.run` and `pour.report`
+([keys](../cases/pour.md)).
+
+- **It writes cases, it is no third solver.** `pour.plan` makes an ordinary
+  case of each solver, which can be run, read and changed by hand. What only
+  one solver knows goes into `[native.particles]` or `[native.vof]` and is
+  laid over its case.
+- **One nozzle, one meaning.** The keys of `[[nozzle]]` are those of a
+  particle case. On a mesh an opening is the set of faces whose centres lie
+  in it, and its speed is the flow over the area of those faces, so that the
+  volume poured is the integral of the flow on any mesh.
+- **One report.** Both results go into columns as wide as the resolution,
+  and everything is measured there: covered area, extent, height. The load
+  is the force of the liquid on the target, the mean since the row before.
+- **The target lets the air out.** A film of air one cell thick stays shut in
+  between the liquid that lands and the mesh of the target, and the liquid
+  slides on it. The walls of the target vent
+  (`[vof.venting]`, step 41, P2), with `open = true`, so that the rate follows
+  the pressure of the same step and the load does not swing.
+- **The pressure at a thick surface.** With `[vof] full_stress` the pressure
+  force of the cells adds up over every face, so that it can balance the
+  viscous stress across the surface ([pitfalls](../pitfalls.md)).
+- **Refused before anything is written**: what the mesh cannot do yet, that
+  is nozzles that move, tilt or stand at different heights, and more than one
+  liquid (stage PO5 takes the nozzles into the mesh).
 
 ## Temperature of the particles (D674)
 

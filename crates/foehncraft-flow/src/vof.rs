@@ -845,6 +845,11 @@ pub struct Vof {
     inv_rho_f: Buf,
     /// ρ per face on the device (the divisor of the volume fluxes).
     pub rho_f: Buf,
+    /// The density by which the reconstruction of the pressure force divides
+    /// at a face: ρ_f, or that of `Vof::drive`.
+    pub drive_f: Buf,
+    /// Owner and neighbour of the faces, where `drive_f` is not ρ_f.
+    sides: Option<std::sync::Arc<[Vec<u32>; 2]>>,
     grad: Buf3,
     /// |∇α̃| per cell.
     pub(crate) gnorm: Buf,
@@ -1194,6 +1199,14 @@ impl Vof {
         let alpha = &dev.download_with_halo(a)?;
         let all = sum_over(&comm, disc.cell_volume[..nc].iter().copied());
         let count = sum_over(&comm, std::iter::once(nc as f64));
+        let rho_f = face(dev)?;
+        let sides = section.full_stress.then(|| {
+            std::sync::Arc::new([
+                disc.owner.clone(),
+                disc.neighbour[..disc.n_interior].to_vec(),
+            ])
+        });
+        let drive_f = if sides.is_some() { face(dev)? } else { rho_f };
         let mut v = Self {
             comm,
             delta: 1e-6 / (all / count).cbrt(),
@@ -1206,7 +1219,9 @@ impl Vof {
             alpha_f_mean: face(dev)?,
             flux: face(dev)?,
             inv_rho_f: face(dev)?,
-            rho_f: face(dev)?,
+            rho_f,
+            drive_f,
+            sides,
             grad,
             gnorm: cell(dev)?,
             clipped: cell(dev)?,
@@ -1925,6 +1940,26 @@ impl Vof {
         Ok(())
     }
 
+    /// The densities of the reconstruction of the pressure force per face.
+    ///
+    /// The force per volume of a cell P is ρ_P times the mean over its faces
+    /// of (∇p)_f/ρ: with ρ_f a heavy cell beside a light face gets the
+    /// acceleration of the light fluid, right where nothing but the density
+    /// resists. The two cells of a face together then take
+    /// (ρ_P + ρ_N)/(2ρ) of its pressure difference. That is 1 only for the
+    /// mean of the two densities, and the whole viscous stress
+    /// (`full_stress`) balances the pressure across the surface of a thick
+    /// liquid as a force: with ρ_f its pressure comes out several times too
+    /// small, and a thread stretches too easily.
+    fn drive(&self, dev: &dyn FlowDevice, sides: &[Vec<u32>; 2]) -> Vec<f64> {
+        let (rho, cell) = (&self.rho_face, &self.rho_cell);
+        let [owner, neighbour] = sides;
+        hostloop::map_light(dev, rho.len(), |f| match neighbour.get(f) {
+            Some(n) => 0.5 * (cell[owner[f] as usize] + cell[*n as usize]),
+            None => rho[f],
+        })
+    }
+
     /// 1/ρ_f and ρ_f of the last mix (the density of the device, set before)
     /// for the advection, and rescales the mass flux to
     /// the new face densities: ṁ_f = ρ_f F_f with the volume flux of the
@@ -1934,6 +1969,9 @@ impl Vof {
         let inv = hostloop::map_light(dev, rho.len(), |f| 1.0 / rho[f]);
         dev.upload(self.inv_rho_f, &inv)?;
         dev.copy(dev.material_bufs().rho_face, self.rho_f)?;
+        if let Some(s) = &self.sides {
+            dev.upload(self.drive_f, &self.drive(dev, s))?;
+        }
         if let Some(m) = mass_flux {
             dev.quotient(m, 1.0, self.flux, self.inv_rho_f)?;
         }

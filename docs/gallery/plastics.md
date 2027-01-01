@@ -1134,11 +1134,11 @@ set before these runs.
 
 | Channel | Ca | Melt left on the wall | Published | Off by |
 |---|---|---|---|---|
-| flat | 0.52 | 31.8 % | 29.4 % | 8 % |
-| flat | 1.68 | 37.5 % | 37.0 % | 1 % |
-| flat | 5.51 | 40.7 % | 40.9 % | 0.5 % |
-| round | 0.43 | 49.4 % | 45.6 % | 8 % |
-| round | 1.57 | 56.9 % | 54.8 % | 4 % |
+| flat | 0.52 | 31.4 % | 29.4 % | 7 % |
+| flat | 1.67 | 37.1 % | 37.0 % | 0.3 % |
+| flat | 5.51 | 40.4 % | 40.9 % | 1 % |
+| round | 0.42 | 48.1 % | 45.3 % | 6 % |
+| round | 1.51 | 55.5 % | 54.6 % | 2 % |
 
 Flat: the computed values of Halpern & Gaver (1994) in their closed form.
 Round: the measurements of Taylor (1961) in the form of Aussillous & Quéré

@@ -831,6 +831,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   (τ = β s), also on walls that move or turn; the speed along the wall, the
   friction and its heat are in the results
   ([gallery 687](gallery/particles.md#sph-wall-slip)); on the CPU.
+  A pour file (`pour-0.1`) says once what is poured, out of which nozzles and
+  onto which surface; `pour.run` runs it with particles, as a volume of
+  fluid, or with both, and measures them in the same way
+  ([gallery 670](gallery/particles.md#pour-both-solvers)).
   With `[energy]` every particle has a temperature: heat is conducted between
   the particles, comes through walls (temperature, heat flux, or heat
   transfer coefficient) and the free surface (air and heat radiation), and

@@ -1,0 +1,29 @@
+# Two round nozzles pour a thick syrup onto a plate, for both solvers
+# (step 42, PO1): particles without a mesh, and the volume of fluid.
+#
+#   foehn call pour.run --input examples/cases/tools/pour_syrup_two_nozzles.json
+pour_format = "pour-0.1"
+
+[pour]
+resolution = 0.002                                  # m, particles and cells
+region = [[-0.06, -0.046, -0.01], [0.06, 0.046, 0.04]] # m; what leaves it is counted
+end = 0.8                                           # s
+report_every = 0.05
+solvers = ["particles", "vof"]
+
+[materials.syrup]
+density = 1400.0     # kg/m3
+viscosity = 5.0      # Pa s
+
+[[nozzle]]
+name = "pair"
+diameter = 0.016       # m, eight particles or cells across
+position = [0.0, 0.0, 0.03]
+array = { kind = "row", count = 2, pitch = 0.032 }
+# s, kg/s of each: a soft start and a soft stop
+flow = [[0.0, 0.0], [0.05, 0.06], [0.45, 0.06], [0.5, 0.0]]
+
+[target]             # a plate that carries the whole region
+shape = "box"
+lower = [-0.06, -0.046, -0.01]
+upper = [0.06, 0.046, 0.0]

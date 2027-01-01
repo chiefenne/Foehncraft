@@ -16,6 +16,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 580 | [A wave under a heavy gas keeps its height: a reference density for full containers](#sph-reference-density) | S11 | `reference_density`, `start = "shaken"` |
 | 596 | [Surface tension against a gas: a drop in air, water on walls, water in a tube](#sph-gas-surface) | S12 | `surface_tension` with `[fluids]`, `contact_angle` |
 | 666 | [Nozzles that pour: a falling jet, and a row of nozzles over a plate](#sph-nozzles) | PO2 | `[[nozzle]]`, `array`, `path`, `flow` |
+| 670 | [One pour file for particles and for the volume of fluid: syrup out of two nozzles and out of a slot](#pour-both-solvers) | PO1 | `pour.run`, `pour.plan`, `pour.report` |
 | 671 | [What a wall feels: push, suction and friction on its parts, the empty spaces, the angular momentum](#sph-wall-loads) | S13 | `sph_loads.csv`, `sph_gaps.csv`, `sph_budget.csv`, `[[wall.part]]`, `[sph.rules]`, `[output] loads`, `gaps`, `[output.budget]` |
 | 672 | [A paste with a yield stress: between two cylinders, and a block that slumps to a heap](#sph-flow-laws) | PO3 | `[fluid.rheology]`, `viscous = "implicit"` |
 | 674 | [Warm honey stiffens on a cold plate, and oil that heats itself](#sph-temperature) | PO4 | `[energy]`, `[[wall]] temperature`, `shift` |
@@ -1027,6 +1028,74 @@ python3 tools/check/sph_flow_laws.py                # all four, 5 minutes on 4 c
 target/release/foehn call sph.run --input examples/cases/tools/sph_paste_heap.json
 python3 -m tools.plot.sph heap heap.png output/sph_paste_heap
 python3 -m tools.plot.sph laws laws.png target/sph-flow-laws   # the runs of the check
+```
+
+<a id="pour-both-solvers"></a>
+## 670. One pour file for particles and for the volume of fluid: syrup out of two nozzles and out of a slot
+
+<img src="../figures/gallery/pour_two_nozzles.png" alt="Two rows of three pictures, particles above and volume of fluid below, at 0.25, 0.5 and 0.8 s: two jets of syrup land on a grey plate, their pools meet and spread as one, coloured by the height over the plate from blue to red" width="800" height="394">
+
+**Two nozzles pour 54 g of syrup onto a plate, with both solvers.**
+`examples/cases/pour/syrup_two_nozzles.toml` says what is poured, out of
+what and onto what, once:
+
+```toml
+pour_format = "pour-0.1"
+
+[pour]
+resolution = 0.002
+region = [[-0.06, -0.046, -0.01], [0.06, 0.046, 0.04]]
+end = 0.8
+solvers = ["particles", "vof"]
+
+[materials.syrup]
+density = 1400.0
+viscosity = 5.0
+
+[[nozzle]]
+name = "pair"
+diameter = 0.016
+position = [0.0, 0.0, 0.03]
+array = { kind = "row", count = 2, pitch = 0.032 }
+flow = [[0.0, 0.0], [0.05, 0.06], [0.45, 0.06], [0.5, 0.0]]
+
+[target]
+shape = "box"
+lower = [-0.06, -0.046, -0.01]
+upper = [0.06, 0.046, 0.0]
+```
+
+`pour.plan` makes an ordinary case of each solver from it, `pour.run` runs
+them, and `pour.report` measures both in the same way.
+
+<img src="../figures/gallery/pour_slot_report.png" alt="Four charts over 0.5 s, particles in red and volume of fluid in blue, lines almost on each other: radius of the covered area up to 23 mm, greatest height up to 17 mm, mass poured on the line of what was asked for, and load on the surface up to 8.7 N below the weight of what was asked for" width="800" height="197">
+
+**How near are the two?** A slot of 10 mm pours the same syrup in two
+dimensions, 20 particles or cells across (`syrup_slot.toml`). From 0.3 s on,
+the volume of fluid against the particles:
+
+| | Largest difference | Band of the check |
+|---|---:|---:|
+| Radius of the covered area | −4.3 % | 5 % |
+| Mean thickness there | −6.4 % | 10 % |
+| Greatest height | +5.2 % | 10 % |
+| Load on the plate, mean of the last 0.1 s | +0.1 % | 5 % |
+
+**What to know.** A film of air one cell thick used to stay shut in under
+the syrup on the mesh. The syrup slid on it and spread up to 7 % too far.
+The plate of a pour now lets that air out (`[vof.venting]`). The two nozzles
+are only eight cells wide, so their runs are shown and not judged against
+each other: at 0.8 s the particles cover a radius of 43 mm and the volume of
+fluid 39 mm. There is no measurement of these pours. On the mesh the nozzles stand still, point
+straight down and pour one liquid; the particles take all that a
+[particle case](#sph-nozzles) takes.
+
+```sh
+python3 tools/check/pour.py                    # both pours, some minutes on 4 cores
+
+target/release/foehn call pour.run --input examples/cases/tools/pour_syrup_two_nozzles.json
+python3 -m tools.plot.pour views views.png output/pour_syrup_two_nozzles
+python3 -m tools.plot.pour report report.png output/pour_syrup_slot
 ```
 
 <a id="sph-temperature"></a>
