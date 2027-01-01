@@ -1028,7 +1028,7 @@ its quality report without a run.
   that is finer everywhere, before you trust the answer.
 - **Or make a new mesh.** For a mesh without hexahedra, or without faces
   between two levels, let the result choose the cell sizes of a new KoflCraft
-  mesh ([quick start, step 11](../quickstart.md#7-refine-only-where-it-matters)).
+  mesh ([quick start, second part](../quickstart-refine.md#2-refine-only-where-it-matters)).
   A box mesh of `[mesh.generate]` can be made fine in one place from the
   start ([recipe 656](immersed.md#graded-box)).
 

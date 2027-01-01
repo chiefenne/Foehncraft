@@ -4400,9 +4400,9 @@ enters a pipe (D = 50 mm, 0.5 m/s, 20 °C, Re = 31 000) through a branch
 with a symmetry plane, insulated walls, constant properties, no buoyancy
 (Ri about 0.03).
 
-<img src="../figures/quickstart/mixing.jpg" alt="Streamlines of the hot water, coloured by temperature: they enter through the branch, bend into the pipe and mix" width="800" height="481">
+<img src="../figures/quickstart/mixing.jpg" alt="Streamlines of the hot water, coloured by temperature: they enter through the branch, bend into the pipe and mix" width="800" height="480">
 
-<img src="../figures/quickstart/coarse-and-finer.jpg" alt="The temperature behind the branch on both meshes with the cells drawn in: on the finer mesh the layer between hot and cold water is thinner and the hot core reaches further" width="800" height="475">
+<img src="../figures/quickstart/coarse-and-finer.jpg" alt="The temperature behind the branch on both meshes with the cells drawn in: on the finer mesh the layer between hot and cold water is thinner and the hot core reaches further" width="800" height="476">
 
 | | Coarse | Finer |
 |---|---|---|
@@ -4441,7 +4441,7 @@ and 1.4 K on the mesh that is finer everywhere (70 838 cells). The pressure
 drop is 313 to 318 Pa on all of them. Before version 2.4.5 the polyhedral
 meshes gave 286 to 298 Pa: a few skewed faces switched the limiter of the
 mesh remediation on in every cell (D609)
-([quick start, step 7](../quickstart.md#7-refine-only-where-it-matters)).
+([quick start, second part](../quickstart-refine.md#2-refine-only-where-it-matters)).
 The blocks refined by splitting their cells: [gallery 557](meshes.md#refine-by-result).
  How to set up such a case:
 [recipe 528](../recipes/energy.md#quickstart-t-junction).
