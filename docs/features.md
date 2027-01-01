@@ -805,6 +805,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   gas a fifth as heavy keeps 88 % of its wave height over a period, where
   it kept 72 %; the wave still loses 4 % in every half period
   ([gallery 580](gallery/particles.md#sph-reference-density)).
+  Nozzles pour a liquid (`[[nozzle]]`): round or a slot, single or in a row,
+  a ring or a grid, with a flow over time and moving on a path. The mass
+  poured is exact to a layer of particles, and a falling jet has the speed
+  of free fall within 3 % from three diameters below the opening on
+  ([gallery 666](gallery/particles.md#sph-nozzles),
+  [step 42](requirements/step42-pouring.md)).
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses

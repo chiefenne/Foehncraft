@@ -32,6 +32,8 @@
     python3 -m tools.plot.sph contact OUT.png ANGLE=RUN...  water and air as particles: the drops on a wall (first row)
                                                      and the menisci in a channel (second row) of
                                                      tools/check/sph_gas_surface.py, three of each
+    python3 -m tools.plot.sph jet OUT.png RUN        a jet from a round nozzle against free fall
+    python3 -m tools.plot.sph pour OUT.png RUN       nozzles that pour onto a plate along their path, four times
     python3 -m tools.plot.sph search OUT.png RUN [BEFORE]  the gear with particles of several sizes: the bins that the
                                                      search for the neighbours of a particle looks into, and the
                                                      seconds of the steps (BEFORE: the run of an older foehn)
@@ -1170,6 +1172,86 @@ def contact(out, *runs):
     fig.savefig(out, dpi=DPI)
 
 
+def jet(out, run):
+    """A jet falls out of a round nozzle of 10 mm with 0.5 m/s: the slice
+    through its middle at the end of the run with the free jet, and the mean
+    speed and the width along the fall over the second half of the run
+    (√2 times the median distance from the axis is the radius of a full
+    circle; single drops beside the jet do not change it)."""
+    u0, r0 = 0.5, 5.0e-3
+    files = frames(run)
+    fig, (a, b, c) = plt.subplots(1, 3, figsize=(11.5, 6.2), layout="constrained", width_ratios=[0.8, 1, 1])
+    time, path = files[-1]
+    x, liquid, v, nozzle = read(path, "velocity", "nozzle")
+    cut = liquid & (np.abs(x[:, 1]) < 0.5e-3)
+    z = np.linspace(0, 0.1, 200)
+    u = np.sqrt(u0**2 + 2 * 9.81 * z)
+    size = (72 * 5.3 / 0.112 * 1e-3) ** 2
+    held = cut & (nozzle > 0)
+    a.scatter(x[held, 0] * 1e3, x[held, 2] * 1e3, s=size, lw=0, c="0.6")
+    free = cut & (nozzle == 0)
+    m = a.scatter(x[free, 0] * 1e3, x[free, 2] * 1e3, s=size, lw=0, c=-v[free, 2], cmap=RAINBOW, vmin=0.5, vmax=1.5)
+    for side in (-1, 1):
+        a.plot(side * 1e3 * r0 * np.sqrt(u0 / u), -1e3 * z, "k-", lw=1)
+    a.set(aspect="equal", xlim=(-12, 12), ylim=(-101, 8), xlabel="x (mm)", ylabel="height (mm)", title=f"slice, {time * 1e3:.0f} ms")
+    fig.colorbar(m, ax=a, label="speed (m/s)", location="right", fraction=0.05)
+    edges = np.arange(0, 0.1001, 0.005)
+    mid = 0.5 * (edges[1:] + edges[:-1])
+    speed, n = np.zeros(len(mid)), np.zeros(len(mid))
+    square = [[] for _ in mid]
+    for t, f in files:
+        if t < 0.5 * files[-1][0]:
+            continue
+        x, liquid, v, nozzle = read(f, "velocity", "nozzle")
+        free = liquid & (nozzle == 0)
+        k = np.digitize(-x[free, 2], edges) - 1
+        good = (k >= 0) & (k < len(mid))
+        speed += np.bincount(k[good], -v[free, 2][good], len(mid))
+        r2 = (x[free, :2] ** 2).sum(axis=1)
+        for i, one in enumerate(square):
+            one.append(r2[k == i])
+        n += np.bincount(k[good], minlength=len(mid))
+    b.plot(1e3 * z, u, "k-", lw=1, label="free fall")
+    b.plot(1e3 * mid, speed / n, "o", color="#d1351f", ms=5, label="particles")
+    b.set(xlabel="way down (mm)", ylabel="speed (m/s)", ylim=(0, None))
+    c.plot(1e3 * z, 2e3 * r0 * np.sqrt(u0 / u), "k-", lw=1, label="free jet")
+    c.plot(1e3 * mid, 2e3 * np.sqrt([2 * np.median(np.concatenate(s)) for s in square]), "o", color="#1f6fd0", ms=5, label="particles")
+    c.set(xlabel="way down (mm)", ylabel="diameter (mm)", ylim=(0, None))
+    for s in (b, c):
+        s.grid(alpha=0.3)
+        s.legend()
+    fig.savefig(out, dpi=DPI)
+
+
+def pour(out, run):
+    """Nozzles that pour onto a plate along a path: four times, the liquid
+    coloured by its height over the plate."""
+    times = (0.4, 0.9, 1.5, frames(run)[-1][0])
+    fig = plt.figure(figsize=(13, 7.2))
+    for k, t in enumerate(times):
+        a = fig.add_axes([0.46 * (k % 2) - 0.02, 0.49 - 0.49 * (k // 2), 0.5, 0.47], projection="3d", computed_zorder=False)
+        time, path = nearest(run, t)
+        x, liquid, nozzle = read(path, "nozzle")
+        lo, hi = x[~liquid].min(axis=0), x[~liquid].max(axis=0)
+        a.plot_surface(*np.meshgrid([lo[0], hi[0]], [lo[1], hi[1]]), np.zeros((2, 2)), color="0.8", shade=False, zorder=1)
+        s = x[liquid]
+        far = np.argsort(s @ np.array([0.45, -0.75, 0.5]))
+        held = nozzle[liquid][far] > 0
+        s = s[far]
+        shade = plt.get_cmap(RAINBOW)(np.clip(s[:, 2] / 0.012, 0, 1))
+        shade[held] = (0.35, 0.35, 0.35, 1)
+        a.scatter(s[:, 0], s[:, 1], s[:, 2], c=shade, s=7, lw=0, depthshade=False, zorder=2)
+        a.set(xlim=(lo[0], hi[0]), ylim=(lo[1], hi[1]), zlim=(0, 0.05), title=f"t = {time:.1f} s")
+        a.set_box_aspect((hi[0] - lo[0], hi[1] - lo[1], 0.05), zoom=1.5)
+        a.view_init(32, -62)
+        a.set_axis_off()
+        for part in a.collections:
+            part.set_clip_on(False)  # the picture is wider than the axes
+    m = plt.cm.ScalarMappable(plt.Normalize(0, 12), RAINBOW)
+    fig.colorbar(m, cax=fig.add_axes([0.94, 0.25, 0.012, 0.5]), extend="max", label="height over the plate (mm)")
+    fig.savefig(out, dpi=DPI)
+
+
 def seconds_of(run):
     """The summary of a run and the seconds of its steps by their parts."""
     with open(os.path.join(run, "result.json"), encoding="utf-8") as f:
@@ -1284,7 +1366,7 @@ if __name__ == "__main__":
     pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
                 "gear": gear, "rig": rig, "sizes": sizes, "fzg": fzg, "disc": disc, "torques": torques, "pool": pool,
                 "sloshing": sloshing, "layers": layers, "wave": wave, "air": air, "swing": swing, "wetting": wetting,
-                "search": search, "heavy": heavy, "shaken": shaken, "contact": contact}
+                "jet": jet, "pour": pour, "search": search, "heavy": heavy, "shaken": shaken, "contact": contact}
     if len(sys.argv) < 4 or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
     most = {"disc": 5, "wave": 5, "air": 5, "swing": 5, "search": 5, "shaken": 6, "heavy": 6}.get(sys.argv[1], 4)

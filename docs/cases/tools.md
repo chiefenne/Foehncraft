@@ -50,6 +50,8 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `sph_water_column.json` | `sph.run` | a water column collapses, as particles, into `output/sph_water_column` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_column_on_block.json` | `sph.run` | a water column runs onto a block, 3D particles, into `output/sph_column_on_block` ([gallery 471](../gallery/particles.md#sph-splashing)) |
 | `sph_drop_on_wall.json` | `sph.run` | a drop takes the contact angle of a wall, 2D particles, into `output/sph_drop_on_wall` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
+| `sph_falling_jet.json` | `sph.run` | a jet falls out of a round nozzle, 3D particles, into `output/sph_falling_jet` ([gallery 666](../gallery/particles.md#sph-nozzles)) |
+| `sph_pour_row_on_plate.json` | `sph.run` | three nozzles in a row pour onto a plate along a path, 3D particles, into `output/sph_pour_row_on_plate` ([gallery 666](../gallery/particles.md#sph-nozzles)) |
 | `sph_drop_on_wall_3d.json` | `sph.run` | the same in 3D, into `output/sph_drop_on_wall_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
 | `sph_drop_swings.json` | `sph.run` | a drop of water swings by its surface tension, 2D particles, into `output/sph_drop_swings` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
 | `sph_drop_swings_3d.json` | `sph.run` | the same as a ball in 3D, into `output/sph_drop_swings_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |

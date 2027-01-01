@@ -13,7 +13,9 @@ pub const FORMAT: &str = "foehncraft.particles";
 /// particle when the frame has none of its own, `densities` the reference
 /// densities of the fluids (see [`crate::case::Case::materials`]). A frame of
 /// several fluids also gets the field `fluid`: the number of the fluid, and
-/// the number of fluids at wall particles.
+/// the number of fluids at wall particles; one of a case with nozzles the
+/// field `nozzle`: the number of the nozzle that the particle is still in,
+/// from 1 on, or 0.
 #[cfg(feature = "hdf5")]
 pub fn write_particles(
     path: &std::path::Path,
@@ -62,6 +64,10 @@ pub fn write_particles(
     if !fluid.is_empty() {
         fields.push(one("fluid", &fluid));
     }
+    let nozzle: Vec<f64> = f.nozzle.iter().map(|&k| f64::from(k)).collect();
+    if !nozzle.is_empty() {
+        fields.push(one("nozzle", &nozzle));
+    }
     let attrs = [
         ("format", Attr::Str(FORMAT)),
         ("format_version", Attr::U64(1)),
@@ -75,8 +81,8 @@ pub fn write_particles(
     write_points(path, &f.x, &fields, &attrs).map_err(|e| format!("{e:#}"))
 }
 
-/// The header of `sph.csv`.
-pub fn csv_header(walls: &[String]) -> String {
+/// The header of `sph.csv`; `nozzles`: the case has some.
+pub fn csv_header(walls: &[String], nozzles: bool) -> String {
     let mut s = String::from(
         "step,time,dt,particles,kinetic_energy,potential_energy,max_speed,x_min,x_max,y_min,y_max,z_min,z_max",
     );
@@ -84,6 +90,9 @@ pub fn csv_header(walls: &[String]) -> String {
         for k in ["fx", "fy", "fz", "tx", "ty", "tz"] {
             let _ = write!(s, ",{w}_{k}");
         }
+    }
+    if nozzles {
+        s.push_str(",poured,asked,left");
     }
     s
 }
@@ -101,6 +110,9 @@ pub fn csv_row(m: &Monitor) -> String {
         for v in l.force.iter().chain(&l.torque) {
             let _ = write!(s, ",{v:.9e}");
         }
+    }
+    if let Some(p) = &m.poured {
+        let _ = write!(s, ",{:.9e},{:.9e},{:.9e}", p.poured, p.asked, p.left);
     }
     s
 }
