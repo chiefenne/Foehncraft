@@ -495,6 +495,104 @@ fn own_output_reads_back_as_its_mesh() {
     assert_eq!(count(&m), count(&r));
 }
 
+/// A box mesh in which every third inner face is two triangles, so that
+/// its two cells share two faces.
+fn split_faces() -> Mesh {
+    use foehncraft_mesh::builder::MeshBuilder;
+    use foehncraft_mesh::generate::{BoxSpec, Kind};
+    let m = BoxSpec::new(Kind::Hex, 3, [4, 3, 3]).generate().unwrap();
+    let mut b = MeshBuilder::new(m.points.clone(), m.n_cells);
+    b.allow_shared_pairs();
+    b.set_zones(m.zones.clone(), m.cell_zone.clone());
+    for f in 0..m.n_interior_faces() {
+        let (q, p, n) = (m.face(f), m.owner[f], m.neighbour[f]);
+        if f % 3 == 0 {
+            b.add_interior(&[q[0], q[1], q[2]], p, n);
+            b.add_interior(&[q[0], q[2], q[3]], p, n);
+        } else {
+            b.add_interior(q, p, n);
+        }
+    }
+    for p in &m.boundaries {
+        for f in p.range() {
+            b.add_boundary(m.face(f), m.owner[f], &p.name);
+        }
+    }
+    b.finish().unwrap()
+}
+
+/// Two cells with several faces between them come back from a file that
+/// says so, in both VTK formats, and the decomposition takes the mesh; the
+/// same file without the mark is an error, and a mesh without such cells
+/// gets no mark.
+#[test]
+fn several_faces_between_two_cells_need_the_mark() {
+    use foehncraft_mesh::format::SEVERAL_FACES;
+    let m = split_faces();
+    assert!(m.has_shared_pairs());
+    let g = Geometry::compute(&m);
+    let whole: f64 = g.cell_volume.iter().sum();
+    let check = |r: &Mesh, what: &str| {
+        r.validate().unwrap();
+        assert!(r.has_shared_pairs(), "{what}");
+        assert_eq!(r.n_cells, m.n_cells, "{what}");
+        assert_eq!(r.n_interior_faces(), m.n_interior_faces(), "{what}");
+        assert_eq!(r.n_faces(), m.n_faces(), "{what}");
+        let v: f64 = Geometry::compute(r).cell_volume.iter().sum();
+        assert!((v - whole).abs() < 1e-12 * whole, "{what}: {v} {whole}");
+        // parts that cut through pairs of cells with two faces
+        let part: Vec<u32> = (0..r.n_cells).map(|c| (c % 3) as u32).collect();
+        for l in foehncraft_mesh::decompose::decompose(r, &part, 3, 1).unwrap() {
+            l.mesh.validate().unwrap();
+            let g = Geometry::compute(&l.mesh);
+            for c in 0..l.mesh.n_cells {
+                let open = g.closure(&l.mesh, c);
+                assert!(open.iter().all(|x| x.abs() < 1e-13), "{what}: {open:?}");
+            }
+        }
+    };
+
+    let p = dir().join("several.vtkhdf");
+    vtkhdf::write(&p, &m, &[]).unwrap();
+    check(&read(&p).mesh, "vtkhdf");
+    {
+        let f = h5::File::open_rw(&p).unwrap();
+        f.group("VTKHDF")
+            .unwrap()
+            .delete_attr(SEVERAL_FACES)
+            .unwrap();
+    }
+    let e = format::read(p.to_str().unwrap(), None).unwrap_err();
+    assert!(e.contains("share more than one face"), "{e}");
+
+    for binary in [false, true] {
+        let p = dir().join(format!("several-{binary}.vtu"));
+        write_vtu(&m, &p, binary).unwrap();
+        check(&read(&p).mesh, "vtu");
+        // the same file with another name for the mark
+        let bytes = std::fs::read(&p).unwrap();
+        let at = bytes
+            .windows(SEVERAL_FACES.len())
+            .position(|w| w == SEVERAL_FACES.as_bytes())
+            .unwrap();
+        let mut other = bytes.clone();
+        other[at] = b'x';
+        std::fs::write(&p, other).unwrap();
+        let e = format::read(p.to_str().unwrap(), None).unwrap_err();
+        assert!(e.contains("share more than one face"), "{e}");
+    }
+
+    let plain =
+        foehncraft_mesh::generate::BoxSpec::new(foehncraft_mesh::generate::Kind::Hex, 3, [2, 2, 2])
+            .generate()
+            .unwrap();
+    assert!(!plain.has_shared_pairs());
+    let p = dir().join("no-several.vtkhdf");
+    vtkhdf::write(&p, &plain, &[]).unwrap();
+    let f = h5::File::open(&p).unwrap();
+    assert!(f.group("VTKHDF").unwrap().attr(SEVERAL_FACES).is_err());
+}
+
 /// Invariant: a program started while a file is open (macOS starts
 /// `hostname` for the log header of a run) inherits the open file, and
 /// with HDF5's file lock it would keep the lock after the file is closed.
