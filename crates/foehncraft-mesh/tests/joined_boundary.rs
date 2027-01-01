@@ -157,3 +157,46 @@ fn the_pieces_of_a_bent_wall_face_have_one_distance() {
     assert_eq!(joined.pieces, 4);
     assert!((0..9).all(|fb| joined.distance(fb).is_none()));
 }
+
+/// Keep rule (SW-18). Invariant: the several faces between two cells are
+/// judged as the one face the discretisation takes them for. Failure: a
+/// mesh with a stepped face, whose riser alone looks back, was called
+/// invalid with an inverted face, although the solver runs on it. Other
+/// guard: none; the tests above have one cell.
+#[test]
+fn the_faces_between_two_cells_are_judged_as_one() {
+    // two cells over each other in the unit cube, the face between them
+    // stepped from z = 0.4 to z = 0.6 with a riser that leans back
+    let step = [(0.0, 0.4), (0.5, 0.4), (0.4, 0.6), (1.0, 0.6)];
+    let mut p: Vec<[f64; 3]> = Vec::new();
+    for y in [0.0, 1.0] {
+        p.extend([[0.0, y, 0.0], [1.0, y, 0.0]]);
+        p.extend(step.map(|(x, z)| [x, y, z]));
+        p.extend([[0.0, y, 1.0], [1.0, y, 1.0]]);
+    }
+    let mut b = MeshBuilder::new(p, 2);
+    b.allow_shared_pairs();
+    for i in 2..5u32 {
+        b.add_interior(&[i, i + 1, i + 9, i + 8], 0, 1);
+    }
+    b.add_boundary(&[0, 1, 5, 4, 3, 2], 0, "side");
+    b.add_boundary(&[2, 3, 4, 5, 7, 6], 1, "side");
+    b.add_boundary(&[10, 11, 12, 13, 9, 8], 0, "side");
+    b.add_boundary(&[14, 15, 13, 12, 11, 10], 1, "side");
+    b.add_boundary(&[0, 8, 9, 1], 0, "side");
+    b.add_boundary(&[1, 9, 13, 5], 0, "side");
+    b.add_boundary(&[0, 2, 10, 8], 0, "side");
+    b.add_boundary(&[5, 13, 15, 7], 1, "side");
+    b.add_boundary(&[2, 6, 14, 10], 1, "side");
+    b.add_boundary(&[6, 7, 15, 14], 1, "side");
+    let m = b.finish().unwrap();
+    m.validate().unwrap();
+    let g = Geometry::compute(&m);
+    let d = sub(g.cell_centroid[1], g.cell_centroid[0]);
+    let back = (0..3).filter(|&f| dot(g.face_area[f], d) < 0.0).count();
+    assert_eq!(back, 1, "the riser alone looks back");
+    let (r, _) = QualityReport::compute(&m, &g);
+    assert_eq!(r.inverted_faces, 0);
+    assert_eq!(r.non_orthogonal_above_70, 0);
+    assert!(r.ok(), "{}", r.to_markdown("step"));
+}
