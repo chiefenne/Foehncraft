@@ -1880,7 +1880,7 @@ Gaps:
 
 ### Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)
 
-**partial** (a model without reference data; gaps written) · id `flow.rheology` · switch `[materials.<name>.rheology]` · decisions D550
+**partial** (a model without reference data; gaps written) · id `flow.rheology` · switch `[materials.<name>.rheology]` · decisions D550, D676
 
 - exact: [`power_law_slit`](../../examples/cases/flow/power_law_slit.toml), [`a_thinning_fluid_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): a power-law fluid with the index 0.5 between two plates against its exact profile on meshes with randomly moved points: L2 error of the velocity 3.63e-3, 9.53e-4, 2.55e-4 on 512 to 8192 cells, observed orders 1.93 and 1.90 (manual: observed order in space (finest pair) 1.8 – 2.2) ([results](../gallery/plastics.md#melt-viscosity))
 - exact: [`a_thickening_fluid_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): the index 1.5: observed orders 1.85 and 1.95
@@ -1891,11 +1891,16 @@ Gaps:
 - contract (diagnostics): [`a_law_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/rheology.rs): the settings that do not work with a law yet end in RHE001 or RHE002
 - consistency: [`the_laws_of_plastics_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): the viscosity, the crystals, the cure and the fibres copy to the host only what the output reads (a steady run at the end, a run in time once per step for its balance) and nothing back
 - exact: [`the_compressibility_is_the_slope_of_the_volume`](../../crates/foehncraft-kernels/src/plastics.rs): the compressibility of the melt in the device kernel is the slope of its specific volume (Tait and constant), without a jump at the reference pressure
+- exact: [`paste_slit`](../../examples/cases/flow/paste_slit.toml), [`every_law_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): Herschel-Bulkley, Casson, Cross with a viscosity at high shear rates and Carreau-Yasuda in a slit against the exact profile of each law: observed orders 1.80 to 2.02, L2 error 2.9e-4 to 4.9e-4 on 64 cells across ([results](../gallery/plastics.md#paste-laws))
+- exact: [`paste_press`](../../examples/cases/flow/paste_press.toml): the force on a dab of paste with a yield stress pressed from 0.4 to 0.2 mm against that of a thin layer (Covey & Stanmore 1981): at most 2.2 % off in means of ten steps (band 6 %, that of compression_disc); volume to 6e-12 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#paste-laws))
+- exact: [`paste_under_oil`](../../examples/cases/flow/paste_under_oil.toml): a layer of paste dragged by a liquid fifty times thinner against the exact stress: 9.2, 4.6 and 2.3 % too high on 17, 33 and 65 cells, first order (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#paste-laws))
 
 Gaps:
 
 - no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop
-- the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case
+- no wall slip: a paste sticks to the walls, and the force in gaps of some 0.1 mm comes out too high
+- a cell that holds a surface has one viscosity for both phases: the stress of a paste under a thinner liquid is first order in the cell size
+- the yield stress does not weaken with the time of shearing and the paste does not spring back (no thixotropy, no elastic stress); no measured paste
 - laminar single-phase flows without regions, one rank, steady or implicit transient runs
 - evaluated on the host in every outer iteration; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2e-9 of the range for the slit and the die; in the heated slit the viscosity in the middle, where nothing shears, swings with the last bit, there CPU and GPU differ by 0.16 of its range and two CPU runs one bit apart by 0.15
 
