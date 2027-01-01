@@ -1,0 +1,4 @@
+{
+  "pour": "examples/cases/pour/syrup_two_nozzles.toml",
+  "out": "output/pour_syrup_two_nozzles"
+}

@@ -254,6 +254,11 @@ impl Tool for Run {
         };
         let s = solve::resume(&c, from, &mut files).map_err(diagnostic)?;
         let last = files.last;
+        // (nozzles fill the case as it goes: their number at the end)
+        let files_end = last
+            .as_ref()
+            .filter(|m| m.poured.is_some())
+            .map(|m| m.particles);
         let loads: serde_json::Map<String, serde_json::Value> = last
             .iter()
             .flat_map(|m| walls.iter().zip(&m.loads))
@@ -283,7 +288,7 @@ impl Tool for Run {
         )?;
         ctx.line(&format!(
             "{name}: {} particles, {} steps to t = {:.4e} s, {:.2} million particle steps per second",
-            s.particles,
+            files_end.unwrap_or(s.particles),
             s.steps,
             s.time,
             s.particle_steps_per_second * 1e-6
