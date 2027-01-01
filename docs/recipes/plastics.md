@@ -21,6 +21,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 603 | [Press a charge and read the force](#compression-moulding) |
 | 604 | [Let a melt foam](#foam-moulding) |
 | 676 | [Set up a paste with a yield stress, and press it](#paste-laws) |
+| 685 | [Let a paste slide along a wall](#paste-slip) |
 
 ---
 
@@ -1174,7 +1175,7 @@ max = 2.0e4                          # Pa s, where the paste hardly moves
   put more cells at the surface: the error of the stress there goes with the
   cell size.
 - **The true force is lower** in very thin gaps, because real pastes slide on
-  the walls and this one sticks.
+  the walls and this one sticks: [let it slide](#paste-slip).
 
 **Check a law of your own** on its exact profile: put it into
 `paste_slit.toml`. `[analytic] type = "law-slit"` takes the law from the case,
@@ -1191,3 +1192,47 @@ x_outlet = 0.002
 
 Check the solver: `python3 tools/check/paste.py`. What it looks like:
 [gallery 676](../gallery/plastics.md#paste-laws).
+
+---
+
+<a id="paste-slip"></a>
+## 685. Let a paste slide along a wall
+
+```toml
+[boundary.plate]
+type = "wall"
+[boundary.plate.slip]
+friction = 1.0e6                     # β (Pa s/m): stress = β · speed
+```
+
+or, for a law that bends,
+
+```toml
+[boundary.plate.slip]
+consistency = 4564.0                 # k (Pa (s/m)ᵐ): stress = k · speed^m
+index = 0.5                          # m, 0.1 to 3
+```
+
+- **From a measured law.** Rheometer papers mostly give the speed of the
+  sliding, s = B τᵖ. Then `consistency` = B^(−1/p) and `index` = 1/p.
+- **From a slip length** b (m) of a liquid with the viscosity μ:
+  `friction` = μ/b.
+- **From an oil film** of the thickness δ and the viscosity μ_oil under the
+  paste: `friction` = μ_oil/δ.
+- **Does it matter?** Compare b with the gap h. Without a yield stress the
+  force of a press falls by the factor 1 + 6 b/h.
+- **Moving walls** keep their `velocity`, and moving meshes work: s is the
+  speed against the wall.
+- **In a press**, take at least 12 × 280 cells and the real thin air
+  (`viscosity` 0.01 and less). With 140 cells along the plate and 0.1 Pa s the
+  cells at the edge of the dab added up to 16 % to the force.
+- **Hardly any slip?** Leave the table away. Beside a gas the solver lets a
+  fluid stick anyway where the friction is stiffer than 20 μ/d of the cell at
+  the wall.
+- **Heat.** `[energy] viscous_heating = true` heats the liquid at the wall with
+  stress times sliding speed. All of it goes into the liquid.
+- `wall_shear_stress` and the forces on a wall hold the friction.
+- `type = "slip-wall"` is something else: a wall without any friction.
+
+Check the solver: `python3 tools/check/paste_slip.py`. What it looks like:
+[gallery 685](../gallery/plastics.md#paste-slip).

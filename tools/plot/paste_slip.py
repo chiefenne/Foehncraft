@@ -1,4 +1,4 @@
-"""Pastes that slide along walls (gallery entry %PR%).
+"""Pastes that slide along walls (gallery entry 685).
 
 paste_slip_press.png: a dab of paste pressed flat, in the left half between
 plates it sticks to, in the right half between plates it slides on, coloured

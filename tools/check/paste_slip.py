@@ -1,4 +1,4 @@
-"""One command that checks the slip of pastes along walls (step 41, D%PR%) on
+"""One command that checks the slip of pastes along walls (step 41, D685) on
 this machine.
 
     python3 tools/check/paste_slip.py
