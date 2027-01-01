@@ -1939,7 +1939,8 @@ impl<R: PairReal> Solver<R> {
     /// The rates of strain, for the viscous force from corrected gradients.
     /// `fluid`: the densities and viscosities of the particles of several
     /// fluids, else empty.
-    pub(crate) fn strain_pass(&mut self, fluid: &[[R; 2]]) {
+    /// With `share` the last number of a rate is that of the gradients.
+    pub(crate) fn strain_pass(&mut self, fluid: &[[R; 2]], share: bool) {
         // (the view does not read the array that is written)
         let mut out = std::mem::take(&mut self.pack.strain);
         out.resize(2 * self.liquid.x.len(), [R::ZERO; 4]);
@@ -1954,7 +1955,11 @@ impl<R: PairReal> Solver<R> {
             .enumerate()
             .with_min_len(GRAIN)
             .for_each(|(i, s)| {
-                *s = sph::strain_rate::<R, true>(i, p, &view);
+                *s = if share {
+                    sph::strain_share::<R, true>(i, p, &view)
+                } else {
+                    sph::strain_rate::<R, true>(i, p, &view)
+                };
             });
         self.pack.strain = out;
     }
@@ -2218,7 +2223,7 @@ impl<R: PairReal> Solver<R> {
             lap!(clock, self.passes.strain);
         } else if self.stress {
             let fluid = std::mem::take(&mut self.pack.fluid);
-            self.strain_pass(&fluid);
+            self.strain_pass(&fluid, false);
             self.pack.fluid = fluid;
             lap!(clock, self.passes.strain);
         }

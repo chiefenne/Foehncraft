@@ -1,7 +1,8 @@
 # A block of paste (2D, 0.1 m wide and 0.05 m high) slumps on a plate and
-# stops as a heap: below its yield stress it bears its own slope. The shape at
-# rest of a thin heap is known: h^2 = 2 tau_y (L - |x|) / (rho g) (Liu & Mei
-# 1989, J. Fluid Mech. 207), so the half width L follows from the volume.
+# comes to rest as a heap: its yield stress bears the slope. The shape at rest
+# is known, h = sqrt(2 B (L - |x|)) + pi B/2 with B = tau_y/(rho g) (Liu,
+# Balmforth, Hormozi & Hewitt 2016, J. Non-Newton. Fluid Mech. 238), and the
+# half width L follows from the volume: 176 mm.
 case_format = "sph-0.1"
 
 [sph]
@@ -9,6 +10,8 @@ dimension = 2
 spacing = 0.0025
 walls = "no-slip"
 gravity = [0.0, -9.81, 0.0]
+# (the front runs at 0.5 m/s)
+max_speed = 0.8
 
 [fluid]
 density = 2000.0
@@ -31,8 +34,8 @@ lower = [-0.3, -0.05, 0.0]
 upper = [0.3, 0.0, 0.0]
 
 [time]
-end = 4.0
+end = 10.0
 
 [output]
 monitor_every = 0.02
-particles_every = 0.2
+particles_every = 0.1

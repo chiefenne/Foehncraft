@@ -3798,9 +3798,25 @@
    "gaps": [
     "no measurement of a pour yet: that is stage PO6 of step 42",
     "over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet",
-    "one viscosity for each fluid: no flow law with a yield stress and no temperature (stages PO3 and PO4)",
+    "one temperature for each fluid (stage PO4)",
     "no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)",
     "not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "sph.flow-laws",
+   "title": "Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the standing cylinder gets 2 to 3 % less torque than the turning one; the same with the explicit step",
+    "no measurement of a paste yet: that is stage PO6 of step 42",
+    "on the CPU only; not for particles inside a finite-volume flow (both refused)",
+    "a law that depends on the pressure reads 1 atm everywhere"
    ],
    "range": {}
   },

@@ -12,10 +12,14 @@
   Torque on both cylinders within 5 % (the band of the explicit step in the
   tests of the solver), velocity within 1 % of that of the cylinder (root
   mean square).
-- A block of paste slumps on a plate and stops (paste_heap.toml): the half
-  width within 5 % of that of a thin heap whose slope its yield stress bears
-  (Liu & Mei 1989, J. Fluid Mech. 207), the surface within 6 % of its height
-  (root mean square), and the plate bears the weight within 1 %.
+- A block of paste slumps on a plate and comes to rest (paste_heap.toml):
+  the half width within 5 % of that of a heap whose slope its yield stress
+  bears, h = sqrt(2 B (L - x)) + pi B/2 with B = tau_y/(rho g) (Liu,
+  Balmforth, Hormozi & Hewitt 2016, J. Non-Newton. Fluid Mech. 238), the
+  surface within 6 % of its height (root mean square), and the plate bears
+  the weight within 1 %. A heap comes near its rest slowly: the same theory
+  for a thin layer that still flows has it 7 % too narrow after 4 s and 3 %
+  after 10 s, the end of the case.
 
 Every step prints PASS or FAIL, its numbers and its seconds; the last line
 is "ALL N STEPS PASSED". Logs and runs: target/sph-flow-laws/. The check reads
@@ -105,10 +109,14 @@ def cylinders(name, out):
 
 
 def heap_of(volume, stress, density, gravity=9.81):
-    """Half width and height (m) of the thin heap of `volume` (m2) at rest."""
-    k = 2 * stress / (density * gravity)
-    half = (0.75 * volume / math.sqrt(k)) ** (2 / 3)
-    return half, math.sqrt(k * half)
+    """Half width and height (m) at rest of a heap of `volume` (m2)."""
+    b = stress / (density * gravity)
+    low, high = 0.0, (0.75 * volume / math.sqrt(2 * b)) ** (2 / 3)
+    for _ in range(60):
+        half = (low + high) / 2
+        area = 2 * ((2 * b * half) ** 1.5 / (3 * b) + math.pi * b / 2 * half)
+        low, high = (half, high) if area < volume else (low, half)
+    return low, math.sqrt(2 * b * low) + math.pi * b / 2
 
 
 def heap(_, out):
@@ -121,18 +129,22 @@ def heap(_, out):
     x, liquid, v = read(frames(str(out))[-1][1], "velocity")
     x, v = x[liquid], v[liquid]
     wide = 0.5 * float(np.ptp(x[:, 0])) + dx / 2
-    # the surface: the particles in columns two spacings wide, as an area
-    edge = np.arange(-math.ceil(half / (2 * dx)), math.ceil(half / (2 * dx)) + 1) * 2 * dx
-    count, _ = np.histogram(x[:, 0], edge)
+    # the surface: half a spacing over the highest particle of every column of
+    # two spacings (counting the particles of a column instead has a noise of
+    # one in sixteen)
+    n = math.ceil(half / (2 * dx))
+    edge = np.arange(-n, n + 1) * 2 * dx
+    top = [x[(x[:, 0] >= a) & (x[:, 0] < b), 1].max(initial=-dx / 2) + dx / 2 for a, b in zip(edge[:-1], edge[1:])]
     mid = 0.5 * (edge[1:] + edge[:-1])
-    thin = np.sqrt(np.maximum(0.0, 2 * stress / (density * 9.81) * (half - np.abs(mid))))
-    rms = float(np.sqrt(np.mean((count * dx / 2 - thin) ** 2))) / high
+    rest = stress / (density * 9.81)
+    exact_top = np.where(np.abs(mid) < half, np.sqrt(np.maximum(0.0, 2 * rest * (half - np.abs(mid)))) + math.pi * rest / 2, 0.0)
+    rms = float(np.sqrt(np.mean((np.array(top) - exact_top) ** 2))) / high
     table = rows(out)
     late = [q for q in table if q["time"] > 0.9 * table[-1]["time"]]
     load = -sum(q["plate_fy"] for q in late) / len(late) / (volume * density * 9.81) - 1
     ok = abs(wide / half - 1) <= WIDTH and rms <= SURFACE and abs(load) <= LOAD
     return ok, (
-        f"half width {1e3 * wide:.1f} mm against {1e3 * half:.1f} mm of the thin heap: {100 * (wide / half - 1):+.1f} % (band {100 * WIDTH:.0f}); "
+        f"half width {1e3 * wide:.1f} mm against {1e3 * half:.1f} mm at rest: {100 * (wide / half - 1):+.1f} % (band {100 * WIDTH:.0f}); "
         f"surface {100 * rms:.1f} % of its height of {1e3 * high:.1f} mm (band {100 * SURFACE:.0f}); load {100 * load:+.2f} % off the weight (band {100 * LOAD:.0f}); "
         f"fastest particle {1e3 * float(np.sqrt((v * v).sum(axis=1)).max()):.2f} mm/s"
     )

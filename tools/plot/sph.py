@@ -34,6 +34,9 @@
                                                      tools/check/sph_gas_surface.py, three of each
     python3 -m tools.plot.sph jet OUT.png RUN        a jet from a round nozzle against free fall
     python3 -m tools.plot.sph pour OUT.png RUN       nozzles that pour onto a plate along their path, four times
+    python3 -m tools.plot.sph heap OUT.png RUN       a block of paste that slumps, and its shape at rest against the exact one
+    python3 -m tools.plot.sph laws OUT.png FOLDER    oil, a thinning liquid and a paste between cylinders against the exact
+                                                     speeds (FOLDER: the runs of tools/check/sph_flow_laws.py)
     python3 -m tools.plot.sph search OUT.png RUN [BEFORE]  the gear with particles of several sizes: the bins that the
                                                      search for the neighbours of a particle looks into, and the
                                                      seconds of the steps (BEFORE: the run of an older foehn)
@@ -1252,6 +1255,71 @@ def pour(out, run):
     fig.savefig(out, dpi=DPI)
 
 
+def heap(out, run):
+    """A block of paste slumps on a plate: three times, coloured by the shear
+    rate, and the half width over the time."""
+    from matplotlib.colors import LogNorm
+
+    from tools.check.sph_flow_laws import heap_of
+
+    half, high = heap_of(0.005, 20.0, 2000.0)
+    rest = 20.0 / (2000.0 * 9.81)
+    fig = plt.figure(figsize=(12, 8.2))
+    grid = fig.add_gridspec(4, 1, height_ratios=[1, 1, 1, 1.5], hspace=0.42, left=0.07, right=0.88, top=0.96, bottom=0.07)
+    for k, t in enumerate((0.0, 0.1, frames(run)[-1][0])):
+        a = fig.add_subplot(grid[k])
+        time, path = nearest(run, t)
+        x, liquid, rate = read(path, "shear_rate")
+        x, rate = 1e3 * x[liquid], rate[liquid]
+        m = a.scatter(x[:, 0], x[:, 1], c=np.maximum(rate, 1e-3), s=13, lw=0, cmap=RAINBOW, norm=LogNorm(1e-3, 100))
+        a.axhspan(-6, 0, color="0.75")
+        if k == 2:
+            q = np.linspace(-half, half, 801)
+            h = np.sqrt(2 * rest * (half - abs(q))) + np.pi * rest / 2
+            a.plot(1e3 * np.concatenate([[q[0]], q, [q[-1]]]), 1e3 * np.concatenate([[0], h, [0]]), "k-", lw=1.4, label="exact shape at rest")
+            a.legend(loc="upper right", fontsize=9)
+        a.set(xlim=(-200, 200), ylim=(-6, 53), aspect="equal", ylabel="mm", title=f"t = {time:.1f} s")
+    fig.colorbar(m, cax=fig.add_axes([0.9, 0.44, 0.012, 0.5]), extend="both", label="shear rate (1/s)")
+    a = fig.add_subplot(grid[3])
+    d = table(run)
+    a.plot(d["time"], 1e3 * (d["x_max"] - d["x_min"]) / 2 + 1.25, color="#1f6fd0", lw=2, label="half width, particles")
+    a.axhline(1e3 * half, color="k", lw=1.2, label="exact half width at rest")
+    a.set(xlabel="time (s)", ylabel="mm", xlim=(0, d["time"][-1]), ylim=(0, 200))
+    a.grid(alpha=0.3)
+    a.legend(loc="lower right")
+    fig.savefig(out, dpi=DPI)
+
+
+def laws(out, folder):
+    """Three liquids between a standing and a turning cylinder: the speed of
+    the paste, and the speeds of all against the exact ones."""
+    from tools.check.sph_flow_laws import OIL, PASTE, SHEAR, THIN, exact
+
+    fig, (a, b) = plt.subplots(1, 2, figsize=(12.5, 5), layout="constrained", width_ratios=[1, 1.15])
+    for name, colour, text in ((OIL, "#1f6fd0", "oil"), (THIN, "#2b8a3e", "power law, n = 0.5"), (PASTE, "#d9480f", "paste with a yield stress")):
+        run = os.path.join(folder, name.replace(", ", "-").replace(" ", "-"))
+        x, liquid, v = read(frames(run)[-1][1], "velocity")
+        x, v = x[liquid], v[liquid]
+        torque, q, u = exact(SHEAR[name])
+        r = np.hypot(x[:, 0], x[:, 1])
+        b.plot(1e3 * r, (x[:, 0] * v[:, 1] - x[:, 1] * v[:, 0]) / r, ".", ms=2.5, color=colour)
+        b.plot([], [], "o", ms=5, color=colour, label=text)
+        b.plot(1e3 * q, u, "k-", lw=1.2, label="exact" if name == PASTE else None)
+        if name == PASTE:
+            m = a.scatter(1e3 * x[:, 0], 1e3 * x[:, 1], c=np.linalg.norm(v, axis=1), s=6, lw=0, cmap=RAINBOW)
+            edge = 1e3 * np.sqrt(torque / (2 * np.pi * 15.0))
+            a.add_patch(plt.Circle((0, 0), edge, fill=False, ec="k", ls="--", lw=1.4))
+            b.axvline(edge, color="k", ls="--", lw=1)
+            b.text(edge - 0.6, 0.3, "from here on\nthe paste stands", fontsize=9, ha="right")
+    a.set(aspect="equal", title="paste: the speed, dashed where it stands")
+    a.axis("off")
+    fig.colorbar(m, ax=a, label="speed (m/s)")
+    b.set(xlabel="radius (mm)", ylabel="speed around the axis (m/s)", xlim=(50, 100), ylim=(-0.01, 0.52))
+    b.grid(alpha=0.3)
+    b.legend()
+    fig.savefig(out, dpi=DPI)
+
+
 def seconds_of(run):
     """The summary of a run and the seconds of its steps by their parts."""
     with open(os.path.join(run, "result.json"), encoding="utf-8") as f:
@@ -1366,7 +1434,7 @@ if __name__ == "__main__":
     pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
                 "gear": gear, "rig": rig, "sizes": sizes, "fzg": fzg, "disc": disc, "torques": torques, "pool": pool,
                 "sloshing": sloshing, "layers": layers, "wave": wave, "air": air, "swing": swing, "wetting": wetting,
-                "jet": jet, "pour": pour, "search": search, "heavy": heavy, "shaken": shaken, "contact": contact}
+                "jet": jet, "pour": pour, "heap": heap, "laws": laws, "search": search, "heavy": heavy, "shaken": shaken, "contact": contact}
     if len(sys.argv) < 4 or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
     most = {"disc": 5, "wave": 5, "air": 5, "swing": 5, "search": 5, "shaken": 6, "heavy": 6}.get(sys.argv[1], 4)

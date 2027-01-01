@@ -707,7 +707,8 @@ struct Own<R> {
 }
 
 /// A symmetric tensor: xx, yy, zz, xy, yz, zx, and the eddy viscosity over
-/// the viscosity.
+/// the viscosity, or, below zero, how much of the viscosity the force along
+/// the pairs of [`liquid_force`] leaves out (see [`excess_force`]).
 type Sym<R> = [R; 7];
 
 /// Reads the rate of strain of a particle.
@@ -830,7 +831,12 @@ fn liquid_force<R: PairReal, const RIEMANN: bool, const STRESS: bool, const MULT
     }
     // the mean eddy viscosity of both
     let more = if STRESS {
-        R::ONE + half * strain[6]
+        R::ONE + half * strain[6].max_of(R::ZERO)
+    } else {
+        R::ONE
+    };
+    let less = if STRESS && MULTI {
+        R::ONE + half * strain[6].min_of(R::ZERO)
     } else {
         R::ONE
     };
@@ -869,7 +875,7 @@ fn liquid_force<R: PairReal, const RIEMANN: bool, const STRESS: bool, const MULT
         )
     };
     // along the pair, so that the pairs keep the angular momentum
-    let sum = press + o.visc * more * gw * u * ir;
+    let sum = press + o.visc * more * less * gw * u * ir;
     let mut out = [carry * dv[0], carry * dv[1], carry * dv[2]];
     if STRESS {
         for m in 0..3 {
@@ -1371,6 +1377,11 @@ pub fn momentum<
     } else {
         [R::ZERO; 7]
     };
+    let less = if STRESS && MULTI {
+        R::ONE + half * twice[6].min_of(R::ZERO)
+    } else {
+        R::ONE
+    };
     // a wall does not push along the directions in which it goes on: the pull
     // of single wall particles there is the roughness of their lattice
     let beside = walls_beside::<R, LANED, ADAPT>(i, p, s, &row);
@@ -1439,10 +1450,11 @@ pub fn momentum<
         let mut sum = press * (ps - even);
         let mut shear = [R::ZERO; 3];
         if p.no_slip != 0 {
-            sum += -own.visc * gw * stretch(nearest, d, n) * dot(dv, d) * ir * ir;
+            let visc = own.visc * less;
+            sum += -visc * gw * stretch(nearest, d, n) * dot(dv, d) * ir * ir;
             if STRESS {
                 shear = times(&twice, d);
-                sum += half * own.visc * gw * dot(shear, d) * ir * ir;
+                sum += half * visc * gw * dot(shear, d) * ir * ir;
             }
         }
         let mut share: [R; 3] =
@@ -1629,7 +1641,7 @@ pub fn strain<R: PairReal, const LANED: bool, const ADAPT: bool, const MULTI: bo
     let excess = excess.max_of(beside.1);
     [
         [f * g(0, 0), f * g(1, 1), f * g(2, 2), mean(0, 1)],
-        [mean(1, 2), mean(2, 0), excess, R::ZERO],
+        [mean(1, 2), mean(2, 0), excess, share],
     ]
 }
 
@@ -2786,9 +2798,10 @@ pub fn acceleration<R: PairReal, const LANED: bool>(
     }
 }
 
-/// [`strain`] in the form that the view asks for.
+/// [`strain`] in the form that the view asks for, with the share of the
+/// gradients as the last number.
 #[inline(always)]
-pub fn strain_rate<R: PairReal, const LANED: bool>(
+pub fn strain_share<R: PairReal, const LANED: bool>(
     i: usize,
     p: &Params<R>,
     s: &View<'_, R>,
@@ -2799,6 +2812,18 @@ pub fn strain_rate<R: PairReal, const LANED: bool>(
         (false, true) => strain::<R, LANED, false, true>(i, p, s),
         (true, true) => strain::<R, LANED, true, true>(i, p, s),
     }
+}
+
+/// [`strain_share`] without the share.
+#[inline(always)]
+pub fn strain_rate<R: PairReal, const LANED: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+) -> [[R; 4]; 2] {
+    let mut out = strain_share::<R, LANED>(i, p, s);
+    out[1][3] = R::ZERO;
+    out
 }
 
 /// 2 (d + 2) times the viscosity between two particles: the harmonic mean
@@ -2929,6 +2954,21 @@ pub fn shear_rate<R: PairReal>(s: &[[R; 4]; 2]) -> R {
     let normal = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
     let shear = a[3] * a[3] + b[0] * b[0] + b[1] * b[1];
     root(two * normal + two * two * shear)
+}
+
+/// How much of the viscosity the force along the pairs leaves out, as a
+/// number below zero (see [`Sym`]). It damps what the velocity differs from
+/// its gradients, and there a small change of the shear rate changes the
+/// stress of a law by the viscosity `tangent` = dτ/dγ̇ only. With the whole
+/// τ/γ̇ of a paste that yields it would add to the yield stress. Where the
+/// gradients fade (`share` below 1) that force stands for them and keeps the
+/// viscosity.
+#[inline(always)]
+pub fn excess_force<R: Real>(viscosity: R, tangent: R, share: R) -> R {
+    let part = (tangent / viscosity.max_of(R::from_f64(1e-30)))
+        .max_of(R::ZERO)
+        .min_of(R::ONE);
+    share * (part - R::ONE)
 }
 
 /// The solution of (m I + B) x = r with the block B of [`friction_block`].

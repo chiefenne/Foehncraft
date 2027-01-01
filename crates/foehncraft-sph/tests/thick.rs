@@ -74,7 +74,7 @@ fn cylinders(law: &str, of: impl Fn(f64) -> f64) -> [f64; 3] {
 fn close(law: &str, of: impl Fn(f64) -> f64) {
     let [inner, outer, rms] = cylinders(law, of);
     assert!((inner - 1.0).abs() < 0.05, "{law}: {inner}");
-    assert!((outer - 1.0).abs() < 0.08, "{law}: {outer}");
+    assert!((outer - 1.0).abs() < 0.05, "{law}: {outer}");
     assert!(rms < 0.015, "{law}: {rms}");
 }
 

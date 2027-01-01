@@ -66,6 +66,14 @@ impl Viscosity {
             Self::Law(l, t) => l.viscosity(rate, *t, PRESSURE),
         }
     }
+
+    /// η and dτ/dγ̇ (Pa s) at a shear rate (1/s).
+    fn both(&self, rate: f64) -> (f64, f64) {
+        let eta = self.at(rate);
+        let more = 1e-3;
+        let next = self.at(rate * (1.0 + more));
+        (eta, (next * (1.0 + more) - eta) / more)
+    }
 }
 
 /// What the implicit step keeps.
@@ -158,22 +166,26 @@ impl<R: PairReal> Solver<R> {
             .with_min_len(GRAIN)
             .map(|i| f.plain[self.fluid_at(i)])
             .collect_into_vec(&mut f.fluid);
-        self.strain_pass(if self.liquid.kind.is_empty() {
-            &[]
-        } else {
-            &f.fluid
-        });
-        if f.laws() {
-            let (strain, _) = self.pack.strain.as_chunks::<2>();
-            (strain.par_iter().with_min_len(GRAIN))
-                .map(sph::shear_rate)
-                .collect_into_vec(&mut f.rate);
-            let (rate, laws) = (&f.rate, &f.fluids);
-            (f.fluid.par_iter_mut().enumerate())
+        let laws = f.laws();
+        let several = !self.liquid.kind.is_empty();
+        self.strain_pass(if several { &f.fluid } else { &[] }, laws);
+        if laws {
+            let mut strain = std::mem::take(&mut self.pack.strain);
+            let (fluids, this) = (&f.fluids, &*self);
+            (strain.as_chunks_mut::<2>().0.par_iter_mut())
+                .zip(&mut f.fluid)
+                .enumerate()
                 .with_min_len(GRAIN)
-                .for_each(|(i, q)| {
-                    q[1] = R::from_f64(laws[self.fluid_at(i)].at(rate[i].to_f64()));
-                });
+                .map(|(i, (s, q))| {
+                    let rate = sph::shear_rate(s);
+                    let (eta, tangent) = fluids[this.fluid_at(i)].both(rate.to_f64());
+                    q[1] = R::from_f64(eta);
+                    s[1][2] = sph::excess_force(q[1], R::from_f64(tangent), s[1][3]);
+                    s[1][3] = R::ZERO;
+                    rate
+                })
+                .collect_into_vec(&mut f.rate);
+            self.pack.strain = strain;
         }
         self.friction = Some(f);
     }
