@@ -1237,6 +1237,10 @@ hangs in the slot above it disturbs the measured height (14 instead of
 - These are exact results and one solver against the other. The published
   spreads of cement paste hang on how the cone was lifted, so they do not
   judge a solver to a few percent.
+  A trial outside the check shows the size of it: a cone of 60 mm let go at
+  once spreads to 277 mm on the mesh (1 mm cells), 11 % more than the
+  250 ± 5 mm measured with a cone that is lifted
+  ([PMC10820004](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10820004/)).
 
 ```sh
 python3 tools/check/pour_spread.py             # all three pours, about 50 minutes on 4 cores
