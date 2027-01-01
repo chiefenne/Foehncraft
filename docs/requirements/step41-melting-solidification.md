@@ -367,3 +367,15 @@ been run on a GPU yet.
   is a source of volume in the pressure rows. Judged on the growth law solved
   by itself, on the balance of the gas, on Scriven's exact growth and on the
   bubbles that Han & Yoo (1981) filmed. Nucleation is left for later.
+- **D676** Flow laws of pastes: `casson`, √η = √η_p + √(τ_y (1 − e^(−mγ̇))/γ̇)
+  (Casson 1959, made smooth like the yield stress of `herschel_bulkley`), and
+  `infinite_shear` for `cross`. `[analytic] type = "law-slit"` gives the exact
+  slit profile of every law, by integration by parts over the shear rate.
+  Judged on that profile (Herschel-Bulkley, Casson, Cross, Carreau-Yasuda)
+  and on the force of a thin layer with a yield stress (Covey & Stanmore
+  1981). A shear rate of its own for the paste in the cells of the surface
+  was considered and dropped: under a thinner liquid the error is that of one
+  viscosity per cell, first order in the cell size. Patent search of
+  2027-01-01 (web search for patents on simulation with Casson, Cross and
+  regularised yield-stress laws): nothing found but papers; this is no legal
+  clearance.

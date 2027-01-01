@@ -20,6 +20,7 @@ Part of the [Recipes](../recipes.md): polymer melts and other fluids whose visco
 | 602 | [See how far a core melt runs](#two-melts) |
 | 603 | [Press a charge and read the force](#compression-moulding) |
 | 604 | [Let a melt foam](#foam-moulding) |
+| 676 | [Set up a paste with a yield stress, and press it](#paste-laws) |
 
 ---
 
@@ -56,9 +57,10 @@ index = 0.3
 | `model` | Viscosity | Keys | For |
 |---|---|---|---|
 | `power_law` | K γ̇ⁿ⁻¹ | `consistency`, `index` | a first estimate, exact checks |
-| `cross` | η₀ / (1 + (η₀ γ̇/τ*)¹⁻ⁿ) | `zero_shear`, `critical_stress`, `index` | melts at one temperature |
+| `cross` | η∞ + (η₀ − η∞) / (1 + (η₀ γ̇/τ*)¹⁻ⁿ) | `zero_shear`, `critical_stress`, `index`; `infinite_shear` (0) | melts at one temperature, pastes without a yield stress |
 | `carreau_yasuda` | η∞ + (η₀ − η∞)(1 + (λ γ̇)ᵃ)^((n−1)/a) | `zero_shear`, `time`, `index`; `infinite_shear` (0), `transition` (2) | solutions, blood, melts |
 | `herschel_bulkley` | τ_y (1 − e^(−m γ̇))/γ̇ + K γ̇ⁿ⁻¹ | `yield_stress`, `consistency`; `index` (1: Bingham), `regularisation` (1000 s) | pastes, slurries, gels |
+| `casson` | (√η_p + √(τ_y (1 − e^(−m γ̇))/γ̇))² | `yield_stress`, `plastic_viscosity`; `regularisation` (1000 s) | pastes, inks, chocolate, blood |
 | `cross_wlf` | the Cross law with η₀(T, p) = D₁ exp(−A₁ (T − T*)/(A₂ + T − T*)), T* = D₂ + D₃ p, A₂ = Ã₂ + D₃ p | `d1`, `d2`, `a1`, `a2`, `critical_stress`, `index`; `d3` (0) | thermoplastic melts |
 
 `index` below 1 thins with shear, above 1 thickens. A key of another law
@@ -1136,3 +1138,56 @@ melt_density = 1000.0                # the true one
   density of the part follows as `melt_density/(1 + foam)`. The radius of the
   bubbles is (3 foam/(4π bubble_density))^(1/3).
 - **Vent the walls** (`[vof.venting]`): the air of the mould has to leave.
+
+---
+
+<a id="paste-laws"></a>
+## 676. Set up a paste with a yield stress, and press it
+
+Start from `examples/cases/flow/paste_press.toml`:
+
+```toml
+[vof.phase.rheology]
+model = "herschel_bulkley"
+yield_stress = 200.0                 # Pa
+consistency = 100.0                  # Pa sⁿ
+index = 0.5
+max = 2.0e4                          # Pa s, where the paste hardly moves
+```
+
+- **Which law.** A data sheet gives one viscosity at one shear rate, which is
+  not enough. Take a flow curve, stress over shear rate, and fit: a straight
+  line of √τ over √γ̇ is `casson`; a curve that starts at a stress and bends
+  is `herschel_bulkley`; a curve that flattens out at low shear rates is
+  `cross` or `carreau_yasuda`.
+- **`max`** is the viscosity where the paste hardly moves. Some hundred to a
+  thousand times the viscosity at the wall is enough; more makes the linear
+  solves harder and changes nothing.
+- **Leave `relaxation` of the law away in a run in time.** It makes the
+  viscosity lag behind within the time step: with 0.5 and 8 outer iterations
+  the force of this press came out 10 to 17 % too high, without a message. A
+  steady run needs it where the viscosity sits at its cap
+  (`paste_slit.toml`).
+- **Read the force as a mean** of ten time steps and more. A single step
+  scatters by up to 10 % when the edge enters new cells.
+- **Cells.** 12 over the gap. With a thinner liquid than air beside the paste,
+  put more cells at the surface: the error of the stress there goes with the
+  cell size.
+- **The true force is lower** in very thin gaps, because real pastes slide on
+  the walls and this one sticks.
+
+**Check a law of your own** on its exact profile: put it into
+`paste_slit.toml`. `[analytic] type = "law-slit"` takes the law from the case,
+so nothing else changes but `pressure_gradient`, which sets the stress at the
+walls: half the height times the gradient.
+
+```toml
+[analytic]
+type = "law-slit"
+upper = 0.001
+pressure_gradient = 5.0e5            # Pa/m, 250 Pa at the walls
+x_outlet = 0.002
+```
+
+Check the solver: `python3 tools/check/paste.py`. What it looks like:
+[gallery 676](../gallery/plastics.md#paste-laws).

@@ -8,17 +8,19 @@
 //! D = ½ (∇u + ∇uᵀ). The laws:
 //!
 //! - `power_law`: η = K γ̇ⁿ⁻¹ (Ostwald and de Waele);
-//! - `cross`: η = η₀ / (1 + (η₀ γ̇/τ*)¹⁻ⁿ) (Cross 1965);
+//! - `cross`: η = η∞ + (η₀ − η∞) / (1 + (η₀ γ̇/τ*)¹⁻ⁿ) (Cross 1965);
 //! - `carreau_yasuda`: η = η∞ + (η₀ − η∞) (1 + (λ γ̇)ᵃ)^((n−1)/a) (Carreau
 //!   1972, Yasuda 1981; a = 2 is Carreau's law);
 //! - `herschel_bulkley`: η = τ_y (1 − e^(−m γ̇))/γ̇ + K γ̇ⁿ⁻¹, the yield stress
 //!   made smooth after Papanastasiou (1987); n = 1 is a Bingham fluid;
+//! - `casson`: √η = √η_p + √(τ_y (1 − e^(−m γ̇))/γ̇) (Casson 1959), smooth in
+//!   the same way;
 //! - `cross_wlf`: the Cross law with η₀(T, p) = D₁ exp(−A₁ (T − T*)/(A₂ + T −
 //!   T*)), T* = D₂ + D₃ p, A₂ = Ã₂ + D₃ p (Williams, Landel and Ferry 1955),
 //!   the form in which the viscosity of thermoplastic melts is usually
 //!   published.
 //!
-//! The first four take the temperature and the pressure by a shift of the
+//! All but the last take the temperature and the pressure by a shift of the
 //! whole curve along the line of constant stress (time–temperature
 //! superposition): η(γ̇, T, p) = a η_ref(a γ̇) with a = a_T(T) e^(β (p − p_ref)),
 //! a_T after Arrhenius, exp(E/R (1/T − 1/T_ref)), or after Williams, Landel
@@ -52,12 +54,14 @@ pub enum Model {
     /// η = K γ̇ⁿ⁻¹.
     #[default]
     PowerLaw,
-    /// η = η₀ / (1 + (η₀ γ̇/τ*)¹⁻ⁿ).
+    /// η = η∞ + (η₀ − η∞) / (1 + (η₀ γ̇/τ*)¹⁻ⁿ).
     Cross,
     /// η = η∞ + (η₀ − η∞) (1 + (λ γ̇)ᵃ)^((n−1)/a).
     CarreauYasuda,
     /// η = τ_y (1 − e^(−m γ̇))/γ̇ + K γ̇ⁿ⁻¹.
     HerschelBulkley,
+    /// √η = √η_p + √(τ_y (1 − e^(−m γ̇))/γ̇).
+    Casson,
     /// The Cross law with the zero-shear viscosity after Williams, Landel
     /// and Ferry, with pressure.
     CrossWlf,
@@ -70,6 +74,7 @@ impl Model {
             Self::Cross => "cross",
             Self::CarreauYasuda => "carreau_yasuda",
             Self::HerschelBulkley => "herschel_bulkley",
+            Self::Casson => "casson",
             Self::CrossWlf => "cross_wlf",
         }
     }
@@ -95,7 +100,7 @@ pub enum Shift {
 #[serde(default, deny_unknown_fields)]
 pub struct RheologySection {
     /// The law: `"power_law"`, `"cross"`, `"carreau_yasuda"`,
-    /// `"herschel_bulkley"` or `"cross_wlf"`.
+    /// `"herschel_bulkley"`, `"casson"` or `"cross_wlf"`.
     pub model: Model,
     /// Consistency K (Pa sⁿ) of `power_law` and `herschel_bulkley`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -107,8 +112,8 @@ pub struct RheologySection {
     /// Viscosity at rest η₀ (Pa s) of `cross` and `carreau_yasuda`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_shear: Option<f64>,
-    /// Viscosity at very high shear rates η∞ (Pa s) of `carreau_yasuda`;
-    /// default 0.
+    /// Viscosity at very high shear rates η∞ (Pa s) of `cross` and
+    /// `carreau_yasuda`; default 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub infinite_shear: Option<f64>,
     /// The time λ (s) of `carreau_yasuda`: thinning starts near γ̇ = 1/λ.
@@ -121,12 +126,16 @@ pub struct RheologySection {
     /// starts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub critical_stress: Option<f64>,
-    /// Yield stress τ_y (Pa) of `herschel_bulkley`.
+    /// Yield stress τ_y (Pa) of `herschel_bulkley` and `casson`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub yield_stress: Option<f64>,
-    /// The time m (s) that makes the yield stress of `herschel_bulkley`
-    /// smooth (default 1000 s): below γ̇ ≈ 1/m the fluid creeps with the
-    /// viscosity τ_y m.
+    /// Plastic viscosity η_p (Pa s) of `casson`: what remains at high shear
+    /// rates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plastic_viscosity: Option<f64>,
+    /// The time m (s) that makes the yield stress of `herschel_bulkley` and
+    /// `casson` smooth (default 1000 s): below γ̇ ≈ 1/m the fluid creeps with
+    /// the viscosity τ_y m.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub regularisation: Option<f64>,
     /// D₁ (Pa s) of `cross_wlf`: the viscosity at rest at T = T*.
@@ -201,6 +210,7 @@ enum Curve {
     },
     Cross {
         eta0: f64,
+        inf: f64,
         tau: f64,
         n: f64,
     },
@@ -216,6 +226,11 @@ enum Curve {
         m: f64,
         k: f64,
         n: f64,
+    },
+    Casson {
+        yield_stress: f64,
+        m: f64,
+        plastic: f64,
     },
     CrossWlf {
         d1: f64,
@@ -259,7 +274,7 @@ impl Law {
         let model = s.model.as_str();
         // every key belongs to some laws: one of another law is a mistake
         // the run must not pass over
-        let given: [(&str, Option<f64>, &[Model]); 14] = [
+        let given: [(&str, Option<f64>, &[Model]); 16] = [
             (
                 "consistency",
                 s.consistency,
@@ -270,7 +285,11 @@ impl Law {
                 s.zero_shear,
                 &[Model::Cross, Model::CarreauYasuda],
             ),
-            ("infinite_shear", s.infinite_shear, &[Model::CarreauYasuda]),
+            (
+                "infinite_shear",
+                s.infinite_shear,
+                &[Model::Cross, Model::CarreauYasuda],
+            ),
             ("time", s.time, &[Model::CarreauYasuda]),
             ("transition", s.transition, &[Model::CarreauYasuda]),
             (
@@ -278,11 +297,27 @@ impl Law {
                 s.critical_stress,
                 &[Model::Cross, Model::CrossWlf],
             ),
-            ("yield_stress", s.yield_stress, &[Model::HerschelBulkley]),
+            (
+                "yield_stress",
+                s.yield_stress,
+                &[Model::HerschelBulkley, Model::Casson],
+            ),
+            ("plastic_viscosity", s.plastic_viscosity, &[Model::Casson]),
+            (
+                "index",
+                s.index,
+                &[
+                    Model::PowerLaw,
+                    Model::Cross,
+                    Model::CarreauYasuda,
+                    Model::HerschelBulkley,
+                    Model::CrossWlf,
+                ],
+            ),
             (
                 "regularisation",
                 s.regularisation,
-                &[Model::HerschelBulkley],
+                &[Model::HerschelBulkley, Model::Casson],
             ),
             ("d1", s.d1, &[Model::CrossWlf]),
             ("d2", s.d2, &[Model::CrossWlf]),
@@ -297,6 +332,7 @@ impl Law {
                     Model::Cross,
                     Model::CarreauYasuda,
                     Model::HerschelBulkley,
+                    Model::Casson,
                 ],
             ),
         ];
@@ -314,6 +350,23 @@ impl Law {
             Ok(v.unwrap_or(1.0))
         };
         let index = |v: Option<f64>| positive("index", v);
+        let infinite = || -> Result<f64, Error> {
+            let inf = s.infinite_shear.unwrap_or(0.0);
+            need!(
+                inf >= 0.0 && s.zero_shear.is_some_and(|eta0| inf < eta0),
+                "{at} needs 0 ≤ infinite_shear < zero_shear"
+            );
+            Ok(inf)
+        };
+        let yielding = || -> Result<f64, Error> {
+            let y = s.yield_stress.unwrap_or(-1.0);
+            need!(
+                y >= 0.0 && y.is_finite(),
+                "{at} model = \"{model}\" needs `yield_stress` ≥ 0"
+            );
+            Ok(y)
+        };
+        let smooth = || positive("regularisation", s.regularisation.or(Some(1000.0)));
         let curve = match s.model {
             Model::PowerLaw => Curve::Power {
                 k: positive("consistency", s.consistency)?,
@@ -321,37 +374,31 @@ impl Law {
             },
             Model::Cross => Curve::Cross {
                 eta0: positive("zero_shear", s.zero_shear)?,
+                inf: infinite()?,
                 tau: positive("critical_stress", s.critical_stress)?,
                 n: index(s.index)?,
             },
             Model::CarreauYasuda => {
                 let eta0 = positive("zero_shear", s.zero_shear)?;
-                let inf = s.infinite_shear.unwrap_or(0.0);
-                need!(
-                    (0.0..eta0).contains(&inf),
-                    "{at} needs 0 ≤ infinite_shear < zero_shear"
-                );
                 Curve::Carreau {
                     eta0,
-                    inf,
+                    inf: infinite()?,
                     time: positive("time", s.time)?,
                     a: positive("transition", s.transition.or(Some(2.0)))?,
                     n: index(s.index)?,
                 }
             }
-            Model::HerschelBulkley => {
-                let y = s.yield_stress.unwrap_or(-1.0);
-                need!(
-                    y >= 0.0 && y.is_finite(),
-                    "{at} model = \"{model}\" needs `yield_stress` ≥ 0"
-                );
-                Curve::Herschel {
-                    yield_stress: y,
-                    m: positive("regularisation", s.regularisation.or(Some(1000.0)))?,
-                    k: positive("consistency", s.consistency)?,
-                    n: index(s.index.or(Some(1.0)))?,
-                }
-            }
+            Model::HerschelBulkley => Curve::Herschel {
+                yield_stress: yielding()?,
+                m: smooth()?,
+                k: positive("consistency", s.consistency)?,
+                n: index(s.index.or(Some(1.0)))?,
+            },
+            Model::Casson => Curve::Casson {
+                yield_stress: yielding()?,
+                m: smooth()?,
+                plastic: positive("plastic_viscosity", s.plastic_viscosity)?,
+            },
             Model::CrossWlf => {
                 let d3 = s.d3.unwrap_or(0.0);
                 need!(d3 >= 0.0 && d3.is_finite(), "{at} needs `d3` ≥ 0");
@@ -467,8 +514,8 @@ impl Law {
     pub fn kernel(&self) -> kernels::ViscosityLaw {
         let (curve, c) = match self.curve {
             Curve::Power { k, n } => (kernels::CURVE_POWER, [k, n, 0.0, 0.0, 0.0, 0.0, 0.0]),
-            Curve::Cross { eta0, tau, n } => {
-                (kernels::CURVE_CROSS, [eta0, tau, n, 0.0, 0.0, 0.0, 0.0])
+            Curve::Cross { eta0, inf, tau, n } => {
+                (kernels::CURVE_CROSS, [eta0, tau, n, inf, 0.0, 0.0, 0.0])
             }
             Curve::Carreau {
                 eta0,
@@ -485,6 +532,14 @@ impl Law {
             } => (
                 kernels::CURVE_HERSCHEL,
                 [yield_stress, m, k, n, 0.0, 0.0, 0.0],
+            ),
+            Curve::Casson {
+                yield_stress,
+                m,
+                plastic,
+            } => (
+                kernels::CURVE_CASSON,
+                [yield_stress, m, plastic, 0.0, 0.0, 0.0, 0.0],
             ),
             Curve::CrossWlf {
                 d1,

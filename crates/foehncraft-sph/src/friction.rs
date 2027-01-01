@@ -67,6 +67,14 @@ impl Viscosity {
         }
     }
 
+    /// The same law at the temperature of a particle, if it has one.
+    fn warm(self, own: Option<&f64>) -> Self {
+        match (self, own) {
+            (Self::Law(l, _), Some(t)) => Self::Law(l, *t),
+            _ => self,
+        }
+    }
+
     /// η and dτ/dγ̇ (Pa s) at a shear rate (1/s).
     fn both(&self, rate: f64) -> (f64, f64) {
         let eta = self.at(rate);
@@ -178,7 +186,9 @@ impl<R: PairReal> Solver<R> {
                 .with_min_len(GRAIN)
                 .map(|(i, (s, q))| {
                     let rate = sph::shear_rate(s);
-                    let (eta, tangent) = fluids[this.fluid_at(i)].both(rate.to_f64());
+                    let (eta, tangent) = fluids[this.fluid_at(i)]
+                        .warm(this.liquid.t.get(i))
+                        .both(rate.to_f64());
                     q[1] = R::from_f64(eta);
                     s[1][2] = sph::excess_force(q[1], R::from_f64(tangent), s[1][3]);
                     s[1][3] = R::ZERO;
@@ -199,7 +209,11 @@ impl<R: PairReal> Solver<R> {
         let n = self.liquid.x.len();
         if f.rate.len() != n {
             // (before the first step)
-            let still = |i| f.fluids[self.fluid_at(i)].at(0.0);
+            let still = |i| {
+                f.fluids[self.fluid_at(i)]
+                    .warm(self.liquid.t.get(i))
+                    .at(0.0)
+            };
             return ((0..n).map(still).collect(), vec![0.0; n]);
         }
         let mu = f.fluid.iter().map(|q| q[1].to_f64()).collect();

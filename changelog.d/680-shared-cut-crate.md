@@ -1,0 +1,1 @@
+- **The cut and the wall layers of immersed bodies come from a crate shared with KoflCraft.** `[immersed] method = "cut"` and `"layered"` build the same meshes as before, to the last bit; the code is now KoflCraft's `mesh-cut`, which its own mesher builds on too.

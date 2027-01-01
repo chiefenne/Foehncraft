@@ -52,6 +52,8 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `sph_drop_on_wall.json` | `sph.run` | a drop takes the contact angle of a wall, 2D particles, into `output/sph_drop_on_wall` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
 | `sph_rotating_cylinders_paste.json` | `sph.run` | a paste between a standing and a turning cylinder, 2D particles, into `output/sph_rotating_cylinders_paste` ([gallery 672](../gallery/particles.md#sph-flow-laws)) |
 | `sph_paste_heap.json` | `sph.run` | a block of paste slumps to a heap, 2D particles, into `output/sph_paste_heap` ([gallery 672](../gallery/particles.md#sph-flow-laws)) |
+| `sph_rotating_cylinders_hot.json` | `sph.run` | oil between two cylinders that its friction heats, 2D particles, into `output/sph_rotating_cylinders_hot` ([gallery 674](../gallery/particles.md#sph-temperature)) |
+| `sph_honey_on_cold_plate.json` | `sph.run` | hot honey runs onto a cold plate, 2D particles, into `output/sph_honey_on_cold_plate` ([gallery 674](../gallery/particles.md#sph-temperature)) |
 | `sph_falling_jet.json` | `sph.run` | a jet falls out of a round nozzle, 3D particles, into `output/sph_falling_jet` ([gallery 666](../gallery/particles.md#sph-nozzles)) |
 | `sph_pour_row_on_plate.json` | `sph.run` | three nozzles in a row pour onto a plate along a path, 3D particles, into `output/sph_pour_row_on_plate` ([gallery 666](../gallery/particles.md#sph-nozzles)) |
 | `pour_honey_hills.json` | `pour.run` | a nozzle on a path pours honey over two hills from an STL file, with both solvers, into `output/pour_honey_hills` ([gallery 679](../gallery/particles.md#pour-honey-paste)) |
