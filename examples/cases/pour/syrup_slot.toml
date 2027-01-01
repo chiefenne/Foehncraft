@@ -1,0 +1,28 @@
+# A slot pours a thick syrup onto a plate, for both solvers in two
+# dimensions and fine enough to compare them (step 42, PO1).
+#
+#   foehn call pour.run --input examples/cases/tools/pour_syrup_slot.json
+pour_format = "pour-0.1"
+
+[pour]
+dimension = 2
+resolution = 0.0005                                # m, particles and cells
+region = [[-0.06, -0.004, 0.0], [0.06, 0.04, 0.0]] # m; what leaves it is counted
+end = 0.5                                          # s
+report_every = 0.05
+solvers = ["particles", "vof"]
+
+[materials.syrup]
+density = 1400.0     # kg/m3
+viscosity = 5.0      # Pa s
+
+[[nozzle]]
+name = "slot"
+diameter = 0.01      # m, the width of the slot: 20 particles or cells
+position = [0.0, 0.03, 0.0]
+flow = [[0.0, 0.0], [0.05, 2.0], [0.5, 2.0]] # s, kg/s per metre of slot
+
+[target]             # a plate that carries the whole region
+shape = "box"
+lower = [-0.06, -0.004, -1.0]
+upper = [0.06, 0.0, 1.0]

@@ -42,6 +42,7 @@ pub mod mesh;
 pub mod motion;
 pub mod mpi;
 pub mod post;
+pub mod pour;
 pub mod radiation;
 pub mod session;
 pub mod settings;
@@ -100,6 +101,8 @@ pub enum Category {
     Spray,
     /// Smoothed particle hydrodynamics (L56).
     Sph,
+    /// Pouring thick liquids, with particles or the volume of fluid (step 42).
+    Pour,
     /// Thermal radiation: the line-by-line reference of gas spectra (RA3).
     Radiation,
     /// Flow sessions: the stepping API (D105).
@@ -141,6 +144,7 @@ impl Category {
             Self::Journal => "journal",
             Self::Spray => "spray",
             Self::Sph => "sph",
+            Self::Pour => "pour",
             Self::Radiation => "radiation",
             Self::Session => "session",
             Self::Adjoint => "adjoint",
@@ -483,6 +487,9 @@ pub fn registry() -> Vec<Entry> {
         entry::<spray::Place>(),
         entry::<sph::Run>(),
         entry::<sph::Fill>(),
+        entry::<pour::PlanTool>(),
+        entry::<pour::Run>(),
+        entry::<pour::ReportTool>(),
         entry::<structure::Run>(),
         entry::<structure::FitClamp>(),
         entry::<structure::CoilCurve>(),

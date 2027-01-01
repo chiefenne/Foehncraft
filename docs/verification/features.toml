@@ -1486,8 +1486,8 @@ switch = "[vof] full_stress"
 decisions = ["D599"]
 model = true
 evidence = [
-  { kind = "reference-data", case = "gas_assist_slit", what = "melt left on the walls of a flat channel by a finger of gas against Halpern & Gaver (1994): 31.8, 37.5 and 40.7 % at Ca 0.52, 1.68 and 5.51 (published 29.4, 37.0, 40.9; band 10 %, set before the runs), volume kept to 2e-10", doc = "docs/gallery/plastics.md#gas-assist" },
-  { kind = "reference-data", case = "gas_assist_tube", what = "melt left in a round channel against the measurements of Taylor (1961) in the form of Aussillous & Quere (2000): 49.4 and 56.9 % at Ca 0.43 and 1.57 (45.6, 54.8; band 10 %, set before the runs)", doc = "docs/gallery/plastics.md#gas-assist" },
+  { kind = "reference-data", case = "gas_assist_slit", what = "melt left on the walls of a flat channel by a finger of gas against Halpern & Gaver (1994): 31.4, 37.1 and 40.4 % at Ca 0.52, 1.67 and 5.51 (published 29.4, 37.0, 40.9; band 10 %, set before the runs), volume kept to 2e-10", doc = "docs/gallery/plastics.md#gas-assist" },
+  { kind = "reference-data", case = "gas_assist_tube", what = "melt left in a round channel against the measurements of Taylor (1961) in the form of Aussillous & Quere (2000): 48.1 and 55.5 % at Ca 0.42 and 1.51 (45.3, 54.6; band 10 %, set before the runs)", doc = "docs/gallery/plastics.md#gas-assist" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/rheology.rs::the_whole_stress_needs_a_thick_melt", what = "full_stress without a phase that has a viscosity law ends in VOF001" },
 ]
 gaps = [
@@ -5276,6 +5276,27 @@ gaps = [
   "no measurement of a paste yet: that is stage PO6 of step 42",
   "on the CPU only; not for particles inside a finite-volume flow (both refused)",
   "a law that depends on the pressure reads 1 atm everywhere",
+]
+
+[[feature]]
+id = "sph.pour-file"
+area = "Particles without a mesh"
+title = "One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)"
+switch = "pour.plan, pour.run, pour.report (pour-0.1)"
+decisions = ["D670"]
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-tools/src/pour/tests.rs::both_cases_are_read_by_their_solvers", what = "the case of each solver is read by that solver, with the same liquid, nozzles and flow" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/pour/tests.rs::a_disc_is_measured_alike_from_particles_and_cells", what = "a disc as particles and as cells: volume to 1e-12, radius to 1 mm of 2 mm columns, height to 1 %" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/pour/tests.rs::a_pour_runs_with_both_solvers", what = "a short pour in two dimensions, 8 particles or cells across: poured to 2 %, load on the plate equal to the weight to 5 %, radius within 15 % and height within 20 % of each other" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/pour/tests.rs::a_flow_law_goes_to_both_solvers", what = "a flow law of the pour file reaches the particles and the mesh" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/mould.rs::a_plate_that_vents_carries_the_weight", what = "syrup that sinks onto a plate that vents: the load is the weight within 10 % while it sinks and within 2 % once it lies" },
+  { kind = "consistency", run = "python3 tools/check/pour.py (cloud, 4 cores, 2027-01-01)", what = "slot 20 particles or cells across, both solvers from 0.3 s on: radius 4.3 % (band 5 %), mean thickness 6.4 % and greatest height 5.2 % (band 10 %), load 0.1 % (band 5 %); two nozzles: load on the plate against the weight +0.4 % (particles) and -1.7 % (volume of fluid), band 5 %; mass to 1 %", doc = "docs/gallery/particles.md#pour-both-solvers" },
+]
+gaps = [
+  "no measurement of a pour yet: that is stage PO6 of step 42; the two solvers are held against each other",
+  "on the mesh one liquid, and nozzles at rest in the lid that point straight down (stage PO5)",
+  "two nozzles of eight cells in three dimensions are shown, not judged: the lid holds the last thread, which the particles let go",
 ]
 
 [[feature]]

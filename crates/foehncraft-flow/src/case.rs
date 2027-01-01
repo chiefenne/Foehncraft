@@ -6074,6 +6074,12 @@ pub(crate) fn wall_face_values(
     }
     let a = ss.sqrt();
     let n = [s[0] / a, s[1] / a, s[2] / a];
+    if fl.phys.full_stress {
+        let t = wall_normal_stress(fl, geo, f);
+        for (v, n) in fv.iter_mut().zip(n) {
+            *v += t * n;
+        }
+    }
     // shear: tangential part of the viscous force per area, on the wall
     let fn_ = dot(fv, n);
     let tau = [
@@ -6106,6 +6112,16 @@ pub(crate) fn rotor_report<F: FnMut(&str)>(
     Some(v)
 }
 
+/// The normal part of the transposed viscous force on a wall face,
+/// −μ |S| ∂u_n/∂n with the gradient of the cell (N): what the momentum rows
+/// take there with `[vof] full_stress`.
+fn wall_normal_stress(fl: &Solution, geo: &Geometry, f: usize) -> f64 {
+    let c = fl.disc.owner[f] as usize;
+    let s = geo.face_area[f];
+    let g: f64 = (0..3).map(|j| s[j] * dot(fl.grad_u[j].get(c), s)).sum();
+    -fl.mu_eff_at(f) * g / dot(s, s).sqrt()
+}
+
 /// The transposed part of the viscous force of the fluid on a moving wall
 /// face (D184): −μ (∇u)ᵀ·S, with the gradient of the cell next to the face.
 /// The momentum rows hold the Laplacian form ∇·(μ∇u), whose force
@@ -6128,6 +6144,13 @@ pub(crate) fn wall_face_transposed(fl: &Solution, geo: &Geometry, f: usize, ni: 
         let g = fl.grad_u[j].get(c);
         for (o, gi) in out.iter_mut().zip(g) {
             *o -= mu * sj * gi;
+        }
+    }
+    if fl.phys.full_stress {
+        // ([`wall_face_values`] has the normal part already)
+        let t = wall_normal_stress(fl, geo, f) / dot(s, s).sqrt();
+        for (o, s) in out.iter_mut().zip(s) {
+            *o -= t * s;
         }
     }
     out
