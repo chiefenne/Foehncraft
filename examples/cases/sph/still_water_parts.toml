@@ -1,0 +1,55 @@
+# Water at rest in a tank, 1 m wide and filled to 0.5 m (2D), with the floor
+# and the two sides named as parts of the wall: what each part feels
+# (step 40, D612). The floor bears the weight of the water, 4905 N per metre,
+# as push; each side is pushed outwards with 1226 N per metre and is wet up
+# to half of its height. `sph_loads.csv` gives the shares, `sph_gaps.csv`
+# the air above the water, `sph_budget.csv` the angular momentum.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.02
+gravity = [0.0, -9.81, 0.0]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+[[fill]]
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [1.0, 0.5, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [1.0, 1.0, 0.0]
+
+# the parts of the wall by shapes: a wall particle belongs to the first
+# shape that holds it, the others to the part `rest` (here the lid)
+[[wall.part]]
+name = "floor"
+shape = "box"
+lower = [-1.0, -1.0, 0.0]
+upper = [2.0, 0.0, 0.0]
+
+[[wall.part]]
+name = "left"
+shape = "box"
+lower = [-1.0, 0.0, 0.0]
+upper = [0.0, 1.0, 0.0]
+
+[[wall.part]]
+name = "right"
+shape = "box"
+lower = [1.0, 0.0, 0.0]
+upper = [2.0, 1.0, 0.0]
+
+[time]
+end = 1.0
+
+[output]
+monitor_every = 0.02
+particles_every = 0.5

@@ -807,6 +807,16 @@ validated range, one mesh only, …) in its report and its JSON result.
   gas a fifth as heavy keeps 88 % of its wave height over a period, where
   it kept 72 %; the wave still loses 4 % in every half period
   ([gallery 580](gallery/particles.md#sph-reference-density)).
+  A run says what its walls feel: `sph_loads.csv` gives the load of every
+  wall as push, suction, friction and surface tension for the faces that
+  lead, trail and slide and for named parts (`[[wall.part]]`), with the
+  wetted share; `sph_gaps.csv` counts the empty spaces that are open to the
+  air or closed off; `sph_budget.csv` is the angular momentum budget of the
+  liquid. None of them changes a bit of the run, and `[sph.rules]` switches
+  the rules for fast walls and gaps for a study. With the default forms the
+  liquid does not keep its angular momentum exactly (1.15 % of the torque
+  between rotating cylinders)
+  ([gallery 671](gallery/particles.md#sph-wall-loads)).
   Nozzles pour a liquid (`[[nozzle]]`): round or a slot, single or in a row,
   a ring or a grid, with a flow over time and moving on a path. The mass
   poured is exact to a layer of particles, and a falling jet has the speed

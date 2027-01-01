@@ -39,6 +39,7 @@ instead.
 - [Making a particle run faster with the same numbers](#sph-speed)
 - [Two fluids of particles that shear: the pressure level and the start](#sph-reference-density)
 - [A surface tension between particles of two fluids](#sph-gas-surface)
+- [Loads of particle walls in shares, empty spaces, angular momentum](#sph-wall-loads)
 - [A particle inside a wall](#sph-inside-walls)
 - [Natural circulation loops behind a coupled wall](#circuit-branches)
 - [Conjugate heat transfer on cut cells](#cut-cht)
@@ -1399,6 +1400,52 @@ Found with a drop in air and water on walls, both fluids as particles
   full container sits under tension. Give a start pressure and a speed of
   sound that keeps the gas nearly incompressible; judge a long run, not
   the first 20 ms.
+
+<a id="sph-wall-loads"></a>
+## Loads of particle walls in shares, empty spaces, angular momentum
+
+Found with the outputs of what a wall feels
+([step 40](requirements/step40-sph.md#findings-of-s13), #671):
+
+- **Spread the particles over the cells before counting empty space.** With
+  every particle counted in the cell it lies in, the room between the
+  particles of a liquid in disorder came out as closed regions: 94 to 286
+  on the gear with 2 mm, thousands with particles of several sizes on cells
+  of the finest one. A box of the size of the particle on finer cells is no
+  cure (814 false regions on a lattice). Spread every particle as a tent of
+  its own size over the cells and call a cell filled when half of it is
+  covered.
+- **An angular momentum budget needs the torque of every step.** With the
+  torque of the walls taken at the monitor rows only, the budget of
+  cylinders set turning at once was off by 7 %.
+- **Prove a budget with forms that conserve, then read the default forms.**
+  The friction in its stress form, the shifting of particles and the
+  pressure of liquid under tension (entered as a difference) do not keep
+  the angular momentum. With all three off the rest is rounding; with them
+  on it is a finding about the forms, not an error of the output.
+- **Compare two back ends from row 0, not only at the end.** A device solver
+  is built from a host state, and the positions it took for the neighbour
+  lists carry no pressure. The first row of `sph.csv` on a GPU showed loads
+  of a twentieth of the weight, for as long as that back end exists, while
+  every later row agreed to rounding. The comparison of the back ends now
+  holds the first row too.
+- **Measure the sum of shares against the largest share, not against the
+  sum.** A wall that is loaded evenly all around has no net force: its
+  force in the monitor file is rounding noise, and a relative difference to
+  it says nothing. Take the largest force share, or the largest torque
+  share over the size of the liquid.
+- **Read a small cost from the faster of two runs each.** One pair of runs
+  on a cloud machine showed 4.6 % for the outputs where the passes
+  themselves gave 1 %.
+- **A parallel reduce gives a sum that depends on the threads.** The
+  angular momentum summed with rayon's `reduce` differed in the last digit
+  between two runs of one case, which showed in the rest of the budget.
+  Sum fixed blocks of particles on the threads and add the blocks in their
+  order. The fault showed only while other tests kept the threads busy.
+- **A frame has volumes of wall particles only with several sizes.** With
+  several fluids of one size the list holds the liquid alone; the wetted
+  share read past its end, and only the older tests with two fluids found
+  it. Run every older case with a new output that is on by default.
 
 <a id="circuit-branches"></a>
 ## Natural circulation loops behind a coupled wall

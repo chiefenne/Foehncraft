@@ -21,6 +21,11 @@
 //!   tetrahedron);
 //! - **inverted** faces: S_f · d ≤ 0, so the neighbour centroid lies behind
 //!   the face; and non-positive cell volumes. Both are errors.
+//!
+//! Two cells that share several faces (the pieces of a bent side of a layer
+//! cell or of a merged cut cell) are one face to the discretisation, which
+//! takes the sum of their area vectors. Angle, skewness and inversion are
+//! those of that face, and it counts once.
 
 use crate::geometry::{Geometry, add, dot, norm, scale, sub};
 use crate::mesh::{CellShape, Mesh};
@@ -342,6 +347,34 @@ impl QualityReport {
         // boundary faces of one cell that are pieces of one face
         let joined = JoinedBoundary::of(mesh, geo);
 
+        // (the faces of one pair of cells stand side by side)
+        let twin = |f: usize, g: usize| {
+            g < ni
+                && mesh.owner[g] == mesh.owner[f]
+                && mesh.neighbour[g] == mesh.neighbour[f]
+                && periodic_shift(f).is_none()
+                && periodic_shift(g).is_none()
+        };
+        let leads = |f: usize| f == 0 || f >= ni || !twin(f, f - 1);
+        // area vector and centroid of the face the pieces of a pair make
+        let pair = |f: usize| {
+            let (mut a, mut e) = (f, f + 1);
+            while a > 0 && twin(f, a - 1) {
+                a -= 1;
+            }
+            while twin(f, e) {
+                e += 1;
+            }
+            let s = (a..e).fold([0.0; 3], |s, g| add(s, geo.face_area[g]));
+            let (mut x, mut w) = ([0.0; 3], 0.0);
+            for g in a..e {
+                let part = dot(geo.face_area[g], s).max(0.0);
+                x = add(x, scale(geo.face_centroid[g], part));
+                w += part;
+            }
+            (e - a > 1 && w > 0.0).then(|| (s, scale(x, 1.0 / w)))
+        };
+
         // per-face metrics
         let face: Vec<(f64, f64, f64, f64, bool)> = (0..nf)
             .into_par_iter()
@@ -357,8 +390,9 @@ impl QualityReport {
                 } else {
                     sub(fc, xp)
                 };
-                let sd = dot(s, d);
-                let cosang = (sd / (norm(s) * norm(d))).clamp(-1.0, 1.0);
+                let (sp, cp) = if f < ni { pair(f) } else { None }.unwrap_or((s, fc));
+                let sd = dot(sp, d);
+                let cosang = (sd / (norm(sp) * norm(d))).clamp(-1.0, 1.0);
                 let nonorth = if f < ni {
                     cosang.acos().to_degrees()
                 } else {
@@ -366,7 +400,7 @@ impl QualityReport {
                 };
                 let (skew, vr) = if f < ni {
                     // intersection of the centroid line with the face plane
-                    let t = dot(sub(fc, xp), s) / sd;
+                    let t = dot(sub(cp, xp), sp) / sd;
                     let xi = [xp[0] + t * d[0], xp[1] + t * d[1], xp[2] + t * d[2]];
                     let vp = geo.cell_volume[p];
                     let vn = geo.cell_volume[mesh.neighbour[f] as usize];
@@ -375,7 +409,7 @@ impl QualityReport {
                     } else {
                         f64::INFINITY
                     };
-                    (norm(sub(fc, xi)) / norm(d), vr)
+                    (norm(sub(cp, xi)) / norm(d), vr)
                 } else {
                     (0.0, 1.0)
                 };
@@ -478,14 +512,25 @@ impl QualityReport {
             aspect_ratio: Stat::of(&cq.aspect_ratio),
             volume_ratio: Stat::of(&vr),
             negative_volumes: vols.iter().filter(|&&v| v <= 0.0).count(),
-            inverted_faces: face.iter().filter(|x| x.4).count(),
+            inverted_faces: (face.iter().enumerate())
+                .filter(|&(f, x)| x.4 && leads(f))
+                .count(),
             non_orthogonal_above_70: nonorth
                 .iter()
                 .enumerate()
-                .filter(|&(f, &a)| a > 70.0 && (f < ni || joined.first[f - ni]))
+                .filter(|&(f, &a)| {
+                    a > 70.0
+                        && if f < ni {
+                            leads(f)
+                        } else {
+                            joined.first[f - ni]
+                        }
+                })
                 .count(),
             boundary_pieces_joined: joined.pieces,
-            skewness_above_0_9: skew.iter().filter(|&&a| a > 0.9).count(),
+            skewness_above_0_9: (skew.iter().enumerate())
+                .filter(|&(f, &a)| a > 0.9 && leads(f))
+                .count(),
         };
         (report, cq)
     }
