@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**337 features: 51 verified, 285 partial, 1 unverified.**
+**338 features: 51 verified, 286 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -118,6 +118,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Energy | [One-dimensional water and steam tube circuits of a boiler: two-phase pressure drop, flow boiling, CHF margin and natural circulation (steam furnace SF7b)](#circuits-water-steam) | partial |
 | Energy | [Water and steam circuits behind the walls of a steady flow, coupled implicitly by a Robin condition per face (steam furnace SF7c)](#circuits-walls) | partial |
 | Flow | [Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)](#flow-rheology) | partial |
+| Flow | [Partial slip of thick liquids at walls (step 41)](#flow-wall_slip) | partial |
 | Flow | [Mould filling: a melt with a viscosity law fills a cavity under air (step 41, stage P2)](#flow-mould_filling) | partial |
 | Flow | [Mould filling at a given pressure: open vents, weld lines, air traps, short shots (step 41, stage P2, part two)](#flow-mould_filling_welds) | partial |
 | Flow | [Gas assist: a finger of gas through a thick melt, with the whole viscous stress (step 41, stage P8)](#flow-gas_assist) | partial |
@@ -1904,11 +1905,29 @@ Gaps:
 Gaps:
 
 - no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop
-- no wall slip: a paste sticks to the walls, and the force in gaps of some 0.1 mm comes out too high
 - a cell that holds a surface has one viscosity for both phases: the stress of a paste under a thinner liquid is first order in the cell size
 - the yield stress does not weaken with the time of shearing and the paste does not spring back (no thixotropy, no elastic stress); no measured paste
 - laminar single-phase flows without regions, one rank, steady or implicit transient runs
 - evaluated on the host in every outer iteration; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2e-9 of the range for the slit and the die; in the heated slit the viscosity in the middle, where nothing shears, swings with the last bit, there CPU and GPU differ by 0.16 of its range and two CPU runs one bit apart by 0.15
+
+<a id="flow-wall_slip"></a>
+
+### Partial slip of thick liquids at walls (step 41)
+
+**partial** (a model without reference data; gaps written) · id `flow.wall_slip` · switch `[boundary.<name>.slip]` · decisions D685
+
+- exact: [`paste_slit_slip`](../../examples/cases/flow/paste_slit_slip.toml), [`a_sliding_paste_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): a power-law paste that slides along both walls of a slit by friction laws of the index 0.5, 1 and 2 against its exact profile on randomly moved points: observed orders 1.90 to 1.98, L2 error 2.8e-4 to 4.2e-4 on 64 cells across; with a slip that carries nearly all of the flow 1.70 from 16 to 32 cells (L2 error 6e-5 to 2e-5) and 1.87 from 32 to 64 ([results](../gallery/plastics.md#paste-slip))
+- exact: [`a_sliding_liquid_between_moving_walls`](../../crates/foehncraft-flow/tests/rheology.rs): the stress between two plates, one moving, both sliding, to 4e-9, and the heat of shear and friction equal to the work of the plate to 1e-8 ([results](../gallery/plastics.md#paste-slip))
+- exact: [`taylor_couette_slip`](../../examples/cases/flow/taylor_couette_slip.toml): the torque between two cylinders on which the liquid slides: 2.0 and 1.1 % off on 16 and 32 cells across the gap; both turning at one speed: 34 and 5 % of that torque is left on 16 and 32 cells, an error of the mesh that falls faster than second order (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#paste-slip))
+- exact: [`paste_press_slip`](../../examples/cases/flow/paste_press_slip.toml): the force of a press on a liquid that slides on both plates, with the normal stress of the stretching: slip length 0.1 mm +0.5 % on average, at most 1.1 %; 1 mm +2.8 % on average, at most 5.8 % (band 3 % on average, 6 % for means of ten steps) (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#paste-slip))
+
+Gaps:
+
+- no measured paste, melt or rubber yet; the friction is given, not predicted
+- the friction does not depend on temperature or pressure, and no stress limit below which the liquid sticks
+- beside a gas a fluid sticks where the friction is stiffer than 20 times mu/d of the cell at the wall: a slip below about 1/20 of the speed in that cell is lost
+- with a yield stress on randomly moved points the order falls to 1.71 on 128 x 64 cells (without slip to 0.8 on 256 x 128); 1.96 on regular cells
+- laminar, one rank, constant density, no melting, no [immersed] bodies; the device kernel has not run on a GPU
 
 <a id="flow-mould_filling"></a>
 

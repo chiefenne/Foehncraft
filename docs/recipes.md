@@ -26,7 +26,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 553, 521, 556, 571, 576, 580, 596, 666, 671, 672, 670, 674, 687, 679 |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
-| [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604, 676 |
+| [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604, 676, 685 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 589, 315, 322, 595, 357, 359, 360, 361, 392a, 392b, 392c, 639, 640, 643, 656 |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307, 593, 606, 610, 611, 417, 419, 421, 424, 430, 453, 529, 530, 531, 533, 588 |
@@ -453,6 +453,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="paste-laws"></a>676 | [Set up a paste with a yield stress, and press it](recipes/plastics.md#paste-laws) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="vof-nozzles"></a>678 | [Pour a thick liquid out of a nozzle that stands in the mesh](recipes/multiphase.md#vof-nozzles) | [Two fluids (volume of fluid)](recipes/multiphase.md) |
 | <a id="pour-honey-paste"></a>679 | [Pour honey or cement paste onto a surface of your own](recipes/particles.md#pour-honey-paste) | [Particles without a mesh](recipes/particles.md) |
+| <a id="paste-slip"></a>685 | [Let a paste slide along a wall](recipes/plastics.md#paste-slip) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="sph-wall-slip"></a>687 | [Let a thick liquid slide along a wall](recipes/particles.md#sph-wall-slip) | [Particles without a mesh](recipes/particles.md) |
 
 ## Adding a feature
