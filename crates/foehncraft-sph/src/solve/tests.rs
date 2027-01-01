@@ -67,7 +67,83 @@ pub(crate) fn loaded() -> Vec<Case> {
         case("drum_with_bars.toml", &[]),
         disc,
         case("drop_on_wall.toml", &[]),
+        parted(),
     ]
+}
+
+/// The size of the domain of a case: the scale of the levers of its torques.
+pub(crate) fn length_of(c: &Case) -> f64 {
+    let s = fill::start(c).unwrap();
+    let all = s.x.iter().chain(s.walls.iter().map(|w| &w.x));
+    all.map(|x| norm(*x)).fold(0.0, f64::max)
+}
+
+/// The drum with bars, with named parts of two walls: the floor of the drum
+/// and the rest of it, and a bar in halves.
+pub(crate) fn parted() -> Case {
+    let part = |name: &str, lower: &str, upper: &str| {
+        format!(
+            "\n[[wall.part]]\nname = \"{name}\"\nshape = \"box\"\nlower = {lower}\nupper = {upper}\n"
+        )
+    };
+    let floor = part("floor", "[-0.2, -0.2, 0.0]", "[0.2, -0.05, 0.0]");
+    let halves = part("inner", "[-0.2, 0.0, 0.0]", "[0.2, 0.06, 0.0]")
+        + &part("outer", "[-0.2, 0.06, 0.0]", "[0.2, 0.2, 0.0]");
+    case(
+        "drum_with_bars.toml",
+        &[
+            ("radius = 0.1\n", &format!("radius = 0.1\n{floor}")),
+            (
+                "radius = 0.013\nomega = [0.0, 0.0, 12.0]\n",
+                &format!("radius = 0.013\nomega = [0.0, 0.0, 12.0]\n{halves}"),
+            ),
+        ],
+    )
+}
+
+/// The shares of the loads add up to the loads, every wall and every
+/// component, to 1e-9 of the largest share of the wall (the check line of
+/// D612): of its largest force, and for the torques of the larger of its
+/// largest torque and its largest force times `length`, the size of the
+/// liquid. (A component that is zero by symmetry has no size of its own,
+/// and the pair forces that cancel within a share are larger than it.)
+pub(crate) fn shares_add_up(
+    layout: &crate::detail::Layout,
+    shares: &[f64],
+    loads: &[Load],
+    length: f64,
+) {
+    use foehncraft_kernels::sph_step::SHARES;
+    assert_eq!(shares.len(), layout.width());
+    let sums = layout.totals(shares);
+    // the largest force and the largest torque of a share of every wall
+    let mut largest = vec![[0.0_f64; 2]; loads.len()];
+    for bin in 0..layout.bins() {
+        let to = &mut largest[layout.of(bin).0];
+        for (k, v) in shares[SHARES * bin..][..SHARES].iter().enumerate() {
+            let what = k % 6 / 3;
+            to[what] = to[what].max(v.abs());
+        }
+    }
+    for (w, (a, b)) in sums.iter().zip(loads).enumerate() {
+        for d in 0..3 {
+            for (a, b, size) in [
+                (a.force[d], b.force[d], largest[w][0]),
+                (
+                    a.torque[d],
+                    b.torque[d],
+                    largest[w][1].max(length * largest[w][0]),
+                ),
+            ] {
+                assert!(
+                    (a - b).abs() <= 1e-9 * size,
+                    "wall {w}, direction {d}: the shares add up to {a}, the load is {b}"
+                );
+            }
+        }
+    }
+    // (no share is lost: some part has a load)
+    assert!(shares.iter().any(|v| *v != 0.0));
 }
 
 /// The neighbour lists by their definition: of the particles in the 27
@@ -157,7 +233,7 @@ fn the_loads_come_with_the_accelerations() {
         for _ in 0..6 {
             s.advance().unwrap();
         }
-        let (accel, loads) = s.accelerations_and_loads();
+        let (accel, loads, shares) = s.accelerations_and_loads();
         let bits =
             |a: &[[f64; 3]]| -> Vec<u64> { a.iter().flatten().map(|v| v.to_bits()).collect() };
         let of =
@@ -167,6 +243,100 @@ fn the_loads_come_with_the_accelerations() {
             bits(&accel) == bits(&s.accelerations()),
             "the accelerations"
         );
-        assert!(bits(&of(&loads)) == bits(&of(&s.wall_loads())), "the loads");
+        let (apart, shares_apart) = s.wall_loads();
+        assert!(bits(&of(&loads)) == bits(&of(&apart)), "the loads");
+        let bits = |a: &[f64]| -> Vec<u64> { a.iter().map(|v| v.to_bits()).collect() };
+        assert!(bits(&shares) == bits(&shares_apart), "the shares");
+        let length = length_of(&c);
+        shares_add_up(s.detail.as_ref().unwrap(), &shares, &loads, length);
+        // the torque about the point of the budget of the steps without a
+        // sample: the same accelerations, and the torque of the shares
+        let (alone, torque) = s.accelerations_and_torque();
+        let bits =
+            |a: &[[f64; 3]]| -> Vec<u64> { a.iter().flatten().map(|v| v.to_bits()).collect() };
+        assert!(bits(&accel) == bits(&alone), "the accelerations");
+        same_torque(torque, &shares, length);
     }
+}
+
+/// With the implicit viscous step the walls get the friction of that step
+/// on top of the pair sums: the shares hold it, as friction.
+#[test]
+fn the_shares_hold_the_implicit_friction() {
+    let mut c = parted();
+    c.sph.viscous = Some(crate::case::ViscousSpec::Implicit);
+    c.fluid.viscosity = 0.5;
+    let mut s = Solver::<f64>::new(&c, fill::start(&c).unwrap(), None).unwrap();
+    let mut dt = 0.0;
+    for _ in 0..9 {
+        dt = s.advance().unwrap();
+    }
+    let loads = s.monitor(dt).loads;
+    let shares = s.sampled.shares.clone();
+    shares_add_up(s.detail.as_ref().unwrap(), &shares, &loads, length_of(&c));
+    let bins = shares[..shares.len() - 3].chunks(foehncraft_kernels::sph_step::SHARES);
+    assert!(bins.into_iter().any(|b| b[12] != 0.0), "no friction");
+}
+
+/// The torque about the point of the budget is that of the shares, to 1e-9
+/// of the largest force of a share times the size of the liquid.
+pub(crate) fn same_torque(torque: [f64; 3], shares: &[f64], length: f64) {
+    let of_shares = crate::detail::about_of(shares);
+    let n = shares.len() - 3;
+    let force = (shares[..n].iter().enumerate())
+        .filter(|(k, _)| k % 6 < 3)
+        .map(|(_, v)| v.abs())
+        .fold(0.0, f64::max);
+    for d in 0..3 {
+        assert!(
+            (torque[d] - of_shares[d]).abs() <= 1e-9 * length * force,
+            "direction {d}: {} alone, {} with the shares",
+            torque[d],
+            of_shares[d]
+        );
+    }
+}
+
+/// The outputs of the shares change no bit of a run: the particles and the
+/// loads of the monitor are the same with `output.loads = false`, and with
+/// the rules of `[sph.rules]` all named.
+#[test]
+fn the_shares_change_no_bit() {
+    let run = |c: &Case| {
+        let mut s = Solver::<f64>::new(c, fill::start(c).unwrap(), None).unwrap();
+        for _ in 0..12 {
+            s.advance().unwrap();
+        }
+        let m = s.monitor(0.0);
+        let bits =
+            |a: &[[f64; 3]]| -> Vec<u64> { a.iter().flatten().map(|v| v.to_bits()).collect() };
+        let loads: Vec<[f64; 3]> = m.loads.iter().flat_map(|l| [l.force, l.torque]).collect();
+        let rho: Vec<u64> = s.liquid.rho.iter().map(|v| v.to_bits()).collect();
+        (
+            bits(&s.liquid.x),
+            bits(&s.liquid.v),
+            rho,
+            bits(&loads),
+            s.sampled.shares.len(),
+        )
+    };
+    let with = parted();
+    let mut without = with.clone();
+    without.output.loads = false;
+    let (a, b) = (run(&with), run(&without));
+    assert!(a.4 > 0 && b.4 == 0, "shares only where they are wanted");
+    assert!(
+        (&a.0, &a.1, &a.2, &a.3) == (&b.0, &b.1, &b.2, &b.3),
+        "without the shares"
+    );
+    let rules = |on: bool| {
+        let text = format!(
+            "max_speed = 2.0\n\n[sph.rules]\npassing = {on}\nholds = {on}\nthin = {on}\nfoam = {on}\n"
+        );
+        case("drum_with_bars.toml", &[("max_speed = 2.0\n", &text)])
+    };
+    let plain = case("drum_with_bars.toml", &[]);
+    assert!(run(&plain) == run(&rules(true)), "with the rules named");
+    assert_eq!(rules(false).sph.rules.bits(), 0);
+    assert_eq!(plain.sph.rules.bits(), foehncraft_kernels::sph::RULES);
 }

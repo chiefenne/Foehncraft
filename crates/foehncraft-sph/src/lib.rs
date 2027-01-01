@@ -15,6 +15,8 @@
 //! - `friction`: the implicit viscous step and the viscosity laws;
 //! - [`device`]: the time steps on a GPU;
 //! - [`couple`]: the liquid in a flow that another solver computes;
+//! - [`detail`]: the loads on the walls in shares, the wetted walls, the
+//!   empty spaces and the angular momentum of the liquid;
 //! - [`output`]: the particle files.
 //!
 //! The pair sums are `foehncraft_kernels::sph`, one source for the CPU and
@@ -22,6 +24,7 @@
 pub mod adapt;
 pub mod case;
 pub mod couple;
+pub mod detail;
 pub mod device;
 pub mod fill;
 mod friction;

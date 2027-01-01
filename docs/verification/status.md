@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**331 features: 51 verified, 279 partial, 1 unverified.**
+**333 features: 51 verified, 281 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -292,7 +292,9 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [A reference density for the pressure of particles in a full container, and a start without rows (L56, step 40 stage S11)](#sph-reference) | partial |
 | Particles without a mesh | [Surface tension between a liquid and a gas as particles (L56, step 40 stage S12)](#sph-gas_surface) | partial |
 | Particles without a mesh | [Nozzles that pour particles (L57, step 42 stage PO2)](#sph-nozzles) | partial |
+| Particles without a mesh | [What a wall of particles feels: its load in push, suction and friction for each part and face, the wetted share, the empty spaces, the angular momentum budget of the liquid (L56, step 40 stage S13)](#sph-wall_loads) | partial |
 | Particles without a mesh | [Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)](#sph-flow-laws) | partial |
+| Particles without a mesh | [Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)](#sph-temperature) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
@@ -5303,7 +5305,7 @@ Gaps:
 - consistency: [`gap_limits_the_stacks`](../../crates/foehncraft-mesh/tests/layers.rs): two walls with a narrow gap: thinner stacks in the gap, the free core kept, the full stack elsewhere
 - consistency: [`threads_do_not_change_the_mesh`](../../crates/foehncraft-mesh/tests/layers.rs): the same nodes and faces, bit for bit, on different numbers of threads
 - exact: [`immersed_layered_taylor_couette`](../../examples/cases/flow/immersed_layered_taylor_couette.toml), [`layered_taylor_couette_is_closer_than_the_cut`](../../crates/foehncraft-flow/tests/immersed.rs): Taylor-Couette flow, both cylinders in six layers: velocity error 1.95e-3, 5.68e-4, 1.62e-4 (relative L2) on 44, 88, 176 cells across against 1.37e-2, 3.23e-3, 7.17e-4 of the cut, torque on the inner cylinder within 0.05 % on every mesh (cut +5.1, +0.98, +0.23 %); test: error below 0.35 and torque error below 0.4 of the cut on 44 and 88, order above 1.6 ([results](../gallery/immersed.md#immersed-layers))
-- reference-data: [`immersed_layered_sphere_array`](../../examples/cases/flow/immersed_layered_sphere_array.toml), [`layered_sphere_array_comes_closer_to_the_series`](../../crates/foehncraft-flow/tests/immersed.rs): Stokes flow through a cubic array of STL spheres on 16^3 cells with five layers: drag coefficient -1.8 % from the series of Sangani & Acrivos (1982), the cut -9.0 %; -0.9 and -1.9 % on 32^3; test band 3 % ([results](../gallery/immersed.md#immersed-layers))
+- reference-data: [`immersed_layered_sphere_array`](../../examples/cases/flow/immersed_layered_sphere_array.toml), [`layered_sphere_array_comes_closer_to_the_series`](../../crates/foehncraft-flow/tests/immersed.rs): Stokes flow through a cubic array of STL spheres on 16^3 cells with five layers: drag coefficient -1.9 % from the series of Sangani & Acrivos (1982), the cut -9.0 %; -1.1 and -1.9 % on 32^3; test band 3 % ([results](../gallery/immersed.md#immersed-layers))
 - reference-data: [`immersed_layered_cylinder_re20`](../../examples/cases/flow/immersed_layered_cylinder_re20.toml): the Schaefer-Turek cylinder at Re 20 on the D/20 box: C_D 5.573, C_L 0.01069, dp 0.1174 Pa, all in the published range (the case fails beyond 5 % of the range midpoint); penalised C_L 0.0147, cut 0.01024 (passes in CI (set long), not yet in the manual) ([results](../gallery/immersed.md#immersed-layers))
 - reference-data: [`immersed_layered_plate_keps`](../../examples/cases/flow/immersed_layered_plate_keps.toml), [`layered_plate_has_a_smooth_skin_friction`](../../crates/foehncraft-flow/tests/immersed.rs): the turbulent plate tilted by 2 degrees, k-epsilon with wall functions: C_f +0.8 % of White's correlation at 0.8 to 1.0 m with a scatter of 0.2 % over the wall faces (cut: 8 %), y+ 94 to 100 (cut 28 to 128) ([results](../gallery/immersed.md#immersed-layers))
 - consistency: [`immersed_layered_plate_sst`](../../examples/cases/flow/immersed_layered_plate_sst.toml): k-omega SST resolved to the wall (first cell 5 um, y+ 0.5): C_f within 0.3 % of the mesh made for the plate (immersed_layered_plate_sst_fitted) from 0.2 m on (passes in CI (set long), not yet in the manual) ([results](../gallery/immersed.md#immersed-layers))
@@ -5316,7 +5318,7 @@ Gaps:
 - exact: [`heat_round_an_inner_corner`](../../crates/foehncraft-flow/tests/immersed.rs): heat conduction through a fin on a plate turned against the mesh: with one conductivity everywhere the temperature is the linear one between the two sides of the box, with metal in air the heat balance closes and nothing gets colder than the cold side (the wall gradient of version 2.4 grew 2.7-fold per iteration in the corner cells) ([results](../gallery/immersed.md#immersed-layers-solid))
 - exact: [`immersed_layered_cylinder_cht`](../../examples/cases/flow/immersed_layered_cylinder_cht.toml), [`layered_cylinder_cht_is_closer_than_the_cut`](../../crates/foehncraft-flow/tests/immersed.rs): a heated cylinder kept as a solid region 90 times as conductive as the fluid around it: temperature error (L2) 0.0499, 0.0161, 0.0047 K on 20, 40, 80 cells across against 0.0802, 0.0180, 0.0046 of the cut, heat balance to 1e-9; test: below 0.055 and 0.0175 K, and below the cut ([results](../gallery/immersed.md#immersed-layers-solid))
 - exact: [`immersed_layered_contact_transient`](../../examples/cases/flow/immersed_layered_contact_transient.toml), [`layers_on_both_sides_follow_a_temperature_front`](../../crates/foehncraft-flow/tests/immersed.rs): hot plastic in contact with cold water, six layers on each side of a wall at 25 degrees: temperature error after 15 s 0.228 K (cut 1.24 K), heat flow within 3.2 % of the exact one during the run (cut 27 %); test: 0.3 K and 4.5 % ([results](../gallery/immersed.md#immersed-layers-solid))
-- consistency: [`immersed_layered_heat_sink_cht`](../../examples/cases/flow/immersed_layered_heat_sink_cht.toml): a plate-fin heat sink of aluminium turned by 20 degrees in the wind, fins two cells thick and gaps of four cells: the full stack on 100 % of the metal, heat balance 10.000 W in and out, the metal 36.5 K above the wind on 1 mm cells and 35.4 K on 0.5 mm (34.3 K on our mesh fitted to the sink; the plain cut 30.3 K, then 29.7 K) (passes in CI (set long), not yet in the manual) ([results](../gallery/immersed.md#immersed-layers-solid))
+- consistency: [`immersed_layered_heat_sink_cht`](../../examples/cases/flow/immersed_layered_heat_sink_cht.toml): a plate-fin heat sink of aluminium turned by 20 degrees in the wind, fins two cells thick and gaps of four cells: the full stack on 100 % of the metal, heat balance 10.000 W in and out, the metal 36.6 K above the wind on 1 mm cells and 35.4 K on 0.5 mm (34.3 K on our mesh fitted to the sink; the plain cut 30.3 K, then 29.7 K) (passes in CI (set long), not yet in the manual) ([results](../gallery/immersed.md#immersed-layers-solid))
 - contract (diagnostics): [`layer_settings_are_refused`](../../crates/foehncraft-flow/tests/immersed.rs): IMM101 for layer keys out of range or without the method, for layers inside a body that is no solid region, IMM207 for a body outside the mesh and a field body
 - contract (diagnostics): [`turbulent_layers_take_a_limiter`](../../crates/foehncraft-flow/src/immersed.rs): a turbulent case with layers and no limiter takes the limiter of Venkatakrishnan with a note; laminar, cut, with its own limiter or with the remediation off it stays as written
 
@@ -5557,9 +5559,34 @@ Gaps:
 
 - no measurement of a pour yet: that is stage PO6 of step 42
 - over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet
-- one temperature for each fluid (stage PO4)
 - no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)
 - not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)
+
+<a id="sph-wall_loads"></a>
+
+### What a wall of particles feels: its load in push, suction and friction for each part and face, the wetted share, the empty spaces, the angular momentum budget of the liquid (L56, step 40 stage S13)
+
+**partial** (gaps written) · id `sph.wall_loads` · switch `output.loads, output.gaps, output.budget, wall.part, sph.rules` · decisions D612
+
+- exact: [`the_shares_change_no_bit`](../../crates/foehncraft-sph/src/solve/tests.rs): turning bars with named parts, with the tables on and off: positions, velocities, densities and the loads on the walls have the same bits; the same with the four rules named in [sph.rules]
+- exact: [`the_loads_come_with_the_accelerations`](../../crates/foehncraft-sph/src/solve/tests.rs): the shares of every wall, part and face add up to the load of the wall within rounding, and their torque about the point of the budget is that of the step (turning bars with parts, a disc in its housing with the wall function, a drop on a wall with surface tension)
+- exact: [`the_shares_hold_the_implicit_friction`](../../crates/foehncraft-sph/src/solve/tests.rs): with the viscosity taken implicitly (a flow law), the friction of that step is in the friction share of the wall and in the torque of the budget; the shares add up to the load of the wall
+- exact: [`still_water_wets_the_walls_to_its_depth`](../../crates/foehncraft-sph/src/detail.rs): still water in an open tank: the wetted share of the floor is 1, that of the sides the depth over the height within one spacing
+- exact: [`liquid_seals_the_smaller_air_space`](../../crates/foehncraft-sph/src/detail.rs): a wall of liquid between two air spaces of a closed tank: the larger space is open, the smaller one closed, with its volume within one layer of cells; without the liquid nothing is closed
+- exact: [`a_hole_in_the_liquid_is_closed`](../../crates/foehncraft-sph/src/detail.rs): a round hole in the liquid of an open tank is one closed region of its area within the cells along its rim
+- exact: [`the_room_between_particles_is_no_empty_space`](../../crates/foehncraft-sph/src/detail.rs): particles in disorder by a tenth of their spacing on cells of a quarter of it: no closed region; four particles taken out: one closed region
+- consistency: [`the_loads_come_with_the_accelerations`](../../crates/foehncraft-sph/src/device/tests.rs): the GPU kernels on the CPU threads: the shares by bins from the device have the bits of the pass of their own, add up to the loads of the step and do not depend on the stretches the particles are taken in
+- consistency: [`a_restart_goes_on_in_the_same_files`](../../crates/foehncraft-tools/src/sph.rs): a run in two parts writes the rows of sph_loads.csv and sph_gaps.csv of the whole run; the angular momentum of sph_budget.csv is the same
+- exact: recorded run (python3 tools/check/sph_loads.py --size 2 (cloud, 4 cores, 2027-01-01): ALL 18 STEPS PASSED): still water: the push on the floor 0.016 % over the weight (band 1 %), no suction and no friction on it, wetted shares 1 and 0.500; rotating cylinders at 4 s: friction torques 0.84 and 1.99 % under the exact one (band 2 %), push and suction 0.020 % of it; the rest of the angular momentum budget 9.1e-11 % and 0.0063 % of the largest term with the forms that keep the angular momentum (band 1 %); the air around a water column and the two air spaces of a closed tank within a layer of cells of their exact volumes; the shares add up to the loads of sph.csv within 8.4e-10 of the largest share in 2D and 3D, with two fluids, with several sizes and on the gear; a tank full of two fluids has no empty space; restart file and sph.csv of the gear with the same bytes with the tables on and off; the gear with 2 mm at the teeth takes 1.1 % and 2.7 % longer with the tables in two runs of the check (line 5 %) ([results](../gallery/particles.md#sph-wall-loads))
+
+Gaps:
+
+- with the default forms the liquid does not keep its angular momentum: it loses 1.15 % of the torque between rotating cylinders, and in single rows of a collapsing water column the rest of the budget is up to 76 % of the largest term (friction in its stress form, shifting, the pressure of liquid under tension); the budget is judged with the forms that keep it
+- the friction torque on the outer of the rotating cylinders is 1.99 % low, 0.01 % inside its band, because of that loss
+- the push on a side wall of still water is 2.1 % low with 25 particles over the depth, and the wall above a waterline pulls at the water with about 1 N/m: the suction share is not zero at a waterline
+- cost not met on a GPU: +32 % with 1 mm at the teeth of the gear on an RTX 2080 (line 5 %), before the speed-up of 2027-01-01 that a card has not measured; the fix of the first row of sph.csv on a GPU has not run on a card either
+- an empty space counts from about two particle spacings on; a splash shows a few small closed regions that are gaps between drops
+- particles inside a finite-volume flow write none of the tables; with several fluids every fluid counts as liquid in the spaces; the first row of the budget after a restart has no terms; with nozzles the rest of the budget holds what they bring in and hold (a row of three nozzles over a plate: 96 % of the largest term in the first row, 8 % on the mean of the last ten); the spaces are counted in the box of the walls, so liquid above an open plate is not in them
 
 <a id="sph-flow-laws"></a>
 
@@ -5579,6 +5606,26 @@ Gaps:
 - no measurement of a paste yet: that is stage PO6 of step 42
 - on the CPU only; not for particles inside a finite-volume flow (both refused)
 - a law that depends on the pressure reads 1 atm everywhere
+
+<a id="sph-temperature"></a>
+
+### Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)
+
+**partial** (a model without reference data; gaps written) · id `sph.temperature` · switch `[energy]` · decisions D674
+
+- exact: [`heat_passes_between_cylinders`](../../crates/foehncraft-sph/tests/heat.rs): heat through a liquid between two cylinders, particles of 4 mm, one wall with a temperature and one with a heat transfer coefficient: heat flow and temperatures within 2 % at rest and within 5 % when the inner cylinder turns
+- exact: [`friction_heats_the_liquid`](../../crates/foehncraft-sph/tests/heat.rs): the friction of a turning cylinder: its heat within 5 % of the exact one, the heat into both cylinders within 1 % of it, the temperatures within 6 % of the largest rise
+- exact: [`air_cools_a_block`](../../crates/foehncraft-sph/tests/heat.rs): a block of liquid that air cools on its free surface follows the exponential of its heat capacity
+- consistency: [`the_law_reads_the_temperature_of_the_particle`](../../crates/foehncraft-sph/tests/heat.rs): each particle has the viscosity of its own temperature
+- consistency: [`a_hot_jet_goes_on_from_a_restart`](../../crates/foehncraft-sph/tests/heat.rs): a hot jet onto a cold plate, continued from its restart file, has the bits of the run that never stopped
+- exact: recorded run (python3 tools/check/sph_heat.py (cloud, 4 cores, 2027-01-01)): particles of 2 mm between two cylinders: at rest the heat flow 1.7 % below the exact one (band 2 %), temperatures within 0.39 % of the difference (band 2 %); with a turning cylinder and a viscosity that follows the temperature the torques 2.0 and 4.0 % low (band 5 %), the heat of the friction 2.0 % low (band 5 %), temperatures within 0.6 % of the largest rise (band 5 %), velocity within 0.28 % (band 2 %); first judged run, not in CI ([results](../gallery/particles.md#sph-temperature))
+
+Gaps:
+
+- in a sheared liquid the conduction across the shear is 3 to 4 % too strong, with 2 mm as with 4 mm particles; the test on friction heat had bands of 1 and 2 % in its first draft and has 5 % since this was found
+- no measurement of a hot pour yet: that is stage PO6 of step 42
+- constant density, conductivity and specific heat: no buoyancy, no expansion
+- on the CPU only; not with particles of several sizes or inside a finite-volume flow (refused)
 
 <a id="sph-coupled"></a>
 
