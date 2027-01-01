@@ -3886,6 +3886,22 @@
    "range": {}
   },
   {
+   "id": "sph.pour-spread",
+   "title": "Honey and cement paste on a plate and on a surface, with both solvers (L57, step 42 stage PO6)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measurement of a pour: the published spreads of cement paste hang on how the cone is lifted, so exact results judge the solvers here",
+    "the height in the middle of the paste at rest is printed, not judged: the formula has a ridge there, and the last paste of the lifted slot stands on it",
+    "a thread of paste hangs about 2 s on a particle nozzle that is shut, 0.2 s on the mesh",
+    "the pool of honey over hills has no exact result; one solver is held against the other at eight particles or cells across the nozzle"
+   ],
+   "range": {}
+  },
+  {
    "id": "sph.coupled",
    "title": "Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)",
    "grade": "partial",

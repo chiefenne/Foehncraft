@@ -5,13 +5,14 @@ other materials ... a pouring nozzle (or arrangement of nozzles) and a plate
 (or arbitrary surface) to pour onto ... aligned as good as possible with
 existing FV, multi-phase tools like VOF and/or Euler-Euler"), planned in six
 decisions; go for the stages PO1 to PO6 after the release 2.5.0, started
-2027-01-01. **Stages PO1 (#670), PO2 (#666), PO3 (#672), PO4 (#674) and PO5
-(#678) implemented 2027-01-01**, gallery
+2027-01-01. **Stages PO1 (#670), PO2 (#666), PO3 (#672), PO4 (#674), PO5
+(#678) and PO6 (#679) implemented 2027-01-01**, gallery
 [670](../gallery/particles.md#pour-both-solvers),
 [666](../gallery/particles.md#sph-nozzles),
 [672](../gallery/particles.md#sph-flow-laws),
-[674](../gallery/particles.md#sph-temperature) and
-[678](../gallery/multiphase.md#vof-nozzles). The later stages (PO7 to
+[674](../gallery/particles.md#sph-temperature),
+[678](../gallery/multiphase.md#vof-nozzles) and
+[679](../gallery/particles.md#pour-honey-paste). The later stages (PO7 to
 PO11: stiffening at rest, setting, moulds, printing, stones) each need a go
 of their own.
 
@@ -35,7 +36,7 @@ of their own.
 | PO3 | particles: the flow laws of `[[vof.phase]] rheology` with an implicit viscous step | exact profiles with and without a yield stress (between cylinders, because the particles have no periodic sides); a heap that comes to rest on its yield stress | implemented on the CPU; kernels for the GPU open |
 | PO4 | particles: temperature, heat through walls and to the air, friction heat, viscosity by temperature | exact conduction; the friction heat between two cylinders | implemented on the CPU |
 | PO5 | volume of fluid: thick jets and drops, nozzles inside the mesh that move | a falling sheet against its exact curve; the layer that a moving slot lays | implemented |
-| PO6 | honey and cement paste on a plate and on an STL surface, both solvers | a viscous pool that spreads (Huppert 1982); the spread of cement paste | planned |
+| PO6 | honey and cement paste on a plate and on an STL surface, both solvers | a viscous pool that spreads (Huppert 1982); cement paste at rest on its yield stress | implemented |
 
 ## Nozzles of particles (D666)
 
@@ -246,6 +247,58 @@ of their own.
   4 mm particles, and without the term of the shift just the same: the
   arrangement of the particles turns with the shear. The bands of the
   turning cylinder are therefore 5 %, and 2 % at rest.
+
+## Honey and cement paste against exact results (D679)
+
+`tools/check/pour_spread.py` runs three pour files with both solvers.
+
+- **Honey, fed at a constant rate** (2D). The pool is thin and creeps, so
+  lubrication theory holds: x_N = η (g q³ / 3ν)^{1/5} t^{4/5} with the flow q
+  to each side (Huppert 1982, J. Fluid Mech. 121, 43-58). The check solves
+  his equation for the shape and gets η = 1.001. The honey needs time to fall
+  and the slot is no line, so the start of the clock is free: the slope of
+  x_N^{5/4} over the time from 5 s on is judged.
+- **Cement paste at rest** (2D). The yield stress holds the slope. In a thin
+  layer h² = 2B (L − x) with B = τ₀/(ρ g). The next order in the thickness,
+  with the pull along the layer, is h = √(2B (L − x)) + (π/2) B (Liu,
+  Balmforth, Hormozi & Hewitt 2016, J. Non-Newtonian Fluid Mech. 238, 65-79,
+  eq. 9), and the area of one side (2/3) √(2B) L^{3/2} + (π/2) B L. The
+  values of the paste are those of a rheometer (Herschel-Bulkley, water to
+  cement 0.52: τ₀ = 15.3 Pa, K = 0.83 Pa sⁿ, n = 0.99; PMC10820004).
+- **Honey over two hills** (3D). Nothing exact is known. The mass, the load
+  against the weight, and one solver against the other.
+
+The bands: 5 % for both edges and for the mean height of the paste from
+10 mm beside its middle to 10 mm before its edge, 15 % between the solvers on
+the hills, where the nozzle is eight particles or cells wide. The first
+version of the check judged the paste by its height in the middle (band
+10 %). The formula has a sharp ridge there, where the slope turns and its
+assumptions end, and the pools are round: that height is now printed and no
+longer judged, and the mean height took its place, with half the band.
+
+### Findings
+
+- The pours found two faults of the volume of fluid that the falling sheet
+  did not show: the air that sped itself up beside the honey, and the air
+  that came in through the closed end of the nozzle (both cured in #678, see
+  above).
+- Cement paste hangs on a slot that is shut and makes a bridge to the pool,
+  with both solvers. The pour file lifts the slot after the pour, as one does
+  by hand. The last bit that tears off then stands in the middle of the
+  pool, which is another reason not to judge the height there.
+- Honey edge: particles +3.6 %, volume of fluid +2.2 %. Paste at rest, half
+  width: +3.9 and +1.8 %, mean height −1.5 and −1.2 %, both at 1 mm. With
+  cells of 0.5 mm the volume of fluid came to +1.8 % and −4.6 % (with the
+  slot not lifted).
+- Honey over the hills: the pool on the mesh is 12.7 % smaller than that of
+  the particles at 1 s and 5.9 % at 3 s, with eight cells across the nozzle.
+  Before the wall of the moving tube gave its honey back (#678) it was
+  17.4 % smaller at 1 s and missed the band: honey was missing in the pool.
+- On the slopes the film gets thinner than half a cell. The pictures of the
+  mesh show holes there, the amount of honey is right.
+- Not done: the plan also named a measured thread of silicone oil that folds
+  on a moving belt. It needs several particles across a thin thread and with
+  that the implicit viscous step on a GPU, which has no kernels yet.
 
 ## Search for patents (2027-01-01)
 
