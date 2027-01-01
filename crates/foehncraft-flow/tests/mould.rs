@@ -232,3 +232,94 @@ fn a_mould_refuses_what_it_cannot_do() {
         assert_eq!(code(&with(&t, a, b)), c, "{b}");
     }
 }
+
+/// 1 cm of syrup sinks through a film of air half a cell thick onto a plate
+/// that vents. The load of the plate does not swing from step to step while
+/// the air leaves (an open vent follows the pressure of the same step), and
+/// it is the weight of the syrup afterwards. In between it stays up to a
+/// third below the weight: the cell that holds the film is the only one
+/// across it. Without the normal part of the transposed stress in the force
+/// it was 0.41 of the weight at 8 ms.
+#[test]
+fn a_plate_that_vents_carries_the_weight() {
+    let dir = ran(SYRUP_ON_AIR, "syrup_on_air");
+    let t = column(&dir, "monitors.csv", "time");
+    let weight = 1400.0 * 9.81 * 0.0105 * 0.004 * 0.001;
+    let load: Vec<f64> = (column(&dir, "monitors.csv", "load.y").iter())
+        .map(|f| -f / weight)
+        .collect();
+    assert!(t.len() > 290);
+    for (t, r) in t.iter().zip(&load) {
+        if (0.004..0.03).contains(t) {
+            assert!((0.6..1.05).contains(r), "load over weight {r} at {t} s");
+        }
+        if *t > 0.05 {
+            assert!((r - 1.0).abs() < 0.02, "load over weight {r} at {t} s");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const SYRUP_ON_AIR: &str = r#"
+case_format = "0.8"
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.0, 0.0]
+upper = [0.004, 0.02, 0.001]
+cells = [4, 20, 1]
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+operating_pressure = 101325.0
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[vof]
+full_stress = true
+[[vof.phase]]
+name = "syrup"
+density = 1400.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 5.0
+index = 1.0
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+[vof.venting]
+walls = ["ymin"]
+pressure_scale = 68.7
+open = true
+[[vof.region]]
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.004, 0.001, 0.001]
+alpha = 0.5
+[[vof.region]]
+shape = "box"
+lower = [0.0, 0.001, 0.0]
+upper = [0.004, 0.011, 0.001]
+[boundary]
+xmin = { type = "slip-wall" }
+xmax = { type = "slip-wall" }
+ymin = { type = "wall" }
+ymax = { type = "static-pressure-outlet", pressure = 101325.0 }
+zmin = { type = "symmetry" }
+zmax = { type = "symmetry" }
+[solver]
+algorithm = "piso"
+outer_iterations = 4
+[time]
+scheme = "bdf1"
+time_step = 2e-4
+steps = 300
+[[monitor]]
+name = "load"
+quantity = "force"
+boundaries = ["ymin"]
+[monitors]
+every = 1
+[verification]
+require_convergence = false
+"#;

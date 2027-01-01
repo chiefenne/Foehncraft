@@ -9,6 +9,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
 
+/// The height of liquid, in cells, whose weight presses the air out of the
+/// cells at the surface at the full rate.
+const VENTING: f64 = 5.0;
+
 fn table(v: &impl serde::Serialize) -> Result<Table> {
     Table::try_from(v).map_err(|e| super::error(e.to_string()))
 }
@@ -253,6 +257,13 @@ impl Plan {
             );
         }
         let wall = if floor { bottom.as_str() } else { "target" };
+        // Liquid that lands shuts a film of air a cell thick in between it
+        // and the surface. Real air drains out below; on the mesh the film
+        // stays, carries the liquid like a cushion, and the pour spreads too
+        // fast. So the surface lets the air out of the cells at it, at the
+        // full rate under a few cells of liquid.
+        let g = self.gravity.iter().map(|g| g * g).sum::<f64>().sqrt();
+        let venting = (VENTING * p.resolution * m.density * g).max(1.0);
         let sides = format!("{sides:?}");
         let _ = write!(
             s,
@@ -263,7 +274,8 @@ impl Plan {
              [[monitor]]\nname = \"out_mass\"\nquantity = \"mass_flow\"\nboundaries = {sides}\n\
              [[monitor]]\nname = \"out_volume\"\nquantity = \"volume_flow\"\nboundaries = {sides}\n\
              [monitors]\nevery = 1\n\
-             [verification]\nrequire_convergence = false\n",
+             [verification]\nrequire_convergence = false\n\
+             [vof.venting]\nwalls = [\"{wall}\"]\npressure_scale = {venting:?}\nopen = true\n",
             1e-3 * self.every(),
             p.end,
             0.05 * self.every(),
