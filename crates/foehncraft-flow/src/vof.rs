@@ -1523,6 +1523,9 @@ impl Vof {
                 *o -= r * dt;
             }
         }
+        if let Some(x) = &mut self.pour {
+            x.limit(&self.alpha_host, &self.volume, dt);
+        }
         if self.melt.is_some() || self.vents() || self.pour.is_some() {
             let mut s = vec![0.0; self.volume.len()];
             // what the nozzles pour (step 42, PO5)
@@ -3163,9 +3166,10 @@ struct SavedState {
     faces: Vec<String>,
     totals: Totals,
     phase_change_dt: Option<f64>,
-    /// The flow of every nozzle and what it has poured.
+    /// The flow of every nozzle, what its wall gives back and what it has
+    /// poured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pour: Option<[Vec<f64>; 2]>,
+    pour: Option<[Vec<f64>; 3]>,
 }
 
 /// The volume of fluid of `fl` for a restart file (`None` without
@@ -3265,7 +3269,8 @@ impl Vof {
             faces: names(&faces),
             totals: self.totals.clone(),
             phase_change_dt: self.pc.as_ref().map(|p| p.dt),
-            pour: (self.pour.as_ref()).map(|x| [x.flows.now.clone(), x.poured.clone()]),
+            pour: (self.pour.as_ref())
+                .map(|x| [x.flows.now.clone(), x.flows.back.clone(), x.poured.clone()]),
         };
         Ok(crate::restart::VofRestart {
             state: serde_json::to_vec(&state)?,
@@ -3365,7 +3370,8 @@ impl Vof {
             f.gained = get(&r.cells, "foam_rate", nc)?;
         }
         if let Some(x) = self.pour.as_mut() {
-            let Some([now, poured]) = s.pour.filter(|[a, _]| a.len() == x.flows.now.len()) else {
+            let Some([now, back, poured]) = s.pour.filter(|[a, ..]| a.len() == x.flows.now.len())
+            else {
                 return Err(misfit(format!(
                     "the case has {} [[vof.nozzle]], the file another number",
                     x.flows.now.len()
@@ -3373,7 +3379,7 @@ impl Vof {
             };
             x.flows.rate = get(&r.cells, "pour_rate", nc)?;
             x.flows.soaked = get(&r.cells, "pour_soaked", nc)?;
-            (x.flows.now, x.poured) = (now, poured);
+            (x.flows.now, x.flows.back, x.poured) = (now, back, poured);
         }
         // (a file of a run without the subgrid flux: none in the last step)
         if let Some(sg) = &self.subgrid

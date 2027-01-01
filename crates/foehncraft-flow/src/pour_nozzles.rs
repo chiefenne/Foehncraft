@@ -261,8 +261,9 @@ pub(crate) struct Flows {
     /// Liquid that leaves the wall of a tube for its source; air takes its
     /// place (1/s).
     pub(crate) soaked: Vec<f64>,
-    /// Flow of each nozzle (m³/s).
+    /// Flow of each nozzle, and what its wall gives back (m³/s).
     pub(crate) now: Vec<f64>,
+    pub(crate) back: Vec<f64>,
 }
 
 /// The source of the nozzles in the volume of fluid ([`crate::vof::Vof`]).
@@ -289,6 +290,7 @@ impl Pour {
                 rate: vec![0.0; cells],
                 soaked: vec![0.0; cells],
                 now: vec![0.0; nozzles],
+                back: vec![0.0; nozzles],
             },
             next: None,
             poured: vec![0.0; nozzles],
@@ -301,6 +303,27 @@ impl Pour {
     /// True for a cell that a nozzle holds.
     pub(crate) fn holds(&self, cell: usize) -> bool {
         self.held[cell]
+    }
+
+    /// Before α moves over `dt`: a wall gives no more than half of what it
+    /// still has. The source has counted on the rest, so the nozzle has
+    /// poured that much more and the next steps pour less.
+    pub(crate) fn limit(&mut self, alpha: &[f64], volume: &[f64], dt: f64) {
+        let Flows { soaked, back, .. } = &mut self.flows;
+        let mut missing = 0.0;
+        for ((w, a), v) in soaked.iter_mut().zip(alpha).zip(volume) {
+            let most = 0.5 * a.max(0.0) / dt;
+            if *w > most {
+                missing += (*w - most) * v * dt;
+                *w = most;
+            }
+        }
+        let all: f64 = back.iter().sum();
+        if missing > 0.0 && all > 0.0 {
+            for (p, b) in self.poured.iter_mut().zip(back.iter()) {
+                *p += missing * b / all;
+            }
+        }
     }
 
     /// After α has moved over `dt` with the fluxes of now.
@@ -485,6 +508,7 @@ impl Nozzles {
         let (mut rate, mut soaked) = (vec![0.0; nc], vec![0.0; nc]);
         let mut given: Vec<(f64, [f64; 3], f64)> = vec![(0.0, [0.0; 3], FORCING); nc];
         let mut now = Vec::with_capacity(self.list.len());
+        let mut given_back = vec![0.0; self.list.len()];
         pour.inside.clear();
         pour.walls.clear();
         let mut tubes: Vec<Vec<Vec<Share>>> = Vec::with_capacity(self.list.len());
@@ -528,6 +552,7 @@ impl Nozzles {
                         soaked[c] = r;
                     }
                 }
+                given_back[k] += back;
                 for s in tube {
                     let c = s.cell as usize;
                     rate[c] += (q / openings + back) * s.source / whole / self.volume[c];
@@ -543,7 +568,12 @@ impl Nozzles {
                 }
             }
         }
-        pour.next = Some(Flows { rate, soaked, now });
+        pour.next = Some(Flows {
+            rate,
+            soaked,
+            now,
+            back: given_back,
+        });
         for (h, g) in pour.held.iter_mut().zip(&given) {
             *h = g.0 > 0.0;
         }
