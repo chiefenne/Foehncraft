@@ -10,6 +10,9 @@ and two solvers can run it: particles without a mesh
 |---|---|---|---|
 | `syrup_slot.toml` | a slot of 10 mm pours a syrup of 5 Pa s onto a plate (2D, 0.5 mm): fine enough to compare the solvers | 2 700 particles; 14 400 cells | [gallery 670](../gallery/particles.md#pour-both-solvers) |
 | `syrup_two_nozzles.toml` | two round nozzles pour 54 g of the same syrup onto a plate (3D, 2 mm) | 5 300 particles; 41 400 cells | [gallery 670](../gallery/particles.md#pour-both-solvers) |
+| `honey_pool.toml` | honey of 5 Pa s, fed at a constant rate out of a slot, spreads as a thin pool (2D, 1 mm), against the exact pool of Huppert (1982) | 2 800 particles at the end; 10 200 cells | [gallery @P@](../gallery/particles.md#pour-honey-paste) |
+| `paste_pool.toml` | cement paste with a yield stress of 15.3 Pa out of a slot, until it lies still (2D, 1 mm), against the exact shape at rest | 2 200 particles; 12 800 cells | [gallery @P@](../gallery/particles.md#pour-honey-paste) |
+| `honey_hills.toml` | a nozzle on a path pours honey over two hills (3D, 2.5 mm); `two_hills.stl` is the surface, made by `tools/mesh/pour_hills_stl.py` | 4 000 particles at the end; 112 000 cells | [gallery @P@](../gallery/particles.md#pour-honey-paste) |
 
 Tools ([list](../tools.md)):
 

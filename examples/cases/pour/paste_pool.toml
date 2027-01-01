@@ -1,0 +1,28 @@
+# Fresh cement paste (water to cement 0.52) runs out of a slot, spreads and
+# comes to rest on its yield stress, for both solvers in two dimensions. At
+# rest the height over the way to the edge is that of a plastic layer,
+# h^2 = 2 tau0 (L - x) / (rho g) (step 42, PO6).
+pour_format = "pour-0.1"
+
+[pour]
+dimension = 2
+resolution = 0.001                                  # m, particles and cells
+region = [[-0.09, -0.006, 0.0], [0.09, 0.028, 0.0]]
+end = 8.0                                           # s
+report_every = 0.25
+solvers = ["particles", "vof"]
+
+[materials.paste]    # rheometer, Herschel-Bulkley
+density = 2100.0     # kg/m3
+rheology = { model = "herschel_bulkley", yield_stress = 15.3, consistency = 0.83, index = 0.99 }
+
+[[nozzle]]
+name = "slot"
+diameter = 0.01      # m, the width of the slot
+position = [0.0, 0.014, 0.0]   # just above the pool: no long thread at the end
+flow = [[0.0, 0.0], [0.2, 0.44], [3.6, 0.44], [3.8, 0.0]] # s, kg/s per metre of slot
+
+[target]             # a plate that carries the whole region
+shape = "box"
+lower = [-0.16, -0.006, -1.0]
+upper = [0.16, 0.0, 1.0]

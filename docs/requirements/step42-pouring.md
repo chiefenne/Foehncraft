@@ -32,7 +32,7 @@ of their own.
 | PO3 | particles: the flow laws of `[[vof.phase]] rheology` with an implicit viscous step | exact profiles with and without a yield stress (between cylinders, because the particles have no periodic sides); a heap that comes to rest on its yield stress | implemented on the CPU; kernels for the GPU open |
 | PO4 | particles: temperature, heat through walls and to the air, friction heat, viscosity by temperature | exact conduction; friction heat in a slit | planned |
 | PO5 | volume of fluid: thick jets and drops, nozzles inside the mesh that move | a falling sheet against its exact curve; the layer that a moving slot lays | implemented |
-| PO6 | honey and cement paste on a plate and on an STL surface, both solvers | a viscous pool that spreads (Huppert 1982); the spread of cement paste | planned |
+| PO6 | honey and cement paste on a plate and on an STL surface, both solvers | a viscous pool that spreads (Huppert 1982); cement paste at rest on its yield stress | implemented |
 
 ## Nozzles of particles (D666)
 
@@ -183,6 +183,32 @@ of their own.
 - A thick drop that its surface tension pulls round is 11 to 14 % slower than
   the limit without inertia (14 per second; 20 and 10 cells on the radius).
   The cells of the surface have a share of the viscosity of the liquid.
+
+## Honey and cement paste against exact results (D@P@)
+
+`tools/check/pour_spread.py` runs three pour files with both solvers.
+
+- **Honey, fed at a constant rate** (2D). The pool is thin and creeps, so
+  lubrication theory holds: x_N = η (g q³ / 3ν)^{1/5} t^{4/5} with the flow q
+  to each side (Huppert 1982, J. Fluid Mech. 121, 43-58). The check solves
+  his equation for the shape and gets η = 1.001. The honey needs time to fall
+  and the slot is no line, so the start of the clock is free: the slope of
+  x_N^{5/4} over the time from 5 s on is judged.
+- **Cement paste at rest** (2D). The yield stress holds the slope:
+  ρ g h dh/dx = −τ₀, so h² = 2τ₀ (L − x)/(ρ g), and the area of one side is
+  (2/3) √(2τ₀/ρg) L^{3/2}. The values of the paste are those of a rheometer
+  (Herschel-Bulkley, water to cement 0.52: τ₀ = 15.3 Pa, K = 0.83 Pa sⁿ,
+  n = 0.99; PMC10820004).
+- **Honey over two hills** (3D). Nothing exact is known. The mass, the load
+  against the weight, and one solver against the other.
+
+The bands were set before the runs that are judged: 5 % for both edges, 10 %
+for the height in the middle of the paste, 15 % between the solvers on the
+hills, where the nozzle is eight particles or cells wide.
+
+### Findings
+
+@FINDINGS@
 
 ## Search for patents (2027-01-01)
 
