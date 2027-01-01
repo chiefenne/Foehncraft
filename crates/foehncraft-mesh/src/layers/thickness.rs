@@ -4,13 +4,14 @@
 //! **Room.** From a point P of the wall the layers grow along the wall
 //! normal n. P stays the closest wall point of P + s n up to the medial axis
 //! of the fluid, s = s*, found by bisection on the distance alone, so it
-//! works for every body. What lies beyond decides: a wall that faces P (its
-//! normal turned by more than [`FACING`] against n) is the other side of a
-//! gap of width 2 s*, and the stack may grow to s* − m h/2, which leaves m
-//! background cells of width h in the middle; a wall at a flatter angle is
-//! an inner corner, where the columns lean into the corner instead and keep
-//! their thickness. A boundary of the mesh across from the body counts as a
-//! wall too, m/2 cells stay in front of it.
+//! works for every body. What lies beyond decides, by the rule KoflCraft
+//! uses too ([`mesh_layers::GapRule`]): a wall that faces P (its normal
+//! within 45° of −n) is the other side of a gap of width 2 s*, and the stack
+//! may grow to 30 % of the gap or to s* − m h/2, which leaves m background
+//! cells of width h in the middle, whichever is more; a wall at a flatter
+//! angle is an inner corner, where the columns lean into the corner instead
+//! and keep their thickness. A boundary of the mesh across from the body
+//! counts as the middle of a gap.
 //!
 //! **Thickness.** t(x) = min over the limited wall points Pⱼ of
 //! tⱼ + L max(dⱼ(x) − rⱼ, 0), never above the full thickness: the largest
@@ -29,10 +30,6 @@ use crate::query::{Bvh, MeshFaces, SurfaceFaces};
 use crate::{Geometry, Mesh};
 use rayon::prelude::*;
 use std::collections::HashMap;
-
-/// Cosine between the normals of two walls below which they face each other
-/// (an opening of less than about 70°).
-const FACING: f64 = -0.35;
 
 /// A limit of the stack: `t` in the box of the half widths `r` that is moved
 /// along the line from the wall point `p` to `q`, the top of a full stack
@@ -284,8 +281,8 @@ fn room(
 ) -> Option<f64> {
     let mut best: Option<f64> = None;
     // the other side of a gap in the body
-    let half = 0.5 * opt.core_cells * h;
-    let smax = full + half;
+    let rule = opt.gap_rule();
+    let smax = 0.5 * rule.reach(full, h);
     let at = |s: f64| add(p, scale(n, s));
     let free = |s: f64| {
         body.closest(at(s))
@@ -310,22 +307,21 @@ fn room(
             } else {
                 c.normal
             };
-            if dot(n, nq) < FACING {
-                best = Some((hi - half).max(0.0));
+            if rule.faces(dot(n, nq)) {
+                best = Some(rule.room(2.0 * hi, h));
             }
         }
     }
     // a boundary of the mesh across from the body (its normals point into
     // the domain)
     if let Some(w) = walls {
-        let far = full + half;
-        let a = at(1e-6 * far);
+        let a = at(1e-6 * smax);
         if let Some(hit) = w
-            .all_hits(a, at(far))
+            .all_hits(a, at(smax))
             .into_iter()
-            .find(|q| dot(n, q.normal) < FACING)
+            .find(|q| rule.faces(dot(n, q.normal)))
         {
-            let t = (hit.t * far - half).max(0.0);
+            let t = rule.room(2.0 * hit.t * smax, h);
             best = Some(best.map_or(t, |b: f64| b.min(t)));
         }
     }
