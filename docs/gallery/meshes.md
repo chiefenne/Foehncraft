@@ -1143,7 +1143,7 @@ mesh is right is open.
 
 | | |
 |---|---|
-| Case | `examples/quickstart/t_junction.toml` with `--set 'mesh.refine={...}'` ([quick start, step 12](../quickstart.md#8-split-the-hexahedra)) |
+| Case | `examples/quickstart/t_junction.toml` with `--set 'mesh.refine={...}'` ([quick start, second part](../quickstart-refine.md#4-split-the-hexahedra)) |
 | Tests | `crates/foehncraft-mesh/tests/adapt.rs`, `refine.rs` |
 
 How to use it: [recipe 557](../recipes/meshes.md#refine-by-result).
