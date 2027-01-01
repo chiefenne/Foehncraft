@@ -309,6 +309,7 @@ impl Tool for Run {
         let p = s.passes;
         let parts = [
             ("velocity slopes", p.strain),
+            ("implicit friction", p.friction),
             ("surface tension", p.films),
             ("forces", p.forces),
             ("densities", p.density),
@@ -322,6 +323,9 @@ impl Tool for Run {
                 .map(|(name, t)| format!("{name} {:.0} %", 100.0 * t / all))
                 .collect();
             ctx.line(&format!("time of the steps: {}", shares.join(", ")));
+        }
+        if let Some(k) = s.friction_iterations {
+            ctx.line(&format!("implicit friction: {k:.1} iterations per step"));
         }
         ctx.line(&format!("results in {}", dir.display()));
         Ok(json)

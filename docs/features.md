@@ -811,6 +811,11 @@ validated range, one mesh only, …) in its report and its JSON result.
   of free fall within 3 % from three diameters below the opening on
   ([gallery 666](gallery/particles.md#sph-nozzles),
   [step 42](requirements/step42-pouring.md)).
+  Thick liquids take the flow laws of the finite volumes
+  (`[fluid.rheology]`): power law, Cross, Carreau-Yasuda, and
+  Herschel-Bulkley with a yield stress, as pastes have. An implicit viscous
+  step keeps the time step free of the viscosity
+  ([gallery 672](gallery/particles.md#sph-flow-laws)); on the CPU.
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses

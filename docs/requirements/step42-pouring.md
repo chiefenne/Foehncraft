@@ -5,8 +5,9 @@ other materials ... a pouring nozzle (or arrangement of nozzles) and a plate
 (or arbitrary surface) to pour onto ... aligned as good as possible with
 existing FV, multi-phase tools like VOF and/or Euler-Euler"), planned in six
 decisions; go for the stages PO1 to PO6 after the release 2.5.0, started
-2027-01-01. **Stage PO2 implemented 2027-01-01 (#666)**,
-[gallery 666](../gallery/particles.md#sph-nozzles). The later stages (PO7 to
+2027-01-01. **Stages PO2 (#666) and PO3 (#672) implemented 2027-01-01**,
+[gallery 666](../gallery/particles.md#sph-nozzles) and
+[672](../gallery/particles.md#sph-flow-laws). The later stages (PO7 to
 PO11: stiffening at rest, setting, moulds, printing, stones) each need a go
 of their own.
 
@@ -26,8 +27,8 @@ of their own.
 | Stage | Content | Check | State |
 |---|---|---|---|
 | PO2 | particles: nozzles that feed in liquid, arrays, flow over time, a path; liquid that leaves the domain | the mass to a layer of particles; a falling jet thins as free fall demands | implemented |
-| PO1 | the pour file for both solvers and the common report | both solvers read the same file; the volume poured is the integral of the flow | next (moved behind PO2: the file needs a solver that pours) |
-| PO3 | particles: the flow laws of `[[vof.phase]] rheology` with an implicit viscous step | exact slit profiles with and without a yield stress; a layer on a slope that stops at its yield stress | planned |
+| PO1 | the pour file for both solvers and the common report | both solvers read the same file; the volume poured is the integral of the flow | next (moved behind PO2 and PO3: the file needs a solver that pours, and the comparison the smooth wall load of the implicit step) |
+| PO3 | particles: the flow laws of `[[vof.phase]] rheology` with an implicit viscous step | exact profiles with and without a yield stress (between cylinders, because the particles have no periodic sides); a heap that comes to rest on its yield stress | implemented on the CPU; kernels for the GPU open |
 | PO4 | particles: temperature, heat through walls and to the air, friction heat, viscosity by temperature | exact conduction; friction heat in a slit | planned |
 | PO5 | volume of fluid: thick jets and drops, nozzles inside the mesh that move | exact and published results | planned |
 | PO6 | honey and cement paste on a plate and on an STL surface, both solvers | a viscous pool that spreads (Huppert 1982); the spread of cement paste | planned |
@@ -78,6 +79,49 @@ of their own.
 - Single particles leave the surface of a water jet with six particles
   across. They carry little mass but double the mean of r² in a slice; a
   cross section has to be measured by the median.
+
+## Flow laws and the implicit viscous step (D672)
+
+`[fluid.rheology]` and `sph.viscous = "implicit"`
+([keys](../cases/sph.md#particle-case-file-keys)).
+
+- **One reader for both solvers.** `foehncraft-sph::rheology` holds the keys,
+  their checks and the law; `foehncraft-flow::rheology` takes them from there
+  and adds what a mesh needs. The curves are `kernels::plastics`.
+- **The step.** (M/Δt + K) (v − vₙ) = F(vₙ). F holds all forces at the
+  velocities before the step, with them the viscous stress from corrected
+  gradients; K is the friction along the pairs (Monaghan & Gingold 1983) with
+  the viscosity of every particle, times 1.25, so that it is not less than
+  half of what F answers with. K damps only the change of the velocities: in
+  a steady flow the friction is that of the gradients alone. Conjugate
+  gradients with the 3 × 3 block of each particle (Zago et al. 2018), three
+  to five iterations between the cylinders, some twenty in a paste that comes
+  to rest.
+- **The viscosity** of a particle is that of its shear rate before the step.
+  The yield stress is smooth after Papanastasiou, as in the finite volumes.
+- **The rest along the pairs.** The force from the gradients has a second
+  part along the pairs, for what the velocity differs from its gradients. It
+  takes dτ/dγ̇ of the law, not τ/γ̇.
+- **The loads on the walls** hold the friction K too, so that the walls get
+  the momentum that the liquid loses.
+
+### Findings
+
+- The friction along the pairs alone as the viscous force (the first form of
+  this step, as in Zago et al. 2018) has 7 to 8 % too little torque between
+  the cylinders: on a square arrangement of particles it gives a shear along
+  the rows 13 % less than the stress, along the diagonals 12 % more. The
+  force from the gradients has no such direction.
+- With τ/γ̇ in the rest along the pairs a heap of paste stood 2 to 3 %
+  narrower at the same time: the particles carried more than the yield
+  stress. With dτ/dγ̇ everywhere the rim, where the gradients fade,
+  slipped away. So the rest keeps τ/γ̇ by the share in which they fade.
+- A heap with a yield stress comes near its rest as 1/t only. A check of its
+  shape needs a long run or the theory of the flowing layer.
+- An explicit step of 5 Pa s with 1 mm particles ran at its stability limit:
+  the load on a plate under a pour swung between 0.6 and 1.7 of the weight.
+  The implicit step has it at 1.00, and it stays stable with a viscosity 400
+  times the explicit limit.
 
 ## Search for patents (2027-01-01)
 

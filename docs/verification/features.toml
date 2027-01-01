@@ -5200,9 +5200,30 @@ evidence = [
 gaps = [
   "no measurement of a pour yet: that is stage PO6 of step 42",
   "over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet",
-  "one viscosity for each fluid: no flow law with a yield stress and no temperature (stages PO3 and PO4)",
+  "one temperature for each fluid (stage PO4)",
   "no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)",
   "not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)",
+]
+
+[[feature]]
+id = "sph.flow-laws"
+area = "Particles without a mesh"
+title = "Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)"
+switch = "[fluid.rheology], sph.viscous = \"implicit\""
+decisions = ["D672"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-sph/tests/thick.rs::turning_cylinder_in_a_plain_liquid", what = "oil between a standing and a turning cylinder with the implicit step, particles of 4 mm: torque on both cylinders within 5 %, velocity within 1.5 % of that of the cylinder" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/thick.rs::turning_cylinder_in_a_power_law_liquid", what = "the same with a power law of index 0.5" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/thick.rs::turning_cylinder_in_a_paste", what = "the same with a yield stress that holds the outer part of the gap" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/thick.rs::paste_stops_as_a_heap", what = "a block of paste slumps and slows down; the plate bears its weight within 1 %; the time step does not fall with the viscosity" },
+  { kind = "exact", run = "python3 tools/check/sph_flow_laws.py (cloud, 4 cores, 2027-01-01)", what = "particles of 2 mm between the cylinders: torque on the turning one 0.7 to 0.8 % and on the standing one 2.0 to 3.3 % below the exact one (band 5 %), velocity within 0.18 % (band 1 %) for oil, a power law and a paste; a block of paste after 10 s: half width 1.0 % below that at rest (band 5 %), surface within 2.3 % of the height (band 6 %), load within 0.01 % of the weight (band 1 %); after the first run the exact shape was changed from that of a thin layer to the next order of Liu et al. 2016 and the case from 4 to 10 s, after the last the surface is read from the highest particles, not from their number (6.7 %, whose noise is one particle in sixteen); the bands stayed; not in CI", doc = "docs/gallery/particles.md#sph-flow-laws" },
+]
+gaps = [
+  "the standing cylinder gets 2 to 3 % less torque than the turning one; the same with the explicit step",
+  "no measurement of a paste yet: that is stage PO6 of step 42",
+  "on the CPU only; not for particles inside a finite-volume flow (both refused)",
+  "a law that depends on the pressure reads 1 atm everywhere",
 ]
 
 [[feature]]

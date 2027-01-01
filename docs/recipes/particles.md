@@ -16,6 +16,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 580 | [Keep the waves in a full tank of two fluids: a reference density and a shaken start](#sph-reference-density) |
 | 596 | [Give a liquid its surface tension against a gas](#sph-gas-surface) |
 | 666 | [Pour a liquid out of nozzles](#sph-nozzles) |
+| 672 | [Give particles a flow law: pastes, and liquids that thin](#sph-flow-laws) |
 
 ---
 
@@ -780,7 +781,8 @@ run it yet.
 4. Move the nozzle with `path` in place of `position`: points
    `[[t, x, y, z], ...]` or the name of a file with such lines.
 5. Resolve the opening with at least eight particles across. A thick liquid
-   needs small steps (the step falls with Δx² ρ / μ), so start coarse.
+   takes `viscous = "implicit"` in `[sph]`: without it the step falls with
+   Δx² ρ / μ.
 6. Compare `poured`, `asked` and `left` in `sph.csv`: poured and asked differ
    by less than one layer of particles.
 7. Draw the run and check the solver:
@@ -792,8 +794,48 @@ run it yet.
    ```
 
 **Limits.** At most 16 entries. Not with `[[refine]]`, a start pressure or a
-reference density, and not inside a finite-volume flow. A liquid has one
-viscosity so far: flow laws with a yield stress, as concrete has, and the
-temperature are the next stages. No GPU has run the nozzles yet.
+reference density, and not inside a finite-volume flow. Flow laws with a
+yield stress, as concrete has: [recipe 672](#sph-flow-laws). No GPU has run the nozzles yet.
 
 ([gallery 666](../gallery/particles.md#sph-nozzles))
+
+<a id="sph-flow-laws"></a>
+## 672. Give particles a flow law: pastes, and liquids that thin
+
+1. Put the law in place of `viscosity`. The keys are those of
+   `[materials.<name>.rheology]` of a flow case:
+
+   ```toml
+   [sph]
+   walls = "no-slip"
+   # viscous = "implicit"     # the default with a law
+
+   [fluid]
+   density = 2000.0
+
+   [fluid.rheology]
+   model = "herschel_bulkley"  # or power_law, cross, carreau_yasuda, cross_wlf
+   yield_stress = 20.0         # Pa
+   consistency = 3.0           # Pa s^n
+   index = 1.0
+   ```
+
+2. A law that follows the temperature (`shift`, `cross_wlf`) reads the
+   `temperature` of `[fluid]` (K).
+3. A plain thick liquid, honey or syrup, keeps its `viscosity` and takes
+   `viscous = "implicit"`. The run then costs about twice as much for each
+   step, but the steps are as long as those of water.
+4. Give `sph.max_speed` when you know it: the speed of sound is ten times
+   that, and the default, twice the speed of free fall over the height of the
+   liquid, is high for a paste.
+5. Below the yield stress the paste creeps with the viscosity τ_y m; raise
+   `regularisation` (m, default 1000 s) for a run of more than some minutes.
+6. Look at the fields `viscosity` and `shear_rate` of the particle files,
+   and at `friction_iterations` of the summary: some five in a flow, some
+   twenty in a paste that comes to rest.
+7. Check the solver: `python3 tools/check/sph_flow_laws.py`.
+
+**Limits.** On the CPU, not for particles inside a finite-volume flow. The
+law takes the shear rate and the temperature; its pressure is 1 atm.
+
+([gallery 672](../gallery/particles.md#sph-flow-laws))
