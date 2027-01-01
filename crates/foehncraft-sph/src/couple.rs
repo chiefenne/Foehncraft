@@ -417,6 +417,9 @@ impl Coupled {
         }
         let quality = start.quality;
         let mut solver = Solver::new(c, start, None)?;
+        // (the shares of the loads by parts of the walls are for the runs
+        // of the particles alone)
+        solver.detail = None;
         solver.outside = Some(outside);
         Ok(Self {
             solver,

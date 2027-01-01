@@ -21,8 +21,8 @@ use crate::restart::{Checkpoint, Head};
 use crate::shape::norm;
 use crate::{Error, codes};
 use foehncraft_core::Real;
-use foehncraft_kernels::sph::{self, PairReal, Params, View};
-use foehncraft_kernels::sph_step::{ALONE, KIND_SHIFT, SURFACE};
+use foehncraft_kernels::sph::{self, PairReal, Params, Share, View};
+use foehncraft_kernels::sph_step::{ALONE, KIND_SHIFT, SHARES, SURFACE, shares_of};
 use foehncraft_kernels::turb::sgs;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -64,6 +64,10 @@ pub struct MeanLoads {
     sum: Vec<Load>,
     samples: usize,
     last: Vec<Load>,
+    /// The sums of the shares of the loads (`crate::detail`), of the same
+    /// samples.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shares: Vec<f64>,
 }
 
 impl MeanLoads {
@@ -74,6 +78,31 @@ impl MeanLoads {
             s.add(l);
         }
         self.samples += 1;
+    }
+
+    /// Takes the shares of the sample that [`Self::add`] takes next.
+    pub(crate) fn add_shares(&mut self, l: &[f64]) {
+        if self.shares.len() != l.len() {
+            // (a restart file of a run with other parts: its sums are lost)
+            self.shares = vec![0.0; l.len()];
+        }
+        for (s, l) in self.shares.iter_mut().zip(l) {
+            *s += l;
+        }
+    }
+
+    /// The mean of the shares of the samples; empty without a new sample.
+    /// To call before [`Self::take`].
+    pub(crate) fn take_shares(&mut self) -> Vec<f64> {
+        let f = 1.0 / self.samples.max(1) as f64;
+        let mut out = std::mem::take(&mut self.shares);
+        if self.samples == 0 {
+            out.clear();
+        }
+        for v in &mut out {
+            *v *= f;
+        }
+        out
     }
 
     /// Whether there is nothing to report yet.
@@ -151,9 +180,32 @@ pub struct Frame {
     /// The fluid of every particle, a number of [`Case::materials`], with
     /// several fluids; else empty. Walls have that of the fluids.
     pub fluid: Vec<u8>,
+    /// The wetted walls, the pressure at the walls and the empty spaces
+    /// beside the particles (`crate::detail`), when a run has them.
+    pub fields: Option<crate::detail::Fields>,
 }
 
 impl Frame {
+    /// Leaves out the walls.
+    pub fn without_walls(&mut self) {
+        let n = self.liquid;
+        self.x.truncate(n);
+        self.v.truncate(n);
+        self.p.truncate(n);
+        self.rho.truncate(n);
+        self.surface.truncate(n);
+        self.id.truncate(n);
+        self.wall.truncate(n);
+        self.volume.truncate(n);
+        self.fluid.truncate(n);
+        if let Some(f) = &mut self.fields {
+            // (fields of the walls)
+            f.wetted.clear();
+            f.wall_pressure.clear();
+            f.region.truncate(n);
+        }
+    }
+
     /// The particles of a start, with the walls.
     pub fn of(s: &Start, c: &Case) -> Self {
         let (n, all) = (s.x.len(), s.x.len() + s.walls.len());
@@ -189,6 +241,7 @@ impl Frame {
                 let walls = std::iter::repeat_n(c.fluids.len() as u8 + 1, s.walls.len());
                 s.fluid.iter().copied().chain(walls).collect()
             },
+            fields: None,
         }
     }
 }
@@ -434,7 +487,7 @@ impl Walls {
             }
         }
         let j = best.1?;
-        let m = &poses[self.wall[j] as usize];
+        let m = &poses[crate::detail::wall_of(self.wall[j])];
         Some(turn(self.n0[j], m.axis, (m.sin, m.cos)))
     }
 }
@@ -716,6 +769,13 @@ pub struct Solver<R> {
     pub(crate) escape: Vec<[f64; 3]>,
     /// The loads on the walls.
     pub(crate) loads: MeanLoads,
+    /// The named parts of the walls.
+    pub(crate) named: crate::detail::Named,
+    /// Where the shares of the loads are kept; `None`: not wanted.
+    pub(crate) detail: Option<crate::detail::Layout>,
+    /// The mean shares of the loads of the last row of the monitor; empty
+    /// without a new sample.
+    pub(crate) shares: Vec<f64>,
     /// What is around the liquid of a coupled run.
     pub(crate) outside: Option<Outside>,
 }
@@ -1089,6 +1149,7 @@ impl<R: PairReal> Solver<R> {
             surface: r(0.75 * dim),
             inv_w_spacing: r(1.0 / (f1.powi(4) * (5.0 - 4.0 * f1))),
             no_slip: u32::from(s.walls != WallSpec::Slip),
+            rules: s.rules.bits(),
             viscosity2: r(2.0 * c.fluid.viscosity),
             flat: r(if s.dimension == 2 { 1.0 } else { 0.0 }),
             wall_law: r(if s.walls == WallSpec::WallFunction {
@@ -1268,8 +1329,12 @@ impl<R: PairReal> Solver<R> {
             free: Vec::new(),
             escape: Vec::new(),
             loads: MeanLoads::default(),
+            named: crate::detail::Named::new(c)?,
+            detail: crate::detail::Layout::new(c),
+            shares: Vec::new(),
             outside: None,
         };
+        out.named.mark(&out.walls.x0, &mut out.walls.wall);
         out.rebuild()?;
         out.offsets();
         out.velocities();
@@ -1334,12 +1399,13 @@ impl<R: PairReal> Solver<R> {
             }
         }
         let n = k.x.len();
-        if n == 0 || k.wall.iter().any(|w| *w as usize >= self.motions.len()) {
+        if n == 0 {
             return Err(Error::new(
                 codes::RESTART,
                 "the restart file has no particles, or a wall particle without a wall",
             ));
         }
+        crate::detail::check_walls(&k.wall, self.motions.len())?;
         let is = |bit: u32| k.flags.iter().map(|f| f & bit != 0).collect();
         let kind: Vec<u8> = if self.kinds.is_empty() {
             Vec::new()
@@ -1379,6 +1445,8 @@ impl<R: PairReal> Solver<R> {
             h: k.wall_h,
             ..Default::default()
         };
+        // (the parts of the case, not those of the run before)
+        self.named.mark(&self.walls.x0, &mut self.walls.wall);
         self.time = h.listed_at;
         self.stale = true;
         // (not a look at the sizes: the file has them after it)
@@ -1714,7 +1782,7 @@ impl<R: PairReal> Solver<R> {
             .zip(&w.x0)
             .zip(&w.wall)
             .for_each(|((x, x0), k)| {
-                let (m, (axis, angle), p) = &state[*k as usize];
+                let (m, (axis, angle), p) = &state[crate::detail::wall_of(*k)];
                 if m.moves != 0 {
                     let a = turn([0, 1, 2].map(|d| x0[d] - m.pivot[d]), *axis, *angle);
                     *x = [0, 1, 2].map(|d| p[d] + a[d]);
@@ -1722,7 +1790,7 @@ impl<R: PairReal> Solver<R> {
             });
         let n = w.x.len();
         let arm = |i: usize| {
-            let (m, _, p) = &state[w.wall[i] as usize];
+            let (m, _, p) = &state[crate::detail::wall_of(w.wall[i])];
             (m, [0, 1, 2].map(|d| w.x[i][d] - p[d]))
         };
         (0..n)
@@ -1749,7 +1817,7 @@ impl<R: PairReal> Solver<R> {
         (0..n)
             .into_par_iter()
             .map(|i| {
-                let (_, (axis, angle), _) = &state[w.wall[i] as usize];
+                let (_, (axis, angle), _) = &state[crate::detail::wall_of(w.wall[i])];
                 let v = turn(w.n0[i], *axis, *angle);
                 [r(v[0]), r(v[1]), r(v[2]), r(w.depth[i])]
             })
@@ -1767,7 +1835,7 @@ impl<R: PairReal> Solver<R> {
             (0..n)
                 .into_par_iter()
                 .map(|i| {
-                    let u = state[w.wall[i] as usize].0.omega;
+                    let u = state[crate::detail::wall_of(w.wall[i])].0.omega;
                     [r(u[0]), r(u[1]), r(u[2]), R::ZERO]
                 })
                 .collect_into_vec(&mut self.pack.ws);
@@ -2035,7 +2103,10 @@ impl<R: PairReal> Solver<R> {
         }
         let mut accel = if self.step.is_multiple_of(SAMPLE) {
             // (the loads come from the pair sums of the accelerations)
-            let (accel, l) = self.accelerations_and_loads();
+            let (accel, l, shares) = self.accelerations_and_loads();
+            if self.detail.is_some() {
+                self.loads.add_shares(&shares);
+            }
             self.loads.add(&l);
             accel
         } else {
@@ -2138,7 +2209,7 @@ impl<R: PairReal> Solver<R> {
         &self,
         (view, tension): (&View<'_, R>, &(impl Fn(usize) -> R + Sync)),
         i: usize,
-        mut wall: impl FnMut(usize, [R; 3]),
+        mut wall: impl FnMut(usize, Share<R>),
     ) -> [f64; 3] {
         let (l, g) = (&self.liquid, self.gravity);
         let rho = R::from_f64(l.rho[i]);
@@ -2152,7 +2223,8 @@ impl<R: PairReal> Solver<R> {
             [R::ZERO; 3]
         } else {
             let curve = &self.pack.curve;
-            sph::film_pull::<R>(i, p, view, film, curve, rho, tension, &mut wall)
+            let pull = |j: usize, a: [R; 3]| wall(j, Share::of_film(a, view.wn[j], view.wv[j]));
+            sph::film_pull::<R>(i, p, view, film, curve, rho, tension, pull)
         };
         let heft = sph::heft_of(p, view, i).to_f64();
         [0, 1, 2].map(|d| a[d].to_f64() + b[d].to_f64() + g[d] * heft)
@@ -2168,76 +2240,112 @@ impl<R: PairReal> Solver<R> {
             .collect()
     }
 
-    /// The share of wall particle `j` in the acceleration `a` of particle
-    /// `i`, as a load on its wall.
-    fn load(&self, out: &mut [Load], pivots: &[[f64; 3]], i: usize, j: usize, a: [R; 3]) {
+    /// The share of wall particle `j` in the acceleration of particle `i`,
+    /// as a load on its wall, and in `shares` by the part and face of the
+    /// wall particle and by kinds (`crate::detail`).
+    fn load(
+        &self,
+        (out, shares): (&mut [Load], &mut [f64]),
+        pivots: &[[f64; 3]],
+        i: usize,
+        j: usize,
+        a: &Share<R>,
+    ) {
         let l = &self.liquid;
-        let b = self.walls.wall[j] as usize;
-        let f = a.map(|v| -l.mass(i, self.mass) * v.to_f64());
-        let t = cross([0, 1, 2].map(|d| l.x[i][d] - pivots[b][d]), f);
+        let code = self.walls.wall[j];
+        let b = crate::detail::wall_of(code);
+        let f = a.all.map(|v| -l.mass(i, self.mass) * v.to_f64());
+        let lever = [0, 1, 2].map(|d| l.x[i][d] - pivots[b][d]);
+        let t = cross(lever, f);
         for d in 0..3 {
             out[b].force[d] += f[d];
             out[b].torque[d] += t[d];
         }
+        if let Some(layout) = &self.detail {
+            let at = SHARES * layout.bin(code, a.face);
+            let bin = &mut shares[at..at + SHARES];
+            shares_of(a, l.mass(i, self.mass), lever, |k, v| bin[k] += v);
+            let t = cross([0, 1, 2].map(|d| l.x[i][d] - layout.about[d]), f);
+            let n = shares.len();
+            for d in 0..3 {
+                shares[n - 3 + d] += t[d];
+            }
+        }
     }
 
-    /// The sum of the loads of the blocks of particles, in their order.
-    fn sum_of(&self, parts: &[Vec<Load>]) -> Vec<Load> {
+    /// The sum of the loads of the blocks of particles, in their order, and
+    /// of their shares.
+    fn sum_of(&self, parts: &[(Vec<Load>, Vec<f64>)]) -> (Vec<Load>, Vec<f64>) {
         let mut sum = vec![Load::default(); self.motions.len()];
-        for p in parts {
+        let mut shares = vec![0.0; self.detail.as_ref().map_or(0, crate::detail::Layout::width)];
+        for (p, q) in parts {
             for (a, b) in sum.iter_mut().zip(p) {
                 a.add(b);
             }
+            for (a, b) in shares.iter_mut().zip(q) {
+                *a += b;
+            }
         }
-        sum
+        (sum, shares)
     }
 
     /// The accelerations with gravity and the loads on the walls from the
     /// same pair sums: the loads of [`Self::wall_loads`] without a second
-    /// pass over the particles at the walls.
-    fn accelerations_and_loads(&self) -> (Vec<[f64; 3]>, Vec<Load>) {
+    /// pass over the particles at the walls. Last their shares.
+    fn accelerations_and_loads(&self) -> (Vec<[f64; 3]>, Vec<Load>, Vec<f64>) {
         let nw = self.motions.len();
         if nw == 0 {
-            return (self.accelerations(), Vec::new());
+            return (self.accelerations(), Vec::new(), Vec::new());
         }
         let n = self.liquid.x.len();
+        let width = self.detail.as_ref().map_or(0, crate::detail::Layout::width);
         let pivots: Vec<[f64; 3]> = self.motions.iter().map(|m| m.pivot_at(self.time)).collect();
         let with = (&self.view(), &self.tension());
-        let parts: Vec<(Vec<[f64; 3]>, Vec<Load>)> = (0..n.div_ceil(GRAIN))
+        type Part = (Vec<[f64; 3]>, (Vec<Load>, Vec<f64>));
+        let parts: Vec<Part> = (0..n.div_ceil(GRAIN))
             .into_par_iter()
             .map(|k| {
                 let mut out = vec![Load::default(); nw];
+                let mut shares = vec![0.0; width];
                 let add = |i: usize| {
-                    self.acceleration(with, i, |j, a| self.load(&mut out, &pivots, i, j, a))
+                    self.acceleration(with, i, |j, a| {
+                        self.load((&mut out, &mut shares), &pivots, i, j, &a);
+                    })
                 };
                 let accel = (k * GRAIN..((k + 1) * GRAIN).min(n)).map(add).collect();
-                (accel, out)
+                (accel, (out, shares))
             })
             .collect();
         let (accel, loads): (Vec<_>, Vec<_>) = parts.into_iter().unzip();
-        (accel.concat(), self.sum_of(&loads))
+        let (loads, shares) = self.sum_of(&loads);
+        (accel.concat(), loads, shares)
     }
 
-    /// Loads on the walls, from the state of the last pair sums.
-    fn wall_loads(&self) -> Vec<Load> {
+    /// Loads on the walls, from the state of the last pair sums, and their
+    /// shares.
+    fn wall_loads(&self) -> (Vec<Load>, Vec<f64>) {
         let nw = self.motions.len();
         if nw == 0 {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         let n = self.liquid.x.len();
+        let width = self.detail.as_ref().map_or(0, crate::detail::Layout::width);
         let pivots: Vec<[f64; 3]> = self.motions.iter().map(|m| m.pivot_at(self.time)).collect();
         let with = (&self.view(), &self.tension());
-        let parts: Vec<Vec<Load>> = (0..n.div_ceil(GRAIN))
+        let parts: Vec<(Vec<Load>, Vec<f64>)> = (0..n.div_ceil(GRAIN))
             .into_par_iter()
             .map(|k| {
                 let mut out = vec![Load::default(); nw];
+                let mut shares = vec![0.0; width];
                 for i in k * GRAIN..((k + 1) * GRAIN).min(n) {
                     if self.ptr[2 * i + 1] == self.ptr[2 * i + 2] {
                         continue;
                     }
-                    self.acceleration(with, i, |j, a| self.load(&mut out, &pivots, i, j, a));
+                    self.acceleration(with, i, |j, a| {
+                        self.load((&mut out, &mut shares), &pivots, i, j, &a);
+                    });
                 }
-                out
+                (out, shares)
             })
             .collect();
         self.sum_of(&parts)
@@ -2246,8 +2354,11 @@ impl<R: PairReal> Solver<R> {
     /// The numbers of the present time.
     pub fn monitor(&mut self, dt: f64) -> Monitor {
         let loads = if self.loads.is_new() {
-            self.wall_loads()
+            let (loads, shares) = self.wall_loads();
+            self.shares = shares;
+            loads
         } else {
+            self.shares = self.loads.take_shares();
             self.loads.take()
         };
         let l = &self.liquid;
@@ -2302,6 +2413,7 @@ impl<R: PairReal> Solver<R> {
             liquid: n,
             volume: (0..l.m.len()).map(|i| l.m[i] / self.rest(i)).collect(),
             fluid: l.kind.clone(),
+            fields: None,
         };
         if walls {
             let w = &self.walls;
@@ -2312,7 +2424,8 @@ impl<R: PairReal> Solver<R> {
                     .iter()
                     .map(|v| [0, 1, 2].map(|d| v[d].to_f64())),
             );
-            f.wall.extend(&w.wall);
+            f.wall
+                .extend(w.wall.iter().map(|c| crate::detail::wall_of(*c) as u32));
             let all = f.x.len();
             f.p.resize(all, 0.0);
             f.rho.resize(all, self.rho0);
@@ -2358,6 +2471,11 @@ pub trait Stepper {
     fn numbers(&mut self) -> Result<Numbers, Error>;
     /// The state for a restart file; the names of the walls are left out.
     fn checkpoint(&mut self) -> Result<Checkpoint, Error>;
+    /// The mean shares of the loads of the last row of the monitor
+    /// (`crate::detail`), once; empty without them or without a new sample.
+    fn shares(&mut self) -> Vec<f64>;
+    /// The state for the numbers of `crate::detail`.
+    fn probe(&mut self) -> Result<crate::detail::Probe, Error>;
 }
 
 /// What a solver knows of its run.
@@ -2437,6 +2555,23 @@ impl<R: PairReal> Stepper for Solver<R> {
             wall_h: w.h.clone(),
         })
     }
+
+    fn shares(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.shares)
+    }
+
+    fn probe(&mut self) -> Result<crate::detail::Probe, Error> {
+        let normal = |v: &[R; 4]| [0, 1, 2].map(|d| v[d].to_f64());
+        Ok(crate::detail::Probe {
+            frame: Solver::frame(self, true),
+            normal: self.pack.wn.iter().map(normal).collect(),
+            depth: self.walls.depth.clone(),
+            code: self.walls.wall.clone(),
+            mass: self.mass,
+            m: self.liquid.m.clone(),
+            volume: self.volume,
+        })
+    }
 }
 
 /// What a run hands to its caller while it goes on.
@@ -2448,6 +2583,11 @@ pub trait Observer {
     /// The state for a restart file, every `output.restart_every` and at the
     /// end.
     fn checkpoint(&mut self, _: &Checkpoint) -> Result<(), Error> {
+        Ok(())
+    }
+    /// The shares of the loads, the wetted walls, the empty spaces and the
+    /// angular momentum (`crate::detail`), with every row of the monitor.
+    fn detail(&mut self, _: &crate::detail::Layout, _: &crate::detail::Row) -> Result<(), Error> {
         Ok(())
     }
     /// Whether to end the run after this step.
@@ -2530,9 +2670,36 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
     };
     let (mut rows, mut frames, mut files_due) =
         (next(time, every), next(time, files), next(time, saves));
+    // the numbers of `crate::detail` with the rows and the particle files:
+    // taken from the state, they change nothing of the run
+    let mut analyst = crate::detail::Analyst::new(c);
+    type Watch = Option<crate::detail::Analyst>;
+    let row = |s: &mut dyn Stepper, o: &mut dyn Observer, a: &mut Watch, dt: f64| {
+        o.monitor(&s.monitor(dt)?)?;
+        if let Some(a) = a {
+            let shares = s.shares();
+            let r = a.row(&shares, &s.probe()?);
+            o.detail(a.layout(), &r)?;
+        }
+        Ok::<(), Error>(())
+    };
+    let walls = c.output.walls;
+    let frame = |s: &mut dyn Stepper, o: &mut dyn Observer, a: &Watch| {
+        let Some(a) = a else {
+            return o.frame(&s.frame(walls)?);
+        };
+        let p = s.probe()?;
+        let fields = a.fields(&p);
+        let mut f = p.frame;
+        f.fields = Some(fields);
+        if !walls {
+            f.without_walls();
+        }
+        o.frame(&f)
+    };
     if new {
-        o.monitor(&s.monitor(0.0)?)?;
-        o.frame(&s.frame(c.output.walls)?)?;
+        row(&mut *s, o, &mut analyst, 0.0)?;
+        frame(&mut *s, o, &analyst)?;
     }
     let mut written = step;
     let mut saved = step;
@@ -2544,11 +2711,11 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         // outputs at the first step at or after their time: the steps do
         // not depend on the output
         if time >= rows * every || time >= end {
-            o.monitor(&s.monitor(dt)?)?;
+            row(&mut *s, o, &mut analyst, dt)?;
             rows = next(time, every);
         }
         if files > 0.0 && time >= frames * files {
-            o.frame(&s.frame(c.output.walls)?)?;
+            frame(&mut *s, o, &analyst)?;
             written = step;
             frames = next(time, files);
         }
@@ -2568,7 +2735,7 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         }
     }
     if written != step {
-        o.frame(&s.frame(c.output.walls)?)?;
+        frame(&mut *s, o, &analyst)?;
     }
     if saved != step {
         save(&mut *s, o)?;

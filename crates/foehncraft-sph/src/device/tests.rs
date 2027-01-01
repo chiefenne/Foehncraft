@@ -62,10 +62,26 @@ fn the_loads_come_with_the_accelerations() {
             s.accel.get(&mut s.e, n).unwrap(),
             s.wall_loads(None).unwrap(),
         );
+        let shares_apart = std::mem::take(&mut s.sample);
         // (the array of the accelerations is written again)
         s.accel.set(&mut s.e, &vec![[f64::NAN; 3]; n]).unwrap();
         let loads = s.forces(true).unwrap();
         let accel = s.accel.get(&mut s.e, n).unwrap();
+        // the shares by parts of the walls: those of the pass of their own,
+        // they add up to the loads, and they do not depend on the stretches
+        // the particles are taken in
+        let shares = s.sample.clone();
+        let same = |a: &[f64], b: &[f64]| {
+            a.iter()
+                .map(|v| v.to_bits())
+                .eq(b.iter().map(|v| v.to_bits()))
+        };
+        assert!(same(&shares, &shares_apart), "the shares");
+        let length = crate::solve::tests::length_of(&c);
+        crate::solve::tests::shares_add_up(s.detail.as_ref().unwrap(), &shares, &loads, length);
+        s.stretch = LOAD_BLOCK;
+        s.forces(true).unwrap();
+        assert!(same(&shares, &s.sample), "the shares in short stretches");
         let bits =
             |a: &[[f64; 3]]| -> Vec<u64> { a.iter().flatten().map(|v| v.to_bits()).collect() };
         let of =

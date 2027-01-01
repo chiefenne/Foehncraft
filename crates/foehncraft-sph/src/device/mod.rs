@@ -119,6 +119,22 @@ impl<T: Plain> Array<T> {
     }
 }
 
+/// Numbers of the shares of the loads that a launch may write: the
+/// particles are taken in stretches, so that the shares need this much
+/// memory (64 MB) whatever the number of particles.
+const STRETCH: usize = 1 << 23;
+
+/// The particles of a stretch of the shares of the loads with `width`
+/// numbers for each particle, for `room` particles: whole blocks of the
+/// sums.
+fn stretch_of(width: usize, room: usize) -> usize {
+    if width == 0 {
+        return 0;
+    }
+    (STRETCH / width).clamp(LOAD_BLOCK, room.max(1).next_multiple_of(LOAD_BLOCK)) / LOAD_BLOCK
+        * LOAD_BLOCK
+}
+
 fn device(e: String) -> Error {
     Error::new(codes::DEVICE, format!("the GPU: {e}"))
 }
@@ -292,6 +308,8 @@ pub trait Kernels: PairReal {
     type Continuity: Entry<Args = k::ContinuityArgs<Self>>;
     /// See [`k::Loads`].
     type Loads: Entry<Args = k::LoadArgs<Self>>;
+    /// See [`k::LoadParts`].
+    type LoadParts: Entry<Args = k::LoadPartArgs<Self>>;
 }
 
 macro_rules! kernels {
@@ -309,6 +327,7 @@ macro_rules! kernels {
             type Kick = k::Kick<$r>;
             type Continuity = k::Continuity<$r>;
             type Loads = k::Loads<$r>;
+            type LoadParts = k::LoadParts<$r>;
         }
     )*};
 }
@@ -388,6 +407,22 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     /// The loads of every particle, before they are summed.
     shares: Array<f64>,
     mean: MeanLoads,
+    /// Where the shares of the loads by parts of the walls are kept
+    /// (`crate::detail`); `None`: not wanted.
+    detail: Option<crate::detail::Layout>,
+    /// The shares of a stretch of particles by bins, their sums over blocks
+    /// and over all particles, and the first bin of every wall (empty
+    /// without `detail`).
+    bins: Array<f64>,
+    bin_blocks: Array<f64>,
+    bin_sums: Array<f64>,
+    first: Array<u32>,
+    /// Particles of a stretch.
+    stretch: usize,
+    /// The shares of the last sample, and their mean of the last row of the
+    /// monitor.
+    sample: Vec<f64>,
+    row: Vec<f64>,
     /// As in the CPU solver: the mean density of a full container, and what
     /// brings it back.
     level: Option<f64>,
@@ -465,6 +500,8 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         let walls = [wall_state()?, wall_state()?];
         let blocks = (cells + 1).div_ceil(BLOCK);
         let width = if h.dim == 2 { 64 } else { 192 };
+        let bin_width = h.detail.as_ref().map_or(0, crate::detail::Layout::width);
+        let stretch = stretch_of(bin_width, room);
         let mut s = Self {
             grid,
             host: h.grid.clone(),
@@ -515,6 +552,14 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             extremes: Array::new(e_, 5 * room.div_ceil(BLOCK))?,
             totals: Array::new(e_, 8 * room.div_ceil(BLOCK))?,
             mean: h.loads.clone(),
+            bins: Array::new(e_, stretch * bin_width)?,
+            bin_blocks: Array::new(e_, stretch / LOAD_BLOCK * bin_width)?,
+            bin_sums: Array::new(e_, bin_width)?,
+            first: Array::of(e_, h.detail.as_ref().map_or(&[][..], |d| &d.first))?,
+            stretch,
+            sample: Vec::new(),
+            row: Vec::new(),
+            detail: h.detail.clone(),
             level: h.level,
             lift: h.lift,
             least: h.least,
@@ -873,6 +918,13 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         let walls = self.motions.len();
         self.loads.renew(e, 6 * walls * room.div_ceil(LOAD_BLOCK))?;
         self.shares.renew(e, 6 * walls * room)?;
+        if let Some(d) = &self.detail {
+            let width = d.width();
+            self.stretch = stretch_of(width, room);
+            self.bins.renew(e, self.stretch * width)?;
+            self.bin_blocks
+                .renew(e, self.stretch / LOAD_BLOCK * width)?;
+        }
         self.room = room;
         Ok(())
     }
@@ -1067,6 +1119,9 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         let sampled = self.step.is_multiple_of(SAMPLE) && !self.motions.is_empty();
         let l = self.forces(sampled)?;
         if sampled {
+            if self.detail.is_some() {
+                self.mean.add_shares(&self.sample);
+            }
             self.mean.add(&l);
         }
         self.lap(timed, &mut clock, |p| &mut p.forces)?;
@@ -1138,7 +1193,44 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             g: self.gravity,
             accel: accel.map_or(Raw::EMPTY, |a| a.1),
         };
-        self.launch::<R::Loads>(n, &a)?;
+        if let Some(d) = &self.detail {
+            // the same pass, with the shares by bins: a stretch of the
+            // particles at a time, summed over blocks and then over all
+            let (width, about) = (d.width(), d.about);
+            self.bin_sums.set(&mut self.e, &vec![0.0; width])?;
+            let mut from = 0;
+            while from < n {
+                let rows = (n - from).min(self.stretch);
+                let bins = self.bins.raw(width * rows);
+                let b = k::LoadPartArgs {
+                    loads: a,
+                    first: self.first.raw(walls),
+                    from: from as u64,
+                    width: width as u64,
+                    about,
+                    bins,
+                };
+                self.launch::<R::LoadParts>(rows, &b)?;
+                let blocks = rows.div_ceil(LOAD_BLOCK);
+                let sums = self.bin_blocks.raw(width * blocks);
+                let b = k::LoadSumArgs {
+                    shares: bins,
+                    out: sums,
+                    width: width as u32,
+                };
+                self.launch::<k::LoadSum>(blocks, &b)?;
+                let b = k::ColumnSumArgs {
+                    rows: sums,
+                    out: self.bin_sums.raw(width),
+                    width: width as u64,
+                };
+                self.launch::<k::ColumnSum>(width, &b)?;
+                from += rows;
+            }
+            self.sample = self.bin_sums.get(&mut self.e, width)?;
+        } else {
+            self.launch::<R::Loads>(n, &a)?;
+        }
         let blocks = n.div_ceil(LOAD_BLOCK);
         let len = width * blocks;
         let a = k::LoadSumArgs {
@@ -1166,8 +1258,11 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
 
     fn monitor(&mut self, dt: f64) -> Result<Monitor, Error> {
         let loads = if self.mean.is_new() {
-            self.wall_loads(None)?
+            let loads = self.wall_loads(None)?;
+            self.row = std::mem::take(&mut self.sample);
+            loads
         } else {
+            self.row = self.mean.take_shares();
             self.mean.take()
         };
         let blocks = self.n.div_ceil(BLOCK);
@@ -1235,13 +1330,16 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             } else {
                 Vec::new()
             },
+            fields: None,
         };
         if walls {
             let nw = self.nw;
             f.x.extend(self.wall_x.get(e, nw)?);
             let v = self.wv.get(e, nw)?;
             f.v.extend(v.iter().map(|v| [0, 1, 2].map(|d| v[d].to_f64())));
-            f.wall.extend(self.walls[0].wall.get(e, nw)?);
+            let codes = self.walls[0].wall.get(e, nw)?;
+            f.wall
+                .extend(codes.iter().map(|c| crate::detail::wall_of(*c) as u32));
             f.p.resize(n + nw, 0.0);
             f.rho.resize(n + nw, self.rho0);
             f.surface.resize(n + nw, false);
@@ -1301,6 +1399,27 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             h: l.h.get(e, own(n))?,
             wall_volume: w.volume.get(e, own(nw))?,
             wall_h: w.h.get(e, own(nw))?,
+        })
+    }
+
+    fn shares(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.row)
+    }
+
+    fn probe(&mut self) -> Result<crate::detail::Probe, Error> {
+        let frame = self.frame(true)?;
+        let (n, nw) = (self.n, self.nw);
+        let (l, w) = (self.liquid[0], self.walls[0]);
+        let e = &mut self.e;
+        let normal = |v: &[R; 4]| [0, 1, 2].map(|d| v[d].to_f64());
+        Ok(crate::detail::Probe {
+            frame,
+            normal: self.wn.get(e, nw)?.iter().map(normal).collect(),
+            depth: w.depth.get(e, nw)?,
+            code: w.wall.get(e, nw)?,
+            mass: self.mass,
+            m: l.m.get(e, l.masses(n))?,
+            volume: self.volume,
         })
     }
 

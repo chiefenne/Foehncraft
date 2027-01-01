@@ -6,6 +6,7 @@ use anyhow::Result;
 use foehncraft_flow::diag::{self, Diagnostic};
 use foehncraft_flow::series::Series;
 use foehncraft_sph::case::Case;
+use foehncraft_sph::detail::{self, Layout};
 use foehncraft_sph::fill::{self, Quality};
 use foehncraft_sph::output;
 use foehncraft_sph::restart::Checkpoint;
@@ -126,6 +127,9 @@ struct Files<'a, 'b> {
     last: Option<Monitor>,
     rows: usize,
     stop: Arc<AtomicUsize>,
+    /// `sph_loads.csv`, `sph_gaps.csv` and `sph_budget.csv`
+    /// (`foehncraft_sph::detail`), when the case has them.
+    detail: Option<[std::io::BufWriter<std::fs::File>; 3]>,
 }
 
 fn io(e: impl std::fmt::Display) -> foehncraft_sph::Error {
@@ -196,6 +200,23 @@ impl Observer for Files<'_, '_> {
         k.write(&self.dir.join("restart.sph"))
     }
 
+    fn detail(&mut self, layout: &Layout, r: &detail::Row) -> Result<(), foehncraft_sph::Error> {
+        let Some([loads, gaps, budget]) = &mut self.detail else {
+            return Ok(());
+        };
+        write!(loads, "{}", detail::loads_rows(layout, r))
+            .and_then(|()| loads.flush())
+            .map_err(io)?;
+        if let Some(row) = detail::gaps_row(r) {
+            writeln!(gaps, "{row}")
+                .and_then(|()| gaps.flush())
+                .map_err(io)?;
+        }
+        writeln!(budget, "{}", detail::budget_row(r))
+            .and_then(|()| budget.flush())
+            .map_err(io)
+    }
+
     /// The first interrupt ends the run after the step, with its output.
     fn stop(&mut self) -> bool {
         self.stop.load(Ordering::SeqCst) != 0
@@ -239,6 +260,38 @@ impl Tool for Run {
         for row in rows_until(&old, first.unwrap_or(0)) {
             writeln!(csv, "{row}")?;
         }
+        // the shares of the loads, the empty spaces and the angular momentum,
+        // with the rows of a run before up to its restart file
+        let tables = [
+            ("sph_loads.csv", detail::loads_header()),
+            ("sph_gaps.csv", detail::GAPS_HEADER.to_string()),
+            ("sph_budget.csv", detail::BUDGET_HEADER.to_string()),
+        ];
+        let detail = match Layout::new(&c) {
+            Some(_) => {
+                let open = |(file, header): &(&str, String)| -> Result<_> {
+                    let old = match first {
+                        Some(_) => std::fs::read_to_string(dir.join(file)).unwrap_or_default(),
+                        None => String::new(),
+                    };
+                    let mut f = std::io::BufWriter::new(std::fs::File::create(dir.join(file))?);
+                    writeln!(f, "{header}")?;
+                    for row in rows_until(&old, first.unwrap_or(0)) {
+                        writeln!(f, "{row}")?;
+                    }
+                    Ok(f)
+                };
+                let [a, b, c] = &tables;
+                Some([open(a)?, open(b)?, open(c)?])
+            }
+            None => {
+                // (no tables of a run before with other outputs)
+                for (file, _) in &tables {
+                    let _ = std::fs::remove_file(dir.join(file));
+                }
+                None
+            }
+        };
         let stop = ctx.interrupts.stop_flag();
         let mut files = Files {
             series: Series::new(&dir, &name, first.map(|s| s + 1)),
@@ -251,6 +304,7 @@ impl Tool for Run {
             last: None,
             rows: 0,
             stop,
+            detail,
         };
         let s = solve::resume(&c, from, &mut files).map_err(diagnostic)?;
         let last = files.last;

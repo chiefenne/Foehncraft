@@ -41,6 +41,16 @@ pub const ALONE: u32 = 2;
 pub const KIND_SHIFT: u32 = 8;
 /// The most fluids of a run.
 pub const KINDS: usize = 16;
+/// The wall of a wall particle is these bits of its number; the bits from
+/// [`PART_SHIFT`] on hold the named part of the wall it belongs to (0: none).
+pub const WALL: u32 = 0xffff;
+/// See [`WALL`].
+pub const PART_SHIFT: u32 = 16;
+/// Numbers of a bin of the shares of a load ([`shares_of`]): force and
+/// torque of the push, the suction, the friction and the surface tension.
+pub const SHARES: usize = 24;
+/// Faces of a part of a wall ([`sph::face_of`]): a bin for each.
+pub const FACES: usize = 4;
 
 type V3 = [f64; 3];
 
@@ -705,7 +715,7 @@ entry2!(
     |i, a| {
         let w = &a.walls;
         let (x0, n0) = (w.x0.get()[i], w.n0.get()[i]);
-        let m = a.poses.get()[w.wall.get()[i] as usize];
+        let m = a.poses.get()[(w.wall.get()[i] & WALL) as usize];
         let (x, n) = if m.moves != 0 {
             let t = turn([0, 1, 2].map(|d| x0[d] - m.pivot[d]), m.axis, m.sin, m.cos);
             (
@@ -1144,7 +1154,7 @@ unsafe fn force<R: PairReal>(
     p: &Pairs<R>,
     s: &State,
     lift: R,
-    mut wall: impl FnMut(usize, [R; 3]),
+    mut wall: impl FnMut(usize, sph::Share<R>),
 ) -> [R; 3] {
     // SAFETY: guaranteed by the caller.
     unsafe {
@@ -1160,7 +1170,9 @@ unsafe fn force<R: PairReal>(
         let film = p.film.get();
         if !film.is_empty() {
             let tension = p.tension.at(!view.fluid.is_empty());
-            let b = sph::film_pull::<R>(i, c, &view, film, p.curve.get(), rho, tension, wall);
+            let b = sph::film_pull::<R>(i, c, &view, film, p.curve.get(), rho, tension, |j, a| {
+                wall(j, sph::Share::of_film(a, view.wn[j], view.wv[j]));
+            });
             for d in 0..3 {
                 a[d] += b[d];
             }
@@ -1485,19 +1497,54 @@ pub struct LoadArgs<R> {
     pub accel: Raw<V3>,
 }
 
-// One thread for each particle, not for each block: it runs the whole pair
-// sum of its particle, and threads of a GPU are slow one by one. With 64
-// particles in each thread a sample of the loads cost milliseconds.
-entry2!(
-    /// The force and torque of every particle on every wall. With an array
-    /// for them it writes the accelerations too and stands for [`Force`] in
-    /// the steps that sample the loads: the pair sums are the same, so they
-    /// are taken once.
-    Loads,
-    LoadArgs,
-    "loads_f32",
-    "loads_f64",
-    |i, a| {
+/// The share of a wall particle in the acceleration of a liquid particle of
+/// the mass `mass`, as the load on its wall in kinds: `put(k, v)` adds `v`
+/// to number `k` of the bin of the wall particle, of [`SHARES`] numbers:
+/// force and torque (about the point the `lever` starts at) of the push of
+/// the pressure (0 to 5), of its suction (6 to 11), of the friction (12 to
+/// 17) and of the surface tension (18 to 23). The kinds add up to the whole
+/// load but for the rounding.
+#[inline(always)]
+pub fn shares_of<R: Real>(
+    share: &sph::Share<R>,
+    mass: f64,
+    lever: V3,
+    mut put: impl FnMut(usize, f64),
+) {
+    let f = share.all.map(|v| -mass * v.to_f64());
+    if share.film {
+        let t = cross(lever, f);
+        for d in 0..3 {
+            put(18 + d, f[d]);
+            put(21 + d, t[d]);
+        }
+        return;
+    }
+    let rub = share.rub.map(|v| -mass * v.to_f64());
+    let press = [0, 1, 2].map(|d| f[d] - rub[d]);
+    let (tp, tr) = (cross(lever, press), cross(lever, rub));
+    let k = if share.pulls { 6 } else { 0 };
+    for d in 0..3 {
+        put(k + d, press[d]);
+        put(k + 3 + d, tp[d]);
+        put(12 + d, rub[d]);
+        put(15 + d, tr[d]);
+    }
+}
+
+/// The body of [`Loads`] for particle `i`; `part` gets every share of a
+/// wall particle with the wall of that particle and the lever of the torque.
+///
+/// # Safety
+/// As [`Entry::run`] of [`Loads`].
+#[inline(always)]
+unsafe fn loads_of<R: PairReal>(
+    i: usize,
+    a: &LoadArgs<R>,
+    mut part: impl FnMut(usize, usize, &sph::Share<R>, V3),
+) {
+    // SAFETY: the caller keeps the rules of `Loads`.
+    unsafe {
         let (wall, poses) = (a.wall.get(), a.poses.get());
         let (x, ptr) = (a.s.x.get(), a.pairs.ptr.get());
         let out = a.out.out().add(6 * poses.len() * i);
@@ -1511,19 +1558,126 @@ entry2!(
         }
         let lift = sph::reference_pressure(&a.pairs.params, a.g, x[i]);
         let f = force::<R>(i, &a.pairs, &a.s, lift, |j, share| {
-            let m = wall[j] as usize;
-            let f = share.map(|v| -mass(&a.s, i, a.mass) * v.to_f64());
-            let t = cross([0, 1, 2].map(|d| x[i][d] - poses[m].at[d]), f);
+            let m = (wall[j] & WALL) as usize;
+            let f = share.all.map(|v| -mass(&a.s, i, a.mass) * v.to_f64());
+            let lever = [0, 1, 2].map(|d| x[i][d] - poses[m].at[d]);
+            let t = cross(lever, f);
             for d in 0..3 {
                 // (m is a wall and the particle writes its own part)
                 *out.add(6 * m + d) += f[d];
                 *out.add(6 * m + 3 + d) += t[d];
             }
+            part(j, m, &share, lever);
         });
         if all {
             let heft = sph::heft_of(&a.pairs.params, &a.pairs.view(), i).to_f64();
             *a.accel.out().add(i) = [0, 1, 2].map(|d| f[d].to_f64() + a.g[d] * heft);
         }
+    }
+}
+
+// One thread for each particle, not for each block: it runs the whole pair
+// sum of its particle, and threads of a GPU are slow one by one. With 64
+// particles in each thread a sample of the loads cost milliseconds.
+entry2!(
+    /// The force and torque of every particle on every wall. With an array
+    /// for them it writes the accelerations too and stands for [`Force`] in
+    /// the steps that sample the loads: the pair sums are the same, so they
+    /// are taken once.
+    Loads,
+    LoadArgs,
+    "loads_f32",
+    "loads_f64",
+    |i, a| {
+        loads_of::<R>(i, a, |_, _, _, _| {});
+    }
+);
+
+/// Arguments of [`LoadParts`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct LoadPartArgs<R> {
+    /// As for [`Loads`], which this entry stands for.
+    pub loads: LoadArgs<R>,
+    /// First bin of every wall.
+    pub first: Raw<u32>,
+    /// The particle of index 0: a launch takes a stretch of the particles.
+    pub from: u64,
+    /// Numbers of one particle in `bins`: [`SHARES`] for each bin, then the
+    /// torque on all walls about `about`.
+    pub width: u64,
+    /// Point of the angular momentum of the liquid.
+    pub about: V3,
+    /// Output: the shares of the particles of this launch in the loads, by
+    /// bins: the bin of a wall particle is the first of its wall, plus
+    /// [`FACES`] for each named part before its own, plus its face.
+    pub bins: Raw<f64>,
+}
+
+entry2!(
+    /// [`Loads`] for the particles from `from` on, with the shares of the
+    /// loads by parts and faces of the walls and by kinds ([`shares_of`]).
+    /// The loads and accelerations have the bits of [`Loads`].
+    LoadParts,
+    LoadPartArgs,
+    "load_parts_f32",
+    "load_parts_f64",
+    |i, a| {
+        let width = a.width as usize;
+        let row = a.bins.out().add(width * i);
+        for k in 0..width {
+            // (the particle writes its own part)
+            *row.add(k) = 0.0;
+        }
+        let i = i + a.from as usize;
+        let (l, first) = (&a.loads, a.first.get());
+        let (wall, x) = (l.wall.get(), l.s.x.get());
+        let m_i = mass(&l.s, i, l.mass);
+        let about = [0, 1, 2].map(|d| x[i][d] - a.about[d]);
+        loads_of::<R>(i, l, |j, m, share, lever| {
+            let bin =
+                first[m] as usize + FACES * (wall[j] >> PART_SHIFT) as usize + share.face as usize;
+            let to = row.add(SHARES * bin);
+            // (the particle writes its own part)
+            shares_of(share, m_i, lever, |k, v| *to.add(k) += v);
+            let f = share.all.map(|v| -m_i * v.to_f64());
+            let t = cross(about, f);
+            for d in 0..3 {
+                *row.add(width - 3 + d) += t[d];
+            }
+        });
+    }
+);
+
+/// Arguments of [`ColumnSum`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ColumnSumArgs {
+    /// Rows of `width` numbers.
+    pub rows: Raw<f64>,
+    /// Sums of the columns so far, and output: with the rows added, one
+    /// after the other.
+    pub out: Raw<f64>,
+    /// Numbers of a row.
+    pub width: u64,
+}
+
+entry!(
+    /// Adds the rows of a table to the sums of its columns, row after row:
+    /// the sums do not depend on how the rows are spread over launches.
+    ColumnSum,
+    ColumnSumArgs,
+    "column_sum",
+    |k, a| {
+        let rows = a.rows.get();
+        let width = a.width as usize;
+        let out = a.out.out().add(k);
+        // (the column writes its own sum)
+        let mut sum = *out;
+        for r in 0..rows.len() / width {
+            sum += rows[width * r + k];
+        }
+        *out = sum;
     }
 );
 
@@ -1561,7 +1715,7 @@ entry!(
 );
 
 /// The names of all entries.
-pub const NAMES: [&str; 34] = [
+pub const NAMES: [&str; 37] = [
     Cells::NAME,
     Count::NAME,
     Order::NAME,
@@ -1572,6 +1726,7 @@ pub const NAMES: [&str; 34] = [
     Extremes::NAME,
     Totals::NAME,
     LoadSum::NAME,
+    ColumnSum::NAME,
     Sort::<f32>::TEXT,
     PlaceWalls::<f32>::TEXT,
     Reaches::<f32>::TEXT,
@@ -1584,6 +1739,7 @@ pub const NAMES: [&str; 34] = [
     Kick::<f32>::TEXT,
     Continuity::<f32>::TEXT,
     Loads::<f32>::TEXT,
+    LoadParts::<f32>::TEXT,
     Sort::<f64>::TEXT,
     PlaceWalls::<f64>::TEXT,
     Reaches::<f64>::TEXT,
@@ -1596,6 +1752,7 @@ pub const NAMES: [&str; 34] = [
     Kick::<f64>::TEXT,
     Continuity::<f64>::TEXT,
     Loads::<f64>::TEXT,
+    LoadParts::<f64>::TEXT,
 ];
 
 /// A value that a device array may hold: its bytes can be copied to and

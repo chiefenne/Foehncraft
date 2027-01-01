@@ -34,6 +34,7 @@ entries! {
     sph_extremes => s::Extremes,
     sph_totals => s::Totals,
     sph_load_sum => s::LoadSum,
+    sph_column_sum => s::ColumnSum,
     sph_sort_f32 => s::Sort<f32>,
     sph_place_walls_f32 => s::PlaceWalls<f32>,
     sph_reaches_f32 => s::Reaches<f32>,
@@ -46,6 +47,7 @@ entries! {
     sph_kick_f32 => s::Kick<f32>,
     sph_continuity_f32 => s::Continuity<f32>,
     sph_loads_f32 => s::Loads<f32>,
+    sph_load_parts_f32 => s::LoadParts<f32>,
     sph_sort_f64 => s::Sort<f64>,
     sph_place_walls_f64 => s::PlaceWalls<f64>,
     sph_reaches_f64 => s::Reaches<f64>,
@@ -58,4 +60,5 @@ entries! {
     sph_kick_f64 => s::Kick<f64>,
     sph_continuity_f64 => s::Continuity<f64>,
     sph_loads_f64 => s::Loads<f64>,
+    sph_load_parts_f64 => s::LoadParts<f64>,
 }

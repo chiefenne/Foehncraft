@@ -13,7 +13,9 @@ pub const FORMAT: &str = "foehncraft.particles";
 /// particle when the frame has none of its own, `densities` the reference
 /// densities of the fluids (see [`crate::case::Case::materials`]). A frame of
 /// several fluids also gets the field `fluid`: the number of the fluid, and
-/// the number of fluids at wall particles.
+/// the number of fluids at wall particles. A frame with the fields of
+/// [`crate::detail`] gets `region` and, with the walls, `wetted` and
+/// `wall_pressure`.
 #[cfg(feature = "hdf5")]
 pub fn write_particles(
     path: &std::path::Path,
@@ -61,6 +63,18 @@ pub fn write_particles(
     ];
     if !fluid.is_empty() {
         fields.push(one("fluid", &fluid));
+    }
+    if let Some(d) = &f.fields {
+        // (the wetted walls and the empty spaces, `crate::detail`)
+        for (name, values) in [
+            ("wetted", &d.wetted),
+            ("wall_pressure", &d.wall_pressure),
+            ("region", &d.region),
+        ] {
+            if values.len() == f.x.len() {
+                fields.push(one(name, values));
+            }
+        }
     }
     let attrs = [
         ("format", Attr::Str(FORMAT)),
