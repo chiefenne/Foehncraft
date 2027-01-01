@@ -309,8 +309,12 @@ pub struct Gaps {
     pub closed_volume: f64,
     /// Volume of the largest closed region.
     pub largest_closed: f64,
-    /// Volume of the cells with liquid.
+    /// Volume of the liquid: that of its particles.
     pub liquid_volume: f64,
+    /// Volume of the cells with liquid: the space that the liquid takes up.
+    /// What it has more than the volume of the liquid is the room between
+    /// the particles of a liquid that has swollen.
+    pub occupied_volume: f64,
 }
 
 /// The angular momentum of the liquid at a time: a row of `sph_budget.csv`.
@@ -519,18 +523,41 @@ fn faces(p: &Probe, spacing: f64, dim: usize) -> (Vec<f64>, Vec<bool>, Vec<f64>)
     )
 }
 
-/// What a cell of the count of the empty spaces holds.
+/// What a cell of the count of the empty spaces holds; [`BORDER`] is the
+/// layer of cells around the grid, which no region passes.
 const EMPTY: u8 = 0;
 const LIQUID: u8 = 1;
 const SOLID: u8 = 2;
+const BORDER: u8 = 3;
+
+/// Planes of cells in a slab of the count of the empty spaces: the work of
+/// one thread at a time.
+const SLAB: usize = 8;
+
+/// The integral of the tent 1 − |t|/r (0 outside ±r) up to `u`.
+fn tent_up_to(u: f64, r: f64) -> f64 {
+    if u <= -r {
+        0.0
+    } else if u <= 0.0 {
+        0.5 * (u + r) * (u + r) / r
+    } else if u < r {
+        r - 0.5 * (r - u) * (r - u) / r
+    } else {
+        r
+    }
+}
 
 /// The empty spaces on a grid over the walls.
 struct Spaces {
     origin: [f64; 3],
     size: f64,
+    /// Cells along every direction, without the border.
     dims: [usize; 3],
     dim: usize,
-    /// [`EMPTY`], [`LIQUID`] or [`SOLID`] for every cell.
+    /// From the index of a cell to that of the next cell along every
+    /// direction.
+    stride: [usize; 3],
+    /// [`EMPTY`], [`LIQUID`], [`SOLID`] or [`BORDER`] for every cell.
     kind: Vec<u8>,
     /// For every empty cell 1 (open region) or 2 (closed region); else 0.
     class: Vec<u8>,
@@ -540,31 +567,40 @@ struct Spaces {
 }
 
 impl Spaces {
-    /// Counts the empty spaces: cells of one particle spacing over the box
-    /// of the walls; a cell is filled when the particles (cubes of their
-    /// volume) fill half of it, and a wall cell when the walls fill more of
-    /// it than the liquid. The empty cells that touch through faces make a
-    /// region. A region is open when it reaches the edge of the box; in a
-    /// space that walls close off from the edge, the largest region is the
-    /// open one (the air of a closed housing). Every other region is
-    /// closed: liquid, or liquid and walls, cut it off from the air. Spaces
-    /// without liquid are not counted.
-    fn new(p: &Probe, spacing: f64, dim: usize) -> Self {
+    /// Counts the empty spaces: cells of `cell` over the box of the walls.
+    /// Every particle is spread over the cells as a tent of its own size
+    /// around it (the cloud-in-cell weight of particle methods). The tents
+    /// of a liquid add up to one, also between coarse particles on fine
+    /// cells and in a liquid in disorder, and to one half at a flat
+    /// surface. A cell is filled when they add up to one half or more, and
+    /// a wall cell when the walls have the larger share. The empty cells that touch through faces make a region. A
+    /// region is open when it reaches the edge of the box; in a space that
+    /// walls close off from the edge, the largest region is the open one
+    /// (the air of a closed housing). Every other region is closed: liquid,
+    /// or liquid and walls, cut it off from the air. Spaces without liquid
+    /// are not counted.
+    fn new(p: &Probe, cell: f64, dim: usize) -> Self {
         let f = &p.frame;
         let n = f.liquid;
         let (mut lower, mut upper) = bounds(&f.x[n..]);
         for d in 0..dim {
-            lower[d] -= 0.5 * spacing;
-            upper[d] += 0.5 * spacing;
+            lower[d] -= 0.5 * cell;
+            upper[d] += 0.5 * cell;
         }
-        let (size, dims) = grid_over(lower, upper, spacing, dim);
-        let cells = dims[0] * dims[1] * dims[2];
+        let (size, dims) = grid_over(lower, upper, cell, dim);
+        let mut stride = [0; 3];
+        let mut cells = 1;
+        for d in 0..dim {
+            stride[d] = cells;
+            cells *= dims[d] + 2;
+        }
         let mut out = Self {
             origin: lower,
             size,
             dims,
             dim,
-            kind: vec![EMPTY; cells],
+            stride,
+            kind: vec![BORDER; cells],
             class: vec![0; cells],
             last: [0, 1, 2].map(|d| {
                 if d < dim {
@@ -575,108 +611,117 @@ impl Spaces {
             }),
             numbers: Gaps {
                 cell: size,
+                liquid_volume: (0..n).map(|i| p.volume(i)).sum(),
                 ..Gaps::default()
             },
         };
-        // the filled shares of the cells: liquid and walls
-        let mut filled = vec![[0.0_f32; 2]; cells];
-        let cell_volume = size.powi(dim as i32);
-        for (i, x) in f.x.iter().enumerate() {
-            let side = p.volume(i).powf(1.0 / dim as f64);
-            let mut range = [(0_usize, 0_usize); 3];
-            let mut inside = true;
+        // the filled shares of the cells: liquid and walls. A particle over
+        // the cells: its place and its size, in cells
+        let spread = |i: usize| {
+            let r = p.volume(i).powf(1.0 / dim as f64) / size;
+            let mut at = [0.0; 3];
             for d in 0..dim {
-                let (a, b) = (
-                    (x[d] - 0.5 * side - lower[d]) / size,
-                    (x[d] + 0.5 * side - lower[d]) / size,
-                );
-                if b <= 0.0 || a >= dims[d] as f64 {
-                    inside = false;
-                    break;
+                at[d] = (f.x[i][d] - lower[d]) / size;
+                if at[d] + r <= 0.0 || at[d] - r >= dims[d] as f64 {
+                    return None;
                 }
-                range[d] = (a.max(0.0) as usize, (b.ceil() as usize).min(dims[d]) - 1);
             }
-            if !inside {
-                continue;
-            }
-            let k = usize::from(i >= n);
-            for c2 in range[2].0..=range[2].1 {
-                for c1 in range[1].0..=range[1].1 {
-                    for c0 in range[0].0..=range[0].1 {
-                        let c = [c0, c1, c2];
-                        let mut share = 1.0;
-                        for d in 0..dim {
-                            let low = (lower[d] + c[d] as f64 * size).max(x[d] - 0.5 * side);
-                            let high = (lower[d] + (c[d] + 1) as f64 * size).min(x[d] + 0.5 * side);
-                            share *= (high - low).max(0.0);
-                        }
-                        filled[out.cell(c)][k] += (share / cell_volume) as f32;
-                    }
+            Some((at, r))
+        };
+        // (the cells that it reaches along a direction)
+        let reach = |at: f64, r: f64, d: usize| {
+            (
+                (at - r).max(0.0) as usize,
+                ((at + r).ceil() as usize).min(dims[d]),
+            )
+        };
+        // The threads take slabs of planes across the last direction, each
+        // with the particles that reach it, in their order: a cell gets its
+        // shares in the same order with any number of threads.
+        let across = dim - 1;
+        let plane = stride[across];
+        let mut lists = vec![Vec::new(); (dims[across] + 2).div_ceil(SLAB)];
+        for i in 0..f.x.len() {
+            if let Some((at, r)) = spread(i) {
+                let (from, to) = reach(at[across], r, across);
+                for list in &mut lists[(from + 1) / SLAB..=to / SLAB] {
+                    list.push(i as u32);
                 }
             }
         }
-        for (k, f) in out.kind.iter_mut().zip(&filled) {
-            *k = if f[0] + f[1] < 0.5 {
+        let mut filled = vec![[0.0_f32; 2]; cells];
+        let grid = &out;
+        filled
+            .par_chunks_mut(SLAB * plane)
+            .zip(&lists)
+            .enumerate()
+            .for_each(|(s, (filled, list))| {
+                // (the planes of the slab, the border counted)
+                let planes = s * SLAB..s * SLAB + filled.len() / plane;
+                // the first cell and the shares of the cells along every
+                // direction
+                let mut first = [0_usize; 3];
+                let mut shares: [Vec<f64>; 3] = [vec![1.0], vec![1.0], vec![1.0]];
+                for i in list.iter().map(|i| *i as usize) {
+                    let Some((at, r)) = spread(i) else { continue };
+                    for d in 0..dim {
+                        let (from, to) = reach(at[d], r, d);
+                        first[d] = from;
+                        shares[d].clear();
+                        let mut before = tent_up_to(from as f64 - at[d], r);
+                        shares[d].extend((from..to).map(|c| {
+                            let up_to = tent_up_to((c + 1) as f64 - at[d], r);
+                            let share = up_to - before;
+                            before = up_to;
+                            share
+                        }));
+                    }
+                    let k = usize::from(i >= n);
+                    for (c2, s2) in shares[2].iter().enumerate() {
+                        for (c1, s1) in shares[1].iter().enumerate() {
+                            let c = [first[0], first[1] + c1, first[2] + c2];
+                            if !planes.contains(&(c[across] + 1)) {
+                                continue;
+                            }
+                            let at = grid.cell(c) - planes.start * plane;
+                            let share = s1 * s2;
+                            for (to, s0) in filled[at..].iter_mut().zip(&shares[0]) {
+                                to[k] += (s0 * share) as f32;
+                            }
+                        }
+                    }
+                }
+            });
+        out.each(|_, c| {
+            let f = filled[c];
+            if f[0] + f[1] < 0.5 {
                 EMPTY
             } else if f[1] >= f[0] {
                 SOLID
             } else {
                 LIQUID
-            };
-        }
-        out.count(cell_volume);
+            }
+        });
+        out.count(size.powi(dim as i32));
         out
     }
 
+    /// The index of the cell at `c` (without the border).
     fn cell(&self, c: [usize; 3]) -> usize {
-        c[0] + self.dims[0] * (c[1] + self.dims[1] * c[2])
+        (0..self.dim).map(|d| (c[d] + 1) * self.stride[d]).sum()
     }
 
-    fn coordinates(&self, c: usize) -> [usize; 3] {
-        let (d0, d1) = (self.dims[0], self.dims[1]);
-        [c % d0, c / d0 % d1, c / (d0 * d1)]
-    }
-
-    /// The cells that touch cell `c` through a face.
-    fn beside(&self, c: usize) -> impl Iterator<Item = usize> + '_ {
-        let at = self.coordinates(c);
-        (0..2 * self.dim).filter_map(move |k| {
-            let (d, up) = (k / 2, k % 2 == 1);
-            let mut b = at;
-            if up {
-                if b[d] + 1 == self.dims[d] {
-                    return None;
+    /// Sets the kind of every cell (without the border) from its place and
+    /// its index.
+    fn each(&mut self, mut kind: impl FnMut([usize; 3], usize) -> u8) {
+        for c2 in 0..self.dims[2] {
+            for c1 in 0..self.dims[1] {
+                let row = self.cell([0, c1, c2]);
+                for c0 in 0..self.dims[0] {
+                    self.kind[row + c0] = kind([c0, c1, c2], row + c0);
                 }
-                b[d] += 1;
-            } else {
-                if b[d] == 0 {
-                    return None;
-                }
-                b[d] -= 1;
             }
-            Some(self.cell(b))
-        })
-    }
-
-    /// The share of a cell that lies in the box: less than 1 for the last
-    /// cells of a box that is no whole number of cells.
-    fn inside(&self, c: usize) -> f64 {
-        let at = self.coordinates(c);
-        (0..self.dim)
-            .map(|d| {
-                if at[d] + 1 == self.dims[d] {
-                    self.last[d]
-                } else {
-                    1.0
-                }
-            })
-            .product()
-    }
-
-    /// Whether a cell lies at the edge of the box.
-    fn at_edge(&self, c: usize) -> bool {
-        let at = self.coordinates(c);
-        (0..self.dim).any(|d| at[d] == 0 || at[d] + 1 == self.dims[d])
+        }
     }
 
     /// The connected sets of the cells that `take` holds: for every cell
@@ -685,6 +730,7 @@ impl Spaces {
         let mut set = vec![u32::MAX; self.kind.len()];
         let mut sets = 0;
         let mut stack = Vec::new();
+        let steps = &self.stride[..self.dim];
         for c in 0..self.kind.len() {
             if set[c] != u32::MAX || !take(self.kind[c]) {
                 continue;
@@ -692,10 +738,14 @@ impl Spaces {
             set[c] = sets as u32;
             stack.push(c);
             while let Some(a) = stack.pop() {
-                for b in self.beside(a) {
-                    if set[b] == u32::MAX && take(self.kind[b]) {
-                        set[b] = sets as u32;
-                        stack.push(b);
+                // (a cell that is taken is no border cell: its neighbours
+                // exist)
+                for step in steps {
+                    for b in [a - step, a + step] {
+                        if set[b] == u32::MAX && take(self.kind[b]) {
+                            set[b] = sets as u32;
+                            stack.push(b);
+                        }
                     }
                 }
             }
@@ -706,26 +756,47 @@ impl Spaces {
 
     fn count(&mut self, cell_volume: f64) {
         // the spaces between the walls, and the empty regions in them
-        let (space, spaces) = self.sets(|k| k != SOLID);
+        let (space, spaces) = self.sets(|k| k == EMPTY || k == LIQUID);
         let (region, regions) = self.sets(|k| k == EMPTY);
         let mut edge = vec![false; spaces];
         let mut wet = vec![false; spaces];
         let mut cells = vec![0.0_f64; regions];
         let mut reaches = vec![false; regions];
         let mut home = vec![0_usize; regions];
-        for c in 0..self.kind.len() {
-            if self.kind[c] == SOLID {
-                continue;
-            }
-            let s = space[c] as usize;
-            let at_edge = self.at_edge(c);
-            edge[s] |= at_edge;
-            wet[s] |= self.kind[c] == LIQUID;
-            if self.kind[c] == EMPTY {
-                let r = region[c] as usize;
-                cells[r] += self.inside(c);
-                reaches[r] |= at_edge;
-                home[r] = s;
+        let mut occupied = 0.0;
+        let (dims, dim, last) = (self.dims, self.dim, self.last);
+        for c2 in 0..dims[2] {
+            for c1 in 0..dims[1] {
+                let row = self.cell([0, c1, c2]);
+                for c0 in 0..dims[0] {
+                    let (c, at) = (row + c0, [c0, c1, c2]);
+                    let kind = self.kind[c];
+                    if kind == SOLID {
+                        continue;
+                    }
+                    // at the edge of the box, and the share of the cell
+                    // that lies in the box: less than 1 for the last cells
+                    // of a box that is no whole number of cells
+                    let mut at_edge = false;
+                    let mut inside = 1.0;
+                    for d in 0..dim {
+                        at_edge |= at[d] == 0 || at[d] + 1 == dims[d];
+                        if at[d] + 1 == dims[d] {
+                            inside *= last[d];
+                        }
+                    }
+                    let s = space[c] as usize;
+                    edge[s] |= at_edge;
+                    if kind == LIQUID {
+                        wet[s] = true;
+                        occupied += inside;
+                    } else {
+                        let r = region[c] as usize;
+                        cells[r] += inside;
+                        reaches[r] |= at_edge;
+                        home[r] = s;
+                    }
+                }
             }
         }
         // the largest region of every space that is closed off from the edge
@@ -744,13 +815,8 @@ impl Spaces {
                 largest[s] == Some(r)
             }
         };
-        let liquid_volume = (0..self.kind.len())
-            .filter(|c| self.kind[*c] == LIQUID)
-            .map(|c| self.inside(c))
-            .sum::<f64>()
-            * cell_volume;
         let g = &mut self.numbers;
-        g.liquid_volume = liquid_volume;
+        g.occupied_volume = occupied * cell_volume;
         for r in 0..regions {
             if !wet[home[r]] {
                 continue;
@@ -765,9 +831,9 @@ impl Spaces {
                 g.largest_closed = g.largest_closed.max(volume);
             }
         }
-        for c in 0..self.kind.len() {
-            if self.kind[c] == EMPTY && wet[space[c] as usize] {
-                self.class[c] = if open(region[c] as usize) { 1 } else { 2 };
+        for (c, r) in region.iter().enumerate() {
+            if *r != u32::MAX && wet[home[*r as usize]] {
+                self.class[c] = if open(*r as usize) { 1 } else { 2 };
             }
         }
     }
@@ -785,8 +851,8 @@ impl Spaces {
         }
         let c = self.cell(at);
         let mut class = self.class[c];
-        for b in self.beside(c) {
-            class = class.max(self.class[b]);
+        for step in &self.stride[..self.dim] {
+            class = class.max(self.class[c - step]).max(self.class[c + step]);
         }
         class
     }
@@ -797,6 +863,9 @@ pub struct Analyst {
     layout: Layout,
     gaps: bool,
     spacing: f64,
+    /// Size of the cells of the count of the empty spaces: that of the
+    /// finest particles of the case.
+    cell: f64,
     dim: usize,
     gravity: [f64; 3],
     /// Time, angular momentum and torque of the weight of the row before.
@@ -810,6 +879,11 @@ impl Analyst {
             layout: Layout::new(c)?,
             gaps: c.output.gaps,
             spacing: c.sph.spacing,
+            cell: c
+                .refine
+                .iter()
+                .map(|r| r.spacing)
+                .fold(c.sph.spacing, f64::min),
             dim: c.sph.dimension,
             gravity: c.sph.gravity,
             last: None,
@@ -886,7 +960,7 @@ impl Analyst {
             parts,
             gaps: self
                 .gaps
-                .then(|| Spaces::new(p, self.spacing, self.dim).numbers),
+                .then(|| Spaces::new(p, self.cell, self.dim).numbers),
             budget: Budget { momentum, terms },
         }
     }
@@ -908,7 +982,7 @@ impl Analyst {
             }
         }
         if self.gaps {
-            let spaces = Spaces::new(p, self.spacing, self.dim);
+            let spaces = Spaces::new(p, self.cell, self.dim);
             out.region =
                 f.x.par_iter()
                     .map(|x| f64::from(spaces.beside_point(*x)))
@@ -971,22 +1045,23 @@ pub fn loads_rows(layout: &Layout, r: &Row) -> String {
 }
 
 /// The header of `sph_gaps.csv`.
-pub const GAPS_HEADER: &str = "step,time,cell,open_regions,closed_regions,open_volume,closed_volume,largest_closed,liquid_volume";
+pub const GAPS_HEADER: &str = "step,time,cell,liquid_volume,occupied_volume,open_regions,open_volume,closed_regions,closed_volume,largest_closed";
 
 /// The row of `sph_gaps.csv` of a row of the monitor.
 pub fn gaps_row(r: &Row) -> Option<String> {
     let g = r.gaps.as_ref()?;
     Some(format!(
-        "{},{:.9e},{:.9e},{},{},{:.9e},{:.9e},{:.9e},{:.9e}",
+        "{},{:.9e},{:.9e},{:.9e},{:.9e},{},{:.9e},{},{:.9e},{:.9e}",
         r.step,
         r.time,
         g.cell,
+        g.liquid_volume,
+        g.occupied_volume,
         g.open,
-        g.closed,
         g.open_volume,
+        g.closed,
         g.closed_volume,
-        g.largest_closed,
-        g.liquid_volume
+        g.largest_closed
     ))
 }
 
@@ -1087,6 +1162,7 @@ mod tests {
         let exact = 0.8 * 0.4 - 0.2 * 0.3;
         assert!((g.open_volume - exact).abs() <= 1e-12, "{g:?}");
         assert!((g.liquid_volume - 0.2 * 0.3).abs() <= 1e-12, "{g:?}");
+        assert!((g.occupied_volume - 0.2 * 0.3).abs() <= 1e-12, "{g:?}");
     }
 
     /// A round hole in the liquid of an open tank is a closed region of
@@ -1115,6 +1191,47 @@ mod tests {
         // without the liquid it is one space, and it is not counted
         let g = gaps(&tank(0.6, 0.3, true, |_, _| false));
         assert_eq!((g.open, g.closed), (0, 0), "{g:?}");
+    }
+
+    /// Liquid in disorder, counted on cells of a quarter of its particles
+    /// (a case with finer particles elsewhere): the room between the
+    /// particles is no empty space; a hole two particles wide is one closed
+    /// region.
+    #[test]
+    fn the_room_between_particles_is_no_empty_space() {
+        let shaken = |hole: f64| {
+            let gone =
+                move |x: f64, y: f64| (x - 0.2).abs() < hole * DX && (y - 0.15).abs() < hole * DX;
+            let mut p = tank(0.4, 0.4, false, |x, y| y < 0.3 && !gone(x, y));
+            // each particle off its place by up to a tenth of the spacing
+            let mut seed = 12345_u64;
+            let mut next = || {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((seed >> 33) as f64 / (1_u64 << 31) as f64 - 0.5) * 0.2 * DX
+            };
+            let n = p.frame.liquid;
+            for x in &mut p.frame.x[..n] {
+                x[0] += next();
+                x[1] += next();
+            }
+            Spaces::new(&p, 0.25 * DX, 2).numbers
+        };
+        let whole = shaken(0.0);
+        assert_eq!((whole.open, whole.closed), (1, 0), "{whole:?}");
+        assert!(
+            (whole.occupied_volume - 0.4 * 0.3).abs() < 0.4 * DX,
+            "{whole:?}"
+        );
+        let four = shaken(1.0);
+        assert_eq!((four.open, four.closed), (1, 1), "{four:?}");
+        // (the hole of four particles, within a layer of cells around it)
+        let exact = 4.0 * DX * DX;
+        assert!(
+            (four.closed_volume - exact).abs() < 8.0 * DX * 0.25 * DX,
+            "{four:?}"
+        );
     }
 
     /// Still water in an open tank wets the floor and the sides up to its

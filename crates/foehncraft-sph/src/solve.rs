@@ -280,6 +280,10 @@ pub struct Timings {
     pub pairs: f64,
     /// The rest of the steps.
     pub update: f64,
+    /// The rows of the monitor and the particle files, with the numbers of
+    /// [`crate::detail`] (`sph_loads.csv`, `sph_gaps.csv`, `sph_budget.csv`
+    /// and their fields in the particle files).
+    pub outputs: f64,
 }
 
 /// Seconds of the passes of the steps and of the parts of the new lists:
@@ -2770,9 +2774,12 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         }
         o.frame(&f)
     };
+    let mut shown = 0.0;
     if new {
+        let t1 = Instant::now();
         row(&mut *s, o, &mut analyst, 0.0)?;
         frame(&mut *s, o, &analyst)?;
+        shown += t1.elapsed().as_secs_f64();
     }
     let mut written = step;
     let mut saved = step;
@@ -2783,6 +2790,7 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         (step, time) = s.at();
         // outputs at the first step at or after their time: the steps do
         // not depend on the output
+        let t1 = Instant::now();
         if time >= rows * every || time >= end {
             row(&mut *s, o, &mut analyst, dt)?;
             rows = next(time, every);
@@ -2792,6 +2800,7 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
             written = step;
             frames = next(time, files);
         }
+        shown += t1.elapsed().as_secs_f64();
         if saves > 0.0 && time >= files_due * saves {
             save(&mut *s, o)?;
             saved = step;
@@ -2808,7 +2817,9 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         }
     }
     if written != step {
+        let t1 = Instant::now();
         frame(&mut *s, o, &analyst)?;
+        shown += t1.elapsed().as_secs_f64();
     }
     if saved != step {
         save(&mut *s, o)?;
@@ -2832,6 +2843,7 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
             lists: k.seconds.lists - before.lists,
             pairs: k.seconds.pairs - before.pairs,
             update: k.seconds.update - before.update,
+            outputs: shown,
         },
         passes: k.passes.since(passes),
         particle_steps_per_second: (step - first_step) as f64 / work.max(1e-300),
