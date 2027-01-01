@@ -1,0 +1,53 @@
+# Hot honey runs out of a slot onto a cold plate (2D): beside the plate it is
+# 150 times as thick as in the jet, so it stops there and the hot honey runs
+# over it. Viscosity: 16 Pa s at 25 C with an activation energy of 78 kJ/mol,
+# honey IV of Saxena, Panicker & Gautam 2014 (Int. J. Food Sci. 2014, 935129).
+# Conductivity and specific heat: flower honey at 30 C, Bozikova & Hlavac 2013
+# (Res. Agr. Eng. 59, S1). Density: 1400 kg/m3, assumed.
+case_format = "sph-0.2"
+
+[sph]
+dimension = 2
+spacing = 0.0005
+walls = "no-slip"
+gravity = [0.0, -9.81, 0.0]
+domain = [[-0.08, -0.002, 0.0], [0.08, 0.05, 0.0]]
+
+[fluid]
+density = 1400.0
+conductivity = 0.36     # W/(m K)
+specific_heat = 2900.0  # J/(kg K)
+temperature = 333.15    # K, 60 C
+
+[fluid.rheology]
+model = "power_law"
+consistency = 16.0
+index = 1.0
+shift = "arrhenius"
+activation_energy = 7.8e4
+reference_temperature = 298.15
+
+[energy.surface]        # the air of the room
+heat_transfer_coefficient = 10.0
+ambient_temperature = 293.15
+emissivity = 0.9
+
+[[nozzle]]
+name = "slot"
+diameter = 0.006
+position = [0.0, 0.03, 0.0]
+flow = [[0.0, 0.0], [0.05, 0.42], [3.0, 0.42], [3.05, 0.0]] # kg/s per metre, 5 cm/s
+
+[[wall]]
+name = "plate"
+shape = "box"
+lower = [-0.08, -0.002, 0.0]
+upper = [0.08, 0.0, 0.0]
+temperature = 278.15    # K, 5 C
+
+[time]
+end = 5.0
+
+[output]
+monitor_every = 0.02
+particles_every = 0.1

@@ -37,6 +37,10 @@
     python3 -m tools.plot.sph heap OUT.png RUN       a block of paste that slumps, and its shape at rest against the exact one
     python3 -m tools.plot.sph laws OUT.png FOLDER    oil, a thinning liquid and a paste between cylinders against the exact
                                                      speeds (FOLDER: the runs of tools/check/sph_flow_laws.py)
+    python3 -m tools.plot.sph warm OUT.png RUN       thick oil that its friction heats between two cylinders: the temperatures
+                                                     and the speeds against the exact ones (tools/check/sph_heat.py)
+    python3 -m tools.plot.sph honey OUT.png RUN [HOT]  hot honey on a cold plate: temperature and viscosity, three times
+                                                     (HOT: the run with a plate as hot as the honey, for its width)
     python3 -m tools.plot.sph search OUT.png RUN [BEFORE]  the gear with particles of several sizes: the bins that the
                                                      search for the neighbours of a particle looks into, and the
                                                      seconds of the steps (BEFORE: the run of an older foehn)
@@ -1320,6 +1324,70 @@ def laws(out, folder):
     fig.savefig(out, dpi=DPI)
 
 
+def warm(out, run):
+    """Thick oil between two cylinders, heated by its friction: a ring of the
+    temperatures, and temperatures and speeds against the exact ones."""
+    from tools.check.sph_heat import COLD, exact
+
+    fig, (a, b, c) = plt.subplots(1, 3, figsize=(14.5, 4.6), layout="constrained", width_ratios=[1.15, 1, 1])
+    path = frames(run)[-1][1]
+    x, liquid, v = read(path, "velocity")
+    t = read(path, "temperature")[2][liquid] - COLD
+    x, v = x[liquid], v[liquid]
+    _, q, warmth, speed = exact()
+    m = a.scatter(1e3 * x[:, 0], 1e3 * x[:, 1], c=t, s=5, lw=0, cmap=RAINBOW)
+    a.set(aspect="equal", title="how much warmer than the cylinders")
+    a.axis("off")
+    fig.colorbar(m, ax=a, label="K")
+    r = np.hypot(x[:, 0], x[:, 1])
+    u = (x[:, 0] * v[:, 1] - x[:, 1] * v[:, 0]) / r
+    for axes, y, line, text in ((b, t, warmth - COLD, "temperature over 300 K (K)"), (c, u, speed, "speed around the axis (m/s)")):
+        axes.plot(1e3 * r, y, ".", ms=2.5, color="#d9480f")
+        axes.plot([], [], "o", ms=5, color="#d9480f", label="particles")
+        axes.plot(1e3 * q, line, "k-", lw=1.4, label="exact")
+        axes.set(xlabel="radius (mm)", ylabel=text, xlim=(50, 100))
+        axes.grid(alpha=0.3)
+    plain = 10.0 * (1 / q**2 - 100.0) / (400.0 - 100.0) * q
+    c.plot(1e3 * q, plain, "--", color="0.45", lw=1.2, label="without the heat")
+    b.legend()
+    c.legend()
+    fig.savefig(out, dpi=DPI)
+
+
+def honey(out, run, hot=""):
+    """Hot honey runs onto a cold plate: temperature and viscosity at three
+    times, and the width of the pool over the time."""
+    from matplotlib.colors import LogNorm
+
+    end = frames(run)[-1][0]
+    fig = plt.figure(figsize=(13.5, 9))
+    grid = fig.add_gridspec(4, 2, height_ratios=[1, 1, 1, 1.1], hspace=0.35, wspace=0.08, left=0.06, right=0.98, top=0.95, bottom=0.06)
+    for k, when in enumerate((0.8, 3.0, end)):
+        time, path = nearest(run, when)
+        x, liquid, t = read(path, "temperature")
+        mu = read(path, "viscosity")[2][liquid]
+        x, t = 1e3 * x[liquid], t[liquid] - 273.15
+        for n, (c, norm) in enumerate(((t, plt.Normalize(5, 60)), (mu, LogNorm(0.5, 200)))):
+            a = fig.add_subplot(grid[k, n])
+            m = a.scatter(x[:, 0], x[:, 1], c=c, s=5, lw=0, cmap=RAINBOW + "_r" * n, norm=norm)
+            a.axhspan(-2, 0, color="0.75")
+            a.set(xlim=(-60, 60), ylim=(-2, 34), aspect="equal", title=f"t = {time:.1f} s")
+            if n:
+                a.set_yticklabels([])
+            else:
+                a.set_ylabel("mm")
+            fig.colorbar(m, ax=a, label=("temperature (°C)", "viscosity (Pa s)")[n], fraction=0.025, pad=0.02)
+    a = fig.add_subplot(grid[3, :])
+    for folder, colour, text in ((run, "#1f6fd0", "plate at 5 °C"), (hot, "#d9480f", "plate at 60 °C")):
+        if folder:
+            d = table(folder)
+            a.plot(d["time"], 1e3 * (d["x_max"] - d["x_min"]), color=colour, lw=2, label=text)
+    a.set(xlabel="time (s)", ylabel="width of the pool (mm)", xlim=(0, end), ylim=(0, None))
+    a.grid(alpha=0.3)
+    a.legend(loc="lower right")
+    fig.savefig(out, dpi=DPI)
+
+
 def seconds_of(run):
     """The summary of a run and the seconds of its steps by their parts."""
     with open(os.path.join(run, "result.json"), encoding="utf-8") as f:
@@ -1434,10 +1502,10 @@ if __name__ == "__main__":
     pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
                 "gear": gear, "rig": rig, "sizes": sizes, "fzg": fzg, "disc": disc, "torques": torques, "pool": pool,
                 "sloshing": sloshing, "layers": layers, "wave": wave, "air": air, "swing": swing, "wetting": wetting,
-                "jet": jet, "pour": pour, "heap": heap, "laws": laws, "search": search, "heavy": heavy, "shaken": shaken, "contact": contact}
+                "jet": jet, "pour": pour, "heap": heap, "laws": laws, "warm": warm, "honey": honey, "search": search, "heavy": heavy, "shaken": shaken, "contact": contact}
     if len(sys.argv) < 4 or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
-    most = {"disc": 5, "wave": 5, "air": 5, "swing": 5, "search": 5, "shaken": 6, "heavy": 6}.get(sys.argv[1], 4)
+    most = {"disc": 5, "wave": 5, "honey": 5, "air": 5, "swing": 5, "search": 5, "shaken": 6, "heavy": 6}.get(sys.argv[1], 4)
     if len(sys.argv) > most and sys.argv[1] not in ("wetting", "contact") or sys.argv[1] == "shaken" and len(sys.argv) < 5:
         raise SystemExit(__doc__)
     pictures[sys.argv[1]](*sys.argv[2:])
