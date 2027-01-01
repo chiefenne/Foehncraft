@@ -135,6 +135,8 @@ fn the_target_vents() {
         let scale = v["pressure_scale"].as_float().unwrap();
         // (the pressure of the same step: a lagged one lets the load swing)
         assert_eq!(v["open"].as_bool(), Some(true));
+        // (a short time step must not make the vent a jet)
+        assert!(v["time"].as_float().unwrap() > 0.0);
         (v["walls"][0].as_str().unwrap().to_string(), scale)
     };
     let text = format!("{HEAD}{ROUND}flow = 0.01\n");

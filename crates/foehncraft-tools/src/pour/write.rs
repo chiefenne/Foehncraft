@@ -269,6 +269,17 @@ impl Plan {
         // full rate under a few cells of liquid.
         let g = self.gravity.iter().map(|g| g * g).sum::<f64>().sqrt();
         let venting = (VENTING * p.resolution * m.density * g).max(1.0);
+        // A cell never vents faster than in four steps at the largest
+        // Courant number of a thread that falls through the whole region:
+        // a vent of so many steps alone gets faster as the step gets
+        // shorter, and shortens the step in turn.
+        let fall = (0..3).map(|i| (self.gravity[i] * (p.region[1][i] - p.region[0][i])).abs());
+        let fall = (2.0 * fall.sum::<f64>()).sqrt();
+        let least = if fall > 0.0 {
+            2.0 * p.resolution / fall
+        } else {
+            0.0
+        };
         let sides = format!("{sides:?}");
         let _ = write!(
             s,
@@ -280,7 +291,7 @@ impl Plan {
              [[monitor]]\nname = \"out_volume\"\nquantity = \"volume_flow\"\nboundaries = {sides}\n\
              [monitors]\nevery = 1\n\
              [verification]\nrequire_convergence = false\n\
-             [vof.venting]\nwalls = [\"{wall}\"]\npressure_scale = {venting:?}\nopen = true\n",
+             [vof.venting]\nwalls = [\"{wall}\"]\npressure_scale = {venting:?}\ntime = {least:?}\nopen = true\n",
             1e-3 * self.every(),
             p.end,
             0.05 * self.every(),

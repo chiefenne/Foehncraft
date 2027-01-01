@@ -145,6 +145,10 @@ of their own.
   slides on it. The walls of the target vent
   (`[vof.venting]`, step 41, P2), with `open = true`, so that the rate follows
   the pressure of the same step and the load does not swing.
+  A cell empties in four time steps, but never faster than in `time`: two
+  cells at the speed of a fall through the whole region. Without that limit
+  the vent of a shorter step is faster, and with the Courant limit it drove
+  the step of a pour over an STL surface from 1e-3 to 5e-5 s.
 - **The pressure at a thick surface.** With `[vof] full_stress` the pressure
   force of the cells adds up over every face, so that it can balance the
   viscous stress across the surface ([pitfalls](../pitfalls.md)).
