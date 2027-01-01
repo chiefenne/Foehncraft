@@ -5238,6 +5238,7 @@ evidence = [
   { kind = "exact", case = "vof_moving_slot", what = "the layer behind a moving slot is flow over speed thick: 6.06 against 6.00 mm (band 3 %), the liquid in the mesh is the integral of the flow (band 1 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
   { kind = "consistency", case = "vof_thick_drop", what = "a thick drop becomes round at the same rate with two time steps, one four times the other (band 5 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::the_liquid_grows_by_what_is_poured", what = "the liquid in the mesh grows by the integral of the flow, at rest, tilted and on a path" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::a_shut_nozzle_keeps_its_liquid", what = "a nozzle that is shut for 0.3 s keeps its liquid within 1 % (0.7 %)" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::a_moving_nozzle_continues_bitwise", what = "a run stopped while the nozzle moves goes on bit by bit" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::what_does_not_go_together_is_refused", what = "VOF001 with the reason" },
 ]

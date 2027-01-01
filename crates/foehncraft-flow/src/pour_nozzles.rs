@@ -36,19 +36,19 @@ use crate::diag::{self, Diagnostic};
 use crate::simplec::Flow;
 use crate::spray::MomentumSource;
 use anyhow::{Context, Result};
-use foehncraft_fv::disc::Discretisation;
 use foehncraft_mesh::{Geometry, Mesh};
 use foehncraft_sph::nozzle::{Mouths, Nozzle, Opening, Rate, Track, Way};
 use rayon::prelude::*;
 use std::path::Path;
-use std::sync::Arc;
 
 /// Thickness of the wall and of the closed end, depth of the plug and of the
 /// source (cells).
 const WALL: f64 = 1.5;
 const PLUG: f64 = 2.0;
 const SOURCE: f64 = 3.0;
-/// Strength of the force that gives the velocity, over ρ V/Δt.
+/// Strength of the force that gives the velocity, over ρ V/Δt. Ten times as
+/// much gives a wavy layer below a nozzle that moves (17 % between its
+/// highest and its lowest place).
 const FORCING: f64 = 20.0;
 /// Fewest cells across an opening.
 const ACROSS: f64 = 4.0;
@@ -232,6 +232,7 @@ pub struct Nozzles {
     volume: Vec<f64>,
     size: Vec<f64>,
     density: f64,
+    gravity: [f64; 3],
     /// Depth of a run in two dimensions (m), 1 in three.
     depth: f64,
 }
@@ -321,6 +322,7 @@ impl Nozzles {
             volume,
             size,
             density: case.vof.phase[0].density,
+            gravity,
             depth,
         }))
     }
@@ -431,6 +433,7 @@ impl Nozzles {
         }
         let t1 = t0 + dt;
         let nc = self.centres.len();
+        let alpha = (fl.vof.as_deref()).map_or_else(Vec::new, |v| v.alpha_host.clone());
         let pour = (fl.vof.as_deref_mut())
             .and_then(|v| v.pour.as_mut())
             .context("nozzles without [vof]")?;
@@ -475,10 +478,14 @@ impl Nozzles {
         for (c, (tube, u)) in given.iter().enumerate().filter(|(_, g)| g.0 > 0.0) {
             force.cells.push(c as u32);
             force.e.push([0.0; 3]);
+            let beta = FORCING * tube * self.density * self.volume[c] / dt;
+            force.beta.push(beta);
+            // the force also bears the weight of what is in the cell:
+            // without it the liquid sinks out of a nozzle that is shut
+            let weight = alpha[c] * self.density * self.volume[c];
             force
-                .beta
-                .push(FORCING * tube * self.density * self.volume[c] / dt);
-            force.ustar.push(*u);
+                .ustar
+                .push([0, 1, 2].map(|d| u[d] - weight * self.gravity[d] / beta));
         }
         fl.spray_momentum = Some(force);
         Ok(())

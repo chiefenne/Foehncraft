@@ -161,6 +161,10 @@ of their own.
   cells. All of it is held at a velocity by a penalty force (Angot, Bruneau &
   Fabrie 1999): the wall at that of the nozzle, the liquid at that of the
   nozzle plus the flow over the area.
+  The force also bears the weight of what is in the tube, so a nozzle that is
+  shut keeps its liquid (without that, 11 % sank out in 0.3 s).
+  A ten times stronger force keeps it better still, but lays a wavy layer
+  below a slot that moves (17 % between its highest and lowest place).
 - **The source** is a volume per time in the continuity equation and in the
   transport of the volume fraction (Xia, Lu, Dabiri & Tryggvason 2018). Its
   sum is the flow of the case, so the amount is right on any mesh, for any
