@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**336 features: 51 verified, 284 partial, 1 unverified.**
+**337 features: 51 verified, 285 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -295,6 +295,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [Nozzles that pour particles (L57, step 42 stage PO2)](#sph-nozzles) | partial |
 | Particles without a mesh | [What a wall of particles feels: its load in push, suction and friction for each part and face, the wetted share, the empty spaces, the angular momentum budget of the liquid (L56, step 40 stage S13)](#sph-wall_loads) | partial |
 | Particles without a mesh | [Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)](#sph-flow-laws) | partial |
+| Particles without a mesh | [Thick liquids as particles slide along walls against a friction (step 42)](#sph-wall-slip) | partial |
 | Particles without a mesh | [One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)](#sph-pour-file) | partial |
 | Particles without a mesh | [Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)](#sph-temperature) | partial |
 | Particles without a mesh | [Honey and cement paste on a plate and on a surface, with both solvers (L57, step 42 stage PO6)](#sph-pour-spread) | partial |
@@ -5630,6 +5631,29 @@ Gaps:
 - no measurement of a paste yet: that is stage PO6 of step 42
 - on the CPU only; not for particles inside a finite-volume flow (both refused)
 - a law that depends on the pressure reads 1 atm everywhere
+
+<a id="sph-wall-slip"></a>
+
+### Thick liquids as particles slide along walls against a friction (step 42)
+
+**partial** (a model without reference data; gaps written) · id `sph.wall-slip` · switch `[wall.slip]` · decisions D687
+
+- exact: [`oil_slides_between_cylinders`](../../crates/foehncraft-sph/tests/slide.rs): oil that slides between a standing and a turning cylinder, slip length as wide as the gap, 8 particles across: torques within 2 %, equal to 0.1 %, power of the walls and heat equal to 0.1 %, velocity within 1 %
+- exact: [`oil_slides_a_little_between_cylinders`](../../crates/foehncraft-sph/tests/slide.rs): the same with a slip length of a tenth of the gap, 16 particles across
+- exact: [`no_friction_in_a_solid_rotation`](../../crates/foehncraft-sph/tests/slide.rs): a thick liquid that turns slowly with both walls: friction torque below 0.1 % of that with a standing wall
+- exact: [`a_block_of_paste_slides_down`](../../crates/foehncraft-sph/tests/slide.rs): a block of stiff paste slides down a slope: speed within 5 %, wetted length within 3 %; without slip it stays
+- exact: [`a_block_of_paste_slides_down_in_3d`](../../crates/foehncraft-sph/tests/slide.rs): the same in 3D, five particles over the height: speed and wetted area within 5 %
+- consistency: [`the_shares_of_the_loads_hold_the_slip`](../../crates/foehncraft-sph/tests/slide.rs): the friction of the slip is in the loads of the walls and of their parts, and the angular momentum budget of sliding oil has a rest of 0.01 % of the torque (test: 2 %)
+- consistency: [`slip_does_not_depend_on_the_threads`](../../crates/foehncraft-sph/tests/slide.rs): the same bits on 1 and 3 threads
+- exact: recorded run (python3 tools/check/sph_slip.py (cloud, 4 cores, 2027-01-01)): 16 particles across, slip lengths of 0.1, 1 and 10 gaps: torques at most 0.81 % off (band 2 %), power over heat within 0.025 % (band 0.1 %), velocity within 0.56 % (band 1 %); error of the torque 2.64, 0.80 and 0.21 % with 8, 16 and 24 across; a gap of 3 particles 0.20 % off (band 5 %); steps a tenth as long change the torque by 0.31 % (band 0.5 %); so much friction that the oil sticks 1.4 % off the torque without slip (band 3 %); block of paste 3.1 % too slow (band 5 %); first run, not in CI ([results](../gallery/particles.md#sph-wall-slip))
+
+Gaps:
+
+- with 8 particles across and a slip length of a tenth of the gap the torque is 2.6 to 4 % low: outside the band of 2 %, which is judged with 16
+- a fast solid rotation (1000 kg/m3, 10 rad/s, 10 Pa s) keeps a friction torque of 2.5 % of that with a standing wall, because the pressure forces do not keep the angular momentum exactly
+- a constant friction only: no power law, no yield stress at the wall, no dependence on pressure or temperature
+- no measurement of a sliding paste
+- on the CPU only; not with several fluids, fine zones, nozzles, a temperature, a turbulence model or inside a finite-volume flow (refused)
 
 <a id="sph-pour-file"></a>
 
