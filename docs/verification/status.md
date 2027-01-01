@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**330 features: 51 verified, 278 partial, 1 unverified.**
+**331 features: 51 verified, 279 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -292,6 +292,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [A reference density for the pressure of particles in a full container, and a start without rows (L56, step 40 stage S11)](#sph-reference) | partial |
 | Particles without a mesh | [Surface tension between a liquid and a gas as particles (L56, step 40 stage S12)](#sph-gas_surface) | partial |
 | Particles without a mesh | [Nozzles that pour particles (L57, step 42 stage PO2)](#sph-nozzles) | partial |
+| Particles without a mesh | [Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)](#sph-flow-laws) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
@@ -5552,9 +5553,28 @@ Gaps:
 
 - no measurement of a pour yet: that is stage PO6 of step 42
 - over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet
-- one viscosity for each fluid: no flow law with a yield stress and no temperature (stages PO3 and PO4)
+- one temperature for each fluid (stage PO4)
 - no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)
 - not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)
+
+<a id="sph-flow-laws"></a>
+
+### Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)
+
+**partial** (a model without reference data; gaps written) · id `sph.flow-laws` · switch `[fluid.rheology], sph.viscous = "implicit"` · decisions D672
+
+- exact: [`turning_cylinder_in_a_plain_liquid`](../../crates/foehncraft-sph/tests/thick.rs): oil between a standing and a turning cylinder with the implicit step, particles of 4 mm: torque on both cylinders within 5 %, velocity within 1.5 % of that of the cylinder
+- exact: [`turning_cylinder_in_a_power_law_liquid`](../../crates/foehncraft-sph/tests/thick.rs): the same with a power law of index 0.5
+- exact: [`turning_cylinder_in_a_paste`](../../crates/foehncraft-sph/tests/thick.rs): the same with a yield stress that holds the outer part of the gap
+- exact: [`paste_stops_as_a_heap`](../../crates/foehncraft-sph/tests/thick.rs): a block of paste slumps and slows down; the plate bears its weight within 1 %; the time step does not fall with the viscosity
+- exact: recorded run (python3 tools/check/sph_flow_laws.py (cloud, 4 cores, 2027-01-01)): particles of 2 mm between the cylinders: torque on the turning one 0.7 to 0.8 % and on the standing one 2.0 to 3.3 % below the exact one (band 5 %), velocity within 0.18 % (band 1 %) for oil, a power law and a paste; a block of paste after 10 s: half width 1.0 % below that at rest (band 5 %), surface within 2.3 % of the height (band 6 %), load within 0.01 % of the weight (band 1 %); after the first run the exact shape was changed from that of a thin layer to the next order of Liu et al. 2016 and the case from 4 to 10 s, after the last the surface is read from the highest particles, not from their number (6.7 %, whose noise is one particle in sixteen); the bands stayed; not in CI ([results](../gallery/particles.md#sph-flow-laws))
+
+Gaps:
+
+- the standing cylinder gets 2 to 3 % less torque than the turning one; the same with the explicit step
+- no measurement of a paste yet: that is stage PO6 of step 42
+- on the CPU only; not for particles inside a finite-volume flow (both refused)
+- a law that depends on the pressure reads 1 atm everywhere
 
 <a id="sph-coupled"></a>
 
