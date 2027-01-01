@@ -20,6 +20,7 @@ Part of the [Example gallery](../gallery.md): polymer melts and other fluids who
 | 602 | [A core melt inside a skin melt](#two-melts) | P8 | `[vof.phase.rheology]` in both phases |
 | 603 | [How hard must the press push?](#compression-moulding) | P8 | `[mesh_motion]` with `[vof]` and `[vof.venting]` |
 | 604 | [How does gas fill a mould?](#foam-moulding) | P8 | `[vof.phase.foam]` |
+| 676 | [Thermal paste: pressed flat, and four laws on their exact profiles](#paste-laws) | P1 | `[materials.<name>.rheology]` `casson`, `cross` with `infinite_shear`; `[analytic] type = "law-slit"` |
 
 ---
 
@@ -1369,3 +1370,73 @@ $F/foam_mould.toml --out output/mould
 
 One command checks all of it and draws the picture:
 `python3 tools/check/foam.py`.
+
+---
+
+<a id="paste-laws"></a>
+## 676. How hard must a heat sink press on its paste?
+
+<img src="../figures/gallery/paste_press.png" alt="Four cuts through a dab of paste between a chip and a heat sink at gaps of 0.35, 0.30, 0.25 and 0.20 mm, coloured by the viscosity: orange in a layer along the middle, where the paste hardly shears, violet along both plates, where it does, and yellow on the axis at the plates. The dab grows from 10.7 to 14.1 mm radius. Below, the force of the press rises from 6 to 68 N, the computed points on the curve of a thin layer with a yield stress" width="800" height="514">
+
+**A paste is not a melt.** Thermal paste stays where it is put until the
+stress passes its yield stress, then it flows and thins. Between a chip and
+its heat sink it shears in two layers along the plates and moves as a nearly
+stiff sheet in between.
+
+**The press against a thin layer.** `paste_press.toml` presses a dab of 10 mm
+radius from 0.4 to 0.2 mm in half a second. The paste has a yield stress of
+200 Pa, K = 100 Pa sⁿ and n = 0.5: round values, no product. A thin layer
+with a yield stress has a force that follows from the slit flow at every
+radius (Covey & Stanmore 1981):
+
+| Gap | Force, thin layer | Computed | Difference |
+|---|---|---|---|
+| 0.32 mm | 13.2 N | 13.3 N | +0.3 % |
+| 0.25 mm | 29.4 N | 29.7 N | +0.9 % |
+| 0.20 mm | 67.1 N | 67.3 N | +0.2 %; at most 2.2 % over the stroke |
+
+The limit was 6 %, the one of the [melts](#compression-moulding), set before
+this case was there. The paste keeps its volume to eleven digits. The force of
+a single time step scatters by up to 10 %, whenever the edge of the dab enters
+new cells; the numbers are means of ten steps.
+
+<img src="../figures/gallery/paste_slit.png" alt="Left the velocity across a slit for four laws, cells on the exact curves: Herschel-Bulkley and Casson with a flat plug in the middle, Cross and Carreau-Yasuda round. Middle the viscosity across the slit: the two laws with a yield stress at their cap of 5000 Pa s in the plug and 5 and 16 Pa s at the walls, the other two below 200 Pa s. Right the errors over the cell size, all four parallel to the line of second order" width="800" height="274">
+
+**Four laws on their exact profiles.** In a slit the stress grows evenly from
+the middle to the walls, whatever the fluid. So every law has an exact
+profile, and `[analytic] type = "law-slit"` computes it from the law of the
+case. `paste_slit.toml` carries a paste with a yield stress; the other laws
+take its place:
+
+| Law | L2 error of the velocity, 512 / 2048 / 8192 cells | Observed orders |
+|---|---|---|
+| Herschel-Bulkley, 100 Pa, 20 Pa sⁿ, n = 0.5 | 6.44 · 10⁻³ / 1.84 · 10⁻³ / 4.94 · 10⁻⁴ | 1.81, 1.90 |
+| Casson, 100 Pa, 2 Pa s | 6.20 · 10⁻³ / 1.53 · 10⁻³ / 4.03 · 10⁻⁴ | 2.02, 1.92 |
+| Cross, 200 to 2 Pa s | 4.42 · 10⁻³ / 1.14 · 10⁻³ / 2.99 · 10⁻⁴ | 1.95, 1.93 |
+| Carreau-Yasuda, 200 to 2 Pa s | 4.40 · 10⁻³ / 1.13 · 10⁻³ / 2.85 · 10⁻⁴ | 1.96, 1.99 |
+
+Casson's law is new, and so is the viscosity at high shear rates
+(`infinite_shear`) of the Cross law.
+
+**What a surface costs.** In `paste_under_oil.toml` a liquid fifty
+times thinner drags a layer of paste along. The cell that holds the surface has
+one viscosity for both, which makes the stress 9.2 %, 4.6 % and 2.3 % too high
+on 17, 33 and 65 cells over the height: it halves with the cell size. Under
+air, as in the press, this does not show.
+
+**What it does not do.** The paste sticks to both plates. Real pastes slide on
+a thin film of their oil, so the force in gaps of some 0.1 mm is too high.
+The yield stress does not weaken with the time of shearing, and the paste does
+not spring back. No measured paste yet. The press follows a given way, not a
+given force.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/paste_press.toml --out output/paste_press
+target/release/foehn flow examples/cases/flow/paste_slit.toml --out output/paste_slit
+target/release/foehn flow examples/cases/flow/paste_under_oil.toml --out output/paste_under_oil
+```
+
+One command checks all of it and draws the pictures:
+`python3 tools/check/paste.py`. Recipe:
+[676](../recipes/plastics.md#paste-laws).

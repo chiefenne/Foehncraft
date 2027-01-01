@@ -1,0 +1,85 @@
+# A layer of paste that a thinner liquid on top of it drags along, against the
+# exact flow of two layers (step 41)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/paste_under_oil.toml
+#
+# The lower half of a gap of height 1 holds a paste (power law, K = 1 Pa sⁿ,
+# n = 0.5), the upper half a Newtonian liquid of 0.1 Pa s. The upper wall moves
+# at 1.02 m/s. The shear stress is the same everywhere, 0.2 Pa: the paste
+# shears at 0.04 1/s and its surface moves at 0.02 m/s, the liquid shears at
+# 2 1/s, fifty times as fast.
+#
+# The case shows what the surface costs. It lies in the middle of a cell
+# (an odd number of cells), and the law is evaluated with the shear rate of the
+# mixture there. The stress on the walls is 4.6 % too high on 33 cells, and
+# that halves with the cell size (9 % on 17, 2.3 % on 65); the paste below the
+# surface keeps its own viscosity.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [24.0, 1.0, 1.0]
+cells = [4, 33, 1]
+
+[fluid]
+density = 0.01
+viscosity = 1.0
+
+[vof]
+scheme = "thinc"
+[[vof.phase]]
+name = "paste"
+density = 0.01
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1.0                    # Pa sⁿ
+index = 0.5
+max = 1.0e3
+[[vof.phase]]
+name = "liquid"
+density = 0.01
+viscosity = 0.1
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [100.0, 0.5, 2.0]
+
+[initial]
+velocity = ["1.02*y", 0.0, 0.0]
+
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+velocity = [1.02, 0.0, 0.0]
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+# next to nothing (the wall drives the flow): a pair without any drive is
+# taken for a mistake
+pressure_gradient = 1.0e-6
+[boundary.xmax]
+type = "periodic"
+partner = "xmin"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 0.1
+steps = 200
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+log_every = 50
+
+[output]
+wall_csv = false
+
+[verification]
+require_convergence = false
