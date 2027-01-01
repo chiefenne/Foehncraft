@@ -432,6 +432,12 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
                 "`sph.viscous = \"implicit\"`, and with it a `rheology`, computes on the CPU only so far: leave `run.backend` out",
             ));
         }
+        if c.energy.is_some() {
+            return Err(Error::new(
+                codes::DEVICE,
+                "`[energy]` computes on the CPU only so far: leave `run.backend` out",
+            ));
+        }
         let h = Solver::<R>::new(c, start, from)?;
         let (l, w) = (&h.liquid, &h.walls);
         let (n, nw) = (l.x.len(), w.x0.len());
@@ -1271,6 +1277,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             upper,
             loads,
             poured: self.poured()?,
+            warmth: None,
         })
     }
 
@@ -1293,6 +1300,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
         };
         let p = (0..n).map(whole).collect();
         let mut f = Frame {
+            temperature: Vec::new(),
             step: self.step,
             time: self.time,
             x,
@@ -1345,6 +1353,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
         let (l, w) = (self.liquid[0], self.walls[0]);
         let m = &self.limits;
         let head = Head {
+            heats: None,
             step: self.step,
             time: self.time,
             listed_at: self.listed_at,
@@ -1379,6 +1388,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
         let own = |n: usize| if l.several { n } else { 0 };
         let e = &mut self.e;
         Ok(Checkpoint {
+            t: Vec::new(),
             head,
             x: l.x.get(e, n)?,
             listed: self.listed.get(e, n)?,

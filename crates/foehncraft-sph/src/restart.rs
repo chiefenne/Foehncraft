@@ -67,6 +67,10 @@ pub struct Head {
     /// The layers of the nozzles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nozzles: Vec<crate::nozzle::Layers>,
+    /// The heat since the last row of the monitor, with `[energy]`: the
+    /// temperatures follow all other arrays then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heats: Option<crate::heat::Heats>,
     /// Number of the next new particle, with nozzles.
     #[serde(default, skip_serializing_if = "is_zero32")]
     pub next: u32,
@@ -138,6 +142,8 @@ pub struct Checkpoint {
     pub wall_volume: Vec<f64>,
     /// Their smoothing lengths.
     pub wall_h: Vec<f64>,
+    /// Temperatures, with [`Head::heats`] only.
+    pub t: Vec<f64>,
 }
 
 fn broken(path: &Path, what: impl std::fmt::Display) -> Error {
@@ -163,7 +169,7 @@ impl Checkpoint {
             numbers(&mut f, self.wall_n.as_flattened())?;
             numbers(&mut f, &self.wall_depth)?;
             integers(&mut f, &self.wall)?;
-            for a in [&self.m, &self.h, &self.wall_volume, &self.wall_h] {
+            for a in [&self.m, &self.h, &self.wall_volume, &self.wall_h, &self.t] {
                 numbers(&mut f, a)?;
             }
             f.flush()?;
@@ -196,8 +202,9 @@ impl Checkpoint {
         let more = if head.sizes.is_some() { 1 } else { 0 };
         // (the masses alone with several fluids of one size)
         let masses = if head.fluids > 0 { 1 } else { more };
+        let warm = usize::from(head.heats.is_some());
         let size = n
-            .checked_mul(4 * 24 + 2 * 8 + 2 * 4 + 8 * more + 8 * masses)
+            .checked_mul(4 * 24 + 2 * 8 + 2 * 4 + 8 * (more + masses + warm))
             .and_then(|a| a.checked_add(w.checked_mul(2 * 24 + 8 + 4 + 16 * more)?));
         if size != Some(bytes.len() - at) {
             return Err(broken(path, "the file is cut off or has bytes too many"));
@@ -220,6 +227,7 @@ impl Checkpoint {
             h: r.numbers(n * more),
             wall_volume: r.numbers(w * more),
             wall_h: r.numbers(w * more),
+            t: r.numbers(n * warm),
             head,
         })
     }

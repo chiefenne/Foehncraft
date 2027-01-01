@@ -399,6 +399,9 @@ impl Coupled {
                 "the particles of a coupled run have no implicit viscous step: leave `sph.viscous = \"implicit\"` and `rheology` out",
             );
         }
+        if c.energy.is_some() {
+            return bad("the particles of a coupled run have no temperature: leave `[energy]` out");
+        }
         if c.sph.precision != Precision::F32 {
             return bad("a coupled run has `sph.precision = \"f32\"`");
         }

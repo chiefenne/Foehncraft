@@ -5205,7 +5205,6 @@ evidence = [
 gaps = [
   "no measurement of a pour yet: that is stage PO6 of step 42",
   "over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet",
-  "one temperature for each fluid (stage PO4)",
   "no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)",
   "not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)",
 ]
@@ -5229,6 +5228,28 @@ gaps = [
   "no measurement of a paste yet: that is stage PO6 of step 42",
   "on the CPU only; not for particles inside a finite-volume flow (both refused)",
   "a law that depends on the pressure reads 1 atm everywhere",
+]
+
+[[feature]]
+id = "sph.temperature"
+area = "Particles without a mesh"
+title = "Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)"
+switch = "[energy]"
+decisions = ["D674"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-sph/tests/heat.rs::heat_passes_between_cylinders", what = "heat through a liquid between two cylinders, particles of 4 mm, one wall with a temperature and one with a heat transfer coefficient: heat flow and temperatures within 2 % at rest and within 5 % when the inner cylinder turns" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/heat.rs::friction_heats_the_liquid", what = "the friction of a turning cylinder: its heat within 5 % of the exact one, the heat into both cylinders within 1 % of it, the temperatures within 6 % of the largest rise" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/heat.rs::air_cools_a_block", what = "a block of liquid that air cools on its free surface follows the exponential of its heat capacity" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/heat.rs::the_law_reads_the_temperature_of_the_particle", what = "each particle has the viscosity of its own temperature" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/heat.rs::a_hot_jet_goes_on_from_a_restart", what = "a hot jet onto a cold plate, continued from its restart file, has the bits of the run that never stopped" },
+  { kind = "exact", run = "python3 tools/check/sph_heat.py (cloud, 4 cores, 2027-01-01)", what = "particles of 2 mm between two cylinders: at rest the heat flow 1.7 % below the exact one (band 2 %), temperatures within 0.39 % of the difference (band 2 %); with a turning cylinder and a viscosity that follows the temperature the torques 2.0 and 4.0 % low (band 5 %), the heat of the friction 2.0 % low (band 5 %), temperatures within 0.6 % of the largest rise (band 5 %), velocity within 0.28 % (band 2 %); first judged run, not in CI", doc = "docs/gallery/particles.md#sph-temperature" },
+]
+gaps = [
+  "in a sheared liquid the conduction across the shear is 3 to 4 % too strong, with 2 mm as with 4 mm particles; the test on friction heat had bands of 1 and 2 % in its first draft and has 5 % since this was found",
+  "no measurement of a hot pour yet: that is stage PO6 of step 42",
+  "constant density, conductivity and specific heat: no buoyancy, no expansion",
+  "on the CPU only; not with particles of several sizes or inside a finite-volume flow (refused)",
 ]
 
 [[feature]]
