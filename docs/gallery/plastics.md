@@ -1448,12 +1448,12 @@ One command checks all of it and draws the pictures:
 <a id="paste-slip"></a>
 ## 685. Does the paste stick or slide?
 
-@@IMG1@@
+<img src="../figures/gallery/paste_slip_press.png" alt="Four cuts through a dab of paste between two plates at gaps of 0.35, 0.30, 0.25 and 0.20 mm, coloured by the speed outwards over its mean. In the left half the paste sticks: slow blue and green layers at both plates, a fast orange middle. In the right half it slides: one even yellow from plate to plate. Below, the force of the press over the time: to 67 N when the paste sticks, to 27 N when it slides, the computed points close to the curves of a thin layer" width="800" height="514">
 
 **A thick paste slides.** Pastes, melts and rubber do not stick to a wall the
 way water does: they slide along it, held back by a friction. For a press
-that matters. The dab of [676](#paste-laws) needs @@STICK@@ N at the end
-when it sticks to both plates, and @@SLIDE@@ N when they hold it with
+that matters. The dab of [676](#paste-laws) needs 67 N at the end
+when it sticks to both plates, and 27 N when they hold it with
 10⁵ Pa for each m/s of sliding. The sliding paste hardly shears any more, it moves
 outwards like a slab. The friction is a round value, no product.
 
@@ -1467,20 +1467,20 @@ equations, and with `viscous_heating` its heat.
 
 | Check | Result |
 |---|---|
-| Paste in a slit, three friction laws, 512 to 8192 cells on randomly moved points | @@SLIT@@ |
+| Paste in a slit, three friction laws, 512 to 8192 cells on randomly moved points | orders 1.90 to 1.98; L2 error 2.8 to 4.2 · 10⁻⁴ on the finest mesh |
 | Liquid between two plates, one moving, both sliding | stress μU/(h + 2b) to 4 · 10⁻⁹; friction and shear heat it by all the work of the plate, to 1 · 10⁻⁸ |
-| Torque between two cylinders, both sliding | @@TORQ@@ |
-| Both cylinders turning at one speed: nothing may rub | @@SOLID@@ |
-| Force of a press, slip length 0.1 mm | @@P01@@ |
-| Force of a press, slip length 1 mm | @@P1@@ |
+| Torque between two cylinders, both sliding | 2.0 and 1.1 % off on 16 and 32 cells across the gap |
+| Both cylinders turning at one speed: nothing may rub | 34 and 5 % of that torque is left on 16 and 32 cells, an error of the mesh that falls faster than second order |
+| Force of a press, slip length 0.1 mm | +0.5 % on average, at most 1.1 % |
+| Force of a press, slip length 1 mm | +2.8 % on average, at most 5.8 % |
 
 The limit for the press was 3 % on average, set before the runs. The exact
 force has a part that the usual thin-layer formula leaves out: the stretching
 of the layer, 5 % of the force at the start for the slip length of 1 mm. The
 paste with the yield stress has no such exact solution; it is compared with a
-thin layer without that part (@@HB@@).
+thin layer without that part (+2.9 % on average when it slides, −2.4 % when it sticks).
 
-@@IMG2@@
+<img src="../figures/gallery/paste_slip_slit.png" alt="Left the velocity across a slit: the cells of three friction laws lie on one exact curve, which is that of a sticking paste moved on by 3 mm/s. Middle the three friction laws, which meet at 3 mm/s and 250 Pa. Right the errors over the cell size, all three parallel to the line of second order" width="800" height="274">
 
 **What it does not do.**
 
