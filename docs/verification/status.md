@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**333 features: 51 verified, 281 partial, 1 unverified.**
+**336 features: 51 verified, 284 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -129,6 +129,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow | [Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)](#flow-crystallisation) | partial |
 | Flow | [Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)](#flow-mould_cycle) | partial |
 | Flow | [The orientation of short fibres: the second-order orientation tensor carried by the flow and turned by the law of Folgar and Tucker with a hybrid, quadratic or linear closure (step 41, stage P6)](#flow-fibre_orientation) | partial |
+| Flow | [Nozzles inside the mesh of the volume of fluid (step 42, stage PO5)](#flow-vof-nozzles) | partial |
 | Flow | [Resins that cure: the degree of cure carried by the flow with the rate of Kamal and Sourour, an induction time, the heat of the cure and a viscosity that rises to the gel point (step 41, stage P7)](#flow-cure) | partial |
 | Conjugate heat transfer | [Solid regions, steady](#cht-steady) | verified |
 | Conjugate heat transfer | [Transient conjugate heat transfer](#cht-transient) | verified |
@@ -294,7 +295,9 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [Nozzles that pour particles (L57, step 42 stage PO2)](#sph-nozzles) | partial |
 | Particles without a mesh | [What a wall of particles feels: its load in push, suction and friction for each part and face, the wetted share, the empty spaces, the angular momentum budget of the liquid (L56, step 40 stage S13)](#sph-wall_loads) | partial |
 | Particles without a mesh | [Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)](#sph-flow-laws) | partial |
+| Particles without a mesh | [One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)](#sph-pour-file) | partial |
 | Particles without a mesh | [Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)](#sph-temperature) | partial |
+| Particles without a mesh | [Honey and cement paste on a plate and on a surface, with both solvers (L57, step 42 stage PO6)](#sph-pour-spread) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
@@ -1953,8 +1956,8 @@ Gaps:
 
 **partial** (no exact or manufactured solution; gaps written) · id `flow.gas_assist` · switch `[vof] full_stress` · decisions D599
 
-- reference-data: [`gas_assist_slit`](../../examples/cases/flow/gas_assist_slit.toml): melt left on the walls of a flat channel by a finger of gas against Halpern & Gaver (1994): 31.8, 37.5 and 40.7 % at Ca 0.52, 1.68 and 5.51 (published 29.4, 37.0, 40.9; band 10 %, set before the runs), volume kept to 2e-10 ([results](../gallery/plastics.md#gas-assist))
-- reference-data: [`gas_assist_tube`](../../examples/cases/flow/gas_assist_tube.toml): melt left in a round channel against the measurements of Taylor (1961) in the form of Aussillous & Quere (2000): 49.4 and 56.9 % at Ca 0.43 and 1.57 (45.6, 54.8; band 10 %, set before the runs) ([results](../gallery/plastics.md#gas-assist))
+- reference-data: [`gas_assist_slit`](../../examples/cases/flow/gas_assist_slit.toml): melt left on the walls of a flat channel by a finger of gas against Halpern & Gaver (1994): 31.4, 37.1 and 40.4 % at Ca 0.52, 1.67 and 5.51 (published 29.4, 37.0, 40.9; band 10 %, set before the runs), volume kept to 2e-10 ([results](../gallery/plastics.md#gas-assist))
+- reference-data: [`gas_assist_tube`](../../examples/cases/flow/gas_assist_tube.toml): melt left in a round channel against the measurements of Taylor (1961) in the form of Aussillous & Quere (2000): 48.1 and 55.5 % at Ca 0.42 and 1.51 (45.3, 54.6; band 10 %, set before the runs) ([results](../gallery/plastics.md#gas-assist))
 - contract (diagnostics): [`the_whole_stress_needs_a_thick_melt`](../../crates/foehncraft-flow/src/rheology.rs): full_stress without a phase that has a viscosity law ends in VOF001
 
 Gaps:
@@ -2128,6 +2131,27 @@ Gaps:
 - the transport of the components is first order along the streamlines of the shear case (0.007 on 80 cells); no realisability fix beyond the trace
 - the skins (shear across the thickness) and the core across the flow (spreading in the plane) are shown by two cases in two planes: no three-dimensional plate with both at once
 - the turning step runs on the host (downloads and uploads per step); on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2e-10 of the range; one rank; transient cases only
+
+<a id="flow-vof-nozzles"></a>
+
+### Nozzles inside the mesh of the volume of fluid (step 42, stage PO5)
+
+**partial** (a model without reference data; gaps written) · id `flow.vof-nozzles` · switch `[[vof.nozzle]]` · decisions D678
+
+- exact: [`vof_thick_sheet`](../../examples/cases/flow/vof_thick_sheet.toml): a falling sheet of 5 Pa s against the equation of a slender sheet (extensional viscosity 4 mu): speed within 0.2 % from one slot width below the opening on (band 3 %), flow at every height within 3.5 % (band 5 %) (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-nozzles))
+- exact: [`vof_moving_slot`](../../examples/cases/flow/vof_moving_slot.toml): the layer behind a moving slot is flow over speed thick: 6.03 against 6.00 mm (band 3 %), the liquid in the mesh is the integral of the flow (band 1 %) (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-nozzles))
+- consistency: [`vof_thick_drop`](../../examples/cases/flow/vof_thick_drop.toml): a thick drop becomes round at the same rate with two time steps, one four times the other (band 5 %) (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-nozzles))
+- exact: [`the_liquid_grows_by_what_is_poured`](../../crates/foehncraft-flow/tests/pour_nozzles.rs): the liquid in the mesh grows by the integral of the flow, at rest, tilted and on a path
+- consistency: [`a_shut_nozzle_keeps_its_liquid`](../../crates/foehncraft-flow/tests/pour_nozzles.rs): a nozzle that is shut for 0.3 s keeps its liquid within 0.1 % (0.005 %)
+- exact: [`the_gas_beside_a_thick_liquid_adds_no_stress`](../../crates/foehncraft-flow/tests/quality.rs): the transposed stress of a face between liquid and gas takes the gradients weighted by the densities, to 1e-12; before, the air beside honey on cut cells sped itself up to 15 m/s
+- contract (bitwise): [`a_moving_nozzle_continues_bitwise`](../../crates/foehncraft-flow/tests/pour_nozzles.rs): a run stopped while the nozzle moves goes on bit by bit
+- contract (diagnostics): [`what_does_not_go_together_is_refused`](../../crates/foehncraft-flow/tests/pour_nozzles.rs): VOF001 with the reason
+
+Gaps:
+
+- a thick drop that its surface tension pulls round is 14 % (10 cells on the radius) and 11 % (20 cells) slower than the limit without inertia: the cells of the surface carry a share of the viscosity of the liquid
+- no measurement of a thread or a layer
+- one rank; never run on a GPU; no temperature of the liquid of a nozzle
 
 <a id="flow-cure"></a>
 
@@ -5607,6 +5631,25 @@ Gaps:
 - on the CPU only; not for particles inside a finite-volume flow (both refused)
 - a law that depends on the pressure reads 1 atm everywhere
 
+<a id="sph-pour-file"></a>
+
+### One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)
+
+**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `sph.pour-file` · switch `pour.plan, pour.run, pour.report (pour-0.1)` · decisions D670
+
+- consistency: [`both_cases_are_read_by_their_solvers`](../../crates/foehncraft-tools/src/pour/tests.rs): the case of each solver is read by that solver, with the same liquid, nozzles and flow
+- consistency: [`a_disc_is_measured_alike_from_particles_and_cells`](../../crates/foehncraft-tools/src/pour/tests.rs): a disc as particles and as cells: volume to 1e-12, radius to 1 mm of 2 mm columns, height to 1 %
+- consistency: [`a_pour_runs_with_both_solvers`](../../crates/foehncraft-tools/src/pour/tests.rs): a short pour in two dimensions, 8 particles or cells across: poured to 2 %, load on the plate equal to the weight to 5 %, radius within 15 % and height within 20 % of each other
+- consistency: [`a_flow_law_goes_to_both_solvers`](../../crates/foehncraft-tools/src/pour/tests.rs): a flow law of the pour file reaches the particles and the mesh
+- consistency: [`a_plate_that_vents_carries_the_weight`](../../crates/foehncraft-flow/tests/mould.rs): syrup that sinks onto a plate that vents: the load is the weight within 10 % while it sinks and within 2 % once it lies
+- consistency: recorded run (python3 tools/check/pour.py (cloud, 4 cores, 2027-01-01)): slot 20 particles or cells across, both solvers from 0.3 s on: radius 4.3 % (band 5 %), mean thickness 4.9 % and greatest height 7.8 % (band 10 %), load 0.3 % (band 5 %); two nozzles: load on the plate against the weight +0.4 % (particles) and -2.4 % (volume of fluid), band 5 %; mass to 1 % ([results](../gallery/particles.md#pour-both-solvers))
+
+Gaps:
+
+- no measurement of a pour yet: that is stage PO6 of step 42; the two solvers are held against each other
+- on the mesh one liquid
+- two nozzles of eight cells in three dimensions: their spread is shown, not judged
+
 <a id="sph-temperature"></a>
 
 ### Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)
@@ -5626,6 +5669,23 @@ Gaps:
 - no measurement of a hot pour yet: that is stage PO6 of step 42
 - constant density, conductivity and specific heat: no buoyancy, no expansion
 - on the CPU only; not with particles of several sizes or inside a finite-volume flow (refused)
+
+<a id="sph-pour-spread"></a>
+
+### Honey and cement paste on a plate and on a surface, with both solvers (L57, step 42 stage PO6)
+
+**partial** (a model without reference data; gaps written) · id `sph.pour-spread` · switch `pour.run with examples/cases/pour/honey_pool.toml, paste_pool.toml, honey_hills.toml` · decisions D679
+
+- exact: recorded run (python3 tools/check/pour_spread.py --only honey pool (cloud, 4 cores, 2027-01-01)): honey of 5 Pa s fed at a constant rate, 1 mm: the edge against Huppert (1982) +3.6 % with particles and +2.2 % as a volume of fluid (band 5 %), mass within its band; not in CI ([results](../gallery/particles.md#pour-honey-paste))
+- exact: recorded run (python3 tools/check/pour_spread.py --only paste (cloud, 4 cores, 2027-01-01)): cement paste (15.3 Pa) at rest, 1 mm, against the plastic layer of Liu et al. (2016): half width +3.9 and +1.8 %, mean height -1.5 and -1.2 % (bands 5 %; particles, volume of fluid); not in CI ([results](../gallery/particles.md#pour-honey-paste))
+- consistency: recorded run (python3 tools/check/pour_spread.py --only hills (cloud, 4 cores, 2027-01-01)): honey over two hills from an STL file, nozzle on a path, eight particles or cells across: 88.98 and 88.28 of 88.00 g, load against the weight +0.1 and -3.4 % (band 5 %), radius of the covered area mesh against particles -12.7 % at 1 s, -5.9 % at 3 s (band 15 %); not in CI ([results](../gallery/particles.md#pour-honey-paste))
+
+Gaps:
+
+- no measurement of a pour: the published spreads of cement paste hang on how the cone is lifted, so exact results judge the solvers here
+- the height in the middle of the paste at rest is printed, not judged: the formula has a ridge there, and the last paste of the lifted slot stands on it
+- a thread of paste hangs about 2 s on a particle nozzle that is shut, 0.2 s on the mesh
+- the pool of honey over hills has no exact result; one solver is held against the other at eight particles or cells across the nozzle
 
 <a id="sph-coupled"></a>
 

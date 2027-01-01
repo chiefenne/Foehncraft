@@ -1,0 +1,28 @@
+# Honey runs out of a slot and spreads over a plate as a thin, slow pool, for
+# both solvers in two dimensions. A pool that is fed at a constant rate is
+# one of the exact solutions of Huppert (1982): its edge moves as t^(4/5)
+# (step 42, PO6).
+pour_format = "pour-0.1"
+
+[pour]
+dimension = 2
+resolution = 0.001                                  # m, particles and cells
+region = [[-0.15, -0.006, 0.0], [0.15, 0.03, 0.0]]
+end = 15.0                                          # s
+report_every = 0.5
+solvers = ["particles", "vof"]
+
+[materials.honey]
+density = 1400.0     # kg/m3
+viscosity = 5.0      # Pa s, a clear honey at 30 to 35 degrees C
+
+[[nozzle]]
+name = "slot"
+diameter = 0.008     # m, the width of the slot
+position = [0.0, 0.02, 0.0]
+flow = [[0.0, 0.0], [0.2, 0.262], [15.0, 0.262]] # s, kg/s per metre of slot
+
+[target]             # a plate that carries the whole region
+shape = "box"
+lower = [-0.15, -0.006, -1.0]
+upper = [0.15, 0.0, 1.0]

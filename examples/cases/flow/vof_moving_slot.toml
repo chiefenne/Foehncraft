@@ -1,0 +1,81 @@
+# A slot that moves over a plate lays a layer of thick syrup. Where the slot
+# has passed, the layer is as thick as flow / (density x speed of the slot),
+# 6 mm here (step 42, PO5; tools/check/vof_nozzles.py, gallery 678).
+case_format = "0.8"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [-0.03, 0.0, 0.0]
+upper = [0.15, 0.03, 0.001]
+cells = [180, 30, 1]
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+operating_pressure = 101325.0
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[vof]
+full_stress = true
+
+[[vof.phase]]
+name = "syrup"
+density = 1400.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 50.0
+index = 1.0
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+
+[vof.venting]
+walls = ["ymin"]
+pressure_scale = 69.0
+open = true
+
+[[vof.nozzle]]
+name = "slot"
+diameter = 0.006
+flow = [[0.0, 0.0], [0.02, 0.84], [1.18, 0.84], [1.2, 0.0]]
+path = [[0.0, 0.0, 0.01, 0.0], [1.2, 0.12, 0.01, 0.0]]
+
+[boundary.xmin]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 4
+log_every = 200
+
+[time]
+scheme = "bdf1"
+time_step = 5e-5
+end_time = 1.2
+adaptive = true
+max_cfl = 0.5
+max_time_step = 1e-3
+
+[output]
+fields_interval = 0.2
+
+[verification]
+require_convergence = false

@@ -369,6 +369,11 @@ pub struct VofSection {
     /// (resin infusion; step 41, P8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preform: Option<crate::infusion::PreformSection>,
+    /// Nozzles inside the mesh that pour the first phase (step 42, PO5;
+    /// [`crate::pour_nozzles`]), with the keys of `[[nozzle]]` of a particle
+    /// case.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nozzle: Vec<foehncraft_sph::nozzle::Nozzle>,
 }
 
 /// `[vof.venting]`: walls that let the lighter phase out (step 41, P2). A
@@ -914,6 +919,8 @@ pub struct Vof {
     pub tension_offset: Vec<f64>,
     /// α from the particles for the next advance.
     pub given: Option<Given>,
+    /// The source of the nozzles inside the mesh.
+    pub(crate) pour: Option<crate::pour_nozzles::Pour>,
     /// Storage of mass of the last step (kg/s) where α was given: the one
     /// that its mass fluxes balance.
     pub mass_rate: Option<f64>,
@@ -1053,6 +1060,7 @@ struct Saved {
     pc: Option<PhaseChange>,
     melt: Option<Melting>,
     vent: Option<Vent>,
+    pour: Option<crate::pour_nozzles::Pour>,
     /// The host copies of the phase with a `pvt` table: temperature and
     /// pressure seen, rate and inflow.
     squeeze: Option<[Vec<f64>; 4]>,
@@ -1141,14 +1149,16 @@ pub fn start_alpha(case: &crate::case::FlowCase, mesh: &Mesh, geo: &Geometry) ->
     let v = &case.vof;
     let nc = mesh.n_cells;
     let mut a = vec![v.initial.unwrap_or(0.0); nc];
-    if v.region.is_empty() {
-        return Ok(a);
-    }
-    let fr = region_parts(case, "vof.region", &v.region, mesh, geo)?;
-    for (r, f) in v.region.iter().zip(&fr) {
-        for c in 0..nc {
-            a[c] = a[c] * (1.0 - f[c]) + r.alpha * f[c];
+    if !v.region.is_empty() {
+        let fr = region_parts(case, "vof.region", &v.region, mesh, geo)?;
+        for (r, f) in v.region.iter().zip(&fr) {
+            for c in 0..nc {
+                a[c] = a[c] * (1.0 - f[c]) + r.alpha * f[c];
+            }
         }
+    }
+    if let Some(n) = crate::pour_nozzles::Nozzles::of(case, mesh, geo)? {
+        n.fill(&mut a)?;
     }
     Ok(a)
 }
@@ -1200,7 +1210,7 @@ impl Vof {
         let all = sum_over(&comm, disc.cell_volume[..nc].iter().copied());
         let count = sum_over(&comm, std::iter::once(nc as f64));
         let rho_f = face(dev)?;
-        let sides = section.full_stress.then(|| {
+        let sides = (section.full_stress || !section.nozzle.is_empty()).then(|| {
             std::sync::Arc::new([
                 disc.owner.clone(),
                 disc.neighbour[..disc.n_interior].to_vec(),
@@ -1258,6 +1268,8 @@ impl Vof {
             saved: None,
             tension_offset: vec![0.0; nf],
             given: None,
+            pour: (!section.nozzle.is_empty())
+                .then(|| crate::pour_nozzles::Pour::new(section.nozzle.len(), nc)),
             mass_rate: None,
             totals: Totals::default(),
             volume: disc.cell_volume[..nc].to_vec(),
@@ -1511,8 +1523,17 @@ impl Vof {
                 *o -= r * dt;
             }
         }
-        if self.melt.is_some() || self.vents() {
+        if let Some(x) = &mut self.pour {
+            x.limit(&self.alpha_host, &self.volume, dt);
+        }
+        if self.melt.is_some() || self.vents() || self.pour.is_some() {
             let mut s = vec![0.0; self.volume.len()];
+            // what the nozzles pour (step 42, PO5)
+            if let Some(x) = &self.pour {
+                for ((s, r), w) in s.iter_mut().zip(&x.flows.rate).zip(&x.flows.soaked) {
+                    *s += w - r;
+                }
+            }
             if let Some(x) = self.melt.as_ref().filter(|x| x.phase == 0) {
                 for (s, r) in s.iter_mut().zip(&x.rate) {
                     *s -= r;
@@ -1600,8 +1621,11 @@ impl Vof {
                     flux: Some(self.flux),
                     alpha_f: Some(self.alpha_f),
                     alpha: Some(self.alpha),
-                    kappa: (self.pc.is_some() || self.melt.is_some() || self.vents())
-                        .then_some(self.sink),
+                    kappa: (self.pc.is_some()
+                        || self.melt.is_some()
+                        || self.vents()
+                        || self.pour.is_some())
+                    .then_some(self.sink),
                     gnorm: self.volume_old,
                     beta: i as f64 / n as f64,
                     s: (i + 1) as f64 / n as f64,
@@ -1634,6 +1658,9 @@ impl Vof {
         // the subgrid flux of a large-eddy simulation over the whole step
         if self.subgrid.as_ref().is_some_and(|s| s.moves_alpha()) {
             self.subgrid_flux(dev, dt)?;
+        }
+        if let Some(x) = &mut self.pour {
+            x.moved(dt);
         }
         self.totals.clipped_volume += clip;
         self.totals.substeps = n;
@@ -1804,6 +1831,7 @@ impl Vof {
             pc: self.pc.clone(),
             melt: self.melt.clone(),
             vent: self.vent.clone(),
+            pour: self.pour.clone(),
             squeeze: (self.squeeze.as_ref())
                 .map(|q| [&q.seen, &q.p_seen, &q.rate, &q.inflow].map(Vec::clone)),
         });
@@ -1921,6 +1949,7 @@ impl Vof {
             self.pc = sv.pc;
             self.melt = sv.melt;
             self.vent = sv.vent;
+            self.pour = sv.pour;
             self.rates_newer = false;
             if let (Some(q), Some([seen, p_seen, rate, inflow])) = (&mut self.squeeze, sv.squeeze) {
                 // (before the first step there is nothing to go back to)
@@ -1951,12 +1980,26 @@ impl Vof {
     /// (`full_stress`) balances the pressure across the surface of a thick
     /// liquid as a force: with ρ_f its pressure comes out several times too
     /// small, and a thread stretches too easily.
+    ///
+    /// A cell that a nozzle holds resists by the force of the nozzle; beside
+    /// the air in the wall of the tube its velocity would be corrected some
+    /// hundred times too far. There the face takes the larger density.
     fn drive(&self, dev: &dyn FlowDevice, sides: &[Vec<u32>; 2]) -> Vec<f64> {
         let (rho, cell) = (&self.rho_face, &self.rho_cell);
         let [owner, neighbour] = sides;
-        hostloop::map_light(dev, rho.len(), |f| match neighbour.get(f) {
-            Some(n) => 0.5 * (cell[owner[f] as usize] + cell[*n as usize]),
-            None => rho[f],
+        let mean = self.section.full_stress;
+        hostloop::map_light(dev, rho.len(), |f| {
+            let o = owner[f] as usize;
+            let n = neighbour.get(f).map(|n| *n as usize);
+            let at = n.unwrap_or(o);
+            let held = |p: &crate::pour_nozzles::Pour| p.holds(o) || p.holds(at);
+            if self.pour.as_ref().is_some_and(held) {
+                rho[f].max(cell[o]).max(cell[at])
+            } else if mean && n.is_some() {
+                0.5 * (cell[o] + cell[at])
+            } else {
+                rho[f]
+            }
         })
     }
 
@@ -2319,8 +2362,13 @@ impl Vof {
     /// the form V ∂ρ/∂t − S of the variable density): −(ṁ_v/ρ_v − ṁ_l/ρ_l)
     /// with the rates moved off the interface (`Adjacent::spread`).
     pub fn volume_source(&self) -> Option<Vec<f64>> {
-        if self.melt.is_some() || self.vent.is_some() {
+        if self.melt.is_some() || self.vent.is_some() || self.pour.is_some() {
             let mut s = vec![0.0; self.volume.len()];
+            if let Some(x) = &self.pour {
+                for ((s, r), v) in s.iter_mut().zip(&x.flows.rate).zip(&self.volume) {
+                    *s -= r * v;
+                }
+            }
             if let Some(x) = &self.melt {
                 for ((s, r), v) in s.iter_mut().zip(&x.rate).zip(&self.volume) {
                     *s -= r * v;
@@ -3118,6 +3166,10 @@ struct SavedState {
     faces: Vec<String>,
     totals: Totals,
     phase_change_dt: Option<f64>,
+    /// The flow of every nozzle, what its wall gives back and what it has
+    /// poured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pour: Option<[Vec<f64>; 3]>,
 }
 
 /// The volume of fluid of `fl` for a restart file (`None` without
@@ -3206,6 +3258,10 @@ impl Vof {
         if let Some(f) = self.foam.as_ref().filter(|f| f.dt > 0.0) {
             cells.push(named("foam_rate", &f.gained));
         }
+        if let Some(x) = &self.pour {
+            cells.push(named("pour_rate", &x.flows.rate));
+            cells.push(named("pour_soaked", &x.flows.soaked));
+        }
         let names = |l: &[(String, Vec<f64>)]| l.iter().map(|(n, _)| n.clone()).collect();
         let state = SavedState {
             phases: self.section.phase.iter().map(|p| p.name.clone()).collect(),
@@ -3213,6 +3269,8 @@ impl Vof {
             faces: names(&faces),
             totals: self.totals.clone(),
             phase_change_dt: self.pc.as_ref().map(|p| p.dt),
+            pour: (self.pour.as_ref())
+                .map(|x| [x.flows.now.clone(), x.flows.back.clone(), x.poured.clone()]),
         };
         Ok(crate::restart::VofRestart {
             state: serde_json::to_vec(&state)?,
@@ -3310,6 +3368,18 @@ impl Vof {
             && r.cells.iter().any(|(n, _)| n == "foam_rate")
         {
             f.gained = get(&r.cells, "foam_rate", nc)?;
+        }
+        if let Some(x) = self.pour.as_mut() {
+            let Some([now, back, poured]) = s.pour.filter(|[a, ..]| a.len() == x.flows.now.len())
+            else {
+                return Err(misfit(format!(
+                    "the case has {} [[vof.nozzle]], the file another number",
+                    x.flows.now.len()
+                )));
+            };
+            x.flows.rate = get(&r.cells, "pour_rate", nc)?;
+            x.flows.soaked = get(&r.cells, "pour_soaked", nc)?;
+            (x.flows.now, x.flows.back, x.poured) = (now, back, poured);
         }
         // (a file of a run without the subgrid flux: none in the last step)
         if let Some(sg) = &self.subgrid
@@ -3509,6 +3579,9 @@ pub fn csv_head(v: &VofSection) -> String {
     }
     if v.phase.iter().any(|p| p.pvt.is_some()) {
         s.push_str(",pvt_mass");
+    }
+    if !v.nozzle.is_empty() {
+        s.push_str(",poured,in_nozzles,in_walls");
     }
     s
 }
@@ -3750,6 +3823,12 @@ impl Vof {
         }
         if let Some(m) = self.pvt_mass() {
             row.push_str(&format!(",{m:e}"));
+        }
+        if let Some(x) = &self.pour {
+            let held = x.held(&self.alpha_host, &self.volume);
+            let soaked = x.soaked(&self.alpha_host, &self.volume);
+            let poured = x.poured.iter().sum::<f64>();
+            row.push_str(&format!(",{poured:e},{held:e},{soaked:e}"));
         }
         row
     }

@@ -492,6 +492,7 @@ fn the_trace_free_transposed_stress_differs_only_by_the_divergence() {
             nonorth: 1.0,
             convection: 0.0,
             transposed: 1.0,
+            rho: &[],
             trace_free,
             outflow_stress: 0.0,
         };
@@ -544,6 +545,84 @@ fn the_trace_free_transposed_stress_differs_only_by_the_divergence() {
                 cb[c]
             );
         }
+    }
+}
+
+/// The transposed stress of a thick liquid beside a gas (`transposed` 2)
+/// takes the gradient of the face weighted by the densities: that of the
+/// gas, here a thousand times larger, adds its share of the density and no
+/// more. With equal densities it is the linear one.
+#[test]
+fn the_gas_beside_a_thick_liquid_adds_no_stress() {
+    use foehncraft_kernels::flow::{
+        self as k, FaceGeometry, MOM_FIXED, MomentumInputs, VelocityGradient,
+    };
+    let d = walled_box(foehncraft_mesh::generate::Kind::Hex);
+    let (nc, nf, ni) = (d.n_cells, d.n_faces, d.n_interior);
+    let gm = [[0.5, -1.0, 0.2], [0.7, 0.1, -0.4], [-0.3, 0.9, -0.6]];
+    let liquid = |c: usize| d.cell_centroid.get(c)[0] < 1.0;
+    let size: Vec<f64> = (0..nc).map(|c| if liquid(c) { 1.0 } else { 1e3 }).collect();
+    let g: [Vec<f64>; 9] =
+        std::array::from_fn(|n| size.iter().map(|s| s * gm[n / 3][n % 3]).collect());
+    let (still, ones) = (vec![0.0; nc], vec![1.0; nc]);
+    let (zero, mu, wall) = (vec![0.0; nf], vec![1.3; nf], vec![0.0; nf - ni]);
+    let mom_kind = vec![MOM_FIXED; nf - ni];
+    for gas in [1.2, 1400.0] {
+        let rho: Vec<f64> = (0..nc)
+            .map(|c| if liquid(c) { 1400.0 } else { gas })
+            .collect();
+        let inp = MomentumInputs {
+            topo: d.topology(),
+            geo: FaceGeometry {
+                area: v3(&d.face_area.x, &d.face_area.y, &d.face_area.z),
+                face_centroid: v3(&d.face_centroid.x, &d.face_centroid.y, &d.face_centroid.z),
+                cell_centroid: v3(&d.cell_centroid.x, &d.cell_centroid.y, &d.cell_centroid.z),
+                dgeo: &d.dgeo,
+                k: v3(&d.k.x, &d.k.y, &d.k.z),
+                weight: &d.weight,
+                shift: v3(&[], &[], &[]),
+            },
+            mass_flux: &zero,
+            mu: &mu,
+            u: v3(&still, &still, &still),
+            uc: v3(&still, &still, &still),
+            grad: VelocityGradient {
+                x: v3(&g[0], &g[1], &g[2]),
+                y: v3(&g[3], &g[4], &g[5]),
+                z: v3(&g[6], &g[7], &g[8]),
+            },
+            psi: v3(&ones, &ones, &ones),
+            ub: v3(&wall, &wall, &wall),
+            mom_kind: &mom_kind,
+            blend: 1.0,
+            central: 0.0,
+            face_central: &[],
+            beta: 0.0,
+            nonorth: 0.0,
+            convection: 0.0,
+            transposed: 2.0,
+            rho: &rho,
+            trace_free: 0.0,
+            outflow_stress: 0.0,
+        };
+        let mut surface = 0;
+        for f in 0..ni {
+            let (p, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
+            surface += usize::from(liquid(p) != liquid(n));
+            let (a, b) = (d.weight[f] * rho[p], (1.0 - d.weight[f]) * rho[n]);
+            let of = (a * size[p] + b * size[n]) / (a + b);
+            // SAFETY: f is a face of the mesh, every array has its entries.
+            let (_, _, flux) = unsafe { k::momentum_face(f, &inp) };
+            let s = d.face_area.get(f);
+            for i in 0..3 {
+                let exact = -1.3 * of * (0..3).map(|j| gm[j][i] * s[j]).sum::<f64>();
+                assert!((flux[i] - exact).abs() < 1e-12 * of, "face {f}");
+            }
+            if gas < 2.0 && liquid(p) != liquid(n) {
+                assert!(of < 2.0, "face {f}: {of}");
+            }
+        }
+        assert!(surface > 0, "no face between the two");
     }
 }
 

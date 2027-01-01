@@ -3839,6 +3839,21 @@
    "range": {}
   },
   {
+   "id": "flow.vof-nozzles",
+   "title": "Nozzles inside the mesh of the volume of fluid (step 42, stage PO5)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "a thick drop that its surface tension pulls round is 14 % (10 cells on the radius) and 11 % (20 cells) slower than the limit without inertia: the cells of the surface carry a share of the viscosity of the liquid",
+    "no measurement of a thread or a layer",
+    "one rank; never run on a GPU; no temperature of the liquid of a nozzle"
+   ],
+   "range": {}
+  },
+  {
    "id": "sph.pour-file",
    "title": "One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)",
    "grade": "partial",
@@ -3849,8 +3864,8 @@
    ],
    "gaps": [
     "no measurement of a pour yet: that is stage PO6 of step 42; the two solvers are held against each other",
-    "on the mesh one liquid, and nozzles at rest in the lid that point straight down (stage PO5)",
-    "two nozzles of eight cells in three dimensions are shown, not judged: the lid holds the last thread, which the particles let go"
+    "on the mesh one liquid",
+    "two nozzles of eight cells in three dimensions: their spread is shown, not judged"
    ],
    "range": {}
   },
@@ -3867,6 +3882,22 @@
     "no measurement of a hot pour yet: that is stage PO6 of step 42",
     "constant density, conductivity and specific heat: no buoyancy, no expansion",
     "on the CPU only; not with particles of several sizes or inside a finite-volume flow (refused)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "sph.pour-spread",
+   "title": "Honey and cement paste on a plate and on a surface, with both solvers (L57, step 42 stage PO6)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measurement of a pour: the published spreads of cement paste hang on how the cone is lifted, so exact results judge the solvers here",
+    "the height in the middle of the paste at rest is printed, not judged: the formula has a ridge there, and the last paste of the lifted slot stands on it",
+    "a thread of paste hangs about 2 s on a particle nozzle that is shut, 0.2 s on the mesh",
+    "the pool of honey over hills has no exact result; one solver is held against the other at eight particles or cells across the nozzle"
    ],
    "range": {}
   },

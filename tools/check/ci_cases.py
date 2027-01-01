@@ -268,6 +268,8 @@ FLOW = {
         "vof_dam_break", "vof_scriven", "vof_film_boiling", "vof_rayleigh_taylor",
         "vof_dam_break_3d", "vof_wave_maker", "vof_hydraulic_jump", "vof_drop_spread",
         "vof_drop_rebound", "vof_cylinder_impact", "vof_dye",
+        # nozzles inside the mesh (step 42, PO5): the first steps (ARGS)
+        "vof_thick_sheet", "vof_moving_slot", "vof_thick_drop",
         # large-eddy simulation of two fluids (step 38, LM3)
         "les_vof_rayleigh_taylor", "les_vof_dam_break_obstacle", "les_vof_plunging_jet",
         "les_vof_decaying_turbulence",
@@ -571,6 +573,8 @@ ARGS = {
     F + "segregation_lead_tin.toml": ["--set", "time.end_time=10.0"],
     F + "freezing_pipe.toml": ["--set", "time.end_time=20.0"],
     F + "ice_front_convection.toml": ["--set", "time.end_time=20.0"],
+    F + "vof_thick_sheet.toml": ["--set", "time.end_time=0.05"],
+    F + "vof_moving_slot.toml": ["--set", "time.end_time=0.15"],
     F + "vof_hydraulic_jump.toml": ["--set", "time.steps=100"],
     F + "vof_drop_spread.toml": ["--set", "time.steps=100"],
     F + "vof_drop_rebound.toml": ["--set", "time.steps=100"],

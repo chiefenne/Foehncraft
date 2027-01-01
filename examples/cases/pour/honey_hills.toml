@@ -1,0 +1,27 @@
+# A nozzle that moves over two hills pours honey, for both solvers in three
+# dimensions. The surface is a closed triangle file (STL); the honey runs off
+# the hills into the valley between them (step 42, PO6).
+pour_format = "pour-0.1"
+
+[pour]
+resolution = 0.00333333333333                        # m, particles and cells
+region = [[-0.11, -0.07, -0.005], [0.09, 0.07, 0.055]] # the surface goes on beyond it
+end = 3.0                                            # s
+report_every = 0.25
+solvers = ["particles", "vof"]
+
+[materials.honey]
+density = 1400.0     # kg/m3
+viscosity = 5.0      # Pa s, a clear honey at 30 to 35 degrees C
+
+[[nozzle]]
+name = "round"
+diameter = 0.025     # m, seven to eight particles or cells across
+# s, m, m, m: over the first hill, through the valley, over the second one
+path = [[0.0, -0.055, -0.030, 0.038], [0.8, -0.035, 0.018, 0.038], [1.4, 0.0, -0.012, 0.038], [2.2, 0.045, 0.028, 0.038]]
+flow = [[0.0, 0.0], [0.1, 0.044], [2.0, 0.044], [2.1, 0.0]] # s, kg/s
+
+[target]
+shape = "surface"
+file = "two_hills.stl"
+scale = 1.0

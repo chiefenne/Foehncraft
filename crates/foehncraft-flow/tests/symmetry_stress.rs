@@ -102,6 +102,7 @@ fn residual(mesh_toml: &str, symmetry: &[&str], g: [[f64; 3]; 3], transposed: f6
         nonorth: 1.0,
         convection: 0.0,
         transposed,
+        rho: &[],
         trace_free: 0.0,
         outflow_stress: 0.0,
     };
