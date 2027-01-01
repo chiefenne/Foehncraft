@@ -300,8 +300,14 @@ pub struct LayersSection {
     /// layers follows, and `growth` is adjusted so that they fill it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_thickness: Option<f64>,
+    /// First layers that keep their height where the stack does not fit (a
+    /// narrow gap): the layers outside them take the loss (default 0: every
+    /// layer gets thinner alike). KoflCraft's `layers.keep_first`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_first: Option<u32>,
     /// Background cells to keep in the middle of a gap between two walls
-    /// (default 2); the stacks get thinner there.
+    /// (default 2); the stacks get thinner there, but never below 30 % of
+    /// the gap each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_cells: Option<f64>,
     /// A stack thinner than this fraction of the full one is left out and
@@ -371,6 +377,7 @@ impl LayersSection {
         let mut opt = foehncraft_mesh::layers::LayerOptions {
             first_height: size * first,
             growth,
+            keep_first: self.keep_first.unwrap_or(0) as usize,
             core_cells,
             min_thickness,
             ..Default::default()

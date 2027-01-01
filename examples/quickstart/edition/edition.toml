@@ -1,0 +1,26 @@
+# One edition of the quick start: the programs it was made with and the
+# numbers the page shows. Remade only as a whole, never by hand: see README.md.
+edition = 1
+date = 2027-01-01
+
+# what the reader downloads, and what the finished download holds
+inputs = ["t_junction.stl", "patches_ready.json", "mesh_coarse.json", "mesh_fine.json", "t_junction.toml", "compare.py",
+  "mesh_block.json", "mesh_reference.json", "refine.py", "judge.py"]
+finished = ["mesh_coarse", "run_coarse", "mesh_fine", "run_fine"]
+
+[programs]
+murmelcraft = "1.1.0"
+koflcraft = "1.2.0"
+foehncraft = "2.5.0"
+
+[coarse]
+cells = 21966
+iterations = 148
+outlet_temperature = 306.51   # K
+pressure_drop = 313           # Pa
+
+[fine]
+cells = 70838
+iterations = 214
+outlet_temperature = 306.51
+pressure_drop = 316

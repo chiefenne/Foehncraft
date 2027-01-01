@@ -219,6 +219,11 @@ pub fn write_blocks_with_nodes(
         .create("murmelcraft_blocks")?
         .write_scalar(&1)?;
     ascii_attr(&root, "block_order", "hilbert")?;
+    if mesh.has_shared_pairs() {
+        root.new_attr::<i64>()
+            .create(crate::format::SEVERAL_FACES)?
+            .write_scalar(&1)?;
+    }
 
     let layout = Layout::new(mesh, block);
     let internal = group(&root, "internal")?;
