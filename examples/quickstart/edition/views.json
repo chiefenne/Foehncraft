@@ -1,0 +1,164 @@
+{
+  "_": "The views of the quick start pictures: tool calls of MurmelCraft 1.1.0. make.py turns each into views/<name>.murmel and takes the picture from that file.",
+  "_picture": "where make.py puts the picture: foehncraft, koflcraft or murmelcraft (the page that shows it)",
+  "mesh": {
+    "_picture": "foehncraft",
+    "open": "mesh_coarse/foehncraft.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded_edges"}],
+      ["display.color_by", {"by": "patch"}],
+      ["view.standard", {"view": "right"}],
+      ["view.set_camera", {"target": [-0.0125, 0.2, 0.0525], "distance": 0.935}]
+    ]
+  },
+  "mesh-layers": {
+    "_picture": "koflcraft",
+    "open": "mesh_coarse/foehncraft.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded_edges"}],
+      ["display.color_by", {"by": "patch"}],
+      ["view.standard", {"view": "right"}],
+      ["view.set_camera", {"target": [0.0, 0.022, 0.018], "distance": 0.16}]
+    ]
+  },
+  "temperature": {
+    "_picture": "foehncraft",
+    "open": "run_coarse/fields.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded"}],
+      ["display.color_by", {"by": "field", "field": "temperature"}],
+      ["view.standard", {"view": "right"}],
+      ["view.set_camera", {"target": [-0.0125, 0.2, 0.0525], "distance": 0.935}]
+    ]
+  },
+  "streamlines": {
+    "_picture": "foehncraft",
+    "open": "run_coarse/fields.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded"}],
+      ["display.color_by", {"by": "field", "field": "temperature"}],
+      ["stream.set", {"new": true, "seed": "patch", "patch": "inlet_hot", "look": "tubes", "color": "field", "color_field": "temperature"}],
+      ["view.standard", {"view": "iso"}],
+      ["view.set_camera", {"distance": 0.86}]
+    ]
+  },
+  "probe": {
+    "_picture": "foehncraft",
+    "open": "run_coarse/fields.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded"}],
+      ["display.color_by", {"by": "field", "field": "temperature"}],
+      ["view.standard", {"view": "right"}],
+      ["view.set_camera", {"target": [-0.0125, 0.2, 0.0525], "distance": 0.935}],
+      ["probe.add", {"at": {"point": [-0.0005, 0.1, 0.0]}}]
+    ]
+  },
+  "y-plus": {
+    "_picture": "foehncraft",
+    "open": "run_coarse/fields.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded"}],
+      ["display.color_by", {"by": "field", "field": "y_plus"}],
+      ["view.standard", {"view": "front_left_top"}],
+      ["view.set_camera", {"target": [-0.0125, 0.12, 0.0525], "distance": 0.94}]
+    ]
+  },
+  "finer-mesh": {
+    "_picture": "foehncraft",
+    "open": "run_fine/fields.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded_edges"}],
+      ["display.color_by", {"by": "field", "field": "temperature"}],
+      ["view.standard", {"view": "right"}],
+      ["view.set_camera", {"target": [0.0, 0.095, 0.01], "distance": 0.36}]
+    ]
+  },
+  "speed": {
+    "_picture": "murmelcraft",
+    "open": "run_coarse/fields.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded"}],
+      ["display.color_by", {"by": "field", "field": "speed"}],
+      ["field.style", {"field": "speed", "mode": "banded"}],
+      ["view.standard", {"view": "iso"}],
+      ["view.set_camera", {"distance": 0.86}]
+    ]
+  },
+  "swirl": {
+    "_picture": "murmelcraft",
+    "open": "run_coarse/fields.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded"}],
+      ["display.color_by", {"by": "field", "field": "temperature"}],
+      ["slice.set", {"new": true, "axis": "y", "origin": [-0.0125, 0.15, 0.0], "arrows": true}],
+      ["arrows.set", {"in_plane": true}],
+      ["display.handles", {"show": false}],
+      ["display.visibility", {"action": "hide", "items": ["mesh"]}],
+      ["view.standard", {"view": "front"}],
+      ["view.set_camera", {"target": [-0.008, 0.15, 0.0], "distance": 0.115}]
+    ]
+  },
+  "slices": {
+    "_picture": "murmelcraft",
+    "open": "run_coarse/fields.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded"}],
+      ["display.color_by", {"by": "field", "field": "temperature"}],
+      ["slice.set", {"new": true, "axis": "y", "origin": [-0.0125, 0.15, 0.0], "count": 5}],
+      ["display.handles", {"show": false}],
+      ["view.standard", {"view": "iso"}],
+      ["view.set_camera", {"distance": 0.86}]
+    ]
+  },
+  "hot-core": {
+    "_picture": "murmelcraft",
+    "open": "run_coarse/fields.vtkhdf",
+    "calls": [
+      ["display.render_mode", {"mode": "shaded"}],
+      ["display.color_by", {"by": "field", "field": "temperature"}],
+      ["iso.set", {"new": true, "field": "temperature", "value": 320}],
+      ["view.standard", {"view": "iso"}],
+      ["view.set_camera", {"distance": 0.86}]
+    ]
+  },
+  "the-window": {
+    "_picture": "murmelcraft",
+    "from": "streamlines",
+    "badges": [[1, 553, 24], [2, 1400, 24], [3, 1185, 62], [4, 300, 145], [5, 1310, 190], [6, 1318, 322], [7, 1482, 96], [8, 340, 918]]
+  },
+  "quantities": {
+    "_picture": "murmelcraft",
+    "from": "speed",
+    "actions": [["click", 1375, 316], ["wait", 2], ["click", 1290, 345]]
+  },
+  "search": {
+    "_picture": "murmelcraft",
+    "from": "hot-core",
+    "actions": [["click", 1310, 24], ["wait", 1], ["type", "vortcity"]]
+  },
+  "mixing": {
+    "_picture": "foehncraft",
+    "size": [1600, 960],
+    "scale": 2,
+    "pages": [["run_coarse/fields.vtkhdf", ""]],
+    "calls": [
+      ["display.render_mode", {"mode": "shaded"}],
+      ["display.color_by", {"by": "field", "field": "temperature"}],
+      ["stream.set", {"new": true, "seed": "patch", "patch": "inlet_hot", "look": "tubes", "color": "field", "color_field": "temperature"}],
+      ["view.standard", {"view": "iso"}],
+      ["view.set_camera", {"target": [-0.0125, 0.155, 0.035], "distance": 0.79}]
+    ]
+  },
+  "coarse-and-finer": {
+    "_picture": "foehncraft",
+    "size": [1600, 470],
+    "scale": 1,
+    "pages": [["run_coarse/fields.vtkhdf", "coarse mesh, 21 966 cells"], ["run_fine/fields.vtkhdf", "finer mesh, 70 838 cells"]],
+    "calls": [
+      ["display.render_mode", {"mode": "shaded_edges"}],
+      ["display.color_by", {"by": "field", "field": "temperature"}],
+      ["view.standard", {"view": "right"}],
+      ["view.set_camera", {"target": [0.0, 0.092, 0.012], "distance": 0.146}]
+    ]
+  }
+}
