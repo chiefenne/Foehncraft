@@ -296,6 +296,9 @@ longer judged, and the mean height took its place, with half the band.
   17.4 % smaller at 1 s and missed the band: honey was missing in the pool.
 - On the slopes the film gets thinner than half a cell. The pictures of the
   mesh show holes there, the amount of honey is right.
+- Not done: the plan also named a measured thread of silicone oil that folds
+  on a moving belt. It needs several particles across a thin thread and with
+  that the implicit viscous step on a GPU, which has no kernels yet.
 
 ## Search for patents (2027-01-01)
 
