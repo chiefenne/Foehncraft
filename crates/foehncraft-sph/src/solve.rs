@@ -18,6 +18,7 @@ use crate::couple::{Around, Outside};
 use crate::fill::{self, Kernel, Quality, Start};
 use crate::friction::Friction;
 use crate::grid::Grid;
+use crate::heat::Heat;
 use crate::nozzle::{Fresh, Nozzles, Poured};
 use crate::restart::{Checkpoint, Head};
 use crate::shape::norm;
@@ -131,6 +132,9 @@ pub struct Monitor {
     /// What came out of the nozzles, with nozzles.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub poured: Option<Poured>,
+    /// Temperatures and heat flows, with `[energy]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warmth: Option<crate::heat::Warmth>,
 }
 
 /// The particles at a time.
@@ -171,6 +175,9 @@ pub struct Frame {
     pub viscosity: Vec<f64>,
     /// See `viscosity`.
     pub shear_rate: Vec<f64>,
+    /// The temperature (K) of every particle, with `[energy]`; else empty. A
+    /// wall has the one behind its surface, or that of `[fluid]`.
+    pub temperature: Vec<f64>,
 }
 
 impl Frame {
@@ -202,6 +209,12 @@ impl Frame {
                 let of = |w: &fill::WallParticle| w.spacing.powi(c.sph.dimension as i32);
                 let walls = s.walls.iter().map(of);
                 s.volumes.iter().copied().chain(walls).collect()
+            },
+            temperature: if s.temperature.is_empty() {
+                Vec::new()
+            } else {
+                let walls = std::iter::repeat_n(c.materials()[0].temperature, s.walls.len());
+                s.temperature.iter().copied().chain(walls).collect()
             },
             fluid: if s.fluid.is_empty() {
                 Vec::new()
@@ -242,6 +255,8 @@ pub struct Passes {
     pub strain: f64,
     /// The implicit viscous step, with the viscosity laws.
     pub friction: f64,
+    /// Temperature.
+    pub heat: f64,
     /// Surface tension.
     pub films: f64,
     /// Accelerations, and with them the loads on the walls.
@@ -264,6 +279,7 @@ impl Passes {
             moves: self.moves - before.moves,
             strain: self.strain - before.strain,
             friction: self.friction - before.friction,
+            heat: self.heat - before.heat,
             films: self.films - before.films,
             forces: self.forces - before.forces,
             density: self.density - before.density,
@@ -355,8 +371,12 @@ pub(crate) struct Liquid {
     /// The nozzle that holds every particle, from 1 on, or 0, with nozzles,
     /// else empty.
     pub(crate) nozzle: Vec<u8>,
+    /// Temperatures (K), with `[energy]`, else empty.
+    pub(crate) t: Vec<f64>,
     /// Several fluids: new particles get a fluid and a mass.
     pub(crate) several: bool,
+    /// They get a temperature.
+    pub(crate) warm: bool,
 }
 
 /// A fluid of a run with several.
@@ -416,6 +436,9 @@ impl Liquid {
         if !l.nozzle.is_empty() {
             take(&mut l.nozzle, &from);
         }
+        if !l.t.is_empty() {
+            take(&mut l.t, &from);
+        }
         l.cell = order.par_iter().map(|&k| cells[k as usize]).collect();
         l.centre = l
             .cell
@@ -452,6 +475,9 @@ impl Liquid {
             self.id.push(*next);
             *next = next.wrapping_add(1);
             self.nozzle.push(p.nozzle);
+            if self.warm {
+                self.t.push(p.temperature);
+            }
             if self.several {
                 self.kind.push(p.fluid);
                 self.m.push(p.mass);
@@ -669,6 +695,8 @@ pub(crate) struct Limits {
     pub(crate) wall_speed: f64,
     /// The largest time step that the surface tension allows.
     pub(crate) capillary: f64,
+    /// The largest one of the conduction of heat.
+    pub(crate) conduction: f64,
 }
 
 impl Limits {
@@ -685,7 +713,7 @@ impl Limits {
         if self.mu > 0.0 {
             dt = dt.min(0.125 * h * h * self.rho0 / self.mu);
         }
-        dt.min(self.capillary)
+        dt.min(self.capillary).min(self.conduction)
     }
 
     /// The largest way of a step, with the change of the speed and the
@@ -780,6 +808,8 @@ pub struct Solver<R> {
     pub(crate) escape: Vec<[f64; 3]>,
     /// The implicit viscous step, if the case has one.
     pub(crate) friction: Option<Friction<R>>,
+    /// The temperature, if the case has one.
+    pub(crate) heat: Option<Heat<R>>,
     /// The loads on the walls.
     pub(crate) loads: MeanLoads,
     /// What is around the liquid of a coupled run.
@@ -1264,6 +1294,8 @@ impl<R: PairReal> Solver<R> {
                     vec![0; n]
                 },
                 several: several_fluids,
+                t: start.temperature,
+                warm: c.energy.is_some(),
             },
             walls: Walls {
                 x0: start.walls.iter().map(|w| w.x).collect(),
@@ -1333,6 +1365,7 @@ impl<R: PairReal> Solver<R> {
                             .sqrt()
                     })
                     .fold(f64::INFINITY, f64::min),
+                conduction: crate::heat::time_step(c, fine_h),
             },
             stale: true,
             time: 0.0,
@@ -1358,6 +1391,7 @@ impl<R: PairReal> Solver<R> {
             outside: None,
             nozzles,
             friction,
+            heat: Heat::of(c),
             given: 0.0,
         };
         out.given = (0..n).map(|i| out.liquid.mass(i, out.mass)).sum();
@@ -1408,6 +1442,11 @@ impl<R: PairReal> Solver<R> {
                 f64::from(u8::from(self.field.is_some())),
             ),
             ("number of fluids", h.fluids as f64, self.kinds.len() as f64),
+            (
+                "number of temperatures",
+                f64::from(u8::from(h.heats.is_some())),
+                f64::from(u8::from(self.heat.is_some())),
+            ),
             (
                 "number of walls",
                 h.walls.len() as f64,
@@ -1468,6 +1507,8 @@ impl<R: PairReal> Solver<R> {
             kind,
             nozzle,
             several: self.liquid.several,
+            t: k.t,
+            warm: self.liquid.warm,
         };
         self.walls = Walls {
             x: k.wall_x.clone(),
@@ -1502,6 +1543,9 @@ impl<R: PairReal> Solver<R> {
         self.step = h.step;
         self.lost = h.lost;
         self.loads = h.loads.clone();
+        if let (Some(q), Some(h)) = (&mut self.heat, &h.heats) {
+            q.heats = h.clone();
+        }
         self.level = h.level;
         self.level_out();
         self.built = h.lists;
@@ -1553,6 +1597,7 @@ impl<R: PairReal> Solver<R> {
             level: self.level,
             reference: self.reference[0],
             nozzles: self.nozzles.state(self.listed_at),
+            heats: self.heat.as_ref().map(|q| q.heats.clone()),
             next: if self.nozzles.is_empty() {
                 0
             } else {
@@ -2051,7 +2096,7 @@ impl<R: PairReal> Solver<R> {
 
     /// The view of the forces: with an implicit viscous step every particle
     /// has the viscosity of its law.
-    fn force_view(&self) -> View<'_, R> {
+    pub(crate) fn force_view(&self) -> View<'_, R> {
         match &self.friction {
             Some(f) if f.fluid.len() == self.liquid.x.len() => View {
                 fluid: &f.fluid,
@@ -2255,6 +2300,10 @@ impl<R: PairReal> Solver<R> {
                 self.loads.more(&l);
             }
             lap!(clock, self.passes.friction);
+        }
+        if self.heat.is_some() {
+            self.warm(dt)?;
+            lap!(clock, self.passes.heat);
         }
         self.seconds.pairs += t1.elapsed().as_secs_f64();
 
@@ -2463,6 +2512,7 @@ impl<R: PairReal> Solver<R> {
         } else {
             self.loads.take()
         };
+        let warmth = self.warmth();
         let l = &self.liquid;
         let n = l.x.len();
         let edge = |d: usize, low: bool| {
@@ -2490,6 +2540,7 @@ impl<R: PairReal> Solver<R> {
             upper: [0, 1, 2].map(|d| edge(d, false)),
             loads,
             poured: self.poured(),
+            warmth,
         }
     }
 
@@ -2520,6 +2571,7 @@ impl<R: PairReal> Solver<R> {
             nozzle: l.nozzle.clone(),
             viscosity,
             shear_rate,
+            temperature: self.temperatures(walls),
         };
         if walls {
             let w = &self.walls;
@@ -2664,6 +2716,7 @@ impl<R: PairReal> Stepper for Solver<R> {
             h: l.h.clone(),
             wall_volume: w.volume.clone(),
             wall_h: w.h.clone(),
+            t: l.t.clone(),
         })
     }
 }

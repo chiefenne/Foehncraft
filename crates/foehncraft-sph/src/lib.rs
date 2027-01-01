@@ -26,6 +26,7 @@ pub mod device;
 pub mod fill;
 mod friction;
 pub mod grid;
+pub mod heat;
 pub mod nozzle;
 pub mod output;
 pub mod restart;
