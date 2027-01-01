@@ -924,12 +924,16 @@ fn gpu_kernels_agree_with_the_cpu_solver() {
             (ma.kinetic - mb.kinetic).abs() < 1e-8 * (ma.kinetic + 1e-9),
             "{file}"
         );
-        for (p, q) in ma.loads.iter().zip(&mb.loads) {
+        // (the first row sums its loads before any step; in the full drum
+        // they are the rounding of pressures that cancel, hence its floor)
+        let first = a.rows[0].loads.iter().zip(&b.rows[0].loads);
+        let last = ma.loads.iter().zip(&mb.loads);
+        for ((p, q), floor) in first.map(|l| (l, 1e-5)).chain(last.map(|l| (l, 1e-6))) {
             let size = p
                 .force
                 .iter()
                 .chain(&p.torque)
-                .fold(1e-6, |m: f64, v| m.max(v.abs()));
+                .fold(floor, |m: f64, v| m.max(v.abs()));
             for d in 0..3 {
                 assert!(
                     (p.force[d] - q.force[d]).abs() < 1e-7 * size,

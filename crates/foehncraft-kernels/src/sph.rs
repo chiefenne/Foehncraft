@@ -159,6 +159,61 @@ fn root<R: PairReal>(x: R) -> R {
     x * x.max_of(R::from_f64(1e-30)).rsqrt()
 }
 
+/// Rule: a wall that passes fast does not damp ([`Params::rules`], D606).
+pub const PASSING: u32 = 1;
+/// Rule: a flat wall that slides fast holds the liquid (D607).
+pub const HOLDS: u32 = 2;
+/// Rule: air gets in where a held layer is thin (D611).
+pub const THIN: u32 = 4;
+/// Rule: foam closes (D608).
+pub const FOAM: u32 = 8;
+/// All rules.
+pub const RULES: u32 = PASSING | HOLDS | THIN | FOAM;
+
+/// The face of a wall particle by its own motion ([`Share::face`]): at rest.
+pub const STILL: u32 = 0;
+/// Its normal lies within 60 degrees of its velocity: it leads.
+pub const LEADS: u32 = 1;
+/// Its normal lies within 60 degrees of the opposite direction: it trails.
+pub const TRAILS: u32 = 2;
+/// It moves along itself.
+pub const SLIDES: u32 = 3;
+
+/// What a wall particle takes of the force on a liquid particle, as an
+/// acceleration of that particle, with its parts for the shares of the loads.
+#[derive(Clone, Copy, Debug)]
+pub struct Share<R> {
+    /// The whole share.
+    pub all: [R; 3],
+    /// Its friction: the viscous stress and the law of the wall. The rest is
+    /// pressure.
+    pub rub: [R; 3],
+    /// Whether the pressure pulls the particle to the wall particle
+    /// (suction) instead of pushing it off.
+    pub pulls: bool,
+    /// [`STILL`], [`LEADS`], [`TRAILS`] or [`SLIDES`]: how the wall particle
+    /// moves against its normal.
+    pub face: u32,
+    /// The whole share is the pull of the surface tension at the wall
+    /// ([`film_pull`]), neither pressure nor friction.
+    pub film: bool,
+}
+
+impl<R: Real> Share<R> {
+    /// The share `a` of the pull of the surface tension on a wall particle
+    /// with the normal `n` and the velocity `v`.
+    #[inline(always)]
+    pub fn of_film(a: [R; 3], n: [R; 4], v: [R; 4]) -> Self {
+        Self {
+            all: a,
+            rub: [R::ZERO; 3],
+            pulls: false,
+            face: face_of(n, v),
+            film: true,
+        }
+    }
+}
+
 /// The constants of the pair sums.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -193,6 +248,9 @@ pub struct Params<R> {
     pub inv_w_spacing: R,
     /// 1: walls hold the liquid (no-slip), 0: free slip.
     pub no_slip: u32,
+    /// Which rules of the walls and the foam act (`[sph.rules]`): the bits
+    /// [`PASSING`], [`HOLDS`], [`THIN`] and [`FOAM`]; [`RULES`] for all.
+    pub rules: u32,
     /// Twice the dynamic viscosity.
     pub viscosity2: R,
     /// 1 in two dimensions, else 0: closes the correction of the gradients.
@@ -1310,7 +1368,7 @@ pub fn momentum<
     surface: bool,
     drift: [R; 3],
     lift: R,
-    mut wall: impl FnMut(usize, [R; 3]),
+    mut wall: impl FnMut(usize, Share<R>),
 ) -> [R; 3] {
     let half = R::from_f64(0.5);
     let two = R::from_f64(2.0);
@@ -1434,7 +1492,11 @@ pub fn momentum<
             half * (p.alpha * scale) * p.c0 * p.rho0 * ir * u.max_of(R::ZERO)
         };
         // (no damping by a wall that passes)
-        let q = q * (R::ONE - passing(p, dv));
+        let q = if p.rules & PASSING != 0 {
+            q * (R::ONE - passing(p, dv))
+        } else {
+            q
+        };
         // under tension the difference, as for the liquid pairs: the sum form
         // on one side only would pull the particle into the wall
         let mut ps = half * (own.pair_p + pw) + q;
@@ -1448,17 +1510,25 @@ pub fn momentum<
         // (but the change of the pressure along it does push)
         let push: [R; 3] = core::array::from_fn(|m| press * even * dot(beside.across[m], d));
         let mut sum = press * (ps - even);
+        // (what of `sum` is friction, for the shares of the loads)
+        let mut rub_along = R::ZERO;
         let mut shear = [R::ZERO; 3];
         if p.no_slip != 0 {
             let visc = own.visc * less;
-            sum += -visc * gw * stretch(nearest, d, n) * dot(dv, d) * ir * ir;
+            let t = -visc * gw * stretch(nearest, d, n) * dot(dv, d) * ir * ir;
+            sum += t;
+            rub_along += t;
             if STRESS {
                 shear = times(&twice, d);
-                sum += half * visc * gw * dot(shear, d) * ir * ir;
+                let t = half * visc * gw * dot(shear, d) * ir * ir;
+                sum += t;
+                rub_along += t;
             }
         }
         let mut share: [R; 3] =
             core::array::from_fn(|m| push[m] + sum * d[m] - own.stress * gw * shear[m]);
+        let mut rub: [R; 3] =
+            core::array::from_fn(|m| rub_along * d[m] - own.stress * gw * shear[m]);
         if p.wall_law > R::ZERO {
             // what the law of the wall adds to the stress of the linear
             // profile: τ (t n + n t), the same at any distance in the layer
@@ -1473,7 +1543,9 @@ pub fn momentum<
             let tau = half * own.stress * more / y * gw;
             let along = dot(t, d);
             for m in 0..3 {
-                share[m] -= two * tau * (t[m] * off + nn[m] * along);
+                let more = two * tau * (t[m] * off + nn[m] * along);
+                share[m] -= more;
+                rub[m] -= more;
             }
         }
         // a slip wall mirrors the tangential velocity. With the law of the
@@ -1503,9 +1575,41 @@ pub fn momentum<
                 share[m] += press * (lift * dot(beside.across[m], d) - change * d[m]);
             }
         }
-        wall(j, share);
+        // the pressure of the pair pushes the particle off the wall particle
+        // or pulls it on
+        let off_wall =
+            (share[0] - rub[0]) * d[0] + (share[1] - rub[1]) * d[1] + (share[2] - rub[2]) * d[2];
+        wall(
+            j,
+            Share {
+                all: share,
+                rub,
+                pulls: off_wall < R::ZERO,
+                face: face_of(n, vj),
+                film: false,
+            },
+        );
     }
     a
+}
+
+/// How a wall particle with the normal `n` and the velocity `v` moves
+/// against its normal: [`STILL`], [`LEADS`], [`TRAILS`] or [`SLIDES`].
+#[inline(always)]
+pub fn face_of<R: Real>(n: [R; 4], v: [R; 4]) -> u32 {
+    let speed2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    if speed2 <= R::ZERO {
+        return STILL;
+    }
+    let along = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
+    // (within 60 degrees: cos² = 1/4)
+    if along * along <= R::from_f64(0.25) * speed2 {
+        SLIDES
+    } else if along > R::ZERO {
+        LEADS
+    } else {
+        TRAILS
+    }
 }
 
 /// The rate of strain ½(∇v + ∇vᵀ) of liquid particle `i` with corrected
@@ -1765,7 +1869,7 @@ pub fn density<
         let dv = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
         if r2 < nearest {
             (nearest, own, acting) = (r2, [n[0], n[1], n[2]], nn);
-            held = holds(p, dv, nn, beside.flat);
+            held = p.rules & HOLDS != 0 && holds(p, dv, nn, beside.flat);
             along = dot(dv, dv);
         }
         past |= dot(d, [n[0], n[1], n[2]]) > R::ZERO;
@@ -1793,12 +1897,16 @@ pub fn density<
     if !MULTI {
         bare = div_r;
     }
-    let foam = foam::<R, LANED, ADAPT>(i, p, s, bare);
+    let foam = if p.rules & FOAM != 0 {
+        foam::<R, LANED, ADAPT>(i, p, s, bare)
+    } else {
+        R::ZERO
+    };
     // no free surface beside a wall that holds the liquid, down to two thirds
     // of the limit: with less around it the particle is spray
     let mut thin = false;
     if held && bare > p.surface * R::from_f64(2.0 / 3.0) {
-        thin = bare < p.surface;
+        thin = p.rules & THIN != 0 && bare < p.surface;
         div_r = div_r.max_of(p.surface);
         bare = bare.max_of(p.surface);
     }
@@ -2775,7 +2883,7 @@ pub fn acceleration<R: PairReal, const LANED: bool>(
     surface: bool,
     drift: [R; 3],
     lift: R,
-    wall: impl FnMut(usize, [R; 3]),
+    wall: impl FnMut(usize, Share<R>),
 ) -> [R; 3] {
     macro_rules! go {
         ($a:literal, $b:literal, $c:literal) => {
@@ -3197,6 +3305,7 @@ mod tests {
             surface: 2.0,
             inv_w_spacing: 1.3,
             no_slip: 1,
+            rules: RULES,
             viscosity2: 0.08,
             flat: 0.0,
             grad_unit: 5.0 / 0.8_f64.powi(5),
@@ -3272,6 +3381,7 @@ mod tests {
             surface: 2.0,
             inv_w_spacing: 1.3,
             no_slip: 0,
+            rules: RULES,
             viscosity2: 0.1,
             flat: 0.0,
             grad_unit: 3.0 / 0.8_f64.powi(5),
@@ -3543,6 +3653,7 @@ mod tests {
             surface: 2.0,
             inv_w_spacing: 1.3,
             no_slip: 0,
+            rules: RULES,
             viscosity2: 0.1,
             flat: 0.0,
             grad_unit: 66.8,
@@ -3614,6 +3725,7 @@ mod tests {
             surface: 1.5,
             inv_w_spacing: 1.0,
             no_slip: 0,
+            rules: RULES,
             viscosity2: 0.0,
             flat: 1.0,
             grad_unit: grad * (2.0 * h).powi(4),
@@ -3706,6 +3818,7 @@ mod tests {
             surface: 2.0,
             inv_w_spacing: 1.3,
             no_slip: 0,
+            rules: RULES,
             viscosity2: 0.1,
             flat: 0.0,
             grad_unit: 66.8,
@@ -3926,6 +4039,7 @@ mod tests {
             surface: 1.5,
             inv_w_spacing: 1.0,
             no_slip: 0,
+            rules: RULES,
             viscosity2: 0.0,
             flat: 1.0,
             grad_unit: grad * (2.0 * h).powi(4),
@@ -4064,6 +4178,7 @@ mod tests {
             surface: 1.5,
             inv_w_spacing: 1.0,
             no_slip: 0,
+            rules: RULES,
             viscosity2: 0.0,
             flat: 1.0,
             grad_unit: grad * (2.0 * h).powi(4),
@@ -4131,6 +4246,7 @@ mod tests {
             surface: 1.5,
             inv_w_spacing: 1.0,
             no_slip: 0,
+            rules: RULES,
             viscosity2: 0.0,
             flat: 1.0,
             grad_unit: grad * (2.0 * h).powi(4),
@@ -4209,6 +4325,7 @@ mod tests {
             surface: 1.5,
             inv_w_spacing: 1.0,
             no_slip: 0,
+            rules: RULES,
             viscosity2: 0.0,
             flat: 1.0,
             grad_unit: grad * (2.0 * h).powi(4),

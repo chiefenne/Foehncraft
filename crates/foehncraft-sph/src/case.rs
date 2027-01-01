@@ -166,6 +166,57 @@ pub struct Sph {
     /// Not with a free surface.
     #[serde(default)]
     pub reference_density: f64,
+    /// `[sph.rules]`: the rules that stand in for the pressure of the air at
+    /// walls and in foam, each on by default. For studies of what each one
+    /// does; with all on a run is as without the table.
+    #[serde(default)]
+    pub rules: Rules,
+}
+
+/// `[sph.rules]`: switches of the rules D606, D607, D611 and D608
+/// (docs/requirements/step40-sph.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Rules {
+    /// A wall that passes fast does not damp (D606).
+    #[serde(default = "yes")]
+    pub passing: bool,
+    /// A flat wall that slides fast holds the liquid (D607).
+    #[serde(default = "yes")]
+    pub holds: bool,
+    /// Air gets in where a held layer is thin (D611).
+    #[serde(default = "yes")]
+    pub thin: bool,
+    /// Foam closes (D608).
+    #[serde(default = "yes")]
+    pub foam: bool,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            passing: true,
+            holds: true,
+            thin: true,
+            foam: true,
+        }
+    }
+}
+
+impl Rules {
+    /// The bits of `foehncraft_kernels::sph::Params::rules`.
+    pub fn bits(&self) -> u32 {
+        use foehncraft_kernels::sph::{FOAM, HOLDS, PASSING, THIN};
+        [
+            (self.passing, PASSING),
+            (self.holds, HOLDS),
+            (self.thin, THIN),
+            (self.foam, FOAM),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |a, (_, bit)| a | bit)
+    }
 }
 
 impl Sph {
@@ -501,6 +552,24 @@ pub struct Wall {
     /// The temperature (K) behind `heat_transfer_coefficient`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ambient_temperature: Option<f64>,
+    /// `[[wall.part]]`: named parts of the wall, for the shares of its load
+    /// in `sph_loads.csv`. A wall particle belongs to the first part that
+    /// takes it, by its place at the start; the part moves with the wall.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub part: Vec<WallPart>,
+}
+
+/// `[[wall.part]]`: a named part of the `[[wall]]` above it.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct WallPart {
+    /// Name of the part (letters, digits, `_` and `-`).
+    pub name: String,
+    /// The shape that holds the part, at the start.
+    #[serde(flatten)]
+    pub shape: ShapeSpec,
+    /// The part is what of the wall lies outside of the shape.
+    #[serde(default)]
+    pub outside: bool,
 }
 
 fn right_angle() -> f64 {
@@ -593,6 +662,34 @@ pub struct Output {
     /// Wall particles in the particle files too.
     #[serde(default = "yes")]
     pub walls: bool,
+    /// `sph_loads.csv`: the load of every wall in shares (push, suction,
+    /// friction, pull of the surface tension) for each of its parts, with
+    /// the wetted share of the part.
+    #[serde(default = "yes")]
+    pub loads: bool,
+    /// `sph_gaps.csv`: the volume of the liquid, of the space it takes up,
+    /// and of the empty space that is open to the air or closed off from
+    /// it; the particle files then hold the fields `region`, `wetted` and
+    /// `wall_pressure`.
+    #[serde(default = "yes")]
+    pub gaps: bool,
+    /// `[output.budget]`: the axis of `sph_budget.csv`, the angular momentum
+    /// of the liquid about an axis against the torques on it. Without the
+    /// table: the axis and the pivot of the first wall that turns, else z
+    /// through the origin.
+    #[serde(default)]
+    pub budget: Option<Budget>,
+}
+
+/// `[output.budget]`: the axis of the angular momentum budget.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Budget {
+    /// Direction of the axis.
+    pub axis: [f64; 3],
+    /// A point on the axis (m).
+    #[serde(default)]
+    pub point: [f64; 3],
 }
 
 impl Default for Output {
@@ -602,6 +699,9 @@ impl Default for Output {
             monitor_every: 0.0,
             restart_every: 0.0,
             walls: true,
+            loads: true,
+            gaps: true,
+            budget: None,
         }
     }
 }
@@ -633,6 +733,7 @@ fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
                 "contact_angle",
                 "contact_hysteresis",
                 "slip",
+                "part",
                 "temperature",
                 "heat_flux",
                 "heat_transfer_coefficient",
@@ -644,7 +745,7 @@ fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
         let Some(toml::Value::Array(list)) = t.get(name) else {
             continue;
         };
-        for entry in list.iter().filter_map(toml::Value::as_table) {
+        let check = |name: &str, own: &[&str], entry: &toml::Table| {
             let shape: &[&str] = match entry.get("shape").and_then(toml::Value::as_str) {
                 Some("box") => &["lower", "upper"],
                 Some("sphere") => &["center", "radius"],
@@ -662,6 +763,15 @@ fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
                             [own, shape].concat().join(", ")
                         ),
                     ));
+                }
+            }
+            Ok(())
+        };
+        for entry in list.iter().filter_map(toml::Value::as_table) {
+            check(name, own, entry)?;
+            if let Some(toml::Value::Array(parts)) = entry.get("part") {
+                for part in parts.iter().filter_map(toml::Value::as_table) {
+                    check("wall.part", &["name", "outside"], part)?;
                 }
             }
         }
@@ -863,6 +973,13 @@ impl Case {
         {
             return bad("the output intervals must not be negative");
         }
+        if let Some(b) = &o.budget
+            && (!fin(&b.axis) || !fin(&b.point) || b.axis == [0.0; 3])
+        {
+            return bad(
+                "`output.budget` needs an `axis` that is finite and not zero, and a finite `point`",
+            );
+        }
         for f in &self.fill {
             if !fin(&f.velocity) || !fin(&f.omega) || !fin(&f.pivot) || !fin(&f.stretch) {
                 return bad(
@@ -905,6 +1022,33 @@ impl Case {
             }
             if self.wall[..k].iter().any(|o| o.name == w.name) {
                 return bad(&format!("two walls are named `{}`", w.name));
+            }
+            for (q, part) in w.part.iter().enumerate() {
+                let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+                let taken = ["all", "leading", "trailing", "sliding", "unassigned"];
+                if part.name.is_empty()
+                    || !part.name.chars().all(plain)
+                    || taken.contains(&part.name.as_str())
+                {
+                    return bad(&format!(
+                        "wall `{}`: the name of a `[[wall.part]]` is made of letters, digits, `_` and `-`, and is none of {}",
+                        w.name,
+                        taken.join(", ")
+                    ));
+                }
+                if w.part[..q].iter().any(|o| o.name == part.name) {
+                    return bad(&format!(
+                        "wall `{}`: two parts are named `{}`",
+                        w.name, part.name
+                    ));
+                }
+            }
+            if w.part.len() > crate::detail::MOST_PARTS {
+                return bad(&format!(
+                    "wall `{}`: at most {} `[[wall.part]]`",
+                    w.name,
+                    crate::detail::MOST_PARTS
+                ));
             }
             let planar = s.dimension == 2;
             if planar && (w.velocity[2] != 0.0 || w.omega[0] != 0.0 || w.omega[1] != 0.0) {
@@ -1098,7 +1242,9 @@ impl Case {
     fn shapes_mut(&mut self) -> impl Iterator<Item = &mut ShapeSpec> {
         let shapes = self.fill.iter_mut().map(|f| &mut f.shape);
         shapes
-            .chain(self.wall.iter_mut().map(|w| &mut w.shape))
+            .chain(self.wall.iter_mut().flat_map(|w| {
+                std::iter::once(&mut w.shape).chain(w.part.iter_mut().map(|p| &mut p.shape))
+            }))
             .chain(self.refine.iter_mut().filter_map(|r| r.shape.as_mut()))
     }
 
@@ -1106,7 +1252,11 @@ impl Case {
     pub fn files(&self) -> Vec<PathBuf> {
         let shapes = self.fill.iter().map(|f| &f.shape);
         shapes
-            .chain(self.wall.iter().map(|w| &w.shape))
+            .chain(
+                self.wall
+                    .iter()
+                    .flat_map(|w| std::iter::once(&w.shape).chain(w.part.iter().map(|p| &p.shape))),
+            )
             .chain(self.refine.iter().filter_map(|r| r.shape.as_ref()))
             .filter_map(|s| match s {
                 ShapeSpec::Surface { file, .. } => Some(self.base.join(file)),

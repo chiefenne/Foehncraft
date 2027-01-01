@@ -114,6 +114,8 @@ pub(crate) struct Spot {
     /// Area (m²; in 2D a length).
     area: f64,
     wall: u32,
+    /// The wall and its named part, as `crate::detail` numbers them.
+    code: u32,
 }
 
 /// What slides at a wall: means over the last rows of the monitor.
@@ -550,6 +552,7 @@ fn cut(c: &[([f64; 3], f64)], planar: bool, wall: u32) -> Option<Spot> {
         n: normal.map(|v| v / l),
         area,
         wall,
+        code: wall,
     })
 }
 
@@ -623,9 +626,20 @@ impl Slip {
             Some(s) => Some(s.friction),
             None => free.then_some(0.0),
         };
+        let mut points = spots(c, start)?;
+        // (a point belongs to the part that holds the wall particles there,
+        // half a spacing below the surface)
+        let below: Vec<_> = (points.iter())
+            .map(|s| [0, 1, 2].map(|d| s.x[d] - 0.5 * c.sph.spacing * s.n[d]))
+            .collect();
+        let mut codes: Vec<u32> = points.iter().map(|s| s.wall).collect();
+        crate::detail::Named::new(c)?.mark(&below, &mut codes);
+        for (s, code) in points.iter_mut().zip(codes) {
+            s.code = code;
+        }
         Ok(Some(Self {
             fluid: Viscosity::of(&c.materials()[0]),
-            spots: spots(c, start)?,
+            spots: points,
             friction: c.wall.iter().map(law).collect(),
             thick: Vec::new(),
             rate: Vec::new(),
@@ -757,9 +771,9 @@ impl<R: PairReal> Solver<R> {
         dt: f64,
         accel: &mut [[f64; 3]],
         sample: bool,
-    ) -> Result<Vec<Load>, Error> {
+    ) -> Result<(Vec<Load>, Vec<f64>), Error> {
         let Some(mut s) = self.slip.take() else {
-            return Ok(Vec::new());
+            return Ok(Default::default());
         };
         let l = &self.liquid;
         let n = l.x.len();
@@ -885,49 +899,58 @@ impl<R: PairReal> Solver<R> {
         (accel.par_iter_mut().zip(&change))
             .with_min_len(GRAIN)
             .for_each(|(a, c)| *a = c.map(|v| v / dt));
-        let mut loads = Vec::new();
-        if sample {
+        let (mut loads, mut shares) = (Vec::new(), Vec::new());
+        if sample || self.detail.is_some() {
             let v = over(n, |i| [0, 1, 2].map(|d| l.v[i][d] + change[i][d]));
-            let strain = m.strain(&v);
             let slip = against(&v);
-            let mut walls = vec![Sliding::default(); self.motions.len()];
-            for w in 0..at.len() {
-                let k = s.spots[w].wall as usize;
-                let f = m.traction(w, slip[w]);
-                let t = cross(less(at[w], poses[k].at), f);
-                let o = &mut walls[k];
-                let through = dot(slip[w], placed[w].1);
-                let speed = (dot(slip[w], slip[w]) - through * through).max(0.0).sqrt();
-                o.wetted += wet[w];
-                o.speed += wet[w] * speed;
-                o.heat += dot(f, slip[w]);
-                o.power -= dot(f, placed[w].2);
-                for d in 0..3 {
-                    o.force[d] += f[d];
-                    o.torque[d] += t[d];
-                }
+            let pull = over(at.len(), |w| m.traction(w, slip[w]));
+            // (with the numbers of `crate::detail` in every step: the budget
+            // of the angular momentum needs them)
+            loads = vec![Load::default(); self.motions.len()];
+            shares = vec![0.0; self.share_width()];
+            let pivots: Vec<_> = poses.iter().map(|p| p.at).collect();
+            for (w, f) in pull.iter().enumerate().filter(|(w, _)| wet[*w] > 0.0) {
+                let flat = |v: [f64; 3]| [v[0], v[1], v[2], 0.0];
+                let face = sph::face_of(flat(placed[w].1), flat(placed[w].2));
+                let on = (s.spots[w].code, face);
+                self.rubbed((&mut loads, &mut shares), &pivots, at[w], on, *f);
             }
-            for o in &mut walls {
-                o.speed /= o.wetted.max(1e-300);
-                loads.push(Load {
-                    force: o.force,
-                    torque: o.torque,
-                });
-            }
-            let viscous = total(n, |i| {
-                let own = 2.0 * m.viscosity[i] * m.volume[i] * doubled(&strain[i]);
-                let pairs: f64 = (m.near.row(i).iter())
-                    .map(|q| {
-                        let (k, rest) = m.rest(i, q, &v, &strain);
-                        0.5 * k * rest * rest * dot(q.d, q.d)
+            if sample {
+                let strain = m.strain(&v);
+                let mut walls: Vec<Sliding> = (loads.iter())
+                    .map(|l| Sliding {
+                        force: l.force,
+                        torque: l.torque,
+                        ..Default::default()
                     })
-                    .sum();
-                own + pairs
-            });
-            s.last = Slides { walls, viscous };
+                    .collect();
+                for (w, f) in pull.iter().enumerate() {
+                    let o = &mut walls[s.spots[w].wall as usize];
+                    let through = dot(slip[w], placed[w].1);
+                    let speed = (dot(slip[w], slip[w]) - through * through).max(0.0).sqrt();
+                    o.wetted += wet[w];
+                    o.speed += wet[w] * speed;
+                    o.heat += dot(*f, slip[w]);
+                    o.power -= dot(*f, placed[w].2);
+                }
+                for o in &mut walls {
+                    o.speed /= o.wetted.max(1e-300);
+                }
+                let viscous = total(n, |i| {
+                    let own = 2.0 * m.viscosity[i] * m.volume[i] * doubled(&strain[i]);
+                    let pairs: f64 = (m.near.row(i).iter())
+                        .map(|q| {
+                            let (k, rest) = m.rest(i, q, &v, &strain);
+                            0.5 * k * rest * rest * dot(q.d, q.d)
+                        })
+                        .sum();
+                    own + pairs
+                });
+                s.last = Slides { walls, viscous };
+            }
         }
         self.slip = Some(s);
-        Ok(loads)
+        Ok((loads, shares))
     }
 }
 

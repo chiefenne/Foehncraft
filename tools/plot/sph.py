@@ -47,6 +47,12 @@
     python3 -m tools.plot.sph search OUT.png RUN [BEFORE]  the gear with particles of several sizes: the bins that the
                                                      search for the neighbours of a particle looks into, and the
                                                      seconds of the steps (BEFORE: the run of an older foehn)
+    python3 -m tools.plot.sph loads OUT.png RUN [WALL]  what a wall feels: the pressure at its wet faces, its torque
+                                                     (or force) in push, suction and friction, its wetted share
+    python3 -m tools.plot.sph spaces OUT.png RUN     the empty spaces of a run: the liquid beside closed ones, and the
+                                                     volumes of the open and the closed regions
+    python3 -m tools.plot.sph budget OUT.png RUN [KEPT]  the angular momentum budget of the liquid (KEPT: the same case
+                                                     with forms that keep the angular momentum, for the rest)
 
 RUN is the output folder of `sph.run`; of `foehn flow` for `pool` and
 `sloshing`. FOLDER holds the runs of the check (target/sph-gear).
@@ -1571,14 +1577,174 @@ def search(out, run, before=""):
     fig.savefig(out, dpi=DPI)
 
 
+def rows_of(run, name):
+    path = os.path.join(run, name)
+    if not os.path.exists(path):
+        raise SystemExit(f"{run} has no {name}: the run had `[output] loads = false` or is older than the outputs of D612")
+    with open(path, encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+SHARES = (("push", "#d62728"), ("suction", "#1f6fd0"), ("friction", "#2ca02c"), ("surface", "#9467bd"))
+
+
+def loads(out, run, wall=""):
+    """What a wall feels: the pressure at its wet faces, its load in shares and its wetted share."""
+    rows = rows_of(run, "sph_loads.csv")
+    walls = list(dict.fromkeys(r["wall"] for r in rows))
+    if wall and wall not in walls:
+        raise SystemExit(f"{run} has no wall `{wall}`; it has {', '.join(walls)}")
+    late = [r for r in rows if float(r["time"]) > 0.5 * float(rows[-1]["time"])]
+
+    def size(w, axis):
+        return sum(abs(float(r[f"{k}_{axis}"])) for r in late if r["wall"] == w for k, _ in SHARES)
+
+    # the wall with faces that lead and trail and the largest load, and the largest component of its load
+    moving = [w for w in walls if any(r["wall"] == w and r["face"] == "leading" for r in rows)] or walls
+    wall = wall or max(moving, key=lambda w: max(size(w, a) for a in ("tx", "ty", "tz")))
+    torque = max(("tx", "ty", "tz"), key=lambda a: size(wall, a))
+    force = max(("fx", "fy", "fz"), key=lambda a: size(wall, a))
+    axis = torque if size(wall, torque) > 0 else force
+    unit = "N m" if axis[0] == "t" else "N"
+    mine = [r for r in rows if r["wall"] == wall]
+    times = np.array(sorted({float(r["time"]) for r in mine}))
+    index = {t: k for k, t in enumerate(times)}
+    groups = list(dict.fromkeys((r["part"], r["face"]) for r in mine))
+
+    fig = plt.figure(figsize=(12.5, 7.6), layout="constrained")
+    grid = fig.add_gridspec(2, 2, width_ratios=[1, 1.15], height_ratios=[1.5, 1])
+    a = fig.add_subplot(grid[:, 0])
+    time, path = frames(run)[-1]
+    x, liquid, p, wet, at_wall = read(path, "pressure", "wetted", "wall_pressure")
+    top = float(np.percentile(np.abs(np.concatenate([p[liquid], at_wall[wet > 0]])), 99)) or 1.0
+    dry = ~liquid & (wet == 0)
+    a.scatter(x[dry, 0], x[dry, 1], s=2.2, lw=0, c="0.78")
+    m = a.scatter(x[liquid, 0], x[liquid, 1], c=p[liquid], s=3.0, lw=0, cmap=RAINBOW, vmin=-0.25 * top, vmax=top)
+    wetted = ~liquid & (wet > 0)
+    a.scatter(x[wetted, 0], x[wetted, 1], c=at_wall[wetted], s=9, lw=0.3, ec="k", cmap=RAINBOW, vmin=-0.25 * top, vmax=top)
+    a.set(aspect="equal", title=f"t = {time:.2f} s: pressure of the liquid and at the wet faces of the walls\n(black rims: wet wall particles, grey: dry)")
+    a.axis("off")
+    fig.colorbar(m, ax=a, label="pressure (Pa)", orientation="horizontal", fraction=0.04, pad=0.02)
+
+    a = fig.add_subplot(grid[0, 1])
+    styles = {"leading": ("-", "lead"), "trailing": ("--", "trail"), "sliding": (":", "slide"), "still": ("-", "stand")}
+    series = {}
+    for r in mine:
+        for kind, _ in SHARES:
+            y = series.setdefault((kind, r["face"]), np.zeros(len(times)))
+            y[index[float(r["time"])]] += float(r[f"{kind}_{axis}"])
+    largest = max(np.abs(y).max() for y in series.values())
+    for kind, colour in SHARES:
+        for face, (line, verb) in styles.items():
+            y = series.get((kind, face))
+            # (the shares that matter: above a thousandth of the largest)
+            if y is not None and np.abs(y).max() > 1e-3 * largest:
+                a.plot(times, y, line, color=colour, lw=1.3, label=f"{kind}, faces that {verb}")
+    a.plot(times, sum(series.values()), "-", color="k", lw=0.8, alpha=0.6, label="sum: the load of sph.csv")
+    a.axhline(0, color="0.5", lw=0.6)
+    a.set(ylabel=f"{'torque about the pivot' if axis[0] == 't' else 'force'} {axis[1]} of wall `{wall}` ({unit}{'/m' if np.ptp(x[:, 2]) == 0 else ''})",
+          title=f"what the wall `{wall}` feels, in shares")
+    a.grid(alpha=0.3)
+    a.legend(fontsize=7.5, ncols=2)
+
+    a = fig.add_subplot(grid[1, 1])
+    for part, face in groups:
+        y = np.full(len(times), np.nan)
+        for r in mine:
+            if (r["part"], r["face"]) == (part, face) and float(r["area"]) > 0:
+                y[index[float(r["time"])]] = float(r["wetted"])
+        a.plot(times, y, lw=1.2, label=f"{part}, {face}")
+    a.set(xlabel="time (s)", ylabel="wetted share of the area", ylim=(-0.03, 1.03))
+    a.grid(alpha=0.3)
+    a.legend(fontsize=7.5, ncols=2)
+    fig.savefig(out, dpi=DPI)
+
+
+def spaces(out, run):
+    """The empty spaces: the liquid beside closed regions at three times, and the volumes."""
+    gaps = rows_of(run, "sph_gaps.csv")
+    d = {k: np.array([float(r[k]) for r in gaps]) for k in gaps[0]}
+    files = frames(run)
+    # the start, the last time with the largest closed volume after it, and the end
+    late = max(files[1:-1] or files, key=lambda f: float(np.interp(f[0], d["time"], d["closed_volume"])) + 1e-9 * f[0])
+    chosen = [files[0], late if late not in (files[0], files[-1]) else files[len(files) // 2], files[-1]]
+    fig = plt.figure(figsize=(12.5, 6.4), layout="constrained")
+    grid = fig.add_gridspec(2, 3, height_ratios=[1, 1.15])
+    axes = []
+    top = None
+    for k, (time, path) in enumerate(chosen):
+        a = fig.add_subplot(grid[0, k])
+        x, liquid, p, region = read(path, "pressure", "region")
+        top = top or float(np.percentile(p[liquid], 99)) or 1.0
+        wall = ~liquid
+        a.scatter(x[wall, 0], x[wall, 1], s=1.2, lw=0, c="0.72")
+        m = a.scatter(x[liquid, 0], x[liquid, 1], c=p[liquid], s=2.4, lw=0, cmap=RAINBOW, vmin=0, vmax=top)
+        closed = liquid & (region == 2)
+        a.scatter(x[closed, 0], x[closed, 1], s=5, lw=0, c="#e600e6")
+        row = int(np.argmin(np.abs(d["time"] - time)))
+        a.set(aspect="equal", title=f"t = {time:.2f} s: {int(d['open_regions'][row])} open, {int(d['closed_regions'][row])} closed")
+        a.axis("off")
+        axes.append(a)
+    fig.colorbar(m, ax=axes, label="pressure (Pa); magenta: liquid beside an empty space that is closed off from the air", orientation="horizontal", fraction=0.05, pad=0.03)
+    flat = "m²" if np.ptp(x[:, 2]) == 0 else "m³"
+    a = fig.add_subplot(grid[1, :2])
+    a.plot(d["time"], d["open_volume"], "-", color="#1f6fd0", label="open to the air")
+    a.plot(d["time"], d["closed_volume"], "-", color="#e600e6", label="closed off from the air")
+    a.plot(d["time"], d["occupied_volume"], "-", color="#2ca02c", label="space the liquid takes up")
+    a.plot(d["time"], d["liquid_volume"], "k--", lw=0.9, label="volume of the liquid")
+    a.set(xlabel="time (s)", ylabel=f"volume ({flat})", title=f"the empty spaces on cells of {1e3 * d['cell'][0]:g} mm")
+    a.grid(alpha=0.3)
+    a.legend(fontsize=8)
+    a = fig.add_subplot(grid[1, 2])
+    a.step(d["time"], d["closed_regions"], where="post", color="#e600e6")
+    a.set(xlabel="time (s)", ylabel="closed regions", title="how many closed regions")
+    a.grid(alpha=0.3)
+    fig.savefig(out, dpi=DPI)
+
+
+def budget(out, run, kept=""):
+    """The angular momentum budget of the liquid: its terms, and what is left over."""
+    fig, axes = plt.subplots(1, 2, figsize=(12.5, 4.8), layout="constrained")
+    runs = [(run, "the forms of the case", "#d62728")] + ([(kept, "forms that keep the angular momentum", "#1f6fd0")] if kept else [])
+    scale = None
+    for k, (folder, name, colour) in enumerate(runs):
+        rows = [r for r in rows_of(folder, "sph_budget.csv") if r["rest"]]
+        d = {key: np.array([float(r[key]) for r in rows]) for key in rows[0]}
+        if k == 0:
+            a = axes[0]
+            a.plot(d["time"], d["rate"], "-", color="k", lw=1.4, label="rate of the angular momentum")
+            a.plot(d["time"], d["walls"], "--", color="#1f6fd0", lw=1.2, label="torque of the walls on the liquid")
+            if np.abs(d["weight"]).max() > 0:
+                a.plot(d["time"], d["weight"], "-.", color="#2ca02c", lw=1.2, label="torque of the weight")
+            a.plot(d["time"], d["rest"], "-", color="#d62728", lw=1.2, label="rest: what no wall and no weight gave")
+            a.set(xlabel="time (s)", ylabel="torque about the axis (N m, per metre in 2D)", title="angular momentum budget of the liquid")
+            a.grid(alpha=0.3)
+            a.legend(fontsize=8)
+            # the largest torque that the walls pass on
+            loads_ = rows_of(folder, "sph_loads.csv")
+            by = {}
+            for r in loads_:
+                to = by.setdefault((r["step"], r["wall"]), [0.0, 0.0, 0.0])
+                for n, ax in enumerate(("tx", "ty", "tz")):
+                    to[n] += sum(float(r[f"{kind}_{ax}"]) for kind, _ in SHARES)
+            scale = max(max(abs(v) for v in t) for t in by.values()) or 1.0
+        axes[1].semilogy(d["time"], np.maximum(np.abs(d["rest"]) / scale, 1e-16), "-", color=colour, lw=1.2, label=name)
+    a = axes[1]
+    a.axhline(0.01, color="0.4", lw=0.8, ls=":")
+    a.set(xlabel="time (s)", ylabel="rest over the largest torque on a wall", title="what is left over")
+    a.grid(alpha=0.3, which="both")
+    a.legend(fontsize=8)
+    fig.savefig(out, dpi=DPI)
+
+
 if __name__ == "__main__":
-    pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
+    pictures = {"loads": loads, "spaces": spaces, "budget": budget, "column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
                 "gear": gear, "rig": rig, "sizes": sizes, "fzg": fzg, "disc": disc, "torques": torques, "pool": pool,
                 "sloshing": sloshing, "layers": layers, "wave": wave, "air": air, "swing": swing, "wetting": wetting,
                 "jet": jet, "pour": pour, "heap": heap, "laws": laws, "slip": slip, "slide": slide, "warm": warm, "honey": honey, "search": search, "heavy": heavy, "shaken": shaken, "contact": contact}
     if len(sys.argv) < 4 or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
-    most = {"disc": 5, "wave": 5, "honey": 5, "air": 5, "swing": 5, "search": 5, "shaken": 6, "heavy": 6}.get(sys.argv[1], 4)
+    most = {"disc": 5, "wave": 5, "honey": 5, "air": 5, "swing": 5, "search": 5, "shaken": 6, "heavy": 6, "loads": 5, "budget": 5}.get(sys.argv[1], 4)
     if len(sys.argv) > most and sys.argv[1] not in ("wetting", "contact") or sys.argv[1] == "shaken" and len(sys.argv) < 5:
         raise SystemExit(__doc__)
     pictures[sys.argv[1]](*sys.argv[2:])

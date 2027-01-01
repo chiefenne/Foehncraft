@@ -1,9 +1,11 @@
 //! Thick liquids that slide along walls (`[wall.slip]`, step 42).
 
 use crate::checks::{Keep, case};
+use foehncraft_sph::Error;
 use foehncraft_sph::case::{Backend, Case};
+use foehncraft_sph::detail::{Layout, Row};
 use foehncraft_sph::slip::Slides;
-use foehncraft_sph::solve::{Monitor, run};
+use foehncraft_sph::solve::{Frame, Monitor, Observer, run};
 use std::f64::consts::PI;
 
 const OIL: &str = "rotating_cylinders_slip.toml";
@@ -85,6 +87,61 @@ fn oil_slides_a_little_between_cylinders() {
 #[test]
 fn oil_slides_between_cylinders() {
     cylinders(1.0, 10.0, 0.00625, 3.0);
+}
+
+/// Keeps the last numbers of `sph_loads.csv` and `sph_budget.csv` too.
+#[derive(Default)]
+struct Watch {
+    keep: Keep,
+    last: Option<Row>,
+}
+
+impl Observer for Watch {
+    fn monitor(&mut self, m: &Monitor) -> Result<(), Error> {
+        self.keep.monitor(m)
+    }
+    fn frame(&mut self, f: &Frame) -> Result<(), Error> {
+        self.keep.frame(f)
+    }
+    fn detail(&mut self, _: &Layout, r: &Row) -> Result<(), Error> {
+        self.last = Some(r.clone());
+        Ok(())
+    }
+}
+
+/// The friction of the slip is in the loads of the walls, in the friction of
+/// their parts, and in the budget of the angular momentum.
+#[test]
+fn the_shares_of_the_loads_hold_the_slip() {
+    let c = case(
+        OIL,
+        &[
+            ("spacing = 0.004", "spacing = 0.00625"),
+            ("viscosity = 10.0", "viscosity = 100.0"),
+            ("friction = 200.0", "friction = nan"),
+            ("friction = 200.0", "friction = 2000.0"),
+            ("friction = nan", "friction = 2000.0"),
+            ("end = 3.0", "end = 0.3"),
+        ],
+    );
+    let mut k = Watch::default();
+    run(&c, &mut k).unwrap();
+    let (m, r) = (k.keep.rows.last().unwrap(), k.last.unwrap());
+    for (w, slid) in slides(m).walls.iter().enumerate() {
+        let of = |kind: usize| -> f64 {
+            (r.parts.iter().filter(|p| p.at.0 == w))
+                .filter_map(|p| p.loads.as_ref())
+                .map(|l| l[kind].torque[2])
+                .sum()
+        };
+        let all: f64 = (0..4).map(of).sum();
+        println!("wall {w}: {:.3} {:.3} {:.3}", of(2), all, slid.torque[2]);
+        assert!((of(2) / slid.torque[2] - 1.0).abs() < 0.01);
+        assert!((all / m.loads[w].torque[2] - 1.0).abs() < 1e-9);
+    }
+    let [_, walls, _, rest] = r.budget.terms.unwrap();
+    println!("budget: walls {walls:.4}, rest {rest:.4}");
+    assert!(rest.abs() < 0.02 * slides(m).walls[0].torque[2].abs());
 }
 
 /// A liquid that turns with its walls feels no friction. (The oil is thick

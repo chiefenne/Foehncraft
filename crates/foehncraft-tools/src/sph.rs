@@ -6,6 +6,7 @@ use anyhow::Result;
 use foehncraft_flow::diag::{self, Diagnostic};
 use foehncraft_flow::series::Series;
 use foehncraft_sph::case::Case;
+use foehncraft_sph::detail::{self, Layout};
 use foehncraft_sph::fill::{self, Quality};
 use foehncraft_sph::output;
 use foehncraft_sph::restart::Checkpoint;
@@ -126,6 +127,9 @@ struct Files<'a, 'b> {
     last: Option<Monitor>,
     rows: usize,
     stop: Arc<AtomicUsize>,
+    /// `sph_loads.csv`, `sph_gaps.csv` and `sph_budget.csv`
+    /// (`foehncraft_sph::detail`), when the case has them.
+    detail: Option<[std::io::BufWriter<std::fs::File>; 3]>,
 }
 
 fn io(e: impl std::fmt::Display) -> foehncraft_sph::Error {
@@ -196,6 +200,23 @@ impl Observer for Files<'_, '_> {
         k.write(&self.dir.join("restart.sph"))
     }
 
+    fn detail(&mut self, layout: &Layout, r: &detail::Row) -> Result<(), foehncraft_sph::Error> {
+        let Some([loads, gaps, budget]) = &mut self.detail else {
+            return Ok(());
+        };
+        write!(loads, "{}", detail::loads_rows(layout, r))
+            .and_then(|()| loads.flush())
+            .map_err(io)?;
+        if let Some(row) = detail::gaps_row(r) {
+            writeln!(gaps, "{row}")
+                .and_then(|()| gaps.flush())
+                .map_err(io)?;
+        }
+        writeln!(budget, "{}", detail::budget_row(r))
+            .and_then(|()| budget.flush())
+            .map_err(io)
+    }
+
     /// The first interrupt ends the run after the step, with its output.
     fn stop(&mut self) -> bool {
         self.stop.load(Ordering::SeqCst) != 0
@@ -208,7 +229,7 @@ pub struct Run;
 impl Tool for Run {
     const ID: &'static str = "sph.run";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Run a liquid as particles without a mesh (smoothed particle hydrodynamics, weakly compressible, Riemann or density-diffusion stabilisation, particle shifting, fine particles in zones and at walls by splitting and merging; liquid from round and slot nozzles, single or in rows, rings and grids, that may move on a path; 2D or 3D, walls from boxes, spheres, cylinders and STL files that stand, slide or turn) and write `result.json`, `sph.csv` (energies, extent of the liquid, force and torque on every wall) the particle files `sph/particles_*.vtkhdf` with `series.json` and `restart.sph`, from which `restart` goes on; returns the result.";
+    const SUMMARY: &'static str = "Run a liquid as particles without a mesh (smoothed particle hydrodynamics, weakly compressible, Riemann or density-diffusion stabilisation, particle shifting, fine particles in zones and at walls by splitting and merging; liquid from round and slot nozzles, single or in rows, rings and grids, that may move on a path; 2D or 3D, walls from boxes, spheres, cylinders and STL files that stand, slide or turn) and write `result.json`, `sph.csv` (energies, extent of the liquid, force and torque on every wall), `sph_loads.csv`, `sph_gaps.csv` and `sph_budget.csv` (the load of every wall in push, suction and friction for each of its parts and faces with the wetted share, the empty spaces open to the air or closed off from it, the angular momentum budget of the liquid), the particle files `sph/particles_*.vtkhdf` with `series.json` and `restart.sph`, from which `restart` goes on; returns the result.";
     const CATEGORY: Category = Category::Sph;
     const ACTION: Action = Action::StartRun;
     type Input = StartInput;
@@ -248,6 +269,38 @@ impl Tool for Run {
         for row in rows_until(&old, first.unwrap_or(0)) {
             writeln!(csv, "{row}")?;
         }
+        // the shares of the loads, the empty spaces and the angular momentum,
+        // with the rows of a run before up to its restart file
+        let tables = [
+            ("sph_loads.csv", detail::loads_header()),
+            ("sph_gaps.csv", detail::GAPS_HEADER.to_string()),
+            ("sph_budget.csv", detail::BUDGET_HEADER.to_string()),
+        ];
+        let detail = match Layout::new(&c) {
+            Some(_) => {
+                let open = |(file, header): &(&str, String)| -> Result<_> {
+                    let old = match first {
+                        Some(_) => std::fs::read_to_string(dir.join(file)).unwrap_or_default(),
+                        None => String::new(),
+                    };
+                    let mut f = std::io::BufWriter::new(std::fs::File::create(dir.join(file))?);
+                    writeln!(f, "{header}")?;
+                    for row in rows_until(&old, first.unwrap_or(0)) {
+                        writeln!(f, "{row}")?;
+                    }
+                    Ok(f)
+                };
+                let [a, b, c] = &tables;
+                Some([open(a)?, open(b)?, open(c)?])
+            }
+            None => {
+                // (no tables of a run before with other outputs)
+                for (file, _) in &tables {
+                    let _ = std::fs::remove_file(dir.join(file));
+                }
+                None
+            }
+        };
         let stop = ctx.interrupts.stop_flag();
         let mut files = Files {
             series: Series::new(&dir, &name, first.map(|s| s + 1)),
@@ -260,6 +313,7 @@ impl Tool for Run {
             last: None,
             rows: 0,
             stop,
+            detail,
         };
         let s = solve::resume(&c, from, &mut files).map_err(diagnostic)?;
         let last = files.last;
@@ -440,6 +494,9 @@ mod tests {
         assert!((f / (-9810.0 * 0.5) - 1.0).abs() < 0.05, "{f}");
         for file in [
             "sph.csv",
+            "sph_loads.csv",
+            "sph_gaps.csv",
+            "sph_budget.csv",
             "result.json",
             "series.json",
             "sph/particles_000000.vtkhdf",
@@ -480,14 +537,40 @@ mod tests {
         let late = go(json!({"case": short, "out": parts, "restart": from}));
         assert!(late.1.contains("SPH006"), "{}", late.1);
         ok(go(json!({"case": long, "out": parts, "restart": from})));
-        let rows = |d: &PathBuf| {
-            let t = std::fs::read_to_string(d.join("sph.csv")).unwrap();
+        let rows = |d: &PathBuf, file: &str| {
+            let t = std::fs::read_to_string(d.join(file)).unwrap();
             t.lines().map(str::to_string).collect::<Vec<_>>()
         };
         // the short run has a row and a file more, those of its end
-        let (a, b) = (rows(&whole), rows(&parts));
+        let (a, b) = (rows(&whole, "sph.csv"), rows(&parts, "sph.csv"));
         assert!(a.len() == 12 && b.len() <= 13, "{} {}", a.len(), b.len());
         assert!(a.iter().all(|r| b.contains(r)), "{a:?}\n{b:?}");
+        // the shares of the loads and the empty spaces go on in their files
+        // as well (D612)
+        for file in ["sph_loads.csv", "sph_gaps.csv"] {
+            let (a, b) = (rows(&whole, file), rows(&parts, file));
+            assert!(
+                a.len() > 11 && a.iter().all(|r| b.contains(r)),
+                "{file}: {a:?}\n{b:?}"
+            );
+        }
+        // and the angular momentum; its rate is not known in the first row
+        // after the restart, whose row before is not in the restart file
+        let momentum = |r: &String| r.split(',').take(3).collect::<Vec<_>>().join(",");
+        let (a, b) = (
+            rows(&whole, "sph_budget.csv"),
+            rows(&parts, "sph_budget.csv"),
+        );
+        let b: Vec<String> = b.iter().map(momentum).collect();
+        assert!(
+            a.len() == 12 && a.iter().all(|r| b.contains(&momentum(r))),
+            "{a:?}\n{b:?}"
+        );
+        let gone = a
+            .iter()
+            .filter(|r| !rows(&parts, "sph_budget.csv").contains(r))
+            .count();
+        assert!(gone <= 1, "{gone}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
