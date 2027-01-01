@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**335 features: 51 verified, 283 partial, 1 unverified.**
+**336 features: 51 verified, 284 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -297,6 +297,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)](#sph-flow-laws) | partial |
 | Particles without a mesh | [One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)](#sph-pour-file) | partial |
 | Particles without a mesh | [Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)](#sph-temperature) | partial |
+| Particles without a mesh | [Honey and cement paste on a plate and on a surface, with both solvers (L57, step 42 stage PO6)](#sph-pour-spread) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
@@ -5641,7 +5642,7 @@ Gaps:
 - consistency: [`a_pour_runs_with_both_solvers`](../../crates/foehncraft-tools/src/pour/tests.rs): a short pour in two dimensions, 8 particles or cells across: poured to 2 %, load on the plate equal to the weight to 5 %, radius within 15 % and height within 20 % of each other
 - consistency: [`a_flow_law_goes_to_both_solvers`](../../crates/foehncraft-tools/src/pour/tests.rs): a flow law of the pour file reaches the particles and the mesh
 - consistency: [`a_plate_that_vents_carries_the_weight`](../../crates/foehncraft-flow/tests/mould.rs): syrup that sinks onto a plate that vents: the load is the weight within 10 % while it sinks and within 2 % once it lies
-- consistency: recorded run (python3 tools/check/pour.py (cloud, 4 cores, 2027-01-01)): slot 20 particles or cells across, both solvers from 0.3 s on: radius 4.3 % (band 5 %), mean thickness 6.4 % and greatest height 5.2 % (band 10 %), load 0.1 % (band 5 %); two nozzles: load on the plate against the weight +0.4 % (particles) and -1.7 % (volume of fluid), band 5 %; mass to 1 % ([results](../gallery/particles.md#pour-both-solvers))
+- consistency: recorded run (python3 tools/check/pour.py (cloud, 4 cores, 2027-01-01)): slot 20 particles or cells across, both solvers from 0.3 s on: radius 4.3 % (band 5 %), mean thickness 4.9 % and greatest height 7.8 % (band 10 %), load 0.3 % (band 5 %); two nozzles: load on the plate against the weight +0.4 % (particles) and -2.4 % (volume of fluid), band 5 %; mass to 1 % ([results](../gallery/particles.md#pour-both-solvers))
 
 Gaps:
 
@@ -5668,6 +5669,23 @@ Gaps:
 - no measurement of a hot pour yet: that is stage PO6 of step 42
 - constant density, conductivity and specific heat: no buoyancy, no expansion
 - on the CPU only; not with particles of several sizes or inside a finite-volume flow (refused)
+
+<a id="sph-pour-spread"></a>
+
+### Honey and cement paste on a plate and on a surface, with both solvers (L57, step 42 stage PO6)
+
+**partial** (a model without reference data; gaps written) · id `sph.pour-spread` · switch `pour.run with examples/cases/pour/honey_pool.toml, paste_pool.toml, honey_hills.toml` · decisions D679
+
+- exact: recorded run (python3 tools/check/pour_spread.py --only honey pool (cloud, 4 cores, 2027-01-01)): honey of 5 Pa s fed at a constant rate, 1 mm: the edge against Huppert (1982) +3.6 % with particles and +2.2 % as a volume of fluid (band 5 %), mass within its band; not in CI ([results](../gallery/particles.md#pour-honey-paste))
+- exact: recorded run (python3 tools/check/pour_spread.py --only paste (cloud, 4 cores, 2027-01-01)): cement paste (15.3 Pa) at rest, 1 mm, against the plastic layer of Liu et al. (2016): half width +3.9 and +1.8 %, mean height -1.5 and -1.2 % (bands 5 %; particles, volume of fluid); not in CI ([results](../gallery/particles.md#pour-honey-paste))
+- consistency: recorded run (python3 tools/check/pour_spread.py --only hills (cloud, 4 cores, 2027-01-01)): honey over two hills from an STL file, nozzle on a path, eight particles or cells across: 88.98 and 88.28 of 88.00 g, load against the weight +0.1 and -3.4 % (band 5 %), radius of the covered area mesh against particles -12.7 % at 1 s, -5.9 % at 3 s (band 15 %); not in CI ([results](../gallery/particles.md#pour-honey-paste))
+
+Gaps:
+
+- no measurement of a pour: the published spreads of cement paste hang on how the cone is lifted, so exact results judge the solvers here
+- the height in the middle of the paste at rest is printed, not judged: the formula has a ridge there, and the last paste of the lifted slot stands on it
+- a thread of paste hangs about 2 s on a particle nozzle that is shut, 0.2 s on the mesh
+- the pool of honey over hills has no exact result; one solver is held against the other at eight particles or cells across the nozzle
 
 <a id="sph-coupled"></a>
 
