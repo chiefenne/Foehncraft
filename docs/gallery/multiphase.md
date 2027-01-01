@@ -61,7 +61,7 @@ The test `dam_break_martin_moyce` repeats the run on h = a/8 and holds the front
 | CICSAM | 0.19 |
 | Upwind | 1.10 |
 | Semi-Lagrangian level set (computer-graphics benchmark) | 0.27 |
-| 678 | [Nozzles that stand in the mesh: a falling sheet and a layer laid by a moving slot](#vof-nozzles) | PO5 | `[[vof.nozzle]]`, `path`, `full_stress`, `vof.csv` columns `poured` and `in_nozzles` |
+| 678 | [Nozzles that stand in the mesh: a falling sheet and a layer laid by a moving slot](#vof-nozzles) | PO5 | `[[vof.nozzle]]`, `path`, `full_stress`, `vof.csv` columns `poured`, `in_nozzles` and `in_walls` |
 
 `vof_static_drop.toml` holds a drop of R = 2 mm at rest. It gives a Laplace jump of 32.2 Pa against the exact 35 Pa, with spurious currents of 0.18 m/s.
 

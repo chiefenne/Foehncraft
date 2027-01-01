@@ -1242,7 +1242,9 @@ liquid). Otherwise a film of air stays under it and the liquid slides.
 that follows `max_cfl = 0.5`.
 
 **5. Read the amount** in `vof.csv`: `poured` is what the nozzles gave,
-`in_nozzles` what still stands in their tubes (m³).
+`in_nozzles` what still stands in their tubes (m³), `in_walls` what
+stands in the walls of the tubes: a tube that moves through the cells leaves
+some there and gets it back (a few per cent of its content).
 
 **6. If it is refused** (`VOF001`): the message names the cause, mostly fewer
 than four cells across the opening or a tube that leaves the mesh.

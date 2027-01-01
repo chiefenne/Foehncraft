@@ -1527,8 +1527,8 @@ impl Vof {
             let mut s = vec![0.0; self.volume.len()];
             // what the nozzles pour (step 42, PO5)
             if let Some(x) = &self.pour {
-                for (s, r) in s.iter_mut().zip(&x.rate) {
-                    *s -= r;
+                for ((s, r), w) in s.iter_mut().zip(&x.flows.rate).zip(&x.flows.soaked) {
+                    *s += w - r;
                 }
             }
             if let Some(x) = self.melt.as_ref().filter(|x| x.phase == 0) {
@@ -2362,7 +2362,7 @@ impl Vof {
         if self.melt.is_some() || self.vent.is_some() || self.pour.is_some() {
             let mut s = vec![0.0; self.volume.len()];
             if let Some(x) = &self.pour {
-                for ((s, r), v) in s.iter_mut().zip(&x.rate).zip(&self.volume) {
+                for ((s, r), v) in s.iter_mut().zip(&x.flows.rate).zip(&self.volume) {
                     *s -= r * v;
                 }
             }
@@ -3255,7 +3255,8 @@ impl Vof {
             cells.push(named("foam_rate", &f.gained));
         }
         if let Some(x) = &self.pour {
-            cells.push(named("pour_rate", &x.rate));
+            cells.push(named("pour_rate", &x.flows.rate));
+            cells.push(named("pour_soaked", &x.flows.soaked));
         }
         let names = |l: &[(String, Vec<f64>)]| l.iter().map(|(n, _)| n.clone()).collect();
         let state = SavedState {
@@ -3264,7 +3265,7 @@ impl Vof {
             faces: names(&faces),
             totals: self.totals.clone(),
             phase_change_dt: self.pc.as_ref().map(|p| p.dt),
-            pour: (self.pour.as_ref()).map(|x| [x.now.clone(), x.poured.clone()]),
+            pour: (self.pour.as_ref()).map(|x| [x.flows.now.clone(), x.poured.clone()]),
         };
         Ok(crate::restart::VofRestart {
             state: serde_json::to_vec(&state)?,
@@ -3364,14 +3365,15 @@ impl Vof {
             f.gained = get(&r.cells, "foam_rate", nc)?;
         }
         if let Some(x) = self.pour.as_mut() {
-            let Some([now, poured]) = s.pour.filter(|[a, _]| a.len() == x.now.len()) else {
+            let Some([now, poured]) = s.pour.filter(|[a, _]| a.len() == x.flows.now.len()) else {
                 return Err(misfit(format!(
                     "the case has {} [[vof.nozzle]], the file another number",
-                    x.now.len()
+                    x.flows.now.len()
                 )));
             };
-            x.rate = get(&r.cells, "pour_rate", nc)?;
-            (x.now, x.poured) = (now, poured);
+            x.flows.rate = get(&r.cells, "pour_rate", nc)?;
+            x.flows.soaked = get(&r.cells, "pour_soaked", nc)?;
+            (x.flows.now, x.poured) = (now, poured);
         }
         // (a file of a run without the subgrid flux: none in the last step)
         if let Some(sg) = &self.subgrid
@@ -3573,7 +3575,7 @@ pub fn csv_head(v: &VofSection) -> String {
         s.push_str(",pvt_mass");
     }
     if !v.nozzle.is_empty() {
-        s.push_str(",poured,in_nozzles");
+        s.push_str(",poured,in_nozzles,in_walls");
     }
     s
 }
@@ -3818,7 +3820,9 @@ impl Vof {
         }
         if let Some(x) = &self.pour {
             let held = x.held(&self.alpha_host, &self.volume);
-            row.push_str(&format!(",{:e},{held:e}", x.poured.iter().sum::<f64>()));
+            let soaked = x.soaked(&self.alpha_host, &self.volume);
+            let poured = x.poured.iter().sum::<f64>();
+            row.push_str(&format!(",{poured:e},{held:e},{soaked:e}"));
         }
         row
     }

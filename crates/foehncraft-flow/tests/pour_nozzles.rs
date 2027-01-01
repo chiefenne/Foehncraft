@@ -4,6 +4,8 @@ use foehncraft_flow::case::{FlowCase, run};
 use std::path::{Path, PathBuf};
 
 const SCALE: f64 = 0.001;
+/// Most liquid in the wall of a tube, over that in the tube.
+const SOAKED: f64 = 0.05;
 
 /// Syrup from a slot of 5 mm, 1 mm deep, in a box of cells of 1 mm that is
 /// open above.
@@ -114,7 +116,10 @@ fn the_liquid_grows_by_what_is_poured() {
     for (name, nozzle) in cases {
         let out = folder(name);
         go(&pour(nozzle, 200), &out).unwrap();
-        let t = table(&out, &["time", "volume", "poured"]);
+        let t = table(
+            &out,
+            &["time", "volume", "poured", "in_nozzles", "in_walls"],
+        );
         let (a, b) = (&t[0], t.last().unwrap());
         // kg/s per metre: a rise over 0.01 s, then 2.1; 1 mm deep
         let of_case = |t: f64| 2.1 * (t - 0.005) / 1400.0 * SCALE;
@@ -128,6 +133,11 @@ fn the_liquid_grows_by_what_is_poured() {
             "{name}: {grown} {poured}"
         );
         assert!((b[2] / of_case(b[0]) - 1.0).abs() < 0.02, "{name}");
+        // a tube that moves leaves liquid in the cells of its wall, and
+        // gets it back
+        let soaked = b[4] / b[3];
+        eprintln!("{name}: {:.2} % of the tube in its wall", 100.0 * soaked);
+        assert!(soaked < SOAKED, "{name}: {soaked}");
     }
 }
 

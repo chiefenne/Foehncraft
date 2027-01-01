@@ -179,10 +179,18 @@ of their own.
   the plug. Fifty and five hundred times ended in a pressure solve that broke
   down below it: the coefficients differ so much that the multigrid in single
   precision is no longer positive definite ([pitfalls](../pitfalls.md)).
+- **The wall gives back what it soaks up.** A tube that moves through the
+  cells leaves liquid in those of its wall, and the source fills the tube
+  again: after one second of a pour over two hills 4 of 30 cm³ stood in the
+  wall (cells of 5 mm), and the pool was 15 % too small against the particles.
+  Every step a quarter of that liquid goes back to the source, with air in its
+  place. The pool now holds 29.5 of 29.9 cm³. `vof.csv` shows the rest as
+  `in_walls`.
 - **The source** is a volume per time in the continuity equation and in the
   transport of the volume fraction (Xia, Lu, Dabiri & Tryggvason 2018). Its
   sum is the flow of the case, so the amount is right on any mesh, for any
-  tilt and on a path. `vof.csv` has `poured` and `in_nozzles` (m³).
+  tilt and on a path. `vof.csv` has `poured`, `in_nozzles` and
+  `in_walls` (m³).
 - **The path** moves the tube through the mesh; the shares of the cells are
   taken anew in every step.
 - **Restart** bit by bit, also in the middle of a path.
