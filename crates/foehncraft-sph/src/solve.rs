@@ -68,6 +68,15 @@ pub struct MeanLoads {
     /// samples.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shares: Vec<f64>,
+    /// The torque of the liquid on all walls about the point of the budget
+    /// times the time step, summed over every step since the last row, and
+    /// the time of those steps.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    impulse: [f64; 4],
+}
+
+fn is_zero(v: &[f64; 4]) -> bool {
+    *v == [0.0; 4]
 }
 
 impl MeanLoads {
@@ -91,18 +100,32 @@ impl MeanLoads {
         }
     }
 
-    /// The mean of the shares of the samples; empty without a new sample.
-    /// To call before [`Self::take`].
-    pub(crate) fn take_shares(&mut self) -> Vec<f64> {
-        let f = 1.0 / self.samples.max(1) as f64;
-        let mut out = std::mem::take(&mut self.shares);
-        if self.samples == 0 {
-            out.clear();
+    /// Takes the torque of a step about the point of the budget.
+    pub(crate) fn add_torque(&mut self, t: [f64; 3], dt: f64) {
+        for d in 0..3 {
+            self.impulse[d] += t[d] * dt;
         }
-        for v in &mut out {
+        self.impulse[3] += dt;
+    }
+
+    /// What was gathered since the last row: the mean of the shares of the
+    /// samples (empty without a new sample) and the torque of every step.
+    /// To call before [`Self::take`].
+    pub(crate) fn take_sampled(&mut self) -> crate::detail::Sampled {
+        let f = 1.0 / self.samples.max(1) as f64;
+        let mut shares = std::mem::take(&mut self.shares);
+        if self.samples == 0 {
+            shares.clear();
+        }
+        for v in &mut shares {
             *v *= f;
         }
-        out
+        let [x, y, z, span] = std::mem::take(&mut self.impulse);
+        crate::detail::Sampled {
+            shares,
+            impulse: [x, y, z],
+            span,
+        }
     }
 
     /// Whether there is nothing to report yet.
@@ -773,9 +796,8 @@ pub struct Solver<R> {
     pub(crate) named: crate::detail::Named,
     /// Where the shares of the loads are kept; `None`: not wanted.
     pub(crate) detail: Option<crate::detail::Layout>,
-    /// The mean shares of the loads of the last row of the monitor; empty
-    /// without a new sample.
-    pub(crate) shares: Vec<f64>,
+    /// What was gathered for the last row of the monitor.
+    pub(crate) sampled: crate::detail::Sampled,
     /// What is around the liquid of a coupled run.
     pub(crate) outside: Option<Outside>,
 }
@@ -1331,7 +1353,7 @@ impl<R: PairReal> Solver<R> {
             loads: MeanLoads::default(),
             named: crate::detail::Named::new(c)?,
             detail: crate::detail::Layout::new(c),
-            shares: Vec::new(),
+            sampled: crate::detail::Sampled::default(),
             outside: None,
         };
         out.named.mark(&out.walls.x0, &mut out.walls.wall);
@@ -2105,9 +2127,16 @@ impl<R: PairReal> Solver<R> {
             // (the loads come from the pair sums of the accelerations)
             let (accel, l, shares) = self.accelerations_and_loads();
             if self.detail.is_some() {
+                self.loads.add_torque(crate::detail::about_of(&shares), dt);
                 self.loads.add_shares(&shares);
             }
             self.loads.add(&l);
+            accel
+        } else if self.detail.is_some() {
+            // (the torque on the walls of every step, for the angular
+            // momentum of the liquid)
+            let (accel, torque) = self.accelerations_and_torque();
+            self.loads.add_torque(torque, dt);
             accel
         } else {
             self.accelerations()
@@ -2240,6 +2269,47 @@ impl<R: PairReal> Solver<R> {
             .collect()
     }
 
+    /// The accelerations with gravity and the torque of the liquid on all
+    /// walls about the point of the budget, from the same pair sums.
+    fn accelerations_and_torque(&self) -> (Vec<[f64; 3]>, [f64; 3]) {
+        let Some(about) = self.detail.as_ref().map(|d| d.about) else {
+            return (self.accelerations(), [0.0; 3]);
+        };
+        let l = &self.liquid;
+        let n = l.x.len();
+        let with = (&self.view(), &self.tension());
+        let parts: Vec<(Vec<[f64; 3]>, [f64; 3])> = (0..n.div_ceil(GRAIN))
+            .into_par_iter()
+            .map(|k| {
+                let mut torque = [0.0; 3];
+                let add = |i: usize| {
+                    let mut sum = [0.0; 3];
+                    let m = l.mass(i, self.mass);
+                    let a = self.acceleration(with, i, |_, a| {
+                        for d in 0..3 {
+                            sum[d] += -m * a.all[d].to_f64();
+                        }
+                    });
+                    let t = cross([0, 1, 2].map(|d| l.x[i][d] - about[d]), sum);
+                    for d in 0..3 {
+                        torque[d] += t[d];
+                    }
+                    a
+                };
+                let accel = (k * GRAIN..((k + 1) * GRAIN).min(n)).map(add).collect();
+                (accel, torque)
+            })
+            .collect();
+        let mut torque = [0.0; 3];
+        for (_, t) in &parts {
+            for d in 0..3 {
+                torque[d] += t[d];
+            }
+        }
+        let accel: Vec<_> = parts.into_iter().map(|p| p.0).collect();
+        (accel.concat(), torque)
+    }
+
     /// The share of wall particle `j` in the acceleration of particle `i`,
     /// as a load on its wall, and in `shares` by the part and face of the
     /// wall particle and by kinds (`crate::detail`).
@@ -2355,10 +2425,13 @@ impl<R: PairReal> Solver<R> {
     pub fn monitor(&mut self, dt: f64) -> Monitor {
         let loads = if self.loads.is_new() {
             let (loads, shares) = self.wall_loads();
-            self.shares = shares;
+            self.sampled = crate::detail::Sampled {
+                shares,
+                ..Default::default()
+            };
             loads
         } else {
-            self.shares = self.loads.take_shares();
+            self.sampled = self.loads.take_sampled();
             self.loads.take()
         };
         let l = &self.liquid;
@@ -2471,9 +2544,9 @@ pub trait Stepper {
     fn numbers(&mut self) -> Result<Numbers, Error>;
     /// The state for a restart file; the names of the walls are left out.
     fn checkpoint(&mut self) -> Result<Checkpoint, Error>;
-    /// The mean shares of the loads of the last row of the monitor
-    /// (`crate::detail`), once; empty without them or without a new sample.
-    fn shares(&mut self) -> Vec<f64>;
+    /// What was gathered for the last row of the monitor (`crate::detail`),
+    /// once.
+    fn sampled(&mut self) -> crate::detail::Sampled;
     /// The state for the numbers of `crate::detail`.
     fn probe(&mut self) -> Result<crate::detail::Probe, Error>;
 }
@@ -2556,8 +2629,8 @@ impl<R: PairReal> Stepper for Solver<R> {
         })
     }
 
-    fn shares(&mut self) -> Vec<f64> {
-        std::mem::take(&mut self.shares)
+    fn sampled(&mut self) -> crate::detail::Sampled {
+        std::mem::take(&mut self.sampled)
     }
 
     fn probe(&mut self) -> Result<crate::detail::Probe, Error> {
@@ -2677,8 +2750,8 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
     let row = |s: &mut dyn Stepper, o: &mut dyn Observer, a: &mut Watch, dt: f64| {
         o.monitor(&s.monitor(dt)?)?;
         if let Some(a) = a {
-            let shares = s.shares();
-            let r = a.row(&shares, &s.probe()?);
+            let sampled = s.sampled();
+            let r = a.row(&sampled, &s.probe()?);
             o.detail(a.layout(), &r)?;
         }
         Ok::<(), Error>(())

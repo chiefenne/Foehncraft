@@ -58,6 +58,9 @@ fn the_loads_come_with_the_accelerations() {
         }
         let n = s.n;
         s.forces(false).unwrap();
+        // (the torque about the point of the budget of a step without a
+        // sample)
+        let turned = s.turned;
         let apart = (
             s.accel.get(&mut s.e, n).unwrap(),
             s.wall_loads(None).unwrap(),
@@ -79,6 +82,7 @@ fn the_loads_come_with_the_accelerations() {
         assert!(same(&shares, &shares_apart), "the shares");
         let length = crate::solve::tests::length_of(&c);
         crate::solve::tests::shares_add_up(s.detail.as_ref().unwrap(), &shares, &loads, length);
+        crate::solve::tests::same_torque(turned, &shares, length);
         s.stretch = LOAD_BLOCK;
         s.forces(true).unwrap();
         assert!(same(&shares, &s.sample), "the shares in short stretches");

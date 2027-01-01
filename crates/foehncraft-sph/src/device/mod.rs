@@ -302,6 +302,8 @@ pub trait Kernels: PairReal {
     type Curve: Entry<Args = k::CurveArgs<Self>>;
     /// See [`k::Force`].
     type Force: Entry<Args = k::ForceArgs<Self>>;
+    /// See [`k::ForceTorque`].
+    type ForceTorque: Entry<Args = k::ForceTorqueArgs<Self>>;
     /// See [`k::Kick`].
     type Kick: Entry<Args = k::KickArgs<Self>>;
     /// See [`k::Continuity`].
@@ -324,6 +326,7 @@ macro_rules! kernels {
             type Film = k::Film<$r>;
             type Curve = k::Curve<$r>;
             type Force = k::Force<$r>;
+            type ForceTorque = k::ForceTorque<$r>;
             type Kick = k::Kick<$r>;
             type Continuity = k::Continuity<$r>;
             type Loads = k::Loads<$r>;
@@ -419,10 +422,17 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     first: Array<u32>,
     /// Particles of a stretch.
     stretch: usize,
-    /// The shares of the last sample, and their mean of the last row of the
+    /// The torque of every particle on all walls about the point of the
+    /// budget in the steps without a sample, and its sums over blocks
+    /// (empty without `detail`).
+    torque: Array<f64>,
+    torque_blocks: Array<f64>,
+    /// The shares of the last sample, the torque of the last step about the
+    /// point of the budget, and what was gathered for the last row of the
     /// monitor.
     sample: Vec<f64>,
-    row: Vec<f64>,
+    turned: [f64; 3],
+    row: crate::detail::Sampled,
     /// As in the CPU solver: the mean density of a full container, and what
     /// brings it back.
     level: Option<f64>,
@@ -557,8 +567,18 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             bin_sums: Array::new(e_, bin_width)?,
             first: Array::of(e_, h.detail.as_ref().map_or(&[][..], |d| &d.first))?,
             stretch,
+            torque: Array::new(e_, if bin_width > 0 { 3 * room } else { 0 })?,
+            torque_blocks: Array::new(
+                e_,
+                if bin_width > 0 {
+                    3 * room.div_ceil(LOAD_BLOCK)
+                } else {
+                    0
+                },
+            )?,
             sample: Vec::new(),
-            row: Vec::new(),
+            turned: [0.0; 3],
+            row: crate::detail::Sampled::default(),
             detail: h.detail.clone(),
             level: h.level,
             lift: h.lift,
@@ -924,6 +944,8 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             self.bins.renew(e, self.stretch * width)?;
             self.bin_blocks
                 .renew(e, self.stretch / LOAD_BLOCK * width)?;
+            self.torque.renew(e, 3 * room)?;
+            self.torque_blocks.renew(e, 3 * room.div_ceil(LOAD_BLOCK))?;
         }
         self.room = room;
         Ok(())
@@ -1118,10 +1140,15 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         // the accelerations)
         let sampled = self.step.is_multiple_of(SAMPLE) && !self.motions.is_empty();
         let l = self.forces(sampled)?;
-        if sampled {
-            if self.detail.is_some() {
+        if self.detail.is_some() {
+            // (the torque on the walls of every step, for the angular
+            // momentum of the liquid)
+            self.mean.add_torque(self.turned, dt);
+            if sampled {
                 self.mean.add_shares(&self.sample);
             }
+        }
+        if sampled {
             self.mean.add(&l);
         }
         self.lap(timed, &mut clock, |p| &mut p.forces)?;
@@ -1164,7 +1191,38 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             return self.wall_loads(Some((g, accel)));
         }
         let (pairs, s) = (self.pairs(), self.liquid[0].state(n));
-        self.launch::<R::Force>(n, &k::ForceArgs { pairs, s, g, accel })?;
+        let force = k::ForceArgs { pairs, s, g, accel };
+        let Some(about) = self.detail.as_ref().map(|d| d.about) else {
+            self.launch::<R::Force>(n, &force)?;
+            return Ok(Vec::new());
+        };
+        // with the torque of every particle on the walls about the point of
+        // the budget, summed over blocks and then over all
+        let torque = self.torque.raw(3 * n);
+        let a = k::ForceTorqueArgs {
+            force,
+            mass: self.mass,
+            about,
+            torque,
+        };
+        self.launch::<R::ForceTorque>(n, &a)?;
+        let blocks = n.div_ceil(LOAD_BLOCK);
+        let sums = self.torque_blocks.raw(3 * blocks);
+        let a = k::LoadSumArgs {
+            shares: torque,
+            out: sums,
+            width: 3,
+        };
+        self.launch::<k::LoadSum>(blocks, &a)?;
+        let a = k::ColumnSumArgs {
+            rows: sums,
+            out: self.bin_sums.raw(3),
+            width: 3,
+            keep: 0,
+        };
+        self.launch::<k::ColumnSum>(3, &a)?;
+        let t = self.bin_sums.get(&mut self.e, 3)?;
+        self.turned = [t[0], t[1], t[2]];
         Ok(Vec::new())
     }
 
@@ -1197,14 +1255,13 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             // the same pass, with the shares by bins: a stretch of the
             // particles at a time, summed over blocks and then over all
             let (width, about) = (d.width(), d.about);
-            self.bin_sums.set(&mut self.e, &vec![0.0; width])?;
             let mut from = 0;
             while from < n {
                 let rows = (n - from).min(self.stretch);
                 let bins = self.bins.raw(width * rows);
                 let b = k::LoadPartArgs {
                     loads: a,
-                    first: self.first.raw(walls),
+                    first: self.first.raw(2 * walls),
                     from: from as u64,
                     width: width as u64,
                     about,
@@ -1213,21 +1270,25 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
                 self.launch::<R::LoadParts>(rows, &b)?;
                 let blocks = rows.div_ceil(LOAD_BLOCK);
                 let sums = self.bin_blocks.raw(width * blocks);
-                let b = k::LoadSumArgs {
-                    shares: bins,
+                let b = k::BinSumArgs {
+                    bins,
+                    ptr: a.pairs.ptr,
+                    from: from as u64,
+                    width: width as u64,
                     out: sums,
-                    width: width as u32,
                 };
-                self.launch::<k::LoadSum>(blocks, &b)?;
+                self.launch::<k::BinSum>(blocks, &b)?;
                 let b = k::ColumnSumArgs {
                     rows: sums,
                     out: self.bin_sums.raw(width),
                     width: width as u64,
+                    keep: u64::from(from > 0),
                 };
                 self.launch::<k::ColumnSum>(width, &b)?;
                 from += rows;
             }
             self.sample = self.bin_sums.get(&mut self.e, width)?;
+            self.turned = crate::detail::about_of(&self.sample);
         } else {
             self.launch::<R::Loads>(n, &a)?;
         }
@@ -1259,10 +1320,13 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
     fn monitor(&mut self, dt: f64) -> Result<Monitor, Error> {
         let loads = if self.mean.is_new() {
             let loads = self.wall_loads(None)?;
-            self.row = std::mem::take(&mut self.sample);
+            self.row = crate::detail::Sampled {
+                shares: std::mem::take(&mut self.sample),
+                ..Default::default()
+            };
             loads
         } else {
-            self.row = self.mean.take_shares();
+            self.row = self.mean.take_sampled();
             self.mean.take()
         };
         let blocks = self.n.div_ceil(BLOCK);
@@ -1402,7 +1466,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
         })
     }
 
-    fn shares(&mut self) -> Vec<f64> {
+    fn sampled(&mut self) -> crate::detail::Sampled {
         std::mem::take(&mut self.row)
     }
 

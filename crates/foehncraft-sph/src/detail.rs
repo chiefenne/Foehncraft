@@ -21,7 +21,7 @@ use crate::shape::{Shape, norm};
 use crate::solve::{Frame, Load, cross, dot};
 use crate::{Error, codes};
 use foehncraft_kernels::sph;
-use foehncraft_kernels::sph_step::{FACES, PART_SHIFT, SHARES, WALL};
+use foehncraft_kernels::sph_step::{FACES, PART_SHIFT, SHARES, WALL, bin_of};
 use rayon::prelude::*;
 use std::fmt::Write;
 
@@ -82,10 +82,12 @@ pub(crate) fn wall_of(code: u32) -> usize {
 
 /// Where the shares of the loads are kept: a bin for every face of every
 /// part of every wall, [`SHARES`] numbers each, and at the end the torque of
-/// the liquid on all walls about the point of the budget.
+/// the liquid on all walls about the point of the budget. A wall at rest
+/// has one face, a wall that moves [`FACES`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
-    /// First bin of every wall.
+    /// First bin and number of faces of every wall
+    /// (`foehncraft_kernels::sph_step::bin_of`).
     pub first: Vec<u32>,
     /// Names of the parts of every wall: what the named parts leave over
     /// first, then the named parts.
@@ -108,8 +110,10 @@ impl Layout {
         let mut first = Vec::new();
         let mut bins = 0;
         for w in &c.wall {
-            first.push(bins);
-            bins += (FACES * (w.part.len() + 1)) as u32;
+            let moves = w.velocity != [0.0; 3] || w.omega != [0.0; 3];
+            let faces = if moves { FACES as u32 } else { 1 };
+            first.extend([bins, faces]);
+            bins += faces * (w.part.len() + 1) as u32;
         }
         let parts = (c.wall.iter())
             .map(|w| {
@@ -131,7 +135,9 @@ impl Layout {
 
     /// Number of bins.
     pub fn bins(&self) -> usize {
-        FACES * self.parts.iter().map(Vec::len).sum::<usize>()
+        (self.parts.iter().enumerate())
+            .map(|(w, p)| self.first[2 * w + 1] as usize * p.len())
+            .sum()
     }
 
     /// Numbers of a sample: [`SHARES`] for each bin, and the torque about
@@ -143,12 +149,12 @@ impl Layout {
     /// The bin of a wall particle with the number `code` and the face
     /// `face`.
     pub fn bin(&self, code: u32, face: u32) -> usize {
-        self.first[wall_of(code)] as usize + FACES * (code >> PART_SHIFT) as usize + face as usize
+        bin_of(&self.first, code, face)
     }
 
     /// The loads on the walls as the sums of their shares.
     pub fn totals(&self, shares: &[f64]) -> Vec<Load> {
-        let mut out = vec![Load::default(); self.first.len()];
+        let mut out = vec![Load::default(); self.walls.len()];
         for bin in 0..self.bins() {
             let to = &mut out[self.of(bin).0];
             for k in 0..KINDS.len() {
@@ -164,9 +170,14 @@ impl Layout {
 
     /// Wall, part and face of a bin.
     pub fn of(&self, bin: usize) -> (usize, usize, usize) {
-        let wall = self.first.partition_point(|f| *f as usize <= bin) - 1;
-        let k = bin - self.first[wall] as usize;
-        (wall, k / FACES, k % FACES)
+        let walls = self.walls.len();
+        let wall = (0..walls)
+            .rev()
+            .find(|w| self.first[2 * w] as usize <= bin)
+            .unwrap_or(0);
+        let k = bin - self.first[2 * wall] as usize;
+        let faces = self.first[2 * wall + 1] as usize;
+        (wall, k / faces, k % faces)
     }
 }
 
@@ -206,16 +217,27 @@ impl Shares {
             torque: [v[3], v[4], v[5]],
         }
     }
+}
 
-    /// The torque of the liquid on all walls about the point of the budget.
-    pub fn about(&self) -> [f64; 3] {
-        let n = self.numbers.len();
-        [
-            self.numbers[n - 3],
-            self.numbers[n - 2],
-            self.numbers[n - 1],
-        ]
-    }
+/// The torque of the liquid on all walls about the point of the budget: the
+/// last three numbers of the shares of a sample.
+pub(crate) fn about_of(shares: &[f64]) -> [f64; 3] {
+    let n = shares.len();
+    [shares[n - 3], shares[n - 2], shares[n - 1]]
+}
+
+/// What a solver has gathered for a row of the monitor.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Sampled {
+    /// The mean shares of the loads since the row before (the numbers of a
+    /// [`Layout`]); empty without a new sample.
+    pub shares: Vec<f64>,
+    /// The torque of the liquid on all walls about the point of the budget,
+    /// times the time step, summed over every step since the row before
+    /// (N m s).
+    pub impulse: [f64; 3],
+    /// The time of those steps (s).
+    pub span: f64,
 }
 
 /// Checks the numbers of wall particles of a restart file.
@@ -297,10 +319,11 @@ pub struct Budget {
     /// Angular momentum about the axis (kg m²/s; per metre in 2D).
     pub momentum: f64,
     /// Its rate since the row before (N m), and what gave it: the torque of
-    /// the walls on the liquid (the mean of the samples), the torque of the
-    /// weight (the mean of the two rows) and the rest, which is the error
-    /// of the budget with everything else that turns the liquid. `None` in
-    /// the first row of a run.
+    /// the walls on the liquid (the mean over every step, weighted with the
+    /// time steps), the torque of the weight (the mean of the two rows) and
+    /// the rest: what the pair forces inside the liquid, the shifting and
+    /// particles that leave add or take, which an exact scheme keeps at
+    /// zero. `None` in the first row of a run.
     pub terms: Option<[f64; 4]>,
 }
 
@@ -798,9 +821,10 @@ impl Analyst {
         &self.layout
     }
 
-    /// The numbers of a row of the monitor: `shares` are the mean shares of
-    /// the loads since the row before (empty without a new sample).
-    pub fn row(&mut self, shares: &[f64], p: &Probe) -> Row {
+    /// The numbers of a row of the monitor, with what the solver gathered
+    /// since the row before.
+    pub fn row(&mut self, sampled: &Sampled, p: &Probe) -> Row {
+        let shares = &sampled.shares;
         let f = &p.frame;
         let n = f.liquid;
         let (area, wet, _) = faces(p, self.spacing, self.dim);
@@ -845,10 +869,11 @@ impl Analyst {
                 (m * dot(cross(r, f.v[i]), e), m * dot(cross(r, g), e))
             })
             .reduce(|| (0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
-        let terms = match (self.last, &shares) {
-            (Some([t, before, weight_before]), Some(s)) if f.time > t => {
+        let terms = match self.last {
+            Some([t, before, weight_before]) if f.time > t && sampled.span > 0.0 => {
                 let rate = (momentum - before) / (f.time - t);
-                let walls = -dot(s.about(), e);
+                // (the walls on the liquid: minus the liquid on the walls)
+                let walls = -dot(sampled.impulse, e) / sampled.span;
                 let weight = 0.5 * (weight + weight_before);
                 Some([rate, walls, weight, rate - walls - weight])
             }

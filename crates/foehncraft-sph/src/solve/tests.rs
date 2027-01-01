@@ -247,7 +247,34 @@ fn the_loads_come_with_the_accelerations() {
         assert!(bits(&of(&loads)) == bits(&of(&apart)), "the loads");
         let bits = |a: &[f64]| -> Vec<u64> { a.iter().map(|v| v.to_bits()).collect() };
         assert!(bits(&shares) == bits(&shares_apart), "the shares");
-        shares_add_up(s.detail.as_ref().unwrap(), &shares, &loads, length_of(&c));
+        let length = length_of(&c);
+        shares_add_up(s.detail.as_ref().unwrap(), &shares, &loads, length);
+        // the torque about the point of the budget of the steps without a
+        // sample: the same accelerations, and the torque of the shares
+        let (alone, torque) = s.accelerations_and_torque();
+        let bits =
+            |a: &[[f64; 3]]| -> Vec<u64> { a.iter().flatten().map(|v| v.to_bits()).collect() };
+        assert!(bits(&accel) == bits(&alone), "the accelerations");
+        same_torque(torque, &shares, length);
+    }
+}
+
+/// The torque about the point of the budget is that of the shares, to 1e-9
+/// of the largest force of a share times the size of the liquid.
+pub(crate) fn same_torque(torque: [f64; 3], shares: &[f64], length: f64) {
+    let of_shares = crate::detail::about_of(shares);
+    let n = shares.len() - 3;
+    let force = (shares[..n].iter().enumerate())
+        .filter(|(k, _)| k % 6 < 3)
+        .map(|(_, v)| v.abs())
+        .fold(0.0, f64::max);
+    for d in 0..3 {
+        assert!(
+            (torque[d] - of_shares[d]).abs() <= 1e-9 * length * force,
+            "direction {d}: {} alone, {} with the shares",
+            torque[d],
+            of_shares[d]
+        );
     }
 }
 
@@ -271,7 +298,7 @@ fn the_shares_change_no_bit() {
             bits(&s.liquid.v),
             rho,
             bits(&loads),
-            s.shares.len(),
+            s.sampled.shares.len(),
         )
     };
     let with = parted();

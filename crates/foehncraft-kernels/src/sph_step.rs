@@ -49,8 +49,20 @@ pub const PART_SHIFT: u32 = 16;
 /// Numbers of a bin of the shares of a load ([`shares_of`]): force and
 /// torque of the push, the suction, the friction and the surface tension.
 pub const SHARES: usize = 24;
-/// Faces of a part of a wall ([`sph::face_of`]): a bin for each.
+/// Faces of a part of a wall that moves ([`sph::face_of`]): a bin for each.
+/// A wall at rest has one.
 pub const FACES: usize = 4;
+
+/// The bin of the shares of a wall particle: `first` holds for every wall
+/// its first bin and its number of faces, `code` is the number of the wall
+/// particle ([`WALL`], [`PART_SHIFT`]) and `face` its face.
+#[inline(always)]
+pub fn bin_of(first: &[u32], code: u32, face: u32) -> usize {
+    let m = 2 * (code & WALL) as usize;
+    let faces = first[m + 1];
+    let face = if face < faces { face } else { faces - 1 };
+    (first[m] + faces * (code >> PART_SHIFT) + face) as usize
+}
 
 type V3 = [f64; 3];
 
@@ -1267,6 +1279,49 @@ entry2!(
     }
 );
 
+/// Arguments of [`ForceTorque`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ForceTorqueArgs<R> {
+    /// As for [`Force`], which this entry stands for.
+    pub force: ForceArgs<R>,
+    /// Mass of a particle.
+    pub mass: f64,
+    /// Point of the angular momentum of the liquid.
+    pub about: V3,
+    /// Output: the torque of every particle on all walls about `about`
+    /// (three numbers, particle after particle).
+    pub torque: Raw<f64>,
+}
+
+entry2!(
+    /// [`Force`] with the torque of the liquid on the walls about a point,
+    /// for the angular momentum of the liquid in the steps that do not
+    /// sample the loads. The accelerations have the bits of [`Force`].
+    ForceTorque,
+    ForceTorqueArgs,
+    "force_torque_f32",
+    "force_torque_f64",
+    |i, a| {
+        let (f, x) = (&a.force, a.force.s.x.get());
+        let lift = sph::reference_pressure(&f.pairs.params, f.g, x[i]);
+        let m = mass(&f.s, i, a.mass);
+        let mut sum = [0.0; 3];
+        let out = force::<R>(i, &f.pairs, &f.s, lift, |_, share| {
+            for d in 0..3 {
+                sum[d] += -m * share.all[d].to_f64();
+            }
+        });
+        let t = cross([0, 1, 2].map(|d| x[i][d] - a.about[d]), sum);
+        for d in 0..3 {
+            // (the particle writes its own part)
+            *a.torque.out().add(3 * i + d) = t[d];
+        }
+        let heft = sph::heft_of(&f.pairs.params, &f.pairs.view(), i).to_f64();
+        *f.accel.out().add(i) = [0, 1, 2].map(|d| out[d].to_f64() + f.g[d] * heft);
+    }
+);
+
 /// Arguments of [`Kick`].
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -1599,7 +1654,7 @@ entry2!(
 pub struct LoadPartArgs<R> {
     /// As for [`Loads`], which this entry stands for.
     pub loads: LoadArgs<R>,
-    /// First bin of every wall.
+    /// First bin and number of faces of every wall ([`bin_of`]).
     pub first: Raw<u32>,
     /// The particle of index 0: a launch takes a stretch of the particles.
     pub from: u64,
@@ -1609,8 +1664,8 @@ pub struct LoadPartArgs<R> {
     /// Point of the angular momentum of the liquid.
     pub about: V3,
     /// Output: the shares of the particles of this launch in the loads, by
-    /// bins: the bin of a wall particle is the first of its wall, plus
-    /// [`FACES`] for each named part before its own, plus its face.
+    /// bins. Only the particles with a wall particle in their list write
+    /// theirs ([`BinSum`] leaves the others out).
     pub bins: Raw<f64>,
 }
 
@@ -1625,19 +1680,20 @@ entry2!(
     |i, a| {
         let width = a.width as usize;
         let row = a.bins.out().add(width * i);
-        for k in 0..width {
-            // (the particle writes its own part)
-            *row.add(k) = 0.0;
-        }
         let i = i + a.from as usize;
         let (l, first) = (&a.loads, a.first.get());
+        let ptr = l.pairs.ptr.get();
+        if ptr[2 * i] != ptr[2 * i + 1] {
+            for k in 0..width {
+                // (the particle writes its own part)
+                *row.add(k) = 0.0;
+            }
+        }
         let (wall, x) = (l.wall.get(), l.s.x.get());
         let m_i = mass(&l.s, i, l.mass);
         let about = [0, 1, 2].map(|d| x[i][d] - a.about[d]);
-        loads_of::<R>(i, l, |j, m, share, lever| {
-            let bin =
-                first[m] as usize + FACES * (wall[j] >> PART_SHIFT) as usize + share.face as usize;
-            let to = row.add(SHARES * bin);
+        loads_of::<R>(i, l, |j, _, share, lever| {
+            let to = row.add(SHARES * bin_of(first, wall[j], share.face));
             // (the particle writes its own part)
             shares_of(share, m_i, lever, |k, v| *to.add(k) += v);
             let f = share.all.map(|v| -m_i * v.to_f64());
@@ -1649,22 +1705,66 @@ entry2!(
     }
 );
 
+/// Arguments of [`BinSum`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BinSumArgs {
+    /// The shares of a stretch of particles, as [`LoadParts`] writes them.
+    pub bins: Raw<f64>,
+    /// The lists of all particles: two numbers for each, equal when it has
+    /// no wall particle in its list.
+    pub ptr: Raw<u32>,
+    /// The first particle of the stretch.
+    pub from: u64,
+    /// Numbers of one particle.
+    pub width: u64,
+    /// Output: their sums over every block of [`LOAD_BLOCK`] particles.
+    pub out: Raw<f64>,
+}
+
+entry!(
+    /// The shares of the loads, summed over blocks of particles: those of
+    /// the particles with a wall particle in their list.
+    BinSum,
+    BinSumArgs,
+    "bin_sum",
+    |b, a| {
+        let (bins, ptr) = (a.bins.get(), a.ptr.get());
+        let (width, from) = (a.width as usize, a.from as usize);
+        let out = a.out.out().add(width * b);
+        for k in 0..width {
+            // (the block writes its own part)
+            *out.add(k) = 0.0;
+        }
+        for i in b * LOAD_BLOCK..((b + 1) * LOAD_BLOCK).min(bins.len() / width) {
+            if ptr[2 * (from + i)] == ptr[2 * (from + i) + 1] {
+                continue;
+            }
+            for k in 0..width {
+                *out.add(k) += bins[width * i + k];
+            }
+        }
+    }
+);
+
 /// Arguments of [`ColumnSum`].
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ColumnSumArgs {
     /// Rows of `width` numbers.
     pub rows: Raw<f64>,
-    /// Sums of the columns so far, and output: with the rows added, one
-    /// after the other.
+    /// Output: the sums of the columns; with `keep` the rows are added to
+    /// the sums that stand there.
     pub out: Raw<f64>,
     /// Numbers of a row.
     pub width: u64,
+    /// 1: add to the sums so far.
+    pub keep: u64,
 }
 
 entry!(
-    /// Adds the rows of a table to the sums of its columns, row after row:
-    /// the sums do not depend on how the rows are spread over launches.
+    /// The sums of the columns of a table, row after row: with `keep` the
+    /// sums do not depend on how the rows are spread over launches.
     ColumnSum,
     ColumnSumArgs,
     "column_sum",
@@ -1673,7 +1773,7 @@ entry!(
         let width = a.width as usize;
         let out = a.out.out().add(k);
         // (the column writes its own sum)
-        let mut sum = *out;
+        let mut sum = if a.keep != 0 { *out } else { 0.0 };
         for r in 0..rows.len() / width {
             sum += rows[width * r + k];
         }
@@ -1715,7 +1815,7 @@ entry!(
 );
 
 /// The names of all entries.
-pub const NAMES: [&str; 37] = [
+pub const NAMES: [&str; 40] = [
     Cells::NAME,
     Count::NAME,
     Order::NAME,
@@ -1726,6 +1826,7 @@ pub const NAMES: [&str; 37] = [
     Extremes::NAME,
     Totals::NAME,
     LoadSum::NAME,
+    BinSum::NAME,
     ColumnSum::NAME,
     Sort::<f32>::TEXT,
     PlaceWalls::<f32>::TEXT,
@@ -1736,6 +1837,7 @@ pub const NAMES: [&str; 37] = [
     Film::<f32>::TEXT,
     Curve::<f32>::TEXT,
     Force::<f32>::TEXT,
+    ForceTorque::<f32>::TEXT,
     Kick::<f32>::TEXT,
     Continuity::<f32>::TEXT,
     Loads::<f32>::TEXT,
@@ -1749,6 +1851,7 @@ pub const NAMES: [&str; 37] = [
     Film::<f64>::TEXT,
     Curve::<f64>::TEXT,
     Force::<f64>::TEXT,
+    ForceTorque::<f64>::TEXT,
     Kick::<f64>::TEXT,
     Continuity::<f64>::TEXT,
     Loads::<f64>::TEXT,
