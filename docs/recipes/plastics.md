@@ -1225,7 +1225,7 @@ index = 0.5                          # m, 0.1 to 3
   speed against the wall.
 - **In a press**, take at least 12 × 280 cells and the real thin air
   (`viscosity` 0.01 and less). With 140 cells along the plate and 0.1 Pa s the
-  cells at the edge of the dab added up to 16 % to the force.
+  cells at the edge of the dab added up to a tenth to the force.
 - **Hardly any slip?** Leave the table away. Beside a gas the solver lets a
   fluid stick anyway where the friction is stiffer than 20 μ/d of the cell at
   the wall.

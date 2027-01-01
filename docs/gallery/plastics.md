@@ -1476,7 +1476,7 @@ equations, and with `viscous_heating` its heat.
 
 The limit for the press was 3 % on average, set before the runs. The exact
 force has a part that the usual thin-layer formula leaves out: the stretching
-of the layer, 8 % of the force for the slip length of 1 mm at the start. The
+of the layer, 5 % of the force at the start for the slip length of 1 mm. The
 paste with the yield stress has no such exact solution; it is compared with a
 thin layer without that part (@@HB@@).
 
