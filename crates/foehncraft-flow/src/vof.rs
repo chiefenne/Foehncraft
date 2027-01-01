@@ -846,7 +846,7 @@ pub struct Vof {
     /// ρ per face on the device (the divisor of the volume fluxes).
     pub rho_f: Buf,
     /// The density by which the reconstruction of the pressure force divides
-    /// at a face: ρ_f, or [`Vof::drive`].
+    /// at a face: ρ_f, or that of `Vof::drive`.
     pub drive_f: Buf,
     /// Owner and neighbour of the faces, where `drive_f` is not ρ_f.
     sides: Option<std::sync::Arc<[Vec<u32>; 2]>>,
