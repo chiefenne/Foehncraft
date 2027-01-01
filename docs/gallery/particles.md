@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 666 | [Nozzles that pour: a falling jet, and a row of nozzles over a plate](#sph-nozzles) | PO2 | `[[nozzle]]`, `array`, `path`, `flow` |
 | 672 | [A paste with a yield stress: between two cylinders, and a block that slumps to a heap](#sph-flow-laws) | PO3 | `[fluid.rheology]`, `viscous = "implicit"` |
 | 674 | [Warm honey stiffens on a cold plate, and oil that heats itself](#sph-temperature) | PO4 | `[energy]`, `[[wall]] temperature`, `shift` |
+| 687 | [Thick liquids slide along walls: oil between two cylinders, and a block of paste on a slope](#sph-wall-slip) | WS1 | `[wall.slip]` |
 
 ---
 
@@ -1012,4 +1013,70 @@ python3 tools/check/sph_heat.py                # both rings, 5 minutes on 4 core
 target/release/foehn call sph.run --input examples/cases/tools/sph_honey_on_cold_plate.json
 python3 -m tools.plot.sph honey honey.png output/sph_honey_on_cold_plate
 python3 -m tools.plot.sph warm warm.png target/sph-heat/turning-cylinder
+```
+
+<a id="sph-wall-slip"></a>
+## 687. Thick liquids slide along walls: oil between two cylinders, and a block of paste on a slope
+
+<img src="../figures/gallery/sph_wall_slip.png" alt="Three rings of particles between a turning inner and a standing outer cylinder, coloured by speed. With a slip length of a tenth of the gap the oil runs at 0.38 m/s beside the inner cylinder, orange, and falls over yellow, green and cyan to dark blue outside. With one gap the whole ring is cyan to blue at 0.17 to 0.08 m/s. With ten gaps it is blue all over and a little faster outside. Right, the speed over the radius: the points of all three lie on the black exact curves, and a dashed curve without slip starts at 0.5 m/s" width="800" height="222">
+
+**Oil that slides between two cylinders.** The inner cylinder turns at
+10 rad/s, the outer one stands. Both hold the oil back only with a friction,
+τ = β s, where s is the speed along the wall:
+
+```toml
+[[wall]]
+name = "inner"
+shape = "cylinder"
+solid = "inside"
+center = [0.0, 0.0, 0.0]
+radius = 0.05
+omega = [0.0, 0.0, 10.0]
+
+[wall.slip]
+friction = 200.0      # beta (Pa s/m); mu/beta is the slip length
+```
+
+The flow is known exactly, u = A r + B/r with the torque 4πμB and
+B = ω/(1/a² − 1/b² + 2(μ/β)(1/a³ + 1/b³)). With 16 particles across the gap
+(100 Pa s, so that it settles in a tenth of a second):
+
+| Slip length over the gap | Exact torque | Turning cylinder | Standing one | Power of the walls over the heat | Velocity, root mean square |
+|---:|---:|---:|---:|---:|---:|
+| 0.1 | 32.2 N m/m | −0.80 % | −0.81 % | +0.025 % | 0.56 % of that of the cylinder |
+| 1 | 10.5 N m/m | −0.14 % | −0.15 % | +0.004 % | 0.17 % |
+| 10 | 1.35 N m/m | −0.02 % | −0.12 % | +0.008 % | 0.02 % |
+| Band of the check | | 2 % | 2 % | 0.1 % | 1 % |
+
+Without slip the torque is 41.9 N m/m: a slip length of one gap takes three
+quarters of it away.
+
+<img src="../figures/gallery/sph_paste_slides.png" alt="Left, a grey slope of 30 degrees with a block of paste as particles in upright rainbow stripes; a dashed outline shows where it began, 72 mm further up. The stripes are still straight and upright to the slope. Middle, the same block without slip lies in its dashed outline. Right, the speed along the wall over the time rises to 0.194 m/s in 0.15 s, just below the black exact curve that ends at 0.2 m/s" width="800" height="245">
+
+**A block of stiff paste on a smooth slope**
+(`examples/cases/sph/paste_slides_down.toml`). The stress under the block,
+98 Pa, is far below its yield stress of 400 Pa, so it does not flow. It slides
+as a whole until the friction bears the weight, at ρ g h sin 30°/β = 0.2 m/s.
+The stripes show where the particles were at the start: they stay upright.
+The block ends at 0.194 m/s, 3.1 % too slow (band 5 %), and its wetted length
+is 0.8 % short of 80 mm. Without `[wall.slip]` it stays where it is.
+
+**How it works.** The speed of the liquid at the wall is a fit to the liquid
+particles beside it, and the friction goes back to the same particles with the
+same weights. So the walls get exactly what the liquid loses, in force, torque
+and energy. Viscosity and friction are one implicit step, and the time step
+falls with neither ([step 42](../requirements/step42-pouring.md)).
+
+**What to know.** A constant friction, rigid walls and the CPU so far; no
+temperature, no second fluid and no nozzles beside it. The friction step is
+nine tenths of the time of such a run. Little slip needs more particles than
+much. No measurement is in these cases: a real friction comes from a test with
+the pair of paste and wall.
+
+```sh
+python3 tools/check/sph_slip.py                # all eight, a minute on 4 cores
+
+target/release/foehn call sph.run --input examples/cases/tools/sph_paste_slides_down.json
+python3 -m tools.plot.sph slip slip.png target/sph-slip    # the runs of the check
+python3 -m tools.plot.sph slide slide.png target/sph-slip
 ```

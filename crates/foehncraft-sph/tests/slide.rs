@@ -152,6 +152,36 @@ fn a_block_of_paste_slides_down() {
     assert!(m.max_speed < 0.002, "{}", m.max_speed);
 }
 
+/// The same in three dimensions, with five particles over the height.
+#[test]
+fn a_block_of_paste_slides_down_in_3d() {
+    let c = case(
+        PASTE,
+        &[
+            ("dimension = 2", "dimension = 3"),
+            ("spacing = 0.002", "spacing = 0.004"),
+            ("upper = [0.08, 0.02, 0.0]", "upper = [0.04, 0.02, 0.04]"),
+            (
+                "lower = [-0.05, -0.02, 0.0]",
+                "lower = [-0.05, -0.02, -0.04]",
+            ),
+            ("upper = [0.3, 0.0, 0.0]", "upper = [0.15, 0.0, 0.08]"),
+            ("end = 0.4", "end = 0.12"),
+        ],
+    );
+    let k = go(&c);
+    let m = k.rows.last().unwrap();
+    let w = &slides(m).walls[0];
+    let exact = 0.2 * (1.0 - (-m.time * 490.5 / 20.0).exp());
+    println!(
+        "speed {:.4} of {exact:.4} m/s, wetted {:.3e} m2",
+        w.speed, w.wetted
+    );
+    assert!((w.speed / exact - 1.0).abs() < 0.05, "{}", w.speed);
+    assert!((w.wetted / 0.0016 - 1.0).abs() < 0.05, "{}", w.wetted);
+    assert!(w.force[2].abs() < 1e-3 * w.force[0]);
+}
+
 /// The same bits on any number of threads.
 #[test]
 fn slip_does_not_depend_on_the_threads() {

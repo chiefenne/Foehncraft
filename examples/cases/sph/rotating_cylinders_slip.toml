@@ -1,6 +1,6 @@
 # Thick oil between a standing outer and a turning inner cylinder (2D) that
 # slides along both with the friction tau = beta s. The slip length mu/beta is
-# the width of the gap, so the torque is 0.27 times that of an oil that
+# the width of the gap, so the torque is a quarter of that of an oil that
 # sticks. The exact torque, velocity and slip are known: u = A r + B/r.
 case_format = "sph-0.1"
 

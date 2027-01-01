@@ -37,6 +37,9 @@
     python3 -m tools.plot.sph heap OUT.png RUN       a block of paste that slumps, and its shape at rest against the exact one
     python3 -m tools.plot.sph laws OUT.png FOLDER    oil, a thinning liquid and a paste between cylinders against the exact
                                                      speeds (FOLDER: the runs of tools/check/sph_flow_laws.py)
+    python3 -m tools.plot.sph slip OUT.png FOLDER    thick oil that slides along two cylinders, three frictions, against the
+                                                     exact speeds (FOLDER: the runs of tools/check/sph_slip.py)
+    python3 -m tools.plot.sph slide OUT.png FOLDER   a block of paste slides down a slope, or stays (the same FOLDER)
     python3 -m tools.plot.sph warm OUT.png RUN       thick oil that its friction heats between two cylinders: the temperatures
                                                      and the speeds against the exact ones (tools/check/sph_heat.py)
     python3 -m tools.plot.sph honey OUT.png RUN [HOT]  hot honey on a cold plate: temperature and viscosity, three times
@@ -1324,6 +1327,74 @@ def laws(out, folder):
     fig.savefig(out, dpi=DPI)
 
 
+def slip(out, folder):
+    """Oil between a standing and a turning cylinder that slides along both:
+    its speed for three slip lengths, and all against the exact ones."""
+    from tools.check.sph_slip import exact
+
+    fig, axes = plt.subplots(1, 4, figsize=(15.5, 4.3), layout="constrained", width_ratios=[1, 1, 1, 1.5])
+    b = axes[3]
+    q = np.linspace(0.05, 0.1, 101)
+    for a, name, length, colour in zip(axes, ("a tenth", "one gap", "ten gaps"), (0.1, 1.0, 10.0), ("#d9480f", "#2b8a3e", "#1f6fd0")):
+        x, liquid, v = read(frames(os.path.join(folder, name.replace(" ", "-")))[-1][1], "velocity")
+        x, v = x[liquid], v[liquid]
+        r = np.hypot(x[:, 0], x[:, 1])
+        m = a.scatter(1e3 * x[:, 0], 1e3 * x[:, 1], c=np.linalg.norm(v, axis=1), s=7, lw=0, cmap=RAINBOW, vmin=0, vmax=0.5)
+        a.add_patch(plt.Circle((0, 0), 50, fc="0.75", ec="k"))
+        a.add_patch(plt.Circle((0, 0), 101.5, fill=False, ec="k", lw=1.2))
+        a.text(0, 0, "turns at\n10 rad/s", ha="center", va="center", fontsize=9)
+        text = {0.1: "a tenth of the gap", 1.0: "one gap", 10.0: "ten gaps"}[length]
+        a.set(aspect="equal", title=f"slip length: {text}")
+        a.axis("off")
+        b.plot(1e3 * r, (x[:, 0] * v[:, 1] - x[:, 1] * v[:, 0]) / r, ".", ms=2.5, color=colour)
+        b.plot([], [], "o", ms=5, color=colour, label=text)
+        s, _, slid = exact(length)
+        b.plot(1e3 * q, s / 0.1**2 * (2 * slid / 0.1 - 1) * q + s / q, "k-", lw=1.2, label="exact" if length == 10.0 else None)
+    s = exact(0.0)[0]
+    b.plot(1e3 * q, s / q - s / 0.1**2 * q, "k--", lw=1, label="without slip, exact")
+    fig.colorbar(m, ax=axes[:3], label="speed (m/s)", shrink=0.85)
+    b.set(xlabel="radius (mm)", ylabel="speed around the axis (m/s)", xlim=(50, 100), ylim=(-0.01, 0.52))
+    b.grid(alpha=0.3)
+    b.legend(fontsize=9)
+    fig.savefig(out, dpi=DPI)
+
+
+def slide(out, folder):
+    """A block of stiff paste on a slope of 30 degrees with and without slip,
+    coloured by where its particles were at the start, and its speed."""
+    turn = np.radians(30)
+
+    def down(x, y):
+        return x * np.cos(turn) + y * np.sin(turn), y * np.cos(turn) - x * np.sin(turn)
+
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6), layout="constrained", width_ratios=[1.25, 1.25, 1])
+    for a, name, text in zip(axes, ("block", "block-that-stays"), ("slides against a friction", "without slip: stays")):
+        run = os.path.join(folder, name)
+        files = frames(run)
+        x0, liquid0, id0 = read(files[0][1], "particle_id")
+        x, liquid, ids = read(files[-1][1], "particle_id")
+        start = dict(zip(id0[liquid0], x0[liquid0][:, 0]))
+        colour = [1e3 * start[i] for i in ids[liquid]]
+        a.fill(*down(np.array([-15, 185, 185, -15]), np.array([0, 0, -8, -8])), color="0.75")
+        a.plot(*down(np.array([0, 0, 80, 80]), np.array([0, 20, 20, 0])), "k--", lw=1.2, label="at the start")
+        q = 1e3 * x[liquid]
+        m = a.scatter(*down(q[:, 0], q[:, 1]), c=colour, s=15, lw=0, cmap=RAINBOW, vmin=0, vmax=80)
+        a.set(aspect="equal", title=f"{text}, {files[-1][0]:.1f} s")
+        a.axis("off")
+        a.legend(loc="upper right", fontsize=9)
+    fig.colorbar(m, ax=axes[:2], label="place along the block at the start (mm)", shrink=0.8)
+    a = axes[2]
+    d = table(os.path.join(folder, "block"))
+    a.plot(d["time"][1:], d["slope_slip_speed"][1:], color="#1f6fd0", lw=2.2, label="speed along the wall, particles")
+    a.plot(d["time"], 0.2 * (1 - np.exp(-d["time"] * 490.5 / 20.0)), "k-", lw=1.2, label="exact")
+    a.axhline(0.2, color="k", ls="--", lw=1)
+    a.text(0.395, 0.203, "weight = friction", ha="right", fontsize=9)
+    a.set(xlabel="time (s)", ylabel="m/s", xlim=(0, d["time"][-1]), ylim=(0, 0.23))
+    a.grid(alpha=0.3)
+    a.legend(loc="lower right")
+    fig.savefig(out, dpi=DPI)
+
+
 def warm(out, run):
     """Thick oil between two cylinders, heated by its friction: a ring of the
     temperatures, and temperatures and speeds against the exact ones."""
@@ -1504,7 +1575,7 @@ if __name__ == "__main__":
     pictures = {"column": column, "drum": drum, "fine": fine, "cylinders": cylinders, "block": block,
                 "gear": gear, "rig": rig, "sizes": sizes, "fzg": fzg, "disc": disc, "torques": torques, "pool": pool,
                 "sloshing": sloshing, "layers": layers, "wave": wave, "air": air, "swing": swing, "wetting": wetting,
-                "jet": jet, "pour": pour, "heap": heap, "laws": laws, "warm": warm, "honey": honey, "search": search, "heavy": heavy, "shaken": shaken, "contact": contact}
+                "jet": jet, "pour": pour, "heap": heap, "laws": laws, "slip": slip, "slide": slide, "warm": warm, "honey": honey, "search": search, "heavy": heavy, "shaken": shaken, "contact": contact}
     if len(sys.argv) < 4 or sys.argv[1] not in pictures:
         raise SystemExit(__doc__)
     most = {"disc": 5, "wave": 5, "honey": 5, "air": 5, "swing": 5, "search": 5, "shaken": 6, "heavy": 6}.get(sys.argv[1], 4)

@@ -311,10 +311,7 @@ impl Matrix {
         let mut b = [0.0; 6];
         for q in self.near.row(i) {
             let j = q.j as usize;
-            let (k, _) = (
-                self.pairs / PAIRS * self.volume[i] * self.volume[j] * q.g,
-                0,
-            );
+            let k = self.pairs / PAIRS * self.volume[i] * self.volume[j] * q.g;
             let mu = 0.5 * (self.viscosity[i] + self.viscosity[j]);
             let s = square(k * mu / dot(q.d, q.d), q.d);
             for m in 0..6 {
@@ -931,5 +928,41 @@ impl<R: PairReal> Solver<R> {
         }
         self.slip = Some(s);
         Ok(loads)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::PI;
+
+    fn points(dimension: usize, shape: &str, upper: &str) -> Vec<Spot> {
+        let text = format!(
+            "case_format = \"sph-0.1\"\n[sph]\ndimension = {dimension}\nspacing = 0.05\n\
+             max_speed = 1.0\n[fluid]\ndensity = 1.0\nviscosity = 1.0\n[[fill]]\n\
+             shape = \"box\"\nlower = [-1.0, -1.0, -1.0]\nupper = {upper}\n\
+             [[wall]]\nname = \"body\"\nshape = \"{shape}\"\n\
+             center = [0.03, 0.01, 0.02]\nradius = 0.5\n[wall.slip]\nfriction = 1.0\n\
+             [time]\nend = 1.0\n"
+        );
+        let c = Case::from_toml(&text, std::path::Path::new(".")).unwrap();
+        spots(&c, &crate::fill::start(&c).unwrap()).unwrap()
+    }
+
+    /// The points of a round wall have its area and its normals.
+    #[test]
+    fn the_points_of_a_wall_have_its_area() {
+        let circle = points(2, "cylinder", "[1.0, 1.0, 0.0]");
+        let ball = points(3, "sphere", "[1.0, 1.0, 1.0]");
+        for (all, area) in [(circle, PI), (ball, PI)] {
+            let sum: f64 = all.iter().map(|s| s.area).sum();
+            assert!((sum / area - 1.0).abs() < 0.01, "{sum}");
+            let net = [0, 1, 2].map(|d| all.iter().map(|s| s.area * s.n[d]).sum::<f64>());
+            assert!(dot(net, net).sqrt() < 1e-2 * area, "{net:?}");
+            for s in &all {
+                let r = less(s.x, [0.03, 0.01, if s.x[2] == 0.0 { 0.0 } else { 0.02 }]);
+                assert!(dot(s.n, r) > 0.97 * 0.5, "{s:?}");
+            }
+        }
     }
 }

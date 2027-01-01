@@ -817,6 +817,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   Herschel-Bulkley with a yield stress, as pastes have. An implicit viscous
   step keeps the time step free of the viscosity
   ([gallery 672](gallery/particles.md#sph-flow-laws)); on the CPU.
+  With `[wall.slip]` a thick liquid slides along a wall against a friction
+  (τ = β s), also on walls that move or turn; the speed along the wall, the
+  friction and its heat are in the results
+  ([gallery 687](gallery/particles.md#sph-wall-slip)); on the CPU.
   With `[energy]` every particle has a temperature: heat is conducted between
   the particles, comes through walls (temperature, heat flux, or heat
   transfer coefficient) and the free surface (air and heat radiation), and

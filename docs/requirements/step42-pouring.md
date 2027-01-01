@@ -157,6 +157,53 @@ of their own.
   arrangement of the particles turns with the shear. The bands of the
   turning cylinder are therefore 5 %, and 2 % at rest.
 
+## Thick liquids that slide along walls (D687)
+
+`[wall.slip] friction` ([keys](../cases/sph.md#particle-case-file-keys)). A
+wall pulls at the liquid with τ = β s along itself, s the velocity of the
+liquid against the wall (Navier 1823).
+
+- **The step.** (M/Δt + K + C)(v − vₙ) = F − K vₙ − C(vₙ − V). F holds the
+  pressure, the weight and all else; K is the viscosity, C the friction of
+  the walls. Both are derivatives of a power, symmetric and never negative,
+  so conjugate gradients solve them in one.
+- **The viscosity** is the derivative of the dissipation Σ V μ D:D with the
+  rates of strain from corrected gradients over the liquid alone (Bonet & Lok
+  1999: forces from an energy keep momentum and angular momentum), and a
+  friction along the pairs on what the velocity differs from its gradients.
+  No wall particle is in these sums: a wall is free of shear by itself.
+- **The walls.** Points on the surfaces have an area and a normal. The
+  velocity of the liquid at a point is a linear least-squares fit to the
+  liquid particles around it, û = Σ Φⱼ vⱼ. The traction A β (û − V) along the
+  wall goes back to the particles with the same weights, as finite elements
+  put slip on a boundary (Silliman & Scriven 1980).
+- **What balances, for any arrangement of the particles.** The weights add up
+  to 1 and give back the place of the point. So the liquid loses the force and
+  the torque that the wall gets, the power of the walls is the heat of the
+  viscosity and of the slip, and a liquid that moves with its walls feels
+  nothing.
+- **A wall without `[wall.slip]`** in such a case has β = 100 μ/Δx.
+- **Wetted area.** The share of a point rises from 0 to 1 while the liquid
+  fills 15 to 35 % of the space around it: the edge of a layer has a quarter,
+  a flat wall under liquid a half.
+
+### Findings
+
+- 16 particles across the gap of two cylinders give the torque within 0.8 %
+  for slip lengths of 0.1, 1 and 10 gaps, a gap of 3 particles within 0.2 %
+  for a slip length of one gap. With little slip it takes more particles than
+  with much: at a tenth of the gap the error is 2.6, 0.8 and 0.2 % with 8, 16
+  and 24 across.
+- In a fast solid rotation (1000 kg/m³, 10 rad/s, 10 Pa s) the walls keep a
+  friction torque of 2.5 % of that between a turning and a standing cylinder.
+  It is not the friction that makes it: the pressure forces and the shifting
+  do not keep the angular momentum exactly, and the walls answer. At 1 rad/s
+  and 100 Pa s it is 0.03 %.
+- A block of paste slides down a slope 3 % too slowly: the grains of the wall
+  hold it back a little through the pressure.
+- A wetted share that was full from 20 % on made the block 3 % longer than it
+  is, and that much slower.
+
 ## Search for patents (2027-01-01)
 
 As the rule in `AGENTS.md` asks; Google Patents and the open web, no legal
@@ -169,4 +216,5 @@ clearance.
 | Heat between particles and at their free surface (PO4) | no patent on conduction along the pairs or on the heat of a free surface. CN 107798198 B (North China Univ. of Technology, in force): melting ice with packets of photons and water that sticks to it. US 2023/0008334 A1 (E8ight): which cells of polygons a particle hits. Published: Cleary & Monaghan 1999; Brackbill, Kothe & Zemach 1992; Zago et al. 2018 | no packets of photons, no melting; the published sums are used |
 | A skin with its own viscosity on the free surface | JP 2018-185743 A, granted (Fujitsu, Daido): particles of the surface get a higher viscosity than those inside | not used: the viscosity follows the temperature and the shear rate of each particle, never its place at the surface |
 | Very thick liquids as a volume of fluid in a chamber with walls (PO5) | US 9,135,380 B2 (Sumitomo Rubber, in force), claims read 2027-01-01: a chamber with a turning rotor whose wall has the slip speed α v_t + (1 − α) v_wall with α/(1 − α) from viscosity, wall distance and a slip factor. The volume of fluid and the viscous stress are not claimed | liquids stick to walls here; that slip formula is not used |
+| Slip of a liquid at a wall (D687) | claims read: US 9,135,380 B2 (Sumitomo Rubber) and its family EP 2674885 B1, JP 5564074, KR 102110989, CN 103488862, shown as in force: a slip speed α v_t + (1 − α) v_wall with α/(1 − α) from viscosity, distance and a slip factor. JP 7743747 B2: a slip speed from the volume fractions of several materials. Cai, Li & Bian 2023 publish the first formula for particles | neither is used: the speed at the wall is a fit to the liquid alone, without wall velocity, distance or viscosity, and the friction belongs to the wall. Published: Navier 1823; Silliman & Scriven 1980; Bonet & Lok 1999 |
 | Pouring and printing of concrete | papers only | |
