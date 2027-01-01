@@ -9,6 +9,8 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `sealed_air_space.toml` | a wall of water between two air spaces of a closed tank (2D): the smaller space is counted as closed off from the air until the water falls apart | 1 200 | [gallery 671](../gallery/particles.md#sph-wall-loads) |
 | `water_column.toml` | a water column collapses in a tank (2D), Martin & Moyce 1952 | 6 498 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `rotating_cylinders.toml` | oil between a standing and a turning cylinder (2D), exact velocity and torque | 5 884 | [gallery 471](../gallery/particles.md#sph-splashing) |
+| `rotating_cylinders_paste.toml` | a paste with a yield stress between the same cylinders (2D): it shears beside the turning one and stands farther out, exact velocity and torque | 5 884 | [gallery 672](../gallery/particles.md#sph-flow-laws) |
+| `paste_heap.toml` | a block of paste slumps on a plate and comes to rest as a heap (2D), exact shape at rest | 800 | [gallery 672](../gallery/particles.md#sph-flow-laws) |
 | `drum_with_bars.toml` | three bars turn in a drum half full of oil (2D) | 4 738 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `drum_with_fine_bars.toml` | the same drum with fine particles that move with the bars | 3 189 | [gallery 497](../gallery/particles.md#sph-fine-zones) |
 | `gear_in_oil.toml` | a spur gear turns in an oil bath (3D), churning torque | 71 929 | [gallery 499](../gallery/particles.md#sph-gear) |
@@ -25,6 +27,8 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `drop_on_wall_3d.toml` | the same as half a ball (3D), 16 particles over the radius | 8 756 | [gallery 571](../gallery/particles.md#sph-surface-tension) |
 | `falling_jet.toml` | a jet of water falls out of a round nozzle and leaves the domain (3D): mass, speed and width against free fall | 4 433 at the end | [gallery 666](../gallery/particles.md#sph-nozzles) |
 | `pour_row_on_plate.toml` | a row of three nozzles pours a thick syrup onto a plate along a path (3D) | 14 340 at the end | [gallery 666](../gallery/particles.md#sph-nozzles) |
+| `rotating_cylinders_hot.toml` | thick oil that its own friction heats between a turning and a standing cylinder (2D) against the exact equations | 5 900 | [gallery 674](../gallery/particles.md#sph-temperature) |
+| `honey_on_cold_plate.toml` | hot honey runs out of a slot onto a cold plate and stiffens there (2D) | 3 900 at the end | [gallery 674](../gallery/particles.md#sph-temperature) |
 | `drop_into_pool.toml`, `sloshing_water.toml` | the particles of the [coupled cases](flow.md) `sph_drop_into_pool.toml` and `sph_sloshing.toml` | 6 208, 5 000 | [gallery 499](../gallery/particles.md#sph-in-a-flow) |
 | `column_on_block.toml` | a water column runs onto a block (3D), the tank of Kleefsman et al. 2005 | 82 350 | [gallery 471](../gallery/particles.md#sph-splashing) |
 
@@ -50,15 +54,22 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[sph] domain` | `[[x, y, z], [x, y, z]]`: particles outside are removed and counted (`SPH004`); default: the containers |
 | `[sph] walls` | `slip` (default), `no-slip`, or `wall-function`: the stress of the power law where the boundary layer is thinner than a particle, that of `no-slip` elsewhere; on a turning wall and under a turning liquid the stress of the turning layer, laminar or turbulent |
 | `[sph] turbulence` | `none` (default) or `sigma`, the σ model for the eddies smaller than the particles; needs `viscous = "stress"` |
-| `[sph] viscous` | `stress`: from corrected velocity gradients, right torques, 1.7 times the time (default with `no-slip` and `wall-function`); `pairs`: along the pairs (default with `slip`) |
+| `[sph] viscous` | `stress`: from corrected velocity gradients, right torques, 1.7 times the time (default with `no-slip` and `wall-function`); `pairs`: along the pairs (default with `slip`); `implicit`: the force of `stress` in an implicit step, so that the time step does not fall with the viscosity (default with a `rheology`). Take it for thick liquids: with water-like ones it only costs time |
 | `[sph] gravity` | m/s² |
 | `[fluid] density`, `viscosity` | kg/m³, Pa s |
+| `[fluid.rheology]` | a flow law in place of `viscosity`: the keys of `[materials.<name>.rheology]` of a flow case ([keys](flow.md)): `model` = `power_law`, `cross`, `carreau_yasuda`, `herschel_bulkley` (yield stress) or `cross_wlf` with their constants. `relaxation` does nothing here. The law reads the shear rate of every particle and an absolute pressure of 1 atm. On the CPU, not for particles inside a finite-volume flow |
+| `[fluid] temperature` | K, where the law follows it (default 293.15): the same in the whole fluid and at all times, or with `[energy]` the temperature at the start |
+| `[fluid] conductivity`, `specific_heat` | W/(m K) and J/(kg K), constant; every fluid needs them with `[energy]` |
+| `[energy]` | the particles have a temperature of their own: heat is conducted between them, comes through walls and the free surface, and a flow law reads the temperature of each particle. `viscous_heating = true` adds the heat of the friction. The density stays constant (no buoyancy). On the CPU, not with `[[refine]]` and not for particles inside a finite-volume flow |
+| `[energy.surface]` | the air at the free surface: `ambient_temperature` (K) with a `heat_transfer_coefficient` (W/(m² K)) and an `emissivity` for the heat radiation to surroundings of that temperature (both default 0). Without the table no heat goes through the surface |
 | `[fluid] pressure` | start pressure of a container that is full (Pa, default 0), high enough that the pressure falls nowhere below 0 |
 | `[fluid] tension` | largest tension the liquid bears (Pa); at more it cavitates and the pressure stays there. Default: any tension. Give the pressure of the air, less that of the vapour (9e4), where fast walls tear the liquid; a small value lets the liquid part from a wall as if air came in there |
 | `[fluid] surface_tension` | surface tension of the liquid against the gas beyond its free surface (N/m, default 0: none): the pressure of the tension times the curvature on the free surface. A curved surface needs `[sph] start = "packed"`. The speed of sound of the run is then at least ten times √(γ/(ρ Δx)). With one fluid and a free surface as described. With `[fluids]` the surface between two fluids is instead a stress of the particles, as pair forces that keep the momentum, and at a wall the force of Young's law where the surface meets it; the start may be `packed` or `shaken`. Checked for water and air in 2D; a closed container with a wetting wall needs `[fluid] pressure` (liquid under tension drifts) and a `sph.max_speed` high enough that this pressure hardly squeezes the air (checks: 100 Pa and 4 m/s). Not for particles inside a finite-volume flow |
-| `[fluids.<name>]` | a further fluid as particles: `density`, `viscosity` and, if it shall bear any, `tension`. All fluids have the speed of sound of the run. A fluid lighter than a tenth of the heaviest is a gas and bears no tension by default. At most 15 further fluids; not for particles inside a finite-volume flow |
+| `[fluids.<name>]` | a further fluid as particles: `density`, `viscosity` or a `rheology` with its `temperature`, and, if it shall bear any, `tension`. All fluids have the speed of sound of the run. A fluid lighter than a tenth of the heaviest is a gas and bears no tension by default. At most 15 further fluids; not for particles inside a finite-volume flow |
 | `[[fill]]` | a `shape` full of liquid, less the walls, with a start `velocity` and `omega` (rad/s) about `pivot`, a solid rotation, and `stretch`: rates of strain along x, y and z about `pivot` (1/s; they add up to zero), which set a drop swinging; `fluid`: the name of the further fluid it holds (default: that of `[fluid]`). Where two fills overlap, the later one holds its fluid |
 | `[[nozzle]]` | an opening through which liquid comes in, at most 16: `name`; `shape = "round"` (default) with a `diameter`, or `"slot"` with a `length` along `along` and a `width` (m; in 2D a gap of the `diameter` or the `width`); `position` of its centre (m); `direction` the liquid leaves in (default: that of gravity); `fluid`: the name of a further fluid (default: that of `[fluid]`); `flow` of every nozzle: kg/s (in 2D per metre of depth) or a table `[[s, kg/s], ...]` with straight lines between its points, two points at the same time for a step. A plug of particles in the nozzle moves with the flow and sets each layer free at the opening. Needs a free surface: not with `[[refine]]`, a `[fluid] pressure` or a `reference_density`, nor inside a finite-volume flow |
+| `[[fill]] temperature`, `[[nozzle]] temperature` | with `[energy]`: the temperature of this liquid at the start, or as it comes in (K; default that of its fluid) |
+| `[[wall]] temperature` | with `[energy]`, one of three: `temperature` (K), or `heat_flux` into the liquid (W/m²), or `heat_transfer_coefficient` (W/(m² K)) with `ambient_temperature` (K) behind the wall. Without them the wall lets no heat through |
 | `[[nozzle]] array` | several equal nozzles about `position`: `{ kind = "row", count = 3, pitch = 0.02 }` along `along`, `{ kind = "ring", count = 5, radius = 0.02 }`, `{ kind = "grid", count = [3, 2], pitch = [0.02, 0.015] }` (m). `along` (default x, or y for a nozzle that points along x) also turns a slot |
 | `[[nozzle]] path` | in place of `position`, a nozzle that moves: points `[[t, x, y, z], ...]` (s, m) or the name of a file with a line `t, x, y, z` for each, relative to the case; straight lines between the points, at rest before the first and after the last |
 | `[[wall]]` | `name`, a `shape`, `solid = "inside"` (a body, default) or `"outside"` (a container), `velocity`, `omega` (rad/s) about `pivot`, `ramp`: time to come up to its speed evenly (s, default 0: at once). With a surface tension: `contact_angle`, the angle at which the free surface meets the wall, through the liquid (degrees, default 90; below 90 the liquid wets the wall), and `contact_hysteresis` (degrees, default 0): an edge that moves to the dry side meets the wall at `contact_angle` + `contact_hysteresis`, one that moves back at `contact_angle` − `contact_hysteresis`, and an edge between the two is held in its place; give some degrees, or a drop wanders |
@@ -79,14 +90,16 @@ All values in SI units; in 2D loads are per metre of depth.
 
 Output: `result.json`, whose `summary` has the steps, the lists, the particles and
 the seconds of the run: of the start, the lists and the pair sums (`seconds`) and of
-every pass of the steps (`passes`: `moves`, `strain`, `films`, `forces`, `density`,
+every pass of the steps (`passes`: `moves`, `strain`, `friction`, `films`, `forces`, `density`,
 `build`, `sizes`; [recipe 576](../recipes/particles.md#sph-speed)); `sph.csv` with the energies, the extent of the liquid
-and the force and torque on every wall (means since the row before), and with nozzles `poured`, `asked` (the integral of the flows) and `left` (what left the domain; kg, in 2D per metre); `sph/particles_<step>.vtkhdf` with
+and the force and torque on every wall (means since the row before), and with nozzles `poured`, `asked` (the integral of the flows) and `left` (what left the domain; kg, in 2D per metre), and with `[energy]` `temperature_min`, `temperature_mean`, `temperature_max` (K) and the heat flows into the liquid `<wall>_heat`, `surface_heat` and `friction_heat` (W, in 2D per metre; means since the row before); `sph/particles_<step>.vtkhdf` with
 velocity, pressure, density, volume, `kind` (0 liquid, 1 wall), `body` (the
 wall), `surface` (1 at the free surface), `particle_id` and, with several
 fluids, `fluid` (0 for `[fluid]`, then the further ones in the order of
 their names; the walls have the number after the last) and, with nozzles,
-`nozzle` (the nozzle that a particle is still in, from 1 on, or 0); `series.json`;
+`nozzle` (the nozzle that a particle is still in, from 1 on, or 0) and, with a
+flow law, `viscosity` (Pa s) and `shear_rate` (1/s) of the last step and, with
+`[energy]`, `temperature` (K); `series.json`;
 `restart.sph`, from which the input `restart` of `sph.run` goes on.
 
 What the walls feel (D612, [recipe 671](../recipes/particles.md#sph-wall-loads)), a row
@@ -97,7 +110,8 @@ for every row of `sph.csv`:
   spacing of the face) and its load in four shares, each as force and as torque about
   the pivot of the wall (`push_fx` .. `push_tz`, `suction_*`, `friction_*`,
   `surface_*`): push, where the liquid presses on the wall, suction, where it pulls
-  at it, friction, and the pull of the surface tension. The shares of all rows of a
+  at it, friction (with `viscous = "implicit"` also that of the implicit step), and
+  the pull of the surface tension. The shares of all rows of a
   wall add up to its columns in `sph.csv`. The faces of a wall that moves are
   `leading` (the normal into the liquid points along the velocity of the face,
   within 60 degrees), `trailing` (against it) and `sliding`; a wall at rest has the

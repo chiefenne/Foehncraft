@@ -720,6 +720,31 @@ fn gap_limits_the_stacks() {
     assert!(l.report.covered > 0.5 && l.report.covered < 0.95);
 }
 
+/// Between two plates the first layer keeps its height where that is asked
+/// for, and the stacks are as high as without.
+#[test]
+fn the_first_layer_keeps_its_height_in_a_gap() {
+    let q = [[0, 1, 2], [0, 2, 3]];
+    let z = (-1.0, 1.0);
+    let up = [[-0.5, 0.15], [0.5, 0.15], [0.5, 0.6], [-0.5, 0.6]];
+    let low = [[-0.5, -0.6], [0.5, -0.6], [0.5, -0.15], [-0.5, -0.15]];
+    let mut t = prism(&up, &q, z, 10.0, 0.0);
+    t.extend(prism(&low, &q, z, 10.0, 0.0));
+    let s = Surface::new(&t);
+    let m = cube(Kind::Hex, 2, 20);
+    let even = stack(0.01, 8);
+    let kept = LayerOptions {
+        keep_first: 1,
+        ..even
+    };
+    let (a, b) = (layered(&m, &s.body(), &even), layered(&m, &s.body(), &kept));
+    let (a, b) = (a.report, b.report);
+    assert!(a.limited > 0 && a.first_height.0 < 0.8 * 0.01, "{a:#?}");
+    assert!(b.first_height.0 > 0.97 * 0.01, "{b:#?}");
+    assert!(relative(a.fluid_volume, b.fluid_volume) < 1e-12);
+    assert_eq!((a.columns, a.full), (b.columns, b.full));
+}
+
 /// A plate far thinner than a cell: the background never sees it, the
 /// layers do.
 #[test]

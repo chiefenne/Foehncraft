@@ -5,8 +5,10 @@ other materials ... a pouring nozzle (or arrangement of nozzles) and a plate
 (or arbitrary surface) to pour onto ... aligned as good as possible with
 existing FV, multi-phase tools like VOF and/or Euler-Euler"), planned in six
 decisions; go for the stages PO1 to PO6 after the release 2.5.0, started
-2027-01-01. **Stage PO2 implemented 2027-01-01 (#666)**,
-[gallery 666](../gallery/particles.md#sph-nozzles). The later stages (PO7 to
+2027-01-01. **Stages PO2 (#666), PO3 (#672) and PO4 (#674) implemented
+2027-01-01**, gallery [666](../gallery/particles.md#sph-nozzles),
+[672](../gallery/particles.md#sph-flow-laws) and
+[674](../gallery/particles.md#sph-temperature). The later stages (PO7 to
 PO11: stiffening at rest, setting, moulds, printing, stones) each need a go
 of their own.
 
@@ -26,9 +28,9 @@ of their own.
 | Stage | Content | Check | State |
 |---|---|---|---|
 | PO2 | particles: nozzles that feed in liquid, arrays, flow over time, a path; liquid that leaves the domain | the mass to a layer of particles; a falling jet thins as free fall demands | implemented |
-| PO1 | the pour file for both solvers and the common report | both solvers read the same file; the volume poured is the integral of the flow | next (moved behind PO2: the file needs a solver that pours) |
-| PO3 | particles: the flow laws of `[[vof.phase]] rheology` with an implicit viscous step | exact slit profiles with and without a yield stress; a layer on a slope that stops at its yield stress | planned |
-| PO4 | particles: temperature, heat through walls and to the air, friction heat, viscosity by temperature | exact conduction; friction heat in a slit | planned |
+| PO1 | the pour file for both solvers and the common report | both solvers read the same file; the volume poured is the integral of the flow | next (moved behind PO2 and PO3: the file needs a solver that pours, and the comparison the smooth wall load of the implicit step) |
+| PO3 | particles: the flow laws of `[[vof.phase]] rheology` with an implicit viscous step | exact profiles with and without a yield stress (between cylinders, because the particles have no periodic sides); a heap that comes to rest on its yield stress | implemented on the CPU; kernels for the GPU open |
+| PO4 | particles: temperature, heat through walls and to the air, friction heat, viscosity by temperature | exact conduction; the friction heat between two cylinders | implemented on the CPU |
 | PO5 | volume of fluid: thick jets and drops, nozzles inside the mesh that move | exact and published results | planned |
 | PO6 | honey and cement paste on a plate and on an STL surface, both solvers | a viscous pool that spreads (Huppert 1982); the spread of cement paste | planned |
 
@@ -79,6 +81,82 @@ of their own.
   across. They carry little mass but double the mean of r² in a slice; a
   cross section has to be measured by the median.
 
+## Flow laws and the implicit viscous step (D672)
+
+`[fluid.rheology]` and `sph.viscous = "implicit"`
+([keys](../cases/sph.md#particle-case-file-keys)).
+
+- **One reader for both solvers.** `foehncraft-sph::rheology` holds the keys,
+  their checks and the law; `foehncraft-flow::rheology` takes them from there
+  and adds what a mesh needs. The curves are `kernels::plastics`.
+- **The step.** (M/Δt + K) (v − vₙ) = F(vₙ). F holds all forces at the
+  velocities before the step, with them the viscous stress from corrected
+  gradients; K is the friction along the pairs (Monaghan & Gingold 1983) with
+  the viscosity of every particle, times 1.25, so that it is not less than
+  half of what F answers with. K damps only the change of the velocities: in
+  a steady flow the friction is that of the gradients alone. Conjugate
+  gradients with the 3 × 3 block of each particle (Zago et al. 2018), three
+  to five iterations between the cylinders, some twenty in a paste that comes
+  to rest.
+- **The viscosity** of a particle is that of its shear rate before the step.
+  The yield stress is smooth after Papanastasiou, as in the finite volumes.
+- **The rest along the pairs.** The force from the gradients has a second
+  part along the pairs, for what the velocity differs from its gradients. It
+  takes dτ/dγ̇ of the law, not τ/γ̇.
+- **The loads on the walls** hold the friction K too, so that the walls get
+  the momentum that the liquid loses.
+
+### Findings
+
+- The friction along the pairs alone as the viscous force (the first form of
+  this step, as in Zago et al. 2018) has 7 to 8 % too little torque between
+  the cylinders: on a square arrangement of particles it gives a shear along
+  the rows 13 % less than the stress, along the diagonals 12 % more. The
+  force from the gradients has no such direction.
+- With τ/γ̇ in the rest along the pairs a heap of paste stood 2 to 3 %
+  narrower at the same time: the particles carried more than the yield
+  stress. With dτ/dγ̇ everywhere the rim, where the gradients fade,
+  slipped away. So the rest keeps τ/γ̇ by the share in which they fade.
+- A heap with a yield stress comes near its rest as 1/t only. A check of its
+  shape needs a long run or the theory of the flowing layer.
+- An explicit step of 5 Pa s with 1 mm particles ran at its stability limit:
+  the load on a plate under a pour swung between 0.6 and 1.7 of the weight.
+  The implicit step has it at 1.00, and it stays stable with a viscosity 400
+  times the explicit limit.
+
+## Temperature of the particles (D674)
+
+`[energy]` of a particle case ([keys](../cases/sph.md#particle-case-file-keys)).
+
+- **Conduction** along the pairs with the harmonic mean of the two
+  conductivities (Cleary & Monaghan 1999). What one particle gives, the other
+  takes, so the heat is kept.
+- **Walls.** A particle near a wall has a share of its area, from the
+  gradient of the kernel over the wall. Through it goes the heat flux of the
+  wall, or that of its temperature over the distance from the wall to the
+  particle, with a heat transfer coefficient in series.
+- **The free surface.** The same gradient of the whole sum gives the area of
+  the free surface (the colour gradient of Brackbill, Kothe & Zemach 1992).
+  Air and heat radiation act on it; a particle with less than a tenth of a
+  free side counts as inside.
+- **The friction** heats each particle with μ γ̇² of its flow law.
+- **The step** is explicit, with 0.1 ρ c h²/k as its limit. In thick liquids
+  that is far above the limit of sound, so it costs no steps.
+- **Shifted particles** take the temperature of the place they are moved to,
+  over the gradient of the temperature.
+- **Restart** files hold the temperatures, and the run goes on with the
+  same bits.
+- **Not** with `[[refine]]`, on a GPU, or inside a finite-volume flow. The
+  density stays constant: no buoyancy, no expansion.
+
+### Findings
+
+- In a liquid at rest the conduction is exact within 1 %. In one that is
+  sheared it carries 3 to 4 % too much across the shear, with 2 mm as with
+  4 mm particles, and without the term of the shift just the same: the
+  arrangement of the particles turns with the shear. The bands of the
+  turning cylinder are therefore 5 %, and 2 % at rest.
+
 ## Search for patents (2027-01-01)
 
 As the rule in `AGENTS.md` asks; Google Patents and the open web, no legal
@@ -88,6 +166,7 @@ clearance.
 |---|---|---|
 | Layers of particles at an inlet (PO2) | no patent that claims it. Published: Lastiwka, Basa & Quinlan 2009; Federico et al. 2012; Tafuni et al. 2018 | used |
 | Implicit viscosity of particles (PO3) | no patent on the implicit viscous step itself. US 8,762,117 B2 (Algoryx) claims a density constraint whose forces a linear system gives, and US 2015/0161810 A1 positions moved by constraints. Published: Litvinov et al. 2010; Zago et al. 2018 (lava, conjugate gradients on a GPU) | no constraint on density or positions is used; the plain viscous operator made implicit |
+| Heat between particles and at their free surface (PO4) | no patent on conduction along the pairs or on the heat of a free surface. CN 107798198 B (North China Univ. of Technology, in force): melting ice with packets of photons and water that sticks to it. US 2023/0008334 A1 (E8ight): which cells of polygons a particle hits. Published: Cleary & Monaghan 1999; Brackbill, Kothe & Zemach 1992; Zago et al. 2018 | no packets of photons, no melting; the published sums are used |
 | A skin with its own viscosity on the free surface | JP 2018-185743 A, granted (Fujitsu, Daido): particles of the surface get a higher viscosity than those inside | not used: the viscosity follows the temperature and the shear rate of each particle, never its place at the surface |
-| Very thick liquids as a volume of fluid in a chamber with walls (PO5) | US 9,135,380 B2 (Sumitomo Rubber), the claims still to be read in full | to read before PO5 |
+| Very thick liquids as a volume of fluid in a chamber with walls (PO5) | US 9,135,380 B2 (Sumitomo Rubber, in force), claims read 2027-01-01: a chamber with a turning rotor whose wall has the slip speed α v_t + (1 − α) v_wall with α/(1 − α) from viscosity, wall distance and a slip factor. The volume of fluid and the viscous stress are not claimed | liquids stick to walls here; that slip formula is not used |
 | Pouring and printing of concrete | papers only | |

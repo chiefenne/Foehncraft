@@ -10,7 +10,7 @@
 pub mod cpu;
 
 use crate::adapt::{Counts, Field};
-use crate::case::{Backend, Case};
+use crate::case::{Backend, Case, ViscousSpec};
 use crate::fill::Start;
 use crate::grid::Grid;
 use crate::nozzle::{Nozzles, Poured};
@@ -472,6 +472,18 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
     /// The solver at the start of a case. The CPU solver makes the first
     /// order of the particles.
     pub fn new(mut e: E, c: &Case, start: Start, from: Option<Checkpoint>) -> Result<Self, Error> {
+        if c.viscous() == ViscousSpec::Implicit {
+            return Err(Error::new(
+                codes::DEVICE,
+                "`sph.viscous = \"implicit\"`, and with it a `rheology`, computes on the CPU only so far: leave `run.backend` out",
+            ));
+        }
+        if c.energy.is_some() {
+            return Err(Error::new(
+                codes::DEVICE,
+                "`[energy]` computes on the CPU only so far: leave `run.backend` out",
+            ));
+        }
         let h = Solver::<R>::new(c, start, from)?;
         let (l, w) = (&h.liquid, &h.walls);
         let (n, nw) = (l.x.len(), w.x0.len());
@@ -1449,6 +1461,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             upper,
             loads,
             poured: self.poured()?,
+            warmth: None,
         })
     }
 
@@ -1471,6 +1484,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
         };
         let p = (0..n).map(whole).collect();
         let mut f = Frame {
+            temperature: Vec::new(),
             step: self.step,
             time: self.time,
             x,
@@ -1493,6 +1507,8 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
                 flags.iter().map(|f| k::nozzle_of(*f) as u8).collect()
             },
             fields: None,
+            viscosity: Vec::new(),
+            shear_rate: Vec::new(),
         };
         if walls {
             let nw = self.nw;
@@ -1524,6 +1540,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
         let (l, w) = (self.liquid[0], self.walls[0]);
         let m = &self.limits;
         let head = Head {
+            heats: None,
             step: self.step,
             time: self.time,
             listed_at: self.listed_at,
@@ -1558,6 +1575,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
         let own = |n: usize| if l.several { n } else { 0 };
         let e = &mut self.e;
         Ok(Checkpoint {
+            t: Vec::new(),
             head,
             x: l.x.get(e, n)?,
             listed: self.listed.get(e, n)?,
@@ -1617,6 +1635,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             changed: [self.counts.split, self.counts.merged],
             sound_speed: self.c0,
             neighbours: all / n.max(1) as f64,
+            friction_iterations: None,
             seconds: self.seconds,
             passes: self.passes,
             device: self.e.device(),

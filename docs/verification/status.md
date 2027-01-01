@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**330 features: 51 verified, 278 partial, 1 unverified.**
+**331 features: 51 verified, 279 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -292,6 +292,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [A reference density for the pressure of particles in a full container, and a start without rows (L56, step 40 stage S11)](#sph-reference) | partial |
 | Particles without a mesh | [Surface tension between a liquid and a gas as particles (L56, step 40 stage S12)](#sph-gas_surface) | partial |
 | Particles without a mesh | [Nozzles that pour particles (L57, step 42 stage PO2)](#sph-nozzles) | partial |
+| Particles without a mesh | [Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)](#sph-flow-laws) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
@@ -473,6 +474,7 @@ Gaps:
 - consistency: [`koflcraft_channel_matches_its_evidence`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): the channel reproduces its mesh-evidence.json: counts, total volume, patch faces and areas, zones
 - consistency: [`blocked_file_without_point_ids_joins_by_coordinates`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): partitions without GlobalPointIds joined by coordinates, same mesh
 - consistency: [`own_output_reads_back_as_its_mesh`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): FoehnCraft's own fields.vtkhdf reads back with the same cells, volumes, zones and boundaries
+- contract (diagnostics): [`several_faces_between_two_cells_need_the_mark`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): cells with two faces between them come back from .vtkhdf and .vtu files with the mark, whole and in three parts with closed cells, and are refused without it
 - contract (diagnostics): [`broken_counts_are_refused`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): counts beyond the file and point ids beyond the points refused with a message
 
 Gaps:
@@ -1878,7 +1880,7 @@ Gaps:
 
 ### Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)
 
-**partial** (a model without reference data; gaps written) · id `flow.rheology` · switch `[materials.<name>.rheology]` · decisions D550
+**partial** (a model without reference data; gaps written) · id `flow.rheology` · switch `[materials.<name>.rheology]` · decisions D550, D676
 
 - exact: [`power_law_slit`](../../examples/cases/flow/power_law_slit.toml), [`a_thinning_fluid_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): a power-law fluid with the index 0.5 between two plates against its exact profile on meshes with randomly moved points: L2 error of the velocity 3.63e-3, 9.53e-4, 2.55e-4 on 512 to 8192 cells, observed orders 1.93 and 1.90 (manual: observed order in space (finest pair) 1.8 – 2.2) ([results](../gallery/plastics.md#melt-viscosity))
 - exact: [`a_thickening_fluid_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): the index 1.5: observed orders 1.85 and 1.95
@@ -1889,11 +1891,16 @@ Gaps:
 - contract (diagnostics): [`a_law_refuses_what_it_does_not_have`](../../crates/foehncraft-flow/tests/rheology.rs): the settings that do not work with a law yet end in RHE001 or RHE002
 - consistency: [`the_laws_of_plastics_stay_on_the_device`](../../crates/foehncraft-flow/tests/host_transfers.rs): the viscosity, the crystals, the cure and the fibres copy to the host only what the output reads (a steady run at the end, a run in time once per step for its balance) and nothing back
 - exact: [`the_compressibility_is_the_slope_of_the_volume`](../../crates/foehncraft-kernels/src/plastics.rs): the compressibility of the melt in the device kernel is the slope of its specific volume (Tait and constant), without a jump at the reference pressure
+- exact: [`paste_slit`](../../examples/cases/flow/paste_slit.toml), [`every_law_takes_its_exact_slit_profile`](../../crates/foehncraft-flow/tests/rheology.rs): Herschel-Bulkley, Casson, Cross with a viscosity at high shear rates and Carreau-Yasuda in a slit against the exact profile of each law: observed orders 1.80 to 2.02, L2 error 2.9e-4 to 4.9e-4 on 64 cells across ([results](../gallery/plastics.md#paste-laws))
+- exact: [`paste_press`](../../examples/cases/flow/paste_press.toml): the force on a dab of paste with a yield stress pressed from 0.4 to 0.2 mm against that of a thin layer (Covey & Stanmore 1981): at most 2.2 % off in means of ten steps (band 6 %, that of compression_disc); volume to 6e-12 (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#paste-laws))
+- exact: [`paste_under_oil`](../../examples/cases/flow/paste_under_oil.toml): a layer of paste dragged by a liquid fifty times thinner against the exact stress: 9.2, 4.6 and 2.3 % too high on 17, 33 and 65 cells, first order (passes in CI (set long), not yet in the manual) ([results](../gallery/plastics.md#paste-laws))
 
 Gaps:
 
 - no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop
-- the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case
+- no wall slip: a paste sticks to the walls, and the force in gaps of some 0.1 mm comes out too high
+- a cell that holds a surface has one viscosity for both phases: the stress of a paste under a thinner liquid is first order in the cell size
+- the yield stress does not weaken with the time of shearing and the paste does not spring back (no thixotropy, no elastic stress); no measured paste
 - laminar single-phase flows without regions, one rank, steady or implicit transient runs
 - evaluated on the host in every outer iteration; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2e-9 of the range for the slit and the die; in the heated slit the viscosity in the middle, where nothing shears, swings with the last bit, there CPU and GPU differ by 0.16 of its range and two CPU runs one bit apart by 0.15
 
@@ -5306,7 +5313,6 @@ Gaps:
 - consistency: [`immersed_layered_airfoil_y_plus`](../../examples/cases/flow/immersed_layered_airfoil_y_plus.toml), [`first_height_follows_from_the_y_plus_asked_for`](../../crates/foehncraft-flow/tests/immersed.rs): the first height found from y_plus = 1 on the NACA 0012 at 10 degrees: 30.3, 12.2 and 6.8 um at Re = 1e6, 3e6 and 6e6 (flat plate 47.1, 17.0, 8.9 um), 95 % of the wall ends below y+ 1.06, 1.16 and 1.24; tilted plates: k-omega SST asked 1, ends at 0.98, k-epsilon asked 60, ends at 58.8 ([results](../gallery/immersed.md#immersed-layers-y-plus))
 - exact: [`fins_on_a_base`](../../crates/foehncraft-mesh/tests/layers.rs): a heat sink with fins two to three cells thick and gaps of four, turned against the mesh, cut out and kept as a solid: volume within 0.2 %, wall area within 0.5 %, layers on more than 80 % of the wall, every wall face ahead of the centres on both sides
 - exact: [`a_fin_on_a_plate`](../../crates/foehncraft-mesh/tests/layers.rs): a fin on a plate kept as a solid, straight and turned about one and two axes, two to three cells thick: volume within 1e-4, wall area within 3e-4 (the edges and corners stay), layers on the whole wall and the full stack on 98 to 100 % of it, no pair of air cells steeper than 81 degrees, and no cell whose explicit diffusion part gives back more than 0.8 of its own value (from 1 on a diffusion equation grows)
-- exact: [`folded_cubes_are_unfolded`](../../crates/foehncraft-mesh/src/layers/unfold.rs): a block of cubes with inner points pushed through their neighbours: no cell is folded afterwards, the outside does not move
 - exact: [`heat_round_an_inner_corner`](../../crates/foehncraft-flow/tests/immersed.rs): heat conduction through a fin on a plate turned against the mesh: with one conductivity everywhere the temperature is the linear one between the two sides of the box, with metal in air the heat balance closes and nothing gets colder than the cold side (the wall gradient of version 2.4 grew 2.7-fold per iteration in the corner cells) ([results](../gallery/immersed.md#immersed-layers-solid))
 - exact: [`immersed_layered_cylinder_cht`](../../examples/cases/flow/immersed_layered_cylinder_cht.toml), [`layered_cylinder_cht_is_closer_than_the_cut`](../../crates/foehncraft-flow/tests/immersed.rs): a heated cylinder kept as a solid region 90 times as conductive as the fluid around it: temperature error (L2) 0.0499, 0.0161, 0.0047 K on 20, 40, 80 cells across against 0.0802, 0.0180, 0.0046 of the cut, heat balance to 1e-9; test: below 0.055 and 0.0175 K, and below the cut ([results](../gallery/immersed.md#immersed-layers-solid))
 - exact: [`immersed_layered_contact_transient`](../../examples/cases/flow/immersed_layered_contact_transient.toml), [`layers_on_both_sides_follow_a_temperature_front`](../../crates/foehncraft-flow/tests/immersed.rs): hot plastic in contact with cold water, six layers on each side of a wall at 25 degrees: temperature error after 15 s 0.228 K (cut 1.24 K), heat flow within 3.2 % of the exact one during the run (cut 27 %); test: 0.3 K and 4.5 % ([results](../gallery/immersed.md#immersed-layers-solid))
@@ -5551,9 +5557,28 @@ Gaps:
 
 - no measurement of a pour yet: that is stage PO6 of step 42
 - over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet
-- one viscosity for each fluid: no flow law with a yield stress and no temperature (stages PO3 and PO4)
+- one temperature for each fluid (stage PO4)
 - no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)
 - not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)
+
+<a id="sph-flow-laws"></a>
+
+### Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)
+
+**partial** (a model without reference data; gaps written) · id `sph.flow-laws` · switch `[fluid.rheology], sph.viscous = "implicit"` · decisions D672
+
+- exact: [`turning_cylinder_in_a_plain_liquid`](../../crates/foehncraft-sph/tests/thick.rs): oil between a standing and a turning cylinder with the implicit step, particles of 4 mm: torque on both cylinders within 5 %, velocity within 1.5 % of that of the cylinder
+- exact: [`turning_cylinder_in_a_power_law_liquid`](../../crates/foehncraft-sph/tests/thick.rs): the same with a power law of index 0.5
+- exact: [`turning_cylinder_in_a_paste`](../../crates/foehncraft-sph/tests/thick.rs): the same with a yield stress that holds the outer part of the gap
+- exact: [`paste_stops_as_a_heap`](../../crates/foehncraft-sph/tests/thick.rs): a block of paste slumps and slows down; the plate bears its weight within 1 %; the time step does not fall with the viscosity
+- exact: recorded run (python3 tools/check/sph_flow_laws.py (cloud, 4 cores, 2027-01-01)): particles of 2 mm between the cylinders: torque on the turning one 0.7 to 0.8 % and on the standing one 2.0 to 3.3 % below the exact one (band 5 %), velocity within 0.18 % (band 1 %) for oil, a power law and a paste; a block of paste after 10 s: half width 1.0 % below that at rest (band 5 %), surface within 2.3 % of the height (band 6 %), load within 0.01 % of the weight (band 1 %); after the first run the exact shape was changed from that of a thin layer to the next order of Liu et al. 2016 and the case from 4 to 10 s, after the last the surface is read from the highest particles, not from their number (6.7 %, whose noise is one particle in sixteen); the bands stayed; not in CI ([results](../gallery/particles.md#sph-flow-laws))
+
+Gaps:
+
+- the standing cylinder gets 2 to 3 % less torque than the turning one; the same with the explicit step
+- no measurement of a paste yet: that is stage PO6 of step 42
+- on the CPU only; not for particles inside a finite-volume flow (both refused)
+- a law that depends on the pressure reads 1 atm everywhere
 
 <a id="sph-coupled"></a>
 

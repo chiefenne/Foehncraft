@@ -259,6 +259,25 @@ fn the_loads_come_with_the_accelerations() {
     }
 }
 
+/// With the implicit viscous step the walls get the friction of that step
+/// on top of the pair sums: the shares hold it, as friction.
+#[test]
+fn the_shares_hold_the_implicit_friction() {
+    let mut c = parted();
+    c.sph.viscous = Some(crate::case::ViscousSpec::Implicit);
+    c.fluid.viscosity = 0.5;
+    let mut s = Solver::<f64>::new(&c, fill::start(&c).unwrap(), None).unwrap();
+    let mut dt = 0.0;
+    for _ in 0..9 {
+        dt = s.advance().unwrap();
+    }
+    let loads = s.monitor(dt).loads;
+    let shares = s.sampled.shares.clone();
+    shares_add_up(s.detail.as_ref().unwrap(), &shares, &loads, length_of(&c));
+    let bins = shares[..shares.len() - 3].chunks(foehncraft_kernels::sph_step::SHARES);
+    assert!(bins.into_iter().any(|b| b[12] != 0.0), "no friction");
+}
+
 /// The torque about the point of the budget is that of the shares, to 1e-9
 /// of the largest force of a share times the size of the liquid.
 pub(crate) fn same_torque(torque: [f64; 3], shares: &[f64], length: f64) {

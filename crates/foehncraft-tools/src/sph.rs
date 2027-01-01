@@ -256,7 +256,11 @@ impl Tool for Run {
         };
         let mut csv = std::io::BufWriter::new(std::fs::File::create(dir.join("sph.csv"))?);
         let walls: Vec<String> = c.wall.iter().map(|w| w.name.clone()).collect();
-        writeln!(csv, "{}", output::csv_header(&walls, !c.nozzle.is_empty()))?;
+        writeln!(
+            csv,
+            "{}",
+            output::csv_header(&walls, !c.nozzle.is_empty(), c.energy.is_some())
+        )?;
         for row in rows_until(&old, first.unwrap_or(0)) {
             writeln!(csv, "{row}")?;
         }
@@ -358,6 +362,8 @@ impl Tool for Run {
         let p = s.passes;
         let parts = [
             ("velocity slopes", p.strain),
+            ("implicit friction", p.friction),
+            ("temperature", p.heat),
             ("surface tension", p.films),
             ("forces", p.forces),
             ("densities", p.density),
@@ -371,6 +377,9 @@ impl Tool for Run {
                 .map(|(name, t)| format!("{name} {:.0} %", 100.0 * t / all))
                 .collect();
             ctx.line(&format!("time of the steps: {}", shares.join(", ")));
+        }
+        if let Some(k) = s.friction_iterations {
+            ctx.line(&format!("implicit friction: {k:.1} iterations per step"));
         }
         ctx.line(&format!("results in {}", dir.display()));
         Ok(json)

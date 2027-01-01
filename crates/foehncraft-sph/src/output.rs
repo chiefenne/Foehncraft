@@ -15,7 +15,9 @@ pub const FORMAT: &str = "foehncraft.particles";
 /// several fluids also gets the field `fluid`: the number of the fluid, and
 /// the number of fluids at wall particles; one of a case with nozzles the
 /// field `nozzle`: the number of the nozzle that the particle is still in,
-/// from 1 on, or 0. A frame with the fields of [`crate::detail`] gets
+/// from 1 on, or 0; one with a viscosity law the fields `viscosity` and
+/// `shear_rate` of the last step; one with `[energy]` the field
+/// `temperature` (K). A frame with the fields of [`crate::detail`] gets
 /// `region` and, with the walls, `wetted` and `wall_pressure`.
 #[cfg(feature = "hdf5")]
 pub fn write_particles(
@@ -81,6 +83,13 @@ pub fn write_particles(
     if !nozzle.is_empty() {
         fields.push(one("nozzle", &nozzle));
     }
+    if !f.viscosity.is_empty() {
+        fields.push(one("viscosity", &f.viscosity));
+        fields.push(one("shear_rate", &f.shear_rate));
+    }
+    if !f.temperature.is_empty() {
+        fields.push(one("temperature", &f.temperature));
+    }
     let attrs = [
         ("format", Attr::Str(FORMAT)),
         ("format_version", Attr::U64(1)),
@@ -94,8 +103,9 @@ pub fn write_particles(
     write_points(path, &f.x, &fields, &attrs).map_err(|e| format!("{e:#}"))
 }
 
-/// The header of `sph.csv`; `nozzles`: the case has some.
-pub fn csv_header(walls: &[String], nozzles: bool) -> String {
+/// The header of `sph.csv`; `nozzles`: the case has some, `energy`: it has a
+/// temperature.
+pub fn csv_header(walls: &[String], nozzles: bool, energy: bool) -> String {
     let mut s = String::from(
         "step,time,dt,particles,kinetic_energy,potential_energy,max_speed,x_min,x_max,y_min,y_max,z_min,z_max",
     );
@@ -106,6 +116,13 @@ pub fn csv_header(walls: &[String], nozzles: bool) -> String {
     }
     if nozzles {
         s.push_str(",poured,asked,left");
+    }
+    if energy {
+        s.push_str(",temperature_min,temperature_mean,temperature_max");
+        for w in walls {
+            let _ = write!(s, ",{w}_heat");
+        }
+        s.push_str(",surface_heat,friction_heat");
     }
     s
 }
@@ -126,6 +143,12 @@ pub fn csv_row(m: &Monitor) -> String {
     }
     if let Some(p) = &m.poured {
         let _ = write!(s, ",{:.9e},{:.9e},{:.9e}", p.poured, p.asked, p.left);
+    }
+    if let Some(w) = &m.warmth {
+        let more = [w.surface, w.friction];
+        for v in w.temperature.iter().chain(&w.walls).chain(&more) {
+            let _ = write!(s, ",{v:.9e}");
+        }
     }
     s
 }

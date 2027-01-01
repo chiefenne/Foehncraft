@@ -3314,6 +3314,20 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   fluid the smallest change of the velocity moves the viscosity between
   the cap and a fraction of it; with an index of 0.3 the residuals stalled
   at 10⁻⁶. `relaxation = 0.5` of the viscosity ends it.
+- **Never relax the viscosity in a run in time.** The same `relaxation =
+  0.5` in the press of a paste with 8 outer iterations per step gave 10 to
+  17 % too much force, without a message: the viscosity of the step is still
+  on its way when the step ends. With 1 (the default) or 20 outer iterations
+  the force was within 2 %.
+- **One step of a press is noise.** The force of a dab scatters by up to
+  10 % from step to step, when its edge enters new cells. Compare means of
+  ten steps.
+- **The shear rate of the mixture at a surface does no harm.** A paste under
+  a liquid that shears fifty times as fast gets a low viscosity in the cells
+  of the surface. Taking the paste's own shear rate there would make the cell
+  stiffer and the result worse, since the cell has one viscosity for both:
+  the stress is too high already, by 4.6 % on 33 cells, and that halves with
+  the cell size.
 
 ## Mould filling: a thick melt beside air
 

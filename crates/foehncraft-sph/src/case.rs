@@ -1,5 +1,7 @@
 //! The SPH case file (TOML).
 
+use crate::friction::PRESSURE;
+use crate::rheology::{Law, RheologySection};
 use crate::shape::ShapeSpec;
 use crate::{Error, codes};
 use schemars::JsonSchema;
@@ -12,6 +14,9 @@ pub const CASE_FORMAT: &str = "sph-0.2";
 /// The format before: a surface file without `scale` is in metres, not in
 /// millimetres (D589).
 const CASE_FORMAT_METRES: &str = "sph-0.1";
+
+/// The temperature (K) of a fluid that gives none.
+const TEMPERATURE: f64 = 293.15;
 
 /// An SPH case.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -40,6 +45,9 @@ pub struct Case {
     /// Where the particles are smaller than `sph.spacing`.
     #[serde(default)]
     pub refine: Vec<Refine>,
+    /// The temperature of the liquid. Without the table the run has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy: Option<Energy>,
     /// The time.
     pub time: Time,
     /// The files.
@@ -52,6 +60,34 @@ pub struct Case {
     #[serde(skip)]
     #[schemars(skip)]
     pub base: PathBuf,
+}
+
+/// `[energy]`: the temperature of every particle. Heat is conducted between
+/// the particles and comes in through the walls and the free surface; a
+/// viscosity law reads the temperature of its particle.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields, default)]
+pub struct Energy {
+    /// The heat of the viscous friction, as `[energy] viscous_heating` of a
+    /// flow case.
+    pub viscous_heating: bool,
+    /// The air at the free surface (default: no heat through it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface: Option<SurfaceHeat>,
+}
+
+/// `[energy.surface]`: the heat between the free surface and the air.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceHeat {
+    /// Heat transfer coefficient (W/(m² K)).
+    #[serde(default)]
+    pub heat_transfer_coefficient: f64,
+    /// Temperature of the air and of what surrounds the liquid (K).
+    pub ambient_temperature: f64,
+    /// Emissivity of the surface for the heat radiation.
+    #[serde(default)]
+    pub emissivity: f64,
 }
 
 /// `[sph]`: the method.
@@ -109,8 +145,9 @@ pub struct Sph {
     /// `slip`, `no-slip` or `wall-function` walls.
     #[serde(default)]
     pub walls: WallSpec,
-    /// The viscous force: `stress` (default with no-slip walls) or `pairs`
-    /// (default with slip walls).
+    /// The viscous force: `stress` (default with no-slip walls), `pairs`
+    /// (default with slip walls) or `implicit` (for thick liquids; default
+    /// when a fluid has a `rheology`).
     #[serde(default)]
     pub viscous: Option<ViscousSpec>,
     /// The eddies smaller than the particles: `none` or `sigma`.
@@ -290,6 +327,9 @@ pub enum ViscousSpec {
     Stress,
     /// Along the pairs: faster, for water that splashes.
     Pairs,
+    /// As `stress`, in an implicit step: the time step does not fall with the
+    /// viscosity. For thick liquids, and the only way with a viscosity law.
+    Implicit,
 }
 
 /// `[fluid]`: the liquid.
@@ -301,6 +341,21 @@ pub struct Fluid {
     /// Dynamic viscosity (Pa s).
     #[serde(default)]
     pub viscosity: f64,
+    /// A viscosity law by shear rate and temperature, in place of
+    /// `viscosity`: the keys of `[materials.<name>.rheology]` of a flow
+    /// case, among them the yield stress of a paste.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rheology: Option<RheologySection>,
+    /// Temperature (K; default 293.15): that of the start with `[energy]`,
+    /// else the one at which a law that follows it is read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
+    /// Conductivity (W/(m K)), with `[energy]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conductivity: Option<f64>,
+    /// Specific heat (J/(kg K)), with `[energy]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specific_heat: Option<f64>,
     /// Pressure at the start on top of the hydrostatic one (Pa), for a
     /// container full of liquid: high enough that the pressure of the flow
     /// falls nowhere below 0. With a free surface it stays 0.
@@ -335,6 +390,21 @@ pub struct OtherFluid {
     /// Dynamic viscosity (Pa s).
     #[serde(default)]
     pub viscosity: f64,
+    /// A viscosity law by shear rate and temperature, in place of
+    /// `viscosity`: the keys of `[materials.<name>.rheology]` of a flow
+    /// case, among them the yield stress of a paste.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rheology: Option<RheologySection>,
+    /// Temperature (K; default 293.15): that of the start with `[energy]`,
+    /// else the one at which a law that follows it is read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
+    /// Conductivity (W/(m K)), with `[energy]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conductivity: Option<f64>,
+    /// Specific heat (J/(kg K)), with `[energy]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specific_heat: Option<f64>,
     /// The largest tension the fluid bears (Pa), as `fluid.tension`.
     /// Without it a gas, which is a fluid lighter than a tenth of the
     /// heaviest of the run, bears none: stretched, it leaves a gap.
@@ -358,6 +428,15 @@ pub struct Material {
     pub density: f64,
     /// Dynamic viscosity (Pa s).
     pub viscosity: f64,
+    /// Its viscosity law, if it has one; `viscosity` is then that at a
+    /// shear rate of 1/s.
+    pub law: Option<Law>,
+    /// The temperature (K) of the start, or at which the law is read.
+    pub temperature: f64,
+    /// Conductivity (W/(m K)) and specific heat (J/(kg K)), with `[energy]`.
+    pub conductivity: f64,
+    /// See `conductivity`.
+    pub specific_heat: f64,
     /// The largest tension it bears (Pa).
     pub tension: Option<f64>,
     /// Surface tension against a gas (N/m).
@@ -374,6 +453,10 @@ pub struct Fill {
     /// Name of a fluid of `[fluids]`; without it the liquid of `[fluid]`.
     #[serde(default)]
     pub fluid: Option<String>,
+    /// Temperature at the start (K; default: that of its fluid), with
+    /// `[energy]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
     /// Velocity at the start (m/s).
     #[serde(default)]
     pub velocity: [f64; 3],
@@ -450,6 +533,20 @@ pub struct Wall {
     /// ideal surface, nothing holds a drop in its place.
     #[serde(default)]
     pub contact_hysteresis: f64,
+    /// Temperature of the surface (K), with `[energy]`. Without a key of the
+    /// heat no heat passes the wall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
+    /// Heat flux into the liquid (W/m²).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat_flux: Option<f64>,
+    /// Heat transfer coefficient (W/(m² K)) to `ambient_temperature`: what
+    /// lies between the liquid and a surface of known temperature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat_transfer_coefficient: Option<f64>,
+    /// The temperature (K) behind `heat_transfer_coefficient`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ambient_temperature: Option<f64>,
     /// `[[wall.part]]`: named parts of the wall, for the shares of its load
     /// in `sph_loads.csv`. A wall particle belongs to the first part that
     /// takes it, by its place at the start; the part moves with the wall.
@@ -610,7 +707,14 @@ fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
     for (name, own) in [
         (
             "fill",
-            &["fluid", "velocity", "omega", "pivot", "stretch"][..],
+            &[
+                "fluid",
+                "temperature",
+                "velocity",
+                "omega",
+                "pivot",
+                "stretch",
+            ][..],
         ),
         (
             "wall",
@@ -624,6 +728,10 @@ fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
                 "contact_angle",
                 "contact_hysteresis",
                 "part",
+                "temperature",
+                "heat_flux",
+                "heat_transfer_coefficient",
+                "ambient_temperature",
             ][..],
         ),
         ("refine", &["wall", "spacing", "distance"][..]),
@@ -751,11 +859,38 @@ impl Case {
         }
         let thin = self.materials().iter().any(|m| m.viscosity == 0.0);
         if (s.walls == WallSpec::WallFunction || s.turbulence != TurbulenceSpec::None)
-            && (thin || s.viscous() != ViscousSpec::Stress)
+            && (thin || self.viscous() != ViscousSpec::Stress)
         {
             return bad(
                 "`sph.walls = \"wall-function\"` and `sph.turbulence` need a `viscosity` above 0 and `sph.viscous = \"stress\"`",
             );
+        }
+        let laws = std::iter::once((
+            "fluid",
+            self.fluid.viscosity,
+            &self.fluid.rheology,
+            self.fluid.temperature,
+        ))
+        .chain(
+            (self.fluids.iter())
+                .map(|(n, f)| (n.as_str(), f.viscosity, &f.rheology, f.temperature)),
+        );
+        for (name, viscosity, law, t) in laws {
+            if t.is_some_and(|t| !(t.is_finite() && t > 0.0)) {
+                return bad(&format!("the `temperature` of `{name}` must be above 0 K"));
+            }
+            let Some(l) = law else { continue };
+            Law::new(l, name)?;
+            if viscosity != 0.0 {
+                return bad(&format!(
+                    "`{name}` has a `viscosity` and a `rheology`: give one of the two"
+                ));
+            }
+            if self.viscous() != ViscousSpec::Implicit {
+                return bad(
+                    "a `rheology` needs `sph.viscous = \"implicit\"`, which is the default with it",
+                );
+            }
         }
         if !not_neg(self.fluid.pressure) {
             return bad("`fluid.pressure` must not be negative");
@@ -801,6 +936,7 @@ impl Case {
         if self.fill.is_empty() && self.nozzle.is_empty() && self.sph.domain.is_none() {
             return bad("no `[[fill]]` and no `[[nozzle]]`: the case has no liquid");
         }
+        self.check_energy()?;
         if !self.nozzle.is_empty() {
             if self.fill.is_empty() && self.wall.is_empty() && self.sph.domain.is_none() {
                 return bad("a `[[nozzle]]` without walls and liquid needs `sph.domain`");
@@ -946,21 +1082,148 @@ impl Case {
     /// The fluids of the case: that of `[fluid]`, then those of `[fluids]`
     /// in the order of their names.
     pub fn materials(&self) -> Vec<Material> {
-        let first = Material {
-            name: "fluid".into(),
-            density: self.fluid.density,
-            viscosity: self.fluid.viscosity,
-            tension: self.fluid.tension,
-            surface_tension: self.fluid.surface_tension,
+        // (`check` has read the laws before)
+        let of = |name: &str,
+                  density,
+                  viscosity,
+                  tension,
+                  surface_tension,
+                  t: Option<f64>,
+                  s: &Option<RheologySection>,
+                  heat: [Option<f64>; 2]| {
+            let law = s.as_ref().and_then(|s| Law::new(s, name).ok());
+            let temperature = t.unwrap_or(TEMPERATURE);
+            Material {
+                name: name.into(),
+                density,
+                viscosity: (law.as_ref())
+                    .map_or(viscosity, |l| l.viscosity(1.0, temperature, PRESSURE)),
+                law,
+                temperature,
+                tension,
+                surface_tension,
+                conductivity: heat[0].unwrap_or(0.0),
+                specific_heat: heat[1].unwrap_or(0.0),
+            }
         };
-        let more = self.fluids.iter().map(|(name, f)| Material {
-            name: name.clone(),
-            density: f.density,
-            viscosity: f.viscosity,
-            tension: f.tension,
-            surface_tension: f.surface_tension,
+        let f = &self.fluid;
+        let first = of(
+            "fluid",
+            f.density,
+            f.viscosity,
+            f.tension,
+            f.surface_tension,
+            f.temperature,
+            &f.rheology,
+            [f.conductivity, f.specific_heat],
+        );
+        let more = (self.fluids.iter()).map(|(name, f)| {
+            of(
+                name,
+                f.density,
+                f.viscosity,
+                f.tension,
+                f.surface_tension,
+                f.temperature,
+                &f.rheology,
+                [f.conductivity, f.specific_heat],
+            )
         });
         std::iter::once(first).chain(more).collect()
+    }
+
+    /// The keys of the heat.
+    fn check_energy(&self) -> Result<(), Error> {
+        let bad = |what: String| Err(Error::new(codes::CASE, what));
+        let pos = |v: f64| v.is_finite() && v > 0.0;
+        let starts = (self.fill.iter().map(|f| f.temperature))
+            .chain(self.nozzle.iter().map(|n| n.temperature))
+            .flatten();
+        let Some(e) = &self.energy else {
+            let walls = self.wall.iter().any(|w| {
+                let keys = [
+                    w.temperature,
+                    w.heat_flux,
+                    w.heat_transfer_coefficient,
+                    w.ambient_temperature,
+                ];
+                keys.iter().any(Option::is_some)
+            });
+            if walls || starts.count() > 0 {
+                return bad("a `temperature` of a `[[fill]]` or `[[nozzle]]` and the heat of a `[[wall]]` need the table `[energy]`".into());
+            }
+            return Ok(());
+        };
+        for m in self.materials() {
+            if !pos(m.conductivity) || !pos(m.specific_heat) {
+                return bad(format!(
+                    "`[energy]` needs the `conductivity` and the `specific_heat` of `{}`, both above 0",
+                    m.name
+                ));
+            }
+        }
+        if starts.into_iter().any(|t| !pos(t)) {
+            return bad("a `temperature` must be above 0 K".into());
+        }
+        for w in &self.wall {
+            let kinds = [
+                w.temperature.is_some(),
+                w.heat_flux.is_some(),
+                w.heat_transfer_coefficient.is_some(),
+            ];
+            if kinds.iter().filter(|k| **k).count() > 1 {
+                return bad(format!(
+                    "wall `{}`: give one of `temperature`, `heat_flux` and `heat_transfer_coefficient`",
+                    w.name
+                ));
+            }
+            if w.heat_transfer_coefficient.is_some() != w.ambient_temperature.is_some() {
+                return bad(format!(
+                    "wall `{}`: `heat_transfer_coefficient` and `ambient_temperature` belong together",
+                    w.name
+                ));
+            }
+            if w.temperature
+                .into_iter()
+                .chain(w.ambient_temperature)
+                .any(|t| !pos(t))
+                || w.heat_flux.is_some_and(|q| !q.is_finite())
+                || (w.heat_transfer_coefficient).is_some_and(|h| !(h.is_finite() && h >= 0.0))
+            {
+                return bad(format!(
+                    "wall `{}`: temperatures must be above 0 K, the heat transfer coefficient not below 0",
+                    w.name
+                ));
+            }
+        }
+        if let Some(s) = &e.surface
+            && !(pos(s.ambient_temperature)
+                && s.heat_transfer_coefficient.is_finite()
+                && s.heat_transfer_coefficient >= 0.0
+                && (0.0..=1.0).contains(&s.emissivity))
+        {
+            return bad("`[energy.surface]` needs an `ambient_temperature` above 0 K, a `heat_transfer_coefficient` not below 0 and an `emissivity` from 0 to 1".into());
+        }
+        if !self.refine.is_empty() {
+            return bad("`[energy]` needs particles of one size: leave `[[refine]]` out".into());
+        }
+        if e.viscous_heating && self.viscous() == ViscousSpec::Pairs {
+            return bad(
+                "`energy.viscous_heating` needs `sph.viscous = \"stress\"` or `\"implicit\"`, which give the shear rate".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// The viscous force: as the case says, or implicit with a viscosity
+    /// law.
+    pub fn viscous(&self) -> ViscousSpec {
+        let law =
+            self.fluid.rheology.is_some() || self.fluids.values().any(|f| f.rheology.is_some());
+        match self.sph.viscous {
+            None if law => ViscousSpec::Implicit,
+            _ => self.sph.viscous(),
+        }
     }
 
     /// The number of the fluid of a fill in [`Case::materials`].

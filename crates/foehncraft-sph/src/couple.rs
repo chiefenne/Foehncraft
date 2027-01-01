@@ -15,7 +15,7 @@
 //! The flow gets the share of the liquid and its velocity at given points
 //! ([`Coupled::onto`]), as in Di Mascio et al. (2021, Appl. Ocean Res. 114).
 
-use crate::case::{Backend, Case, Precision};
+use crate::case::{Backend, Case, Precision, ViscousSpec};
 use crate::fill::{self, Kernel, Quality};
 use crate::grid::Grid;
 use crate::solve::{Frame, Monitor, Solver};
@@ -393,6 +393,14 @@ impl Coupled {
         }
         if !c.refine.is_empty() {
             return bad("a coupled run has particles of one size: leave `[[refine]]` out");
+        }
+        if c.viscous() == ViscousSpec::Implicit {
+            return bad(
+                "the particles of a coupled run have no implicit viscous step: leave `sph.viscous = \"implicit\"` and `rheology` out",
+            );
+        }
+        if c.energy.is_some() {
+            return bad("the particles of a coupled run have no temperature: leave `[energy]` out");
         }
         if c.sph.precision != Precision::F32 {
             return bad("a coupled run has `sph.precision = \"f32\"`");

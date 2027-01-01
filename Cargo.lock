@@ -144,6 +144,11 @@ version = "0.1.0"
 source = "git+https://github.com/chiefenne/KoflCraft?rev=31031017c3612552a3b1413c9773b3a3c7afdcf7#31031017c3612552a3b1413c9773b3a3c7afdcf7"
 
 [[package]]
+name = "block-smoother"
+version = "0.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=d28b78d83c691eb6555a2ca9e1c7021dfe98c700#d28b78d83c691eb6555a2ca9e1c7021dfe98c700"
+
+[[package]]
 name = "build-probe-mpi"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -457,7 +462,7 @@ version = "2.5.0"
 dependencies = [
  "anyhow",
  "blake3",
- "block-smoother",
+ "block-smoother 0.1.0 (git+https://github.com/chiefenne/KoflCraft?rev=31031017c3612552a3b1413c9773b3a3c7afdcf7)",
  "foehncraft-adjoint",
  "foehncraft-bench",
  "foehncraft-circuits",
@@ -525,13 +530,14 @@ name = "foehncraft-mesh"
 version = "2.5.0"
 dependencies = [
  "anyhow",
- "block-smoother",
+ "block-smoother 0.1.0 (git+https://github.com/chiefenne/KoflCraft?rev=31031017c3612552a3b1413c9773b3a3c7afdcf7)",
  "foehncraft-core",
  "foehncraft-kernels",
  "foehncraft-parallel",
  "hdf5-metno",
+ "mesh-cut",
  "mesh-features",
- "mesh-query",
+ "mesh-query 1.0.0",
  "mesh-step",
  "metis",
  "ndarray",
@@ -915,18 +921,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "mesh-cut"
+version = "1.2.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=d28b78d83c691eb6555a2ca9e1c7021dfe98c700#d28b78d83c691eb6555a2ca9e1c7021dfe98c700"
+dependencies = [
+ "block-smoother 0.1.0 (git+https://github.com/chiefenne/KoflCraft?rev=d28b78d83c691eb6555a2ca9e1c7021dfe98c700)",
+ "mesh-layers",
+ "mesh-query 1.2.0",
+ "rayon",
+ "serde",
+]
+
+[[package]]
 name = "mesh-features"
 version = "1.0.0"
 source = "git+https://github.com/chiefenne/KoflCraft?rev=e21bbee37366b1451c8602a0f02121129f6617a6#e21bbee37366b1451c8602a0f02121129f6617a6"
 dependencies = [
- "mesh-query",
+ "mesh-query 1.0.0",
  "serde",
 ]
+
+[[package]]
+name = "mesh-layers"
+version = "1.2.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=d28b78d83c691eb6555a2ca9e1c7021dfe98c700#d28b78d83c691eb6555a2ca9e1c7021dfe98c700"
 
 [[package]]
 name = "mesh-query"
 version = "1.0.0"
 source = "git+https://github.com/chiefenne/KoflCraft?rev=e21bbee37366b1451c8602a0f02121129f6617a6#e21bbee37366b1451c8602a0f02121129f6617a6"
+
+[[package]]
+name = "mesh-query"
+version = "1.2.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=d28b78d83c691eb6555a2ca9e1c7021dfe98c700#d28b78d83c691eb6555a2ca9e1c7021dfe98c700"
 
 [[package]]
 name = "mesh-step"
