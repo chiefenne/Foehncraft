@@ -5,10 +5,13 @@ other materials ... a pouring nozzle (or arrangement of nozzles) and a plate
 (or arbitrary surface) to pour onto ... aligned as good as possible with
 existing FV, multi-phase tools like VOF and/or Euler-Euler"), planned in six
 decisions; go for the stages PO1 to PO6 after the release 2.5.0, started
-2027-01-01. **Stages PO1 (#670), PO2 (#666) and PO3 (#672) implemented 2027-01-01**,
-gallery [670](../gallery/particles.md#pour-both-solvers),
-[666](../gallery/particles.md#sph-nozzles) and
-[672](../gallery/particles.md#sph-flow-laws). The later stages (PO7 to
+2027-01-01. **Stages PO1 (#670), PO2 (#666), PO3 (#672), PO4 (#674) and PO5
+(#678) implemented 2027-01-01**, gallery
+[670](../gallery/particles.md#pour-both-solvers),
+[666](../gallery/particles.md#sph-nozzles),
+[672](../gallery/particles.md#sph-flow-laws),
+[674](../gallery/particles.md#sph-temperature) and
+[678](../gallery/multiphase.md#vof-nozzles). The later stages (PO7 to
 PO11: stiffening at rest, setting, moulds, printing, stones) each need a go
 of their own.
 
@@ -135,7 +138,7 @@ of their own.
   laid over its case.
 - **One nozzle, one meaning.** The keys of `[[nozzle]]` are those of a
   particle case. On a mesh the nozzle is a tube of cells with a source
-  behind the opening (D@N@, below), so that the volume poured is the integral
+  behind the opening (D678, below), so that the volume poured is the integral
   of the flow on any mesh.
 - **One report.** Both results go into columns as wide as the resolution,
   and everything is measured there: covered area, extent, height. The load
@@ -151,7 +154,7 @@ of their own.
 - **Refused before anything is written**: what a solver cannot take, for the
   mesh more than one liquid and nozzles with fewer than four cells across.
 
-## Nozzles inside the mesh (D@N@)
+## Nozzles inside the mesh (D678)
 
 `[[vof.nozzle]]` of a flow case, with the keys of a particle nozzle
 ([gallery](../gallery/multiphase.md#vof-nozzles)).
@@ -168,6 +171,12 @@ of their own.
   paste the tube ran empty in 3 s. With a stronger force on a nozzle that
   pours and moves the layer comes out wavy (17 % between its highest and
   lowest place at ten times the force).
+  The source and the closed end behind the plug are held 50 times as strong
+  as the plug while the nozzle pours. A thread pulls more out of the tube
+  than the source gives; with the force of the plug the rest came in as air
+  through the closed end, 9 % of a pool of honey, which then was too flat
+  and 7 % too fast at its edge. With the force of a shut nozzle there, a
+  nozzle that moves over a surface diverged within 0.06 s.
 - **The source** is a volume per time in the continuity equation and in the
   transport of the volume fraction (Xia, Lu, Dabiri & Tryggvason 2018). Its
   sum is the flow of the case, so the amount is right on any mesh, for any
@@ -187,6 +196,10 @@ of their own.
   thousand times lighter than the liquid beside it. The pressure correction
   sped the liquid there up to 1 000 m/s. Their faces now take the larger
   density.
+- On cut cells the air beside the liquid sped itself up through the
+  transposed stress ([pitfalls](../pitfalls.md)). The gradient of a face in
+  that term is now weighted by the densities of its two cells. The falling
+  sheet came a little closer to its exact speed (+0.4 instead of +0.6 %).
 - A thick drop that its surface tension pulls round is 11 to 14 % slower than
   the limit without inertia (14 per second; 20 and 10 cells on the radius).
   The cells of the surface have a share of the viscosity of the liquid.

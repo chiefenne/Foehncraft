@@ -2,7 +2,7 @@
 # ([[vof.nozzle]]). One slot width below the opening the sheet is slender and
 # follows the equation of Trouton for a falling sheet: its speed holds only
 # if the pressure inside the sheet carries the sideways part of the viscous
-# stress (step 42, PO5; tools/check/vof_nozzles.py, gallery @N@).
+# stress (step 42, PO5; tools/check/vof_nozzles.py, gallery 678).
 case_format = "0.8"
 
 [mesh.generate]

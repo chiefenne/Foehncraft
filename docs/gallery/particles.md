@@ -999,7 +999,7 @@ straight down and pour one liquid; the particles take all that a
 [particle case](#sph-nozzles) takes.
 are only eight cells wide, so their runs are shown and not judged. There is
 no measurement of these pours. On the mesh the nozzles pour
-one liquid ([gallery @N@](multiphase.md#vof-nozzles)); the particles take all
+one liquid ([gallery 678](multiphase.md#vof-nozzles)); the particles take all
 that a [particle case](#sph-nozzles) takes.
 
 ```sh

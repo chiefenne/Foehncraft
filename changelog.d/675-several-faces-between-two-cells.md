@@ -1,0 +1,1 @@
+- **Mesh files may hold several faces between two cells when they say so.** A layered mesh can need this where the wall bends. VTKHDF and `.vtu` files mark it with `several_faces_per_cell_pair`, and `foehn` writes the mark by itself, so its own layered meshes read back. In any other file two such cells are still an error ([recipe 134](docs/recipes/meshes.md#mesh-msh-vtk)).

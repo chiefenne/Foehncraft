@@ -196,6 +196,7 @@ pub struct CellSoup {
     zone: Vec<u32>,
     zones: Vec<String>,
     turned: usize,
+    shared_pairs: bool,
 }
 
 /// What [`CellSoup::finish`] needs to know about an unmatched face to name
@@ -231,6 +232,12 @@ impl CellSoup {
     /// an inverted element) and were turned outward.
     pub fn turned(&self) -> usize {
         self.turned
+    }
+
+    /// As [`MeshBuilder::allow_shared_pairs`], for a file that says that its
+    /// cells share several faces ([`crate::format::SEVERAL_FACES`]).
+    pub fn allow_shared_pairs(&mut self) {
+        self.shared_pairs = true;
     }
 
     /// Nodes.
@@ -312,6 +319,7 @@ impl CellSoup {
             zone,
             zones,
             turned: _,
+            shared_pairs,
         } = self;
         let nf = face_ptr.len() - 1;
         let nc = cell_ptr.len() - 1;
@@ -374,6 +382,7 @@ impl CellSoup {
         drop(tris);
 
         let mut b = MeshBuilder::new(Vec::new(), nc);
+        b.shared_pairs = shared_pairs;
         b.set_zones(zones, zone);
         for p in boundaries {
             b.declare_boundary(p);

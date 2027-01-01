@@ -61,7 +61,7 @@ The test `dam_break_martin_moyce` repeats the run on h = a/8 and holds the front
 | CICSAM | 0.19 |
 | Upwind | 1.10 |
 | Semi-Lagrangian level set (computer-graphics benchmark) | 0.27 |
-| @N@ | [Nozzles that stand in the mesh: a falling sheet and a layer laid by a moving slot](#vof-nozzles) | PO5 | `[[vof.nozzle]]`, `path`, `full_stress`, `vof.csv` columns `poured` and `in_nozzles` |
+| 678 | [Nozzles that stand in the mesh: a falling sheet and a layer laid by a moving slot](#vof-nozzles) | PO5 | `[[vof.nozzle]]`, `path`, `full_stress`, `vof.csv` columns `poured` and `in_nozzles` |
 
 `vof_static_drop.toml` holds a drop of R = 2 mm at rest. It gives a Laplace jump of 32.2 Pa against the exact 35 Pa, with spurious currents of 0.18 m/s.
 
@@ -1045,9 +1045,9 @@ python3 -m tools.plot.propeller blades blades.png pptc/cavitation "Potsdam prope
 ```
 
 <a id="vof-nozzles"></a>
-## @N@. Nozzles that stand in the mesh: a falling sheet and a layer laid by a moving slot
+## 678. Nozzles that stand in the mesh: a falling sheet and a layer laid by a moving slot
 
-<img src="../figures/gallery/vof_thick_sheet.png" alt="First and second picture: a sheet of syrup that hangs from a slot and gets thinner as it falls, coloured by its speed (green below the slot to dark red at the outlet, 0.3 to 0.66 m/s) and by its pressure (light blue, 110 pascal below that of the air, to red at the outlet). Third, the speed against the way below the slot: blue circles on the black curve of theory, far below the dotted one of free fall. Fourth, the pressure in the middle of the sheet: red circles on the black curve, from minus 112 to zero pascal" width="800" height="@HA@">
+<img src="../figures/gallery/vof_thick_sheet.png" alt="First and second picture: a sheet of syrup that hangs from a slot and gets thinner as it falls, coloured by its speed (green below the slot to dark red at the outlet, 0.3 to 0.66 m/s) and by its pressure (light blue, 110 pascal below that of the air, to red at the outlet). Third, the speed against the way below the slot: blue circles on the black curve of theory, far below the dotted one of free fall. Fourth, the pressure in the middle of the sheet: red circles on the black curve, from minus 112 to zero pascal" width="800" height="320">
 
 **A sheet of syrup of 5 Pa s falls out of a slot.** The slot, 10 mm wide, is
 no boundary of the mesh: it is given by its place, direction and flow
@@ -1058,20 +1058,20 @@ viscosity against stretching is four times that against shear, Trouton 1906):
 
 | From 10 mm below the slot on | Off the exact curve | Band of the check |
 |---|---:|---:|
-| Speed, cells of 1 mm | +0.6 % | 3 % |
+| Speed, cells of 1 mm | +0.3 % | 3 % |
 | Speed, cells of 0.5 mm (the picture) | +0.5 % | 3 % |
-| Flow at every height, 1 mm | −3.9 % | 5 % |
+| Flow at every height, 1 mm | −4.5 % | 5 % |
 
 The pressure is the point of the second and fourth picture. A sheet that is
 stretched draws in from the sides, and only a pressure below that of the air
 can make it do so. Before this change the computed pressure was several times
 too small and the sheet fell up to 12 % too fast, whatever the time step.
 
-<img src="../figures/gallery/vof_moving_slot.png" alt="Four pictures of a slot that moves to the right over a plate at 0.4, 0.6, 1.0 and 1.2 seconds and leaves a layer of syrup behind it, coloured by speed: red in the slot, green and light blue where the syrup bends onto the plate, blue where it rests. The layer lies on the dashed line at 6 mm" width="800" height="@HB@">
+<img src="../figures/gallery/vof_moving_slot.png" alt="Four pictures of a slot that moves to the right over a plate at 0.4, 0.6, 1.0 and 1.2 seconds and leaves a layer of syrup behind it, coloured by speed: red in the slot, green and light blue where the syrup bends onto the plate, blue where it rests. The layer lies on the dashed line at 6 mm" width="800" height="507">
 
 **A slot moves over a plate at 0.1 m/s and lays a layer.** The path of the
 nozzle is a few points in time (`path`). Behind it the layer must be as thick
-as the flow over the speed, 6.00 mm (dashed). It is 6.06 mm (+0.9 %, band
+as the flow over the speed, 6.00 mm (dashed). It is 6.02 mm (+0.3 %, band
 3 %), and the liquid in the mesh is the integral of the flow.
 
 **How it works.** Behind the opening the cells of a short tube are held: its

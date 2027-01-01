@@ -234,6 +234,15 @@ impl Mesh {
         self.neighbour.len()
     }
 
+    /// Whether two cells share more than one inner face (the pieces of a
+    /// bent interface that one face would fold). Such faces follow each
+    /// other, because the inner faces are sorted by their two cells.
+    pub fn has_shared_pairs(&self) -> bool {
+        (1..self.n_inner_faces).any(|f| {
+            (self.owner[f], self.neighbour[f]) == (self.owner[f - 1], self.neighbour[f - 1])
+        })
+    }
+
     /// Number of boundary faces.
     pub fn n_boundary_faces(&self) -> usize {
         self.n_faces() - self.n_interior_faces()

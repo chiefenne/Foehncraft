@@ -1344,6 +1344,7 @@ impl Entry for MomentumFaces {
                 nonorth: a.nonorth,
                 convection: a.convection,
                 transposed: a.transposed,
+                rho: a.m.rho.get(),
                 trace_free: a.trace_free,
                 outflow_stress: a.outflow_stress,
             };

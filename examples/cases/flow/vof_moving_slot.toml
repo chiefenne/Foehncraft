@@ -1,6 +1,6 @@
 # A slot that moves over a plate lays a layer of thick syrup. Where the slot
 # has passed, the layer is as thick as flow / (density x speed of the slot),
-# 6 mm here (step 42, PO5; tools/check/vof_nozzles.py, gallery @N@).
+# 6 mm here (step 42, PO5; tools/check/vof_nozzles.py, gallery 678).
 case_format = "0.8"
 
 [mesh.generate]

@@ -204,6 +204,13 @@ pub struct MomentumInputs<'a, T> {
     /// matrix with the second part taken off at the lagged velocity: thick
     /// melts beside a gas, where the plain deferred term diverges.
     pub transposed: T,
+    /// Density per cell, read with `transposed` 2 only: the gradient of the
+    /// face in the transposed part is then weighted by the densities. The
+    /// stress at the surface of a thick melt is that of the melt. With the
+    /// gradient of the gas in it, which can be a thousand times larger, the
+    /// viscosity of the face makes a force that speeds up the gas, and so
+    /// its gradient. Empty: weighted by the distances alone.
+    pub rho: &'a [T],
     /// The fraction of the trace taken off the transposed part,
     /// ∇·[μ ((∇u)ᵀ − c (∇·u) I)]: 1 without its trace (the cell-quality
     /// remediation, D50: the same term where ∇·u = 0, without the grad-div
@@ -364,6 +371,12 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                 // −μ Σ_j (∂u_j/∂x_i)_f S_j with the interpolated gradients,
                 // less −μ (∇·u)_f S_i in the trace-free form
                 let s = g.area.at(f);
+                let (w, wn) = if inp.transposed > T::ONE && !inp.rho.is_empty() {
+                    let (a, b) = (w * ld(inp.rho, p), wn * ld(inp.rho, n));
+                    (a / (a + b), b / (a + b))
+                } else {
+                    (w, wn)
+                };
                 let div = inp.trace_free
                     * (w * (gp[0][0] + gp[1][1] + gp[2][2])
                         + wn * (gn[0][0] + gn[1][1] + gn[2][2]));
