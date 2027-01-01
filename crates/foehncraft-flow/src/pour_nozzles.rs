@@ -36,20 +36,24 @@ use crate::diag::{self, Diagnostic};
 use crate::simplec::Flow;
 use crate::spray::MomentumSource;
 use anyhow::{Context, Result};
-use foehncraft_fv::disc::Discretisation;
 use foehncraft_mesh::{Geometry, Mesh};
 use foehncraft_sph::nozzle::{Mouths, Nozzle, Opening, Rate, Track, Way};
 use rayon::prelude::*;
 use std::path::Path;
-use std::sync::Arc;
 
 /// Thickness of the wall and of the closed end, depth of the plug and of the
 /// source (cells).
 const WALL: f64 = 1.5;
 const PLUG: f64 = 2.0;
 const SOURCE: f64 = 3.0;
-/// Strength of the force that gives the velocity, over ρ V/Δt.
+/// Strength of the force that gives the velocity, over ρ V/Δt. Ten times as
+/// much gives a wavy layer below a nozzle that moves (17 % between its
+/// highest and its lowest place).
 const FORCING: f64 = 20.0;
+/// The same while the nozzle is shut. A pool or a thread that hangs on the
+/// opening pulls at the liquid in the tube as hard as gravity does, and with
+/// the long steps of a slow pool the weaker force lets the tube run empty.
+const SHUT: f64 = 1e4;
 /// Fewest cells across an opening.
 const ACROSS: f64 = 4.0;
 /// Share of what the flow is behind (or ahead of) its integral that a step
@@ -232,6 +236,7 @@ pub struct Nozzles {
     volume: Vec<f64>,
     size: Vec<f64>,
     density: f64,
+    gravity: [f64; 3],
     /// Depth of a run in two dimensions (m), 1 in three.
     depth: f64,
 }
@@ -321,6 +326,7 @@ impl Nozzles {
             volume,
             size,
             density: case.vof.phase[0].density,
+            gravity,
             depth,
         }))
     }
@@ -431,11 +437,12 @@ impl Nozzles {
         }
         let t1 = t0 + dt;
         let nc = self.centres.len();
+        let alpha = (fl.vof.as_deref()).map_or_else(Vec::new, |v| v.alpha_host.clone());
         let pour = (fl.vof.as_deref_mut())
             .and_then(|v| v.pour.as_mut())
             .context("nozzles without [vof]")?;
         let mut rate = vec![0.0; nc];
-        let mut given: Vec<(f64, [f64; 3])> = vec![(0.0, [0.0; 3]); nc];
+        let mut given: Vec<(f64, [f64; 3], f64)> = vec![(0.0, [0.0; 3], FORCING); nc];
         let mut now = Vec::with_capacity(self.list.len());
         pour.inside.clear();
         for (k, n) in self.list.iter().enumerate() {
@@ -446,6 +453,8 @@ impl Nozzles {
             let done = pour.poured[k] + pour.now[k] * dt;
             let q = (of_case(t1 + dt) - of_case(t1) + CATCH_UP * (of_case(t1) - done)) / dt;
             let q = q.max(0.0);
+            let shut = of_case(t1 + dt) <= of_case(t1);
+            let forcing = if shut { SHUT } else { FORCING };
             now.push(q);
             let speed = q / openings / (n.hole.area() * self.depth);
             let (a, b) = (n.way.at(t0), n.way.at(t1));
@@ -459,7 +468,7 @@ impl Nozzles {
                     if s.tube > given[c].0 {
                         let u =
                             [0, 1, 2].map(|d| moves[d] + speed * s.speed * n.mouths.direction[d]);
-                        given[c] = (s.tube, u);
+                        given[c] = (s.tube, u, forcing);
                     }
                     if s.liquid > 0.0 {
                         pour.inside.push((s.cell, s.liquid));
@@ -472,13 +481,17 @@ impl Nozzles {
             *h = g.0 > 0.0;
         }
         let mut force = MomentumSource::default();
-        for (c, (tube, u)) in given.iter().enumerate().filter(|(_, g)| g.0 > 0.0) {
+        for (c, (tube, u, forcing)) in given.iter().enumerate().filter(|(_, g)| g.0 > 0.0) {
             force.cells.push(c as u32);
             force.e.push([0.0; 3]);
+            let beta = forcing * tube * self.density * self.volume[c] / dt;
+            force.beta.push(beta);
+            // the force also bears the weight of what is in the cell:
+            // without it the liquid sinks out of a nozzle that is shut
+            let weight = alpha[c] * self.density * self.volume[c];
             force
-                .beta
-                .push(FORCING * tube * self.density * self.volume[c] / dt);
-            force.ustar.push(*u);
+                .ustar
+                .push([0, 1, 2].map(|d| u[d] - weight * self.gravity[d] / beta));
         }
         fl.spray_momentum = Some(force);
         Ok(())

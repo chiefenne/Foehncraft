@@ -131,6 +131,21 @@ fn the_liquid_grows_by_what_is_poured() {
     }
 }
 
+/// A nozzle that is shut keeps its liquid over 60 long steps (0.3 s): the
+/// force that holds it bears its weight. Without that, 11 % had sunk out.
+#[test]
+fn a_shut_nozzle_keeps_its_liquid() {
+    let out = folder("shut");
+    let text = pour("position = [0.0, 0.015, 0.0]", 60)
+        .replace("[0.01, 2.1]", "[0.01, 0.0]")
+        .replace("time_step = 2e-4", "time_step = 5e-3");
+    go(&text, &out).unwrap();
+    let rows = table(&out, &["in_nozzles"]);
+    let (first, last) = (rows[0][0], rows[rows.len() - 1][0]);
+    assert!((last / first - 1.0).abs() < 0.001, "{first} {last}");
+    let _ = std::fs::remove_dir_all(&out);
+}
+
 /// A run stopped at half of its steps and continued is the whole run.
 #[cfg(feature = "hdf5")]
 #[test]
