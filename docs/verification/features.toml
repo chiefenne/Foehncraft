@@ -5234,8 +5234,12 @@ switch = "pour.plan, pour.run, pour.report (pour-0.1)"
 decisions = ["D670"]
 model = true
 evidence = [
-@TESTS@
-  { kind = "consistency", run = "python3 tools/check/pour.py (cloud, 4 cores, 2027-01-01)", what = "@WHAT@", doc = "docs/gallery/particles.md#pour-both-solvers" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/pour/tests.rs::both_cases_are_read_by_their_solvers", what = "the case of each solver is read by that solver, with the same liquid, nozzles and flow" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/pour/tests.rs::a_disc_is_measured_alike_from_particles_and_cells", what = "a disc as particles and as cells: volume to 1e-12, radius to 1 mm of 2 mm columns, height to 1 %" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/pour/tests.rs::a_pour_runs_with_both_solvers", what = "a short pour in two dimensions, 8 particles or cells across: poured to 2 %, load on the plate equal to the weight to 5 %, radius within 15 % and height within 20 % of each other" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/pour/tests.rs::a_flow_law_goes_to_both_solvers", what = "a flow law of the pour file reaches the particles and the mesh" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/mould.rs::a_plate_that_vents_carries_the_weight", what = "syrup that sinks onto a plate that vents: the load is the weight within 10 % while it sinks and within 2 % once it lies" },
+  { kind = "consistency", run = "python3 tools/check/pour.py (cloud, 4 cores, 2027-01-01)", what = "slot 20 particles or cells across, both solvers from 0.3 s on: radius 4.3 % (band 5 %), mean thickness 6.4 % and greatest height 5.2 % (band 10 %), load 0.1 % (band 5 %); two nozzles: load on the plate against the weight +0.4 % (particles) and -1.7 % (volume of fluid), band 5 %; mass to 1 %", doc = "docs/gallery/particles.md#pour-both-solvers" },
 ]
 gaps = [
   "no measurement of a pour yet: that is stage PO6 of step 42; the two solvers are held against each other",

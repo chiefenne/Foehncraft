@@ -235,11 +235,10 @@ fn a_mould_refuses_what_it_cannot_do() {
 
 /// 1 cm of syrup sinks through a film of air half a cell thick onto a plate
 /// that vents. The load of the plate does not swing from step to step while
-/// the air leaves (an open vent follows the pressure of the same step), and
-/// it is the weight of the syrup afterwards. In between it stays up to a
-/// third below the weight: the cell that holds the film is the only one
-/// across it. Without the normal part of the transposed stress in the force
-/// it was 0.41 of the weight at 8 ms.
+/// the air leaves (an open vent follows the pressure of the same step): it is
+/// the weight of the syrup within 10 % while the syrup sinks and within 2 %
+/// once it lies. At about 30 ms the film closes and the load jumps for a few
+/// steps; that is the landing, and it is not judged.
 #[test]
 fn a_plate_that_vents_carries_the_weight() {
     let dir = ran(SYRUP_ON_AIR, "syrup_on_air");
@@ -250,8 +249,8 @@ fn a_plate_that_vents_carries_the_weight() {
         .collect();
     assert!(t.len() > 290);
     for (t, r) in t.iter().zip(&load) {
-        if (0.004..0.03).contains(t) {
-            assert!((0.6..1.05).contains(r), "load over weight {r} at {t} s");
+        if (0.006..0.028).contains(t) {
+            assert!((r - 1.0).abs() < 0.1, "load over weight {r} at {t} s");
         }
         if *t > 0.05 {
             assert!((r - 1.0).abs() < 0.02, "load over weight {r} at {t} s");

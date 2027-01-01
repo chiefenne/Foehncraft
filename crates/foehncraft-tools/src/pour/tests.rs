@@ -225,7 +225,10 @@ fn a_disc_is_measured_alike_from_particles_and_cells() {
 }
 
 /// A short pour in two dimensions with both solvers: what is poured is the
-/// integral of the flow, and both lie on the plate alike.
+/// integral of the flow, and both lie on the plate alike. The nozzle is eight
+/// particles or cells wide (with five the radii were 20 % apart), and the run
+/// ends when the thread on the nozzle is thin: until then it bears a part of
+/// the liquid on the mesh.
 #[cfg(feature = "hdf5")]
 #[test]
 fn a_pour_runs_with_both_solvers() {
@@ -234,8 +237,8 @@ fn a_pour_runs_with_both_solvers() {
     let file = dir.join("sheet.toml");
     std::fs::write(
         &file,
-        "pour_format = \"pour-0.1\"\n[pour]\ndimension = 2\nresolution = 0.002\n\
-         region = [[-0.06, -0.01, 0.0], [0.06, 0.04, 0.0]]\nend = 0.6\nreport_every = 0.2\n\
+        "pour_format = \"pour-0.1\"\n[pour]\ndimension = 2\nresolution = 0.00125\n\
+         region = [[-0.06, -0.01, 0.0], [0.06, 0.04, 0.0]]\nend = 0.8\nreport_every = 0.2\n\
          solvers = [\"particles\", \"vof\"]\n\
          [materials.syrup]\ndensity = 1400.0\nviscosity = 5.0\n\
          [[nozzle]]\nname = \"gap\"\ndiameter = 0.01\nposition = [0.0, 0.03, 0.0]\n\

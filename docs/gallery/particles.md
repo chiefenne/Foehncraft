@@ -941,7 +941,7 @@ python3 -m tools.plot.sph laws laws.png target/sph-flow-laws   # the runs of the
 <a id="pour-both-solvers"></a>
 ## 670. One pour file for particles and for the volume of fluid: syrup out of two nozzles and out of a slot
 
-<img src="../figures/gallery/pour_two_nozzles.png" alt="@ALT1@" width="800" height="@H1@">
+<img src="../figures/gallery/pour_two_nozzles.png" alt="Two rows of three pictures, particles above and volume of fluid below, at 0.25, 0.5 and 0.8 s: two jets of syrup land on a grey plate, their pools meet and spread as one, coloured by the height over the plate from blue to red" width="800" height="394">
 
 **Two nozzles pour 54 g of syrup onto a plate, with both solvers.**
 `examples/cases/pour/syrup_two_nozzles.toml` says what is poured, out of
@@ -976,7 +976,7 @@ upper = [0.06, 0.046, 0.0]
 `pour.plan` makes an ordinary case of each solver from it, `pour.run` runs
 them, and `pour.report` measures both in the same way.
 
-<img src="../figures/gallery/pour_slot_report.png" alt="@ALT2@" width="800" height="@H2@">
+<img src="../figures/gallery/pour_slot_report.png" alt="Four charts over 0.5 s, particles in red and volume of fluid in blue, lines almost on each other: radius of the covered area up to 23 mm, greatest height up to 17 mm, mass poured on the line of what was asked for, and load on the surface up to 8.7 N below the weight of what was asked for" width="800" height="197">
 
 **How near are the two?** A slot of 10 mm pours the same syrup in two
 dimensions, 20 particles or cells across (`syrup_slot.toml`). From 0.3 s on,
@@ -984,16 +984,17 @@ the volume of fluid against the particles:
 
 | | Largest difference | Band of the check |
 |---|---:|---:|
-| Radius of the covered area | @R@ % | 5 % |
-| Mean thickness there | @M@ % | 10 % |
-| Greatest height | @HH@ % | 10 % |
-| Load on the plate | @L@ % | 5 % |
+| Radius of the covered area | −4.3 % | 5 % |
+| Mean thickness there | −6.4 % | 10 % |
+| Greatest height | +5.2 % | 10 % |
+| Load on the plate, mean of the last 0.1 s | +0.1 % | 5 % |
 
 **What to know.** A film of air one cell thick used to stay shut in under
 the syrup on the mesh. The syrup slid on it and spread up to 7 % too far.
 The plate of a pour now lets that air out (`[vof.venting]`). The two nozzles
-are only eight cells wide, so their runs are shown and not judged. There is
-no measurement of these pours. On the mesh the nozzles stand still, point
+are only eight cells wide, so their runs are shown and not judged against
+each other: at 0.8 s the particles cover a radius of 43 mm and the volume of
+fluid 39 mm. There is no measurement of these pours. On the mesh the nozzles stand still, point
 straight down and pour one liquid; the particles take all that a
 [particle case](#sph-nozzles) takes.
 
