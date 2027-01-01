@@ -234,7 +234,19 @@ longer judged, and the mean height took its place, with half the band.
 
 ### Findings
 
-@FINDINGS@
+- The pours found two faults of the volume of fluid that the falling sheet
+  did not show: the air that sped itself up beside the honey, and the air
+  that came in through the closed end of the nozzle (both cured in #678, see
+  above).
+- Cement paste hangs on a slot that is shut and makes a bridge to the pool,
+  with both solvers. The pour file lifts the slot after the pour, as one does
+  by hand. The last bit that tears off then stands in the middle of the
+  pool, which is another reason not to judge the height there.
+- Honey edge: particles +3.6 %, volume of fluid @HV@ %. Paste at rest, half
+  width: +3.9 and @WV@ %, mean height −1.5 and @MV@ %, both at 1 mm. With
+  cells of 0.5 mm the volume of fluid came to +1.8 % and −4.6 % (with the
+  slot not lifted).
+- @HILLSFIND@
 
 ## Search for patents (2027-01-01)
 
