@@ -131,6 +131,13 @@ def test_every_tool_through_call(tmp_path):
     text = (ROOT / "examples/cases/sph/still_water.toml").read_text()
     assert text.count("\nend = ") == 1
     sph_case.write_text(re.sub(r"\nend = .*", "\nend = 0.01", text))
+    # a pour for both solvers, the first drops only
+    pour_file = tmp_path / "pour.toml"
+    text = (ROOT / "examples/cases/pour/syrup_slot.toml").read_text()
+    for key, value in (("resolution", "0.002"), ("end", "0.1")):
+        text, n = re.subn(rf"\n{key} = \S+", f"\n{key} = {value}", text)
+        assert n == 1, key
+    pour_file.write_text(text)
     lbl_case = tmp_path / "lbl.toml"
     lbl_case.write_text(
         "[lbl]\n"
@@ -265,6 +272,10 @@ def test_every_tool_through_call(tmp_path):
         },
         "sph.run": {"case": sph_case, "out": tmp_path / "sph"},
         "sph.fill": {"case": sph_case, "out": tmp_path / "sph_fill"},
+        # one pour for the particles and the volume of fluid (step 42)
+        "pour.plan": {"pour": pour_file, "out": tmp_path / "pour_plan"},
+        "pour.run": {"pour": pour_file, "out": tmp_path / "pour"},
+        "pour.report": {"pour": pour_file, "out": tmp_path / "pour"},
         "structure.run": {
             "case": ROOT / "examples/cases/structure/reed_beam.toml",
             "out": tmp_path / "structure",
@@ -380,6 +391,9 @@ def test_every_tool_through_call(tmp_path):
     assert results["sph.run"]["summary"]["particles"] == 1250
     assert (tmp_path / "sph" / "sph.csv").exists()
     assert (tmp_path / "sph_fill" / "sph" / "particles_000000.vtkhdf").exists()
+    assert (tmp_path / "pour_plan" / "vof.toml").exists()
+    for tool in ("pour.run", "pour.report"):
+        assert [r["solver"] for r in results[tool]["runs"]] == ["particles", "vof"], tool
     speed, viscosity = results["adjoint.solve"]["objectives"][0]["gradient"]
     assert speed["derivative"] > 0.0 and viscosity["derivative"] > 0.0
     assert results["gradient.check"]["passed"]
