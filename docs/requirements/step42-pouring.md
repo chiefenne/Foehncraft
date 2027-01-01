@@ -166,7 +166,7 @@ of their own.
   nozzle plus the flow over the area.
   The force also bears the weight of what is in the tube, so a nozzle that is
   shut keeps its liquid (without that, 11 % sank out in 0.3 s).
-  While the nozzle is shut the force is five times as strong, because a pool
+  While the nozzle is shut the force is 500 times as strong, because a pool
   that hangs on the opening pulls too: below a slot 5 mm above a pool of
   paste the tube ran empty in 3 s. With a stronger force on a nozzle that
   pours and moves the layer comes out wavy (17 % between its highest and
@@ -175,10 +175,10 @@ of their own.
   force. A thread pulls more out of the tube than the source gives; with the
   force of the plug the rest came in as air through the closed end, 9 % of a
   pool of honey, which then was too flat and 7 % too fast at its edge.
-  Fifty and five hundred times the force of the plug ended in a pressure
-  solve that broke down below a nozzle on a path: the coefficients differ so
-  much that the multigrid in single precision is no longer positive definite
-  ([pitfalls](../pitfalls.md)).
+  While a nozzle is on its way the stronger force is only five times that of
+  the plug. Fifty and five hundred times ended in a pressure solve that broke
+  down below it: the coefficients differ so much that the multigrid in single
+  precision is no longer positive definite ([pitfalls](../pitfalls.md)).
 - **The source** is a volume per time in the continuity equation and in the
   transport of the volume fraction (Xia, Lu, Dabiri & Tryggvason 2018). Its
   sum is the flow of the case, so the amount is right on any mesh, for any

@@ -50,13 +50,15 @@ const SOURCE: f64 = 3.0;
 /// highest and its lowest place).
 const FORCING: f64 = 20.0;
 /// The same while the nozzle is shut, and always behind the plug (source and
-/// closed end). A pool or a thread that hangs on the opening pulls at the
-/// liquid in the tube as hard as gravity does: with `FORCING` a shut tube ran
-/// empty over a slow pool, and a tube that pours let air in through its closed
-/// end (9 % of the honey of a pool). Ten or a hundred times more spreads the
-/// coefficients of the pressure equation so far that its multigrid (single
-/// precision) lost its positive sign below a nozzle that moves.
-const HELD: f64 = 100.0;
+/// closed end), for a nozzle that stands. A pool or a thread that hangs on
+/// the opening pulls at the liquid in the tube as hard as gravity does: with
+/// `FORCING` a shut tube ran empty over a slow pool, and a tube that pours
+/// let air in through its closed end (9 % of the honey of a pool).
+const HELD: f64 = 1e4;
+/// The same for a nozzle on its way. 1e3 and 1e4 spread the coefficients of
+/// the pressure equation so far that its multigrid (single precision) lost
+/// its positive sign below a nozzle that moves.
+const HELD_MOVING: f64 = 100.0;
 /// Fewest cells across an opening.
 const ACROSS: f64 = 4.0;
 /// Share of what the flow is behind (or ahead of) its integral that a step
@@ -464,6 +466,7 @@ impl Nozzles {
             let speed = q / openings / (n.hole.area() * self.depth);
             let (a, b) = (n.way.at(t0), n.way.at(t1));
             let moves = [0, 1, 2].map(|d| (b[d] - a[d]) / dt);
+            let held = if moves == [0.0; 3] { HELD } else { HELD_MOVING };
             for at in self.openings(n, t1) {
                 let tube = self.tube(n, at)?;
                 let whole: f64 = tube.iter().map(|s| s.source).sum();
@@ -471,7 +474,7 @@ impl Nozzles {
                     let c = s.cell as usize;
                     rate[c] += q / openings * s.source / whole / self.volume[c];
                     if s.tube > given[c].0 {
-                        let forcing = if shut || s.deep { HELD } else { FORCING };
+                        let forcing = if shut || s.deep { held } else { FORCING };
                         let u =
                             [0, 1, 2].map(|d| moves[d] + speed * s.speed * n.mouths.direction[d]);
                         given[c] = (s.tube, u, forcing);
