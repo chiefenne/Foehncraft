@@ -814,7 +814,7 @@ yield stress, as concrete has: [recipe 672](#sph-flow-laws). No GPU has run the 
    density = 2000.0
 
    [fluid.rheology]
-   model = "herschel_bulkley"  # or power_law, cross, carreau_yasuda, cross_wlf
+   model = "herschel_bulkley"  # or casson, power_law, cross, carreau_yasuda, cross_wlf
    yield_stress = 20.0         # Pa
    consistency = 3.0           # Pa s^n
    index = 1.0

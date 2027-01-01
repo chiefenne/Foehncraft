@@ -5,6 +5,8 @@
 //! - plane Couette flow between two walls, the upper one moving in x;
 //! - plane Poiseuille flow between two walls at rest, driven by a pressure
 //!   drop in x;
+//! - plane flow between two walls of a fluid with a viscosity law
+//!   (step 41);
 //! - Hagen–Poiseuille flow in a pipe along the x axis (the axisymmetric
 //!   check on wedge meshes, D29);
 //! - the lid-driven cavity centre-line velocities of Ghia, Ghia & Shin
@@ -18,6 +20,7 @@
 //! - the shock tube: the exact solution of the Riemann problem of an ideal
 //!   gas (Toro 2009, chapter 4; step 33).
 
+use foehncraft_kernels::plastics::ViscosityLaw;
 use serde::{Deserialize, Serialize};
 
 /// An exact solution, `[analytic]`. The walls are the planes y = `lower`
@@ -146,6 +149,36 @@ pub enum Analytic {
         /// Pressure at the outlet (Pa).
         #[serde(default)]
         pressure_outlet: f64,
+    },
+    /// Plane flow of a fluid with a viscosity law between two walls at rest,
+    /// driven by the pressure gradient G: p = p_out + G (x_out − x), the
+    /// shear stress τ = G |y − y_m| grows from the middle y_m, and the law
+    /// η(γ̇) γ̇ = τ gives the slope of the velocity. Integrated by parts,
+    /// u = (1/G) [γ̇_w τ_w − γ̇ τ − ∫ τ dγ̇] from the slope γ̇ at y to γ̇_w at the
+    /// wall, for every law that the case gives the fluid
+    /// (`[materials.<name>.rheology]` at the conditions of `[fluid]`), with
+    /// its smoothing and its bounds (Bird, Armstrong & Hassager, Dynamics of
+    /// Polymeric Liquids, vol. 1, 1987).
+    LawSlit {
+        /// y of the lower wall.
+        #[serde(default)]
+        lower: f64,
+        /// y of the upper wall.
+        #[serde(default = "one")]
+        upper: f64,
+        /// The pressure gradient G = −dp/dx (Pa/m), > 0.
+        pressure_gradient: f64,
+        /// x of the outlet.
+        #[serde(default = "one")]
+        x_outlet: f64,
+        /// Pressure at the outlet (Pa).
+        #[serde(default)]
+        pressure_outlet: f64,
+        /// The law of the fluid, its temperature (K) and absolute pressure
+        /// (Pa), set by the case.
+        #[serde(skip)]
+        #[schemars(skip)]
+        law: (ViscosityLaw, f64, f64),
     },
     /// Natural convection between two vertical walls of infinite height
     /// (stage 7b1): the hot wall at x = `lower`, the cold one at x =
@@ -426,6 +459,57 @@ pub enum Analytic {
     },
 }
 
+/// The shear rate (1/s) at which the law carries the stress `tau` (Pa).
+fn rate_of((law, t, p): &(ViscosityLaw, f64, f64), tau: f64) -> f64 {
+    if tau <= 0.0 {
+        return 0.0;
+    }
+    let stress = |r: f64| law.viscosity(r, *t, *p) * r;
+    let (mut a, mut b) = (0.0, 1.0);
+    while stress(b) < tau && b < 1e30 {
+        a = b;
+        b *= 4.0;
+    }
+    for _ in 0..200 {
+        let c = 0.5 * (a + b);
+        if c <= a || c >= b {
+            break;
+        }
+        if stress(c) < tau { a = c } else { b = c }
+    }
+    0.5 * (a + b)
+}
+
+/// The velocity (m/s) at the distance `s` from the middle of a slit of the
+/// half height `half` with the pressure gradient `g` ([`Analytic::LawSlit`]).
+fn law_slit(law: &(ViscosityLaw, f64, f64), g: f64, half: f64, s: f64) -> f64 {
+    // the nodes and weights of Gauss and Legendre with five points
+    const NODES: [(f64, f64); 5] = [
+        (-0.906_179_845_938_664, 0.236_926_885_056_189_1),
+        (-0.538_469_310_105_683_1, 0.478_628_670_499_366_5),
+        (0.0, 0.568_888_888_888_888_9),
+        (0.538_469_310_105_683_1, 0.478_628_670_499_366_5),
+        (0.906_179_845_938_664, 0.236_926_885_056_189_1),
+    ];
+    if s >= half || g <= 0.0 {
+        return 0.0;
+    }
+    let (wall, here) = (rate_of(law, g * half), rate_of(law, g * s));
+    // ∫ τ dγ̇ over ln γ̇; what lies below 10⁻¹² of the wall's rate is nothing
+    let (a, b) = (here.max(1e-12 * wall).ln(), wall.ln());
+    let panels = ((b - a) / 0.25).ceil().max(1.0);
+    let h = (b - a) / panels;
+    let mut sum = 0.0;
+    for k in 0..panels as usize {
+        let mid = a + (k as f64 + 0.5) * h;
+        for (x, w) in NODES {
+            let r = (mid + 0.5 * h * x).exp();
+            sum += 0.5 * h * w * law.0.viscosity(r, law.1, law.2) * r * r;
+        }
+    }
+    (wall * half - here * s) - sum / g
+}
+
 /// The absolute pressure of a gas film at `x`: p² is linear between the
 /// inlet and the outlet.
 fn gas_film_pressure(x: f64, x_inlet: f64, length: f64, p1: f64, p2: f64) -> f64 {
@@ -692,6 +776,17 @@ impl Analytic {
                 let top = (2.0 * n + 1.0) / (n + 1.0) * mean_velocity;
                 [top * (1.0 - s.powf((n + 1.0) / n)), 0.0, 0.0]
             }
+            Self::LawSlit {
+                lower,
+                upper,
+                pressure_gradient,
+                law,
+                ..
+            } => {
+                let s = (x[1] - 0.5 * (upper + lower)).abs();
+                let u = law_slit(&law, pressure_gradient, 0.5 * (upper - lower), s);
+                [u, 0.0, 0.0]
+            }
             Self::PipePoiseuille {
                 radius,
                 mean_velocity,
@@ -851,6 +946,12 @@ impl Analytic {
                     / half.powf(n + 1.0);
                 pressure_outlet + g * mean_velocity.signum() * (x_outlet - x[0])
             }
+            Self::LawSlit {
+                pressure_gradient,
+                x_outlet,
+                pressure_outlet,
+                ..
+            } => pressure_outlet + pressure_gradient * (x_outlet - x[0]),
             Self::PipePoiseuille {
                 radius,
                 mean_velocity,
@@ -1091,8 +1192,18 @@ impl Analytic {
             | Self::Couette { .. }
             | Self::CouetteViscosity { .. }
             | Self::PowerLawSlit { .. }
+            | Self::LawSlit { .. }
             | Self::ShockTube { .. }
             | Self::VariableDensity { .. } => {}
+        }
+        self
+    }
+
+    /// Sets the viscosity law of the case's fluid with the temperature (K)
+    /// and the absolute pressure (Pa) at which it holds.
+    pub fn with_law(mut self, rule: ViscosityLaw, t: f64, p: f64) -> Self {
+        if let Self::LawSlit { law, .. } = &mut self {
+            *law = (rule, t, p);
         }
         self
     }
@@ -1121,6 +1232,7 @@ impl Analytic {
             | Self::CouetteTranspiration { lower, upper, .. }
             | Self::Poiseuille { lower, upper, .. }
             | Self::PowerLawSlit { lower, upper, .. }
+            | Self::LawSlit { lower, upper, .. }
             | Self::GasFilm { lower, upper, .. }
             | Self::BuoyantSlot { lower, upper, .. } => upper - lower,
             Self::PipePoiseuille { radius, .. } => 2.0 * radius,
@@ -1155,6 +1267,13 @@ impl Analytic {
                 index: n,
                 ..
             } => (2.0 * n + 1.0) / (n + 1.0) * mean_velocity.abs(),
+            Self::LawSlit {
+                lower,
+                upper,
+                pressure_gradient,
+                law,
+                ..
+            } => law_slit(&law, pressure_gradient, 0.5 * (upper - lower), 0.0),
             Self::BuoyantSlot {
                 lower,
                 upper,
@@ -1393,6 +1512,62 @@ impl Benchmark {
         match self {
             Self::SchaferTurek2d1 => "Schäfer & Turek (1996) 2D-1, Re = 20",
             Self::SchaferTurek2d2 => "Schäfer & Turek (1996) 2D-2, Re = 100",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use foehncraft_sph::rheology::{Law, Model, RheologySection};
+
+    fn slit(s: RheologySection, g: f64, y: f64) -> f64 {
+        let law = Law::new(&s, "m").unwrap().kernel();
+        law_slit(&(law, 300.0, 1e5), g, 0.5, (y - 0.5).abs())
+    }
+
+    /// The profiles that have a closed form: a power law, a Bingham fluid
+    /// and a Casson fluid (Casson 1959), the last two smoothed so sharply
+    /// that it does not show.
+    #[test]
+    fn a_law_between_walls_takes_the_known_profiles() {
+        let (g, h) = (10.0, 0.5);
+        let power = RheologySection {
+            consistency: Some(0.1),
+            index: Some(0.5),
+            ..Default::default()
+        };
+        let bingham = RheologySection {
+            model: Model::HerschelBulkley,
+            yield_stress: Some(1.5),
+            consistency: Some(0.1),
+            regularisation: Some(1e7),
+            min_shear_rate: Some(1e-12),
+            ..Default::default()
+        };
+        let casson = RheologySection {
+            model: Model::Casson,
+            yield_stress: Some(1.5),
+            plastic_viscosity: Some(0.1),
+            consistency: None,
+            ..bingham.clone()
+        };
+        for y in [0.01, 0.1, 0.2, 0.3, 0.45, 0.5] {
+            let s: f64 = h - y;
+            let exact = (g / 0.1f64).powi(2) / 3.0 * (h.powi(3) - s.powi(3));
+            let u = slit(power.clone(), g, y);
+            assert!((u / exact - 1.0).abs() < 1e-9, "power law {y}: {u} {exact}");
+            // the plug ends where the stress is the yield stress
+            let s = s.max(0.15);
+            let exact = (0.5 * g * (h * h - s * s) - 1.5 * (h - s)) / 0.1;
+            let u = slit(bingham.clone(), g, y);
+            assert!((u / exact - 1.0).abs() < 1e-5, "Bingham {y}: {u} {exact}");
+            let exact = (0.5 * g * (h * h - s * s)
+                - 4.0 / 3.0 * (1.5 * g).sqrt() * (h.powf(1.5) - s.powf(1.5))
+                + 1.5 * (h - s))
+                / 0.1;
+            let u = slit(casson.clone(), g, y);
+            assert!((u / exact - 1.0).abs() < 1e-3, "Casson {y}: {u} {exact}");
         }
     }
 }

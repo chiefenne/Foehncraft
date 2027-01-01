@@ -1094,7 +1094,9 @@
    ],
    "gaps": [
     "no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop",
-    "the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case",
+    "no wall slip: a paste sticks to the walls, and the force in gaps of some 0.1 mm comes out too high",
+    "a cell that holds a surface has one viscosity for both phases: the stress of a paste under a thinner liquid is first order in the cell size",
+    "the yield stress does not weaken with the time of shearing and the paste does not spring back (no thixotropy, no elastic stress); no measured paste",
     "laminar single-phase flows without regions, one rank, steady or implicit transient runs",
     "evaluated on the host in every outer iteration; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2e-9 of the range for the slit and the die; in the heated slit the viscosity in the middle, where nothing shears, swings with the last bit, there CPU and GPU differ by 0.16 of its range and two CPU runs one bit apart by 0.15"
    ],

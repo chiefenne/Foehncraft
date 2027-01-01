@@ -2119,8 +2119,14 @@ impl FlowCase {
 
     pub(crate) fn analytic(&self) -> Option<Analytic> {
         self.analytic.map(|a| {
-            a.with_fluid(self.rho(), self.mu())
-                .with_operating_pressure(self.fluid.conditions().pressure)
+            let a = a
+                .with_fluid(self.rho(), self.mu())
+                .with_operating_pressure(self.fluid.conditions().pressure);
+            let (t, p) = crate::rheology::conditions(self);
+            match crate::rheology::law(self) {
+                Ok(Some(l)) => a.with_law(l.kernel(), t, p),
+                _ => a,
+            }
         })
     }
 
