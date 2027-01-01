@@ -5200,7 +5200,6 @@ evidence = [
 gaps = [
   "no measurement of a pour yet: that is stage PO6 of step 42",
   "over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet",
-  "one temperature for each fluid (stage PO4)",
   "no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)",
   "not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)",
 ]

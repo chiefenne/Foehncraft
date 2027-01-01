@@ -816,6 +816,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   Herschel-Bulkley with a yield stress, as pastes have. An implicit viscous
   step keeps the time step free of the viscosity
   ([gallery 672](gallery/particles.md#sph-flow-laws)); on the CPU.
+  With `[energy]` every particle has a temperature: heat is conducted between
+  the particles, comes through walls (temperature, heat flux, or heat
+  transfer coefficient) and the free surface (air and heat radiation), and
+  from the friction; a flow law follows it, so honey stiffens on a cold
+  plate ([gallery 674](gallery/particles.md#sph-temperature)); on the CPU,
+  with constant density.
   Inside a volume-of-fluid case, `[sph]` makes the liquid of a box, or all of
   it, particles: the finite volumes carry the air, which the particles push
   and which presses on them, and the liquid around the box; liquid crosses
