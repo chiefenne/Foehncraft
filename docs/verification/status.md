@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**333 features: 51 verified, 281 partial, 1 unverified.**
+**334 features: 51 verified, 282 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -294,6 +294,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [Nozzles that pour particles (L57, step 42 stage PO2)](#sph-nozzles) | partial |
 | Particles without a mesh | [What a wall of particles feels: its load in push, suction and friction for each part and face, the wetted share, the empty spaces, the angular momentum budget of the liquid (L56, step 40 stage S13)](#sph-wall_loads) | partial |
 | Particles without a mesh | [Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)](#sph-flow-laws) | partial |
+| Particles without a mesh | [One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)](#sph-pour-file) | partial |
 | Particles without a mesh | [Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)](#sph-temperature) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
@@ -1953,8 +1954,8 @@ Gaps:
 
 **partial** (no exact or manufactured solution; gaps written) · id `flow.gas_assist` · switch `[vof] full_stress` · decisions D599
 
-- reference-data: [`gas_assist_slit`](../../examples/cases/flow/gas_assist_slit.toml): melt left on the walls of a flat channel by a finger of gas against Halpern & Gaver (1994): 31.8, 37.5 and 40.7 % at Ca 0.52, 1.68 and 5.51 (published 29.4, 37.0, 40.9; band 10 %, set before the runs), volume kept to 2e-10 ([results](../gallery/plastics.md#gas-assist))
-- reference-data: [`gas_assist_tube`](../../examples/cases/flow/gas_assist_tube.toml): melt left in a round channel against the measurements of Taylor (1961) in the form of Aussillous & Quere (2000): 49.4 and 56.9 % at Ca 0.43 and 1.57 (45.6, 54.8; band 10 %, set before the runs) ([results](../gallery/plastics.md#gas-assist))
+- reference-data: [`gas_assist_slit`](../../examples/cases/flow/gas_assist_slit.toml): melt left on the walls of a flat channel by a finger of gas against Halpern & Gaver (1994): 31.4, 37.1 and 40.4 % at Ca 0.52, 1.67 and 5.51 (published 29.4, 37.0, 40.9; band 10 %, set before the runs), volume kept to 2e-10 ([results](../gallery/plastics.md#gas-assist))
+- reference-data: [`gas_assist_tube`](../../examples/cases/flow/gas_assist_tube.toml): melt left in a round channel against the measurements of Taylor (1961) in the form of Aussillous & Quere (2000): 48.1 and 55.5 % at Ca 0.42 and 1.51 (45.3, 54.6; band 10 %, set before the runs) ([results](../gallery/plastics.md#gas-assist))
 - contract (diagnostics): [`the_whole_stress_needs_a_thick_melt`](../../crates/foehncraft-flow/src/rheology.rs): full_stress without a phase that has a viscosity law ends in VOF001
 
 Gaps:
@@ -5606,6 +5607,25 @@ Gaps:
 - no measurement of a paste yet: that is stage PO6 of step 42
 - on the CPU only; not for particles inside a finite-volume flow (both refused)
 - a law that depends on the pressure reads 1 atm everywhere
+
+<a id="sph-pour-file"></a>
+
+### One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)
+
+**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `sph.pour-file` · switch `pour.plan, pour.run, pour.report (pour-0.1)` · decisions D670
+
+- consistency: [`both_cases_are_read_by_their_solvers`](../../crates/foehncraft-tools/src/pour/tests.rs): the case of each solver is read by that solver, with the same liquid, nozzles and flow
+- consistency: [`a_disc_is_measured_alike_from_particles_and_cells`](../../crates/foehncraft-tools/src/pour/tests.rs): a disc as particles and as cells: volume to 1e-12, radius to 1 mm of 2 mm columns, height to 1 %
+- consistency: [`a_pour_runs_with_both_solvers`](../../crates/foehncraft-tools/src/pour/tests.rs): a short pour in two dimensions, 8 particles or cells across: poured to 2 %, load on the plate equal to the weight to 5 %, radius within 15 % and height within 20 % of each other
+- consistency: [`a_flow_law_goes_to_both_solvers`](../../crates/foehncraft-tools/src/pour/tests.rs): a flow law of the pour file reaches the particles and the mesh
+- consistency: [`a_plate_that_vents_carries_the_weight`](../../crates/foehncraft-flow/tests/mould.rs): syrup that sinks onto a plate that vents: the load is the weight within 10 % while it sinks and within 2 % once it lies
+- consistency: recorded run (python3 tools/check/pour.py (cloud, 4 cores, 2027-01-01)): slot 20 particles or cells across, both solvers from 0.3 s on: radius 4.3 % (band 5 %), mean thickness 6.4 % and greatest height 5.2 % (band 10 %), load 0.1 % (band 5 %); two nozzles: load on the plate against the weight +0.4 % (particles) and -1.7 % (volume of fluid), band 5 %; mass to 1 % ([results](../gallery/particles.md#pour-both-solvers))
+
+Gaps:
+
+- no measurement of a pour yet: that is stage PO6 of step 42; the two solvers are held against each other
+- on the mesh one liquid, and nozzles at rest in the lid that point straight down (stage PO5)
+- two nozzles of eight cells in three dimensions are shown, not judged: the lid holds the last thread, which the particles let go
 
 <a id="sph-temperature"></a>
 
