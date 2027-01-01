@@ -22,6 +22,7 @@ use crate::heat::Heat;
 use crate::nozzle::{Fresh, Nozzles, Poured};
 use crate::restart::{Checkpoint, Head};
 use crate::shape::norm;
+use crate::slip::Slip;
 use crate::{Error, codes};
 use foehncraft_core::Real;
 use foehncraft_kernels::sph::{self, PairReal, Params, View};
@@ -135,6 +136,9 @@ pub struct Monitor {
     /// Temperatures and heat flows, with `[energy]`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warmth: Option<crate::heat::Warmth>,
+    /// What slides along the walls in the last sample, with `[wall.slip]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slides: Option<crate::slip::Slides>,
 }
 
 /// The particles at a time.
@@ -639,6 +643,22 @@ impl Motion {
         self.velocity != [0.0; 3] || self.omega != [0.0; 3]
     }
 
+    /// A point of the wall, given at the start, at a time.
+    pub(crate) fn placed(&self, x: [f64; 3], t: f64) -> [f64; 3] {
+        if !self.moves() {
+            return x;
+        }
+        let p = self.pivot_at(t);
+        let a = self.turned([0, 1, 2].map(|d| x[d] - self.pivot[d]), t);
+        [0, 1, 2].map(|d| p[d] + a[d])
+    }
+
+    /// A direction that turns with the wall, given at the start, at a time.
+    pub(crate) fn turned(&self, n: [f64; 3], t: f64) -> [f64; 3] {
+        let (axis, angle) = self.angle(t);
+        turn(n, axis, angle)
+    }
+
     /// The pivot at a time.
     pub(crate) fn pivot_at(&self, t: f64) -> [f64; 3] {
         let mut p = self.pivot;
@@ -808,6 +828,8 @@ pub struct Solver<R> {
     pub(crate) escape: Vec<[f64; 3]>,
     /// The implicit viscous step, if the case has one.
     pub(crate) friction: Option<Friction<R>>,
+    /// The same step with slip at the walls, in its place.
+    pub(crate) slip: Option<Slip>,
     /// The temperature, if the case has one.
     pub(crate) heat: Option<Heat<R>>,
     /// The loads on the walls.
@@ -1172,8 +1194,14 @@ impl<R: PairReal> Solver<R> {
             .map_or((c.fluid.viscosity, rho0), |m| (m.viscosity, m.density));
         // an implicit viscous step has no such limit
         let friction = Friction::of(c);
-        let viscosity = materials[0].viscosity;
-        let thick = match (friction.is_some(), several_fluids) {
+        let slip = Slip::of(c, &start)?;
+        // (with slip the pair sums of the forces have no friction)
+        let viscosity = if slip.is_some() {
+            0.0
+        } else {
+            materials[0].viscosity
+        };
+        let thick = match (friction.is_some() || slip.is_some(), several_fluids) {
             (true, _) => (0.0, rho0),
             (_, true) => thick,
             _ => (viscosity, rho0),
@@ -1200,7 +1228,7 @@ impl<R: PairReal> Solver<R> {
             half_spacing: r(0.5 * s.spacing),
             surface: r(0.75 * dim),
             inv_w_spacing: r(1.0 / (f1.powi(4) * (5.0 - 4.0 * f1))),
-            no_slip: u32::from(s.walls != WallSpec::Slip),
+            no_slip: u32::from(s.walls != WallSpec::Slip && slip.is_none()),
             viscosity2: r(2.0 * viscosity),
             flat: r(if s.dimension == 2 { 1.0 } else { 0.0 }),
             wall_law: r(if s.walls == WallSpec::WallFunction {
@@ -1338,7 +1366,8 @@ impl<R: PairReal> Solver<R> {
             reference: [reference, datum],
             shifting: s.shifting,
             riemann: s.stabilisation == StabilisationSpec::Riemann,
-            stress: c.viscous() != ViscousSpec::Pairs
+            stress: slip.is_none()
+                && c.viscous() != ViscousSpec::Pairs
                 && materials.iter().any(|m| m.viscosity > 0.0),
             listed: Vec::new(),
             listed_at: 0.0,
@@ -1391,6 +1420,7 @@ impl<R: PairReal> Solver<R> {
             outside: None,
             nozzles,
             friction,
+            slip,
             heat: Heat::of(c),
             given: 0.0,
         };
@@ -2301,6 +2331,12 @@ impl<R: PairReal> Solver<R> {
             }
             lap!(clock, self.passes.friction);
         }
+        if self.slip.is_some() {
+            let sample = self.step.is_multiple_of(SAMPLE);
+            let l = self.slide(dt, &mut accel, sample)?;
+            self.loads.more(&l);
+            lap!(clock, self.passes.friction);
+        }
         if self.heat.is_some() {
             self.warm(dt)?;
             lap!(clock, self.passes.heat);
@@ -2541,6 +2577,7 @@ impl<R: PairReal> Solver<R> {
             loads,
             poured: self.poured(),
             warmth,
+            slides: self.slip.as_ref().map(|s| s.last.clone()),
         }
     }
 
@@ -2689,7 +2726,9 @@ impl<R: PairReal> Stepper for Solver<R> {
             sound_speed: self.c0,
             neighbours: self.list.len() as f64 / self.liquid.x.len().max(1) as f64,
             friction_iterations: (self.friction.as_ref())
-                .map(|f| f.iterations as f64 / f.steps.max(1) as f64),
+                .map(|f| (f.iterations, f.steps))
+                .or(self.slip.as_ref().map(|s| (s.iterations, s.steps)))
+                .map(|(all, steps)| all as f64 / steps.max(1) as f64),
             seconds: self.seconds,
             passes: self.passes,
             device: "CPU threads".into(),

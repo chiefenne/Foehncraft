@@ -91,8 +91,8 @@ pub fn write_particles(
 }
 
 /// The header of `sph.csv`; `nozzles`: the case has some, `energy`: it has a
-/// temperature.
-pub fn csv_header(walls: &[String], nozzles: bool, energy: bool) -> String {
+/// temperature, `slides`: a wall has a slip law.
+pub fn csv_header(walls: &[String], nozzles: bool, energy: bool, slides: bool) -> String {
     let mut s = String::from(
         "step,time,dt,particles,kinetic_energy,potential_energy,max_speed,x_min,x_max,y_min,y_max,z_min,z_max",
     );
@@ -110,6 +110,25 @@ pub fn csv_header(walls: &[String], nozzles: bool, energy: bool) -> String {
             let _ = write!(s, ",{w}_heat");
         }
         s.push_str(",surface_heat,friction_heat");
+    }
+    if slides {
+        for w in walls {
+            for k in [
+                "wetted",
+                "slip_speed",
+                "friction_fx",
+                "friction_fy",
+                "friction_fz",
+                "friction_tx",
+                "friction_ty",
+                "friction_tz",
+                "friction_power",
+                "slip_heat",
+            ] {
+                let _ = write!(s, ",{w}_{k}");
+            }
+        }
+        s.push_str(",viscous_heat");
     }
     s
 }
@@ -136,6 +155,15 @@ pub fn csv_row(m: &Monitor) -> String {
         for v in w.temperature.iter().chain(&w.walls).chain(&more) {
             let _ = write!(s, ",{v:.9e}");
         }
+    }
+    if let Some(k) = &m.slides {
+        for w in &k.walls {
+            let (first, last) = ([w.wetted, w.speed], [w.power, w.heat]);
+            for v in first.iter().chain(&w.force).chain(&w.torque).chain(&last) {
+                let _ = write!(s, ",{v:.9e}");
+            }
+        }
+        let _ = write!(s, ",{:.9e}", k.viscous);
     }
     s
 }

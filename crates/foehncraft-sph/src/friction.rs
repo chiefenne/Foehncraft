@@ -52,7 +52,7 @@ pub(crate) enum Viscosity {
 }
 
 impl Viscosity {
-    fn of(m: &Material) -> Self {
+    pub(crate) fn of(m: &Material) -> Self {
         match &m.law {
             Some(l) => Self::Law(l.kernel(), m.temperature),
             None => Self::Fixed(m.viscosity),
@@ -135,7 +135,7 @@ fn rub<R: PairReal>(
 impl<R: PairReal> Friction<R> {
     /// The implicit step of a case, if it asks for one.
     pub(crate) fn of(c: &Case) -> Option<Self> {
-        (c.viscous() == ViscousSpec::Implicit).then(|| {
+        (c.viscous() == ViscousSpec::Implicit && !crate::slip::slides(c)).then(|| {
             let m = c.materials();
             Self {
                 fluids: m.iter().map(Viscosity::of).collect(),
@@ -203,6 +203,14 @@ impl<R: PairReal> Solver<R> {
     /// The viscosity (Pa s) and the shear rate (1/s) of every particle in the
     /// last step, for the particle files; empty without a law.
     pub(crate) fn thickness(&self) -> (Vec<f64>, Vec<f64>) {
+        if let Some(s) = self.slip.as_ref().filter(|s| s.laws()) {
+            return if s.rate.len() == self.liquid.x.len() {
+                (s.thick.clone(), s.rate.clone())
+            } else {
+                let n = self.liquid.x.len();
+                (vec![s.still(); n], vec![0.0; n])
+            };
+        }
         let Some(f) = self.friction.as_ref().filter(|f| f.laws()) else {
             return (Vec::new(), Vec::new());
         };

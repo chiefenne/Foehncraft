@@ -482,6 +482,11 @@ pub struct Wall {
     /// ideal surface, nothing holds a drop in its place.
     #[serde(default)]
     pub contact_hysteresis: f64,
+    /// The liquid slides along the wall against a friction (`[wall.slip]`).
+    /// The other walls of the case hold the liquid, or with `sph.walls =
+    /// "slip"` let it slide freely.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slip: Option<crate::slip::SlipSpec>,
     /// Temperature of the surface (K), with `[energy]`. Without a key of the
     /// heat no heat passes the wall.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -627,6 +632,7 @@ fn unknown_keys(t: &toml::Table) -> Result<(), Error> {
                 "ramp",
                 "contact_angle",
                 "contact_hysteresis",
+                "slip",
                 "temperature",
                 "heat_flux",
                 "heat_transfer_coefficient",
@@ -827,6 +833,7 @@ impl Case {
             return bad("no `[[fill]]` and no `[[nozzle]]`: the case has no liquid");
         }
         self.check_energy()?;
+        crate::slip::check(self)?;
         if !self.nozzle.is_empty() {
             if self.fill.is_empty() && self.wall.is_empty() && self.sph.domain.is_none() {
                 return bad("a `[[nozzle]]` without walls and liquid needs `sph.domain`");
@@ -1077,7 +1084,7 @@ impl Case {
         let law =
             self.fluid.rheology.is_some() || self.fluids.values().any(|f| f.rheology.is_some());
         match self.sph.viscous {
-            None if law => ViscousSpec::Implicit,
+            None if law || crate::slip::slides(self) => ViscousSpec::Implicit,
             _ => self.sph.viscous(),
         }
     }
