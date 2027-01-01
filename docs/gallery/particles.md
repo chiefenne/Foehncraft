@@ -926,6 +926,7 @@ closed space (magenta).
 | sum of the shares against `sph.csv`, 2D and 3D, gear included | at most 8.4 · 10⁻¹⁰ of the largest share | the print of `sph.csv`, 10 digits |
 | restart file and `sph.csv` of the gear with the tables on and off | the same bytes | the same bytes |
 | seconds of the gear with 2 mm at the teeth with the tables, CPU threads | +1.1 % and +2.7 % in two runs of the check | at most 5 % |
+| the same with 1 mm at the teeth, NVIDIA RTX 2080, before the speed-up of 2027-01-01 | +32 %, not met | at most 5 % |
 
 ```sh
 python3 tools/check/sph_loads.py --size 2         # 18 steps, 25 minutes on 4 cores
@@ -950,6 +951,9 @@ push on a side wall of still water is 2.1 % low with 25 particles over the
 depth, and the wall above the waterline pulls at the water with 1 N/m. An
 empty space counts from about two particle spacings on; a splash shows a
 few small closed regions that are gaps between drops. The budget has no
-terms in the first row after a restart. No GPU card has run the new sums
-yet; the kernels are the same code and agree with the thread solver on the
-CPU threads. [Recipe 671](../recipes/particles.md#sph-wall-loads).
+terms in the first row after a restart. An NVIDIA RTX 2080 ran the sums on
+2027-01-01: they add up to the loads of the card and the bytes are the same
+with the tables on and off. The tables cost 32 % there with 1 mm at the teeth
+(line 5 %), and the first row of `sph.csv` lacked the pressure of the liquid;
+both were changed after that run, which a card has not repeated.
+[Recipe 671](../recipes/particles.md#sph-wall-loads).

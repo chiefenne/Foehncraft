@@ -896,7 +896,9 @@ writes them, a row for every row of `sph.csv`; they change no bit of the run.
    [sph.rules]
    passing = false    # D606; also: holds (D607), thin (D611), foam (D608)
    ```
-8. The tables cost about 1 % of a run on the CPU threads. `[output] loads =
+8. The tables cost 1 to 3 % of a run on the CPU threads with 2 mm at the teeth
+   of the gear; on a GPU they can cost much more (32 % with 1 mm on an RTX 2080
+   before the speed-up of 2027-01-01, not measured since). `[output] loads =
    false` leaves all three out, `gaps = false` only the count of the empty
    spaces. The restart file is the same bytes with and without them.
 9. The check of the feature: `python3 tools/check/sph_loads.py` (still water,

@@ -1560,16 +1560,25 @@ the first runs with them showed (CPU threads, 2027-01-01; check
   tables and 51.39 s without, the faster of two runs each: +1.1 %, where
   the check allows 5 %. A second run of the check gave 53.05 and 51.65 s,
   +2.7 %; two equal runs differ by 3 to 4 % on that machine. A monitor row with the three tables takes about
-  0.1 s there (the count of the spaces is nine tenths of it). The cost with
-  1 mm at the teeth and on a GPU is not measured yet; the check measures it
-  with `--backend cuda`.
-- Not checked: a GPU card (the new sums for the device are the same code
-  and agree with the thread solver on the CPU threads; the check with
-  `--backend cuda` compares them on a card and measures the cost there).
-  Particles inside a finite-volume flow write none of the three tables. In
-  a run with several fluids every fluid counts as liquid in the spaces, air
-  as particles included. The first row of the budget after a restart has no
-  terms. In a run with nozzles (step 42) the rest of the budget holds what
+  0.1 s there (the count of the spaces is nine tenths of it). On a GPU
+  (NVIDIA RTX 2080, 2027-01-01, 1 mm at the teeth, 190,130 particles of oil
+  and 237,678 of the walls, 851 steps) the tables cost 32 %: 25.17 s against
+  19.08 s, 3.3 s of it the rows and files. **Not met.** Since then the gaps
+  are counted by runs of cells (0.26 to 0.09 s per count on a box of 3.3
+  million cells, 4 cores), once for a row and its particle file, and two
+  sums of the card are arranged for its threads. None of this changes a
+  number. A card has not measured it.
+- **A GPU card** (RTX 2080, 2027-01-01): the shares add up to the loads of
+  the card, and the restart file is the same bytes with the tables on and
+  off. The first row of the monitor differed from the CPU threads by 41 % of
+  the largest share: the device solver summed its first loads from positions
+  without pressures. Release 2.5.0 has this fault in the first row of
+  `sph.csv` on a GPU; every later row was right. Fixed; the test of the two
+  back ends holds the first row now. The fix has not run on a card.
+- Limits: particles inside a finite-volume flow write none of the three
+  tables. In a run with several fluids every fluid counts as liquid in the
+  spaces, air as particles included. The first row of the budget after a
+  restart has no terms. In a run with nozzles (step 42) the rest of the budget holds what
   the nozzles do, since the budget has no term for it: the angular momentum
   of the layers that join, the weight of the plugs, which does not move
   them, and the force that holds them. For the row of three nozzles over a
