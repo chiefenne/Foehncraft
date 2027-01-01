@@ -29,7 +29,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 554 | [Where a cavitating flow erodes its walls](#cavitation-erosion) |
 | 551 | [Bubbles in a rotating zone](#two-fluid-rotating-zone) |
 | 561 | [Let a propeller cavitate](#cavitating-propeller) |
-| @N@ | [Pour a thick liquid out of a nozzle that stands in the mesh](#vof-nozzles) |
+| 678 | [Pour a thick liquid out of a nozzle that stands in the mesh](#vof-nozzles) |
 
 ---
 
@@ -1199,7 +1199,7 @@ python3 -m tools.plot.propeller blades blades.png pptc/cavitation "Potsdam prope
 **7. Check it on your machine.** `python3 tools/check/propeller.py` runs the tests of the rotating frame with twisted faces and of the start from a steady run, one line per step. With `--blade BLADE.stp` it also builds the mesh and runs the propeller without cavitation.
 
 <a id="vof-nozzles"></a>
-## @N@. Pour a thick liquid out of a nozzle that stands in the mesh
+## 678. Pour a thick liquid out of a nozzle that stands in the mesh
 
 Examples: `examples/cases/flow/vof_thick_sheet.toml`, `vof_moving_slot.toml`.
 With a [pour file](particles.md#pour-both-solvers) you get all of this

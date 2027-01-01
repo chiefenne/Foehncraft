@@ -1,7 +1,7 @@
 # An ellipse of thick liquid pulls itself round by its surface tension (2D,
 # no gravity). Without inertia the difference of its axes falls with the rate
 # surface tension / (viscosity x radius) = 14 per second, at any time step
-# (step 42, PO5; tools/check/vof_nozzles.py, gallery @N@).
+# (step 42, PO5; tools/check/vof_nozzles.py, gallery 678).
 case_format = "0.8"
 [mesh.generate]
 type = "hex"

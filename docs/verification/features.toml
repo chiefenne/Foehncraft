@@ -5231,11 +5231,11 @@ id = "flow.vof-nozzles"
 area = "Flow"
 title = "Nozzles inside the mesh of the volume of fluid (step 42, stage PO5)"
 switch = "[[vof.nozzle]]"
-decisions = ["D@N@"]
+decisions = ["D678"]
 model = true
 evidence = [
-  { kind = "exact", case = "vof_thick_sheet", what = "a falling sheet of 5 Pa s against the equation of a slender sheet (extensional viscosity 4 mu): speed within 0.6 % from one slot width below the opening on (band 3 %), flow at every height within 3.9 % (band 5 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
-  { kind = "exact", case = "vof_moving_slot", what = "the layer behind a moving slot is flow over speed thick: 6.06 against 6.00 mm (band 3 %), the liquid in the mesh is the integral of the flow (band 1 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
+  { kind = "exact", case = "vof_thick_sheet", what = "a falling sheet of 5 Pa s against the equation of a slender sheet (extensional viscosity 4 mu): speed within 0.6 % from one slot width below the opening on (band 3 %), flow at every height within 3.7 % (band 5 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
+  { kind = "exact", case = "vof_moving_slot", what = "the layer behind a moving slot is flow over speed thick: 6.09 against 6.00 mm (band 3 %), the liquid in the mesh is the integral of the flow (band 1 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
   { kind = "consistency", case = "vof_thick_drop", what = "a thick drop becomes round at the same rate with two time steps, one four times the other (band 5 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::the_liquid_grows_by_what_is_poured", what = "the liquid in the mesh grows by the integral of the flow, at rest, tilted and on a path" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::a_shut_nozzle_keeps_its_liquid", what = "a nozzle that is shut for 0.3 s keeps its liquid within 0.1 % (0.005 %)" },
