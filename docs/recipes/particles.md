@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 666 | [Pour a liquid out of nozzles](#sph-nozzles) |
 | 670 | [Pour a liquid onto a surface with both solvers](#pour-both-solvers) |
 | 672 | [Give particles a flow law: pastes, and liquids that thin](#sph-flow-laws) |
+| 679 | [Pour honey or cement paste onto a surface of your own](#pour-honey-paste) |
 
 ---
 
@@ -873,3 +874,50 @@ law takes the shear rate and the temperature; its pressure is 1 atm.
 mesh where the air matters or the pool is thin, and for a second opinion. Both take nozzles at any place, tilted and on a path.
 
 ([gallery 670](../gallery/particles.md#pour-both-solvers))
+
+<a id="pour-honey-paste"></a>
+## 679. Pour honey or cement paste onto a surface of your own
+
+1. Write the material. Honey is a viscosity:
+
+   ```toml
+   [materials.honey]
+   density = 1400.0
+   viscosity = 5.0      # Pa s at 30 to 35 °C, about 10 at 25 °C
+   ```
+
+   Cement paste has a yield stress, from a rheometer:
+
+   ```toml
+   [materials.paste]
+   density = 2100.0
+   [materials.paste.rheology]
+   model = "herschel_bulkley"
+   yield_stress = 15.3  # Pa
+   consistency = 0.83   # Pa s^n
+   index = 0.99
+   ```
+
+2. Give the surface as a closed STL file, with `scale = 1.0` when it is in
+   metres:
+
+   ```toml
+   [target]
+   shape = "surface"
+   file = "two_hills.stl"
+   scale = 1.0
+   ```
+
+   `foehn call mesh.surface` tells whether it is closed.
+3. Move the nozzle with `path = [[t, x, y, z], ...]`. Keep its opening above
+   the liquid at all times.
+4. Take a resolution with at least 8 particles or cells across the nozzle and
+   4 across the pool at rest. How high a paste stands:
+   h = √(2B (L − x)) + (π/2) B with B = τ₀ / (ρ g) and the half width L. A
+   slot that is shut lets go of a paste late: pour low over the pool and lift
+   the slot on its `path` afterwards, as in `paste_pool.toml`.
+5. Run both solvers and look whether they agree (`pour.json`). Where they do
+   not, refine before you believe one of them.
+6. Check the tools: `python3 tools/check/pour_spread.py`.
+
+([gallery 679](../gallery/particles.md#pour-honey-paste))

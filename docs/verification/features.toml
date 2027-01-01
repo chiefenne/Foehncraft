@@ -5272,6 +5272,25 @@ gaps = [
 ]
 
 [[feature]]
+id = "sph.pour-spread"
+area = "Particles without a mesh"
+title = "Honey and cement paste on a plate and on a surface, with both solvers (L57, step 42 stage PO6)"
+switch = "pour.run with examples/cases/pour/honey_pool.toml, paste_pool.toml, honey_hills.toml"
+decisions = ["D679"]
+model = true
+evidence = [
+  { kind = "exact", run = "python3 tools/check/pour_spread.py --only honey pool (cloud, 4 cores, 2027-01-01)", what = "honey of 5 Pa s fed at a constant rate, 1 mm: the edge against Huppert (1982) +3.6 % with particles and +2.2 % as a volume of fluid (band 5 %), mass within its band; not in CI", doc = "docs/gallery/particles.md#pour-honey-paste" },
+  { kind = "exact", run = "python3 tools/check/pour_spread.py --only paste (cloud, 4 cores, 2027-01-01)", what = "cement paste (15.3 Pa) at rest, 1 mm, against the plastic layer of Liu et al. (2016): half width +3.9 and +1.8 %, mean height -1.5 and -1.2 % (bands 5 %; particles, volume of fluid); not in CI", doc = "docs/gallery/particles.md#pour-honey-paste" },
+  { kind = "consistency", run = "python3 tools/check/pour_spread.py --only hills (cloud, 4 cores, 2027-01-01)", what = "@HILLSROW@; not in CI", doc = "docs/gallery/particles.md#pour-honey-paste" },
+]
+gaps = [
+  "no measurement of a pour: the published spreads of cement paste hang on how the cone is lifted, so exact results judge the solvers here",
+  "the height in the middle of the paste at rest is printed, not judged: the formula has a ridge there, and the last paste of the lifted slot stands on it",
+  "a thread of paste hangs about 2 s on a particle nozzle that is shut, 0.2 s on the mesh",
+  "the pool of honey over hills has no exact result; one solver is held against the other at eight particles or cells across the nozzle",
+]
+
+[[feature]]
 id = "sph.coupled"
 area = "Particles without a mesh"
 title = "Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)"

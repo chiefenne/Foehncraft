@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 666 | [Nozzles that pour: a falling jet, and a row of nozzles over a plate](#sph-nozzles) | PO2 | `[[nozzle]]`, `array`, `path`, `flow` |
 | 670 | [One pour file for particles and for the volume of fluid: syrup out of two nozzles and out of a slot](#pour-both-solvers) | PO1 | `pour.run`, `pour.plan`, `pour.report` |
 | 672 | [A paste with a yield stress: between two cylinders, and a block that slumps to a heap](#sph-flow-laws) | PO3 | `[fluid.rheology]`, `viscous = "implicit"` |
+| 679 | [Honey and cement paste, poured onto a plate and over two hills](#pour-honey-paste) | PO6 | `pour.run`, `path`, `[target] shape = "surface"` |
 
 ---
 
@@ -994,11 +995,7 @@ the syrup on the mesh. The syrup slid on it and spread up to 7 % too far.
 The plate of a pour now lets that air out (`[vof.venting]`). The two nozzles
 are only eight cells wide, so their runs are shown and not judged against
 each other: at 0.8 s the particles cover a radius of 43 mm and the volume of
-fluid 39 mm. There is no measurement of these pours. On the mesh the nozzles stand still, point
-straight down and pour one liquid; the particles take all that a
-[particle case](#sph-nozzles) takes.
-are only eight cells wide, so their runs are shown and not judged. There is
-no measurement of these pours. On the mesh the nozzles pour
+fluid 39 mm. There is no measurement of these pours. On the mesh the nozzles pour
 one liquid ([gallery 678](multiphase.md#vof-nozzles)); the particles take all
 that a [particle case](#sph-nozzles) takes.
 
@@ -1008,4 +1005,67 @@ python3 tools/check/pour.py                    # both pours, some minutes on 4 c
 target/release/foehn call pour.run --input examples/cases/tools/pour_syrup_two_nozzles.json
 python3 -m tools.plot.pour views views.png output/pour_syrup_two_nozzles
 python3 -m tools.plot.pour report report.png output/pour_syrup_slot
+```
+
+<a id="pour-honey-paste"></a>
+## 679. Honey and cement paste, poured onto a plate and over two hills
+
+<img src="../figures/gallery/pour_honey_hills.png" alt="@ALT1@" width="800" height="@H1@">
+
+**A nozzle that moves over a surface from an STL file.** The pour file
+`examples/cases/pour/honey_hills.toml` gives the nozzle a path of four points
+over two hills. The honey (5 Pa s) lands on the slopes, runs down and gathers
+in the valley. Both solvers run from the same file:
+
+```toml
+[[nozzle]]
+name = "round"
+diameter = 0.02
+path = [[0.0, -0.055, -0.030, 0.038], [0.8, -0.035, 0.018, 0.038], [1.4, 0.0, -0.012, 0.038], [2.2, 0.045, 0.028, 0.038]]
+flow = [[0.0, 0.0], [0.1, 0.044], [2.0, 0.044], [2.1, 0.0]]
+
+[target]
+shape = "surface"
+file = "two_hills.stl"
+```
+
+@HILLS@
+
+<img src="../figures/gallery/pour_pools.png" alt="Two pools of 1 mm resolution, particles on the left and the volume of fluid on the right, coloured by speed. Above, honey at 7 and 15 seconds: green at its surface, blue at the plate, its outline on the black curve of Huppert. Below, cement paste at 2 seconds under the slot, and at 9 seconds at rest, all blue, its outline on the black curve of the theory. On the right, the edge against time: both solvers follow the black curve for the honey, and stop at the black line for the paste" width="800" height="461">
+
+**Two pools with an exact answer.** Honey that is fed at a constant rate
+spreads as a thin pool whose edge moves with the time to the power 4/5
+(Huppert 1982). Cement paste has a yield stress: it spreads, slows down and
+stops, and the slope that is left is the one that the yield stress can just
+hold. Both are two-dimensional, 1 mm, with the values of a measured paste
+(Herschel-Bulkley: 15.3 Pa, 0.83 Pa sⁿ, n = 0.99).
+
+| | Particles | Volume of fluid | Band |
+|---|---:|---:|---:|
+| Honey: how fast the edge moves | +3.6 % | +2.2 % | 5 % |
+| Paste at rest: half width | +3.9 % | +1.8 % | 5 % |
+| Paste at rest: mean height, 10 mm from middle and edge | −1.5 % | −1.2 % | 5 % |
+
+The theory has a sharp ridge in the middle of the paste, and no pool has one.
+The height there is therefore not judged. On the mesh the last bit that tears
+off the lifted slot stands there as a small bump, and the paste that still
+hangs in the slot above it disturbs the measured height (14 instead of
+10 mm).
+
+**What to know.**
+
+- Cement paste hangs on a slot that is shut and makes a bridge to the pool.
+  The pour file lifts the slot after the pour, as one does by hand. A
+  particle nozzle still holds a thread for about 2 s, the mesh for 0.2 s.
+- The surface of the volume of fluid in the first picture has holes where the
+  film is thinner than half a cell. There is honey in them.
+- These are exact results and one solver against the other. The published
+  spreads of cement paste hang on how the cone was lifted, so they do not
+  judge a solver to a few percent.
+
+```sh
+python3 tools/check/pour_spread.py             # all three pours, @MIN@ minutes on 4 cores
+
+target/release/foehn call pour.run --input examples/cases/tools/pour_honey_hills.json
+python3 -m tools.plot.pour_spread surface hills.png output/pour_honey_hills
 ```
