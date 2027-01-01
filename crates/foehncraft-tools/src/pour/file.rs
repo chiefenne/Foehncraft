@@ -2,6 +2,7 @@
 
 use super::{Result, bad};
 use foehncraft_sph::nozzle::{Mouths, Nozzle, Opening, Rate, Way};
+use foehncraft_sph::rheology::{Law, RheologySection};
 use foehncraft_sph::shape::{Shape, ShapeSpec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -94,11 +95,23 @@ fn particles() -> Vec<Solver> {
 pub struct Material {
     /// Density (kg/m³).
     pub density: f64,
-    /// Viscosity (Pa s).
+    /// Viscosity (Pa s), or a `rheology` in its place.
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub viscosity: f64,
+    /// A flow law: the keys of `[materials.<name>.rheology]` of a flow case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rheology: Option<RheologySection>,
     /// Surface tension against the gas (N/m).
     #[serde(default)]
     pub surface_tension: f64,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the form that serde asks for"
+)]
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// `[target]`: a shape of a particle case.
@@ -223,10 +236,20 @@ impl Plan {
             return bad("`pour.solvers` names no solver");
         }
         for (name, m) in &file.materials {
-            if !pos(m.density) || !pos(m.viscosity) || m.surface_tension < 0.0 {
+            if !pos(m.density) || m.surface_tension < 0.0 {
                 return bad(format!(
-                    "material `{name}`: density and viscosity must be above 0, the surface tension not below"
+                    "material `{name}`: the density must be above 0, the surface tension not below"
                 ));
+            }
+            if m.rheology.is_some() == (m.viscosity != 0.0)
+                || !(m.viscosity >= 0.0 && m.viscosity.is_finite())
+            {
+                return bad(format!(
+                    "material `{name}`: give a `viscosity` above 0 or a `rheology`, one of the two"
+                ));
+            }
+            if let Some(law) = &m.rheology {
+                Law::new(law, name).map_err(|e| super::error(e.message))?;
             }
         }
         if file.nozzle.is_empty() {

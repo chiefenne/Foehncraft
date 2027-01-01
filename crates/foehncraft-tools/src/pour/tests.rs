@@ -78,6 +78,35 @@ fn both_cases_are_read_by_their_solvers() {
     }
 }
 
+/// A flow law is written once and is the same in both cases; a viscosity is
+/// the power law of index 1 of the volume of fluid.
+#[test]
+fn a_flow_law_goes_to_both_solvers() {
+    let law = "rheology = { model = \"herschel_bulkley\", yield_stress = 11.0, consistency = 2.9, index = 0.45 }";
+    let text = format!("{HEAD}{ROUND}flow = 0.01\n");
+    let paste = text.replace("viscosity = 5.0", law);
+    let p = plan(&paste).unwrap();
+    let (a, b) = (table(&p, Solver::Particles), table(&p, Solver::Vof));
+    assert_eq!(a["fluid"]["rheology"], b["vof"]["phase"][0]["rheology"]);
+    assert_eq!(a["sph"]["viscous"].as_str(), Some("implicit"));
+    assert!(a["fluid"].get("viscosity").is_none());
+    foehncraft_sph::case::Case::from_toml(&p.case(Solver::Particles).unwrap(), Path::new(""))
+        .unwrap();
+    let c = p.case(Solver::Vof).unwrap();
+    let c = foehncraft_flow::case::FlowCase::from_toml(&c, Path::new("")).unwrap();
+    c.validate().unwrap();
+    let thick = &table(&plan(&text).unwrap(), Solver::Vof)["vof"]["phase"][0]["rheology"];
+    assert_eq!(thick["consistency"].as_float(), Some(5.0));
+    // both, none, and a law without its constants
+    for no in [
+        format!("viscosity = 5.0\n{law}"),
+        String::new(),
+        "rheology = { model = \"herschel_bulkley\" }".into(),
+    ] {
+        assert!(plan(&text.replace("viscosity = 5.0", &no)).is_err(), "{no}");
+    }
+}
+
 /// What a solver cannot take is refused with the name of the nozzle.
 #[test]
 fn what_a_solver_cannot_take_is_refused() {

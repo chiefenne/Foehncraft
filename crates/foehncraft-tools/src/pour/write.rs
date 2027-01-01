@@ -3,6 +3,7 @@
 use super::file::{Mouth, Plan, Solver};
 use super::{Result, bad};
 use foehncraft_sph::nozzle::{Opening, Track};
+use foehncraft_sph::rheology::{Model, RheologySection};
 use foehncraft_sph::shape::ShapeSpec;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -95,6 +96,9 @@ impl Plan {
         sph.insert("dimension".into(), (p.dimension as i64).into());
         sph.insert("spacing".into(), dx.into());
         sph.insert("walls".into(), "no-slip".into());
+        // the time step does not fall with the viscosity, and the load on
+        // the target is smooth
+        sph.insert("viscous".into(), "implicit".into());
         sph.insert("gravity".into(), numbers(self.gravity));
         sph.insert(
             "domain".into(),
@@ -203,7 +207,8 @@ impl Plan {
         // The whole viscous stress and four outer iterations: without them
         // a run of 5 Pa s becomes unstable once the nozzles are shut and the
         // last thread gets as thin as a cell. The solver takes the whole
-        // stress only with a flow law, here the power law of index 1.
+        // stress only with a flow law: a viscosity is the power law of
+        // index 1.
         // (writing to a string does not fail)
         let _ = write!(
             s,
@@ -213,7 +218,6 @@ impl Plan {
              [vof]\nscheme = \"thinc\"\nsurface_tension = {:?}\nfull_stress = true\n\
              [vof.inflow]\n{top} = \"{fill}\"\n\
              [[vof.phase]]\nname = \"{name}\"\ndensity = {:?}\n\
-             [vof.phase.rheology]\nmodel = \"power_law\"\nconsistency = {:?}\nindex = 1.0\n\
              [[vof.phase]]\nname = \"air\"\ndensity = {:?}\nviscosity = {:?}\n{tables}\
              [boundary.{top}]\ntype = \"velocity-inlet\"\nvelocity = [{}]\n",
             p.dimension,
@@ -224,7 +228,6 @@ impl Plan {
             list(self.gravity),
             m.surface_tension,
             m.density,
-            m.viscosity,
             f.air.density,
             f.air.viscosity,
             velocity.join(", "),
@@ -267,6 +270,18 @@ impl Plan {
             self.every(),
         );
         let mut t: Table = toml::from_str(&s).map_err(|e| super::error(e.to_string()))?;
+        let law = m.rheology.clone().unwrap_or_else(|| RheologySection {
+            model: Model::PowerLaw,
+            consistency: Some(m.viscosity),
+            index: Some(1.0),
+            ..RheologySection::default()
+        });
+        let law = table(&law)?;
+        if let Some(Value::Array(phases)) = (t.get_mut("vof")).and_then(|v| v.get_mut("phase"))
+            && let Some(Value::Table(liquid)) = phases.first_mut()
+        {
+            liquid.insert("rheology".into(), law.into());
+        }
         if !floor {
             let mut body = table(&self.target_shape()?)?;
             body.insert("name".into(), "target".into());
