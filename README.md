@@ -519,4 +519,4 @@ README and the documentation up to date with what it changes.
 
 Distributed under the MIT licence. See [LICENSE](LICENSE) for more information.
 
-<!-- year:start -->2026<!-- year:end --> Andreas Ennemoser – andreas.ennemoser@aon.at
+<!-- year:start -->2027<!-- year:end --> Andreas Ennemoser – andreas.ennemoser@aon.at
