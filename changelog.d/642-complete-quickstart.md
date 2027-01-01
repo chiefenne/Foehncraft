@@ -1,2 +1,0 @@
-- **The quick start gives the right pressure drop when the openings were named in MurmelCraft.** KoflCraft writes such a mesh in metres and the case file scaled it by 0.001 again. The mesh settings of the quick start now say `"units": "mm"` and `t_junction.toml` has no `scale`. If you have an older copy of the input files, download them again.
-- **The quick start covers the whole process on one page.** [It](docs/quickstart.md) goes from naming the openings to looking at the result and getting to know the MurmelCraft window.
