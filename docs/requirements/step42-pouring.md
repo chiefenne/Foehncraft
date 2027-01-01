@@ -171,10 +171,12 @@ of their own.
   paste the tube ran empty in 3 s. With a stronger force on a nozzle that
   pours and moves the layer comes out wavy (17 % between its highest and
   lowest place at ten times the force).
-  The source and the closed end behind the plug always have the strong force.
-  A thread pulls more out of the tube than the source gives; with the weaker
-  force the rest came in as air through the closed end, 9 % of a pool of
-  honey, which then was too flat and 7 % too fast at its edge.
+  The source and the closed end behind the plug are held 50 times as strong
+  as the plug while the nozzle pours. A thread pulls more out of the tube
+  than the source gives; with the force of the plug the rest came in as air
+  through the closed end, 9 % of a pool of honey, which then was too flat
+  and 7 % too fast at its edge. With the force of a shut nozzle there, a
+  nozzle that moves over a surface diverged within 0.06 s.
 - **The source** is a volume per time in the continuity equation and in the
   transport of the volume fraction (Xia, Lu, Dabiri & Tryggvason 2018). Its
   sum is the flow of the case, so the amount is right on any mesh, for any
