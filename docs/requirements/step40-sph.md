@@ -755,7 +755,20 @@ centre distance belong together, and within 0.74 mm when both are scaled to
 - The first runs, before D606 to D611 (CPU, 2 mm, 10 m/s), had 0.023 N m for
   the wheel and 0.068 N m for the pair (wheel 0.045, pinion 0.023), both in
   the band. So these changes to walls and foam raise the torque here three to
-  four times. Which of them does it was not looked at.
+  four times.
+- Most of the rise comes from D606, by which a wall that passes fast does not
+  damp. One change switched off at a time (scratch build, CPU, the wheel at
+  10 m/s with 2 mm, mean after the run-up; 0.086 N m with all of them):
+
+  | Switched off | Loss torque |
+  |---|---:|
+  | D606, passing walls do not damp | 0.034 N m |
+  | D608, foam closes | 0.063 N m |
+  | D607 and D611, the sliding ends hold the liquid (stopped at 0.43 s) | 0.086 N m |
+
+  At the first rig D606 brought the torque nearer to the measured one (0.125
+  to 0.166 N m at 1000 rpm, measured 0.282), here it takes it away from it
+  (0.005 measured). Higher speeds and the pair were not run this way.
 - The first rig is too low at 1000 rpm and too high at 3000 rpm
   ([findings of S6](#findings-of-s6)), this one too high throughout: no
   single factor corrects both. Do not take the losses of gears from the
