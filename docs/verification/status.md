@@ -473,6 +473,7 @@ Gaps:
 - consistency: [`koflcraft_channel_matches_its_evidence`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): the channel reproduces its mesh-evidence.json: counts, total volume, patch faces and areas, zones
 - consistency: [`blocked_file_without_point_ids_joins_by_coordinates`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): partitions without GlobalPointIds joined by coordinates, same mesh
 - consistency: [`own_output_reads_back_as_its_mesh`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): FoehnCraft's own fields.vtkhdf reads back with the same cells, volumes, zones and boundaries
+- contract (diagnostics): [`several_faces_between_two_cells_need_the_mark`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): cells with two faces between them come back from .vtkhdf and .vtu files with the mark, whole and in three parts with closed cells, and are refused without it
 - contract (diagnostics): [`broken_counts_are_refused`](../../crates/foehncraft-mesh/tests/vtkhdf_read.rs): counts beyond the file and point ids beyond the points refused with a message
 
 Gaps:
