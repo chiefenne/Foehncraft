@@ -290,7 +290,12 @@ longer judged, and the mean height took its place, with half the band.
   width: +3.9 and +1.8 %, mean height −1.5 and −1.2 %, both at 1 mm. With
   cells of 0.5 mm the volume of fluid came to +1.8 % and −4.6 % (with the
   slot not lifted).
-- @HILLSFIND@
+- Honey over the hills: the pool on the mesh is 12.7 % smaller than that of
+  the particles at 1 s and 5.9 % at 3 s, with eight cells across the nozzle.
+  Before the wall of the moving tube gave its honey back (#678) it was
+  17.4 % smaller at 1 s and missed the band: honey was missing in the pool.
+- On the slopes the film gets thinner than half a cell. The pictures of the
+  mesh show holes there, the amount of honey is right.
 
 ## Search for patents (2027-01-01)
 

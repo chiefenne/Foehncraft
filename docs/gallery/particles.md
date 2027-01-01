@@ -978,7 +978,7 @@ upper = [0.06, 0.046, 0.0]
 `pour.plan` makes an ordinary case of each solver from it, `pour.run` runs
 them, and `pour.report` measures both in the same way.
 
-<img src="../figures/gallery/pour_slot_report.png" alt="Four charts over 0.5 s, particles in red and volume of fluid in blue, lines almost on each other: radius of the covered area up to 23 mm, greatest height up to 17 mm, mass poured on the line of what was asked for, and load on the surface up to 8.7 N below the weight of what was asked for" width="800" height="197">
+<img src="../figures/gallery/pour_slot_report.png" alt="Four charts over 0.5 s, particles in red and volume of fluid in blue, lines almost on each other: radius of the covered area up to 23 mm, greatest height up to 17 and 18 mm, mass poured on the line of what was asked for, and load on the surface up to 8.7 N below the weight of what was asked for" width="800" height="197">
 
 **How near are the two?** A slot of 10 mm pours the same syrup in two
 dimensions, 20 particles or cells across (`syrup_slot.toml`). From 0.3 s on,
@@ -987,9 +987,9 @@ the volume of fluid against the particles:
 | | Largest difference | Band of the check |
 |---|---:|---:|
 | Radius of the covered area | −4.3 % | 5 % |
-| Mean thickness there | −6.4 % | 10 % |
-| Greatest height | +5.2 % | 10 % |
-| Load on the plate, mean of the last 0.1 s | +0.1 % | 5 % |
+| Mean thickness there | +4.9 % | 10 % |
+| Greatest height | +7.8 % | 10 % |
+| Load on the plate, mean of the last 0.1 s | −0.3 % | 5 % |
 
 **What to know.** A film of air one cell thick used to stay shut in under
 the syrup on the mesh. The syrup slid on it and spread up to 7 % too far.
@@ -1087,7 +1087,7 @@ python3 -m tools.plot.sph warm warm.png target/sph-heat/turning-cylinder
 <a id="pour-honey-paste"></a>
 ## 679. Honey and cement paste, poured onto a plate and over two hills
 
-<img src="../figures/gallery/pour_honey_hills.png" alt="@ALT1@" width="800" height="@H1@">
+<img src="../figures/gallery/pour_honey_hills.png" alt="Honey from a nozzle that moves over two hills, at 1, 1.75 and 3 seconds, coloured by height from blue on the plate to red at the nozzle. Above as particles, below as a volume of fluid: the honey lands on the first hill, follows the nozzle to the second one and runs down between them" width="800" height="394">
 
 **A nozzle that moves over a surface from an STL file.** The pour file
 `examples/cases/pour/honey_hills.toml` gives the nozzle a path of four points
@@ -1106,7 +1106,15 @@ shape = "surface"
 file = "two_hills.stl"
 ```
 
-@HILLS@
+Nothing exact is known here, so each solver is held against the amount of
+honey and its weight, and then against the other one. The nozzle is eight
+particles or cells wide:
+
+| | Particles | Volume of fluid | Band |
+|---|---:|---:|---:|
+| Honey poured, 88.00 g asked for | 88.98 g | 88.28 g | one layer (2.29 g); 1 % |
+| Load on the surface against the weight, last 0.5 s | +0.1 % | −3.4 % | 5 % |
+| Radius of the covered area, mesh against particles, from 1 s on | | −12.7 % at 1 s, −5.9 % at 3 s | 15 % |
 
 <img src="../figures/gallery/pour_pools.png" alt="Two pools of 1 mm resolution, particles on the left and the volume of fluid on the right, coloured by speed. Above, honey at 7 and 15 seconds: green at its surface, blue at the plate, its outline on the black curve of Huppert. Below, cement paste at 2 seconds under the slot, and at 9 seconds at rest, all blue, its outline on the black curve of the theory. On the right, the edge against time: both solvers follow the black curve for the honey, and stop at the black line for the paste" width="800" height="461">
 
@@ -1141,7 +1149,7 @@ hangs in the slot above it disturbs the measured height (14 instead of
   judge a solver to a few percent.
 
 ```sh
-python3 tools/check/pour_spread.py             # all three pours, @MIN@ minutes on 4 cores
+python3 tools/check/pour_spread.py             # all three pours, about 50 minutes on 4 cores
 
 target/release/foehn call pour.run --input examples/cases/tools/pour_honey_hills.json
 python3 -m tools.plot.pour_spread surface hills.png output/pour_honey_hills

@@ -1,6 +1,6 @@
 """Honey and cement paste on a plate and on a curved surface, with both solvers (step 42, stage PO6).
 
-    python3 tools/check/pour_spread.py                                # builds foehn, then about half an hour on 4 cores
+    python3 tools/check/pour_spread.py                                # builds foehn, then about 50 minutes on 4 cores
     python3 tools/check/pour_spread.py --binary target/release/foehn  # with a foehn that is built already
     python3 tools/check/pour_spread.py --only paste
 
