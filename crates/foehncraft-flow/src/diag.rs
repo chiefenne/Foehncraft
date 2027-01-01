@@ -744,6 +744,7 @@ mod tests {
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
                     "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
                     "MEL", "NOZ", "EXC", "NUC", "RHE", "PVT", "CRY", "MLD", "FIB", "CUR", "FOM",
+                    "POUR",
                 ]
                 .contains(&p)
                     || p == "ADJ",
