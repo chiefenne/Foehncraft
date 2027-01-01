@@ -474,7 +474,7 @@ codes! {
     SPH_RESTART = "SPH006", Error, "The restart file of a particle run cannot be read or written, or belongs to another case: spacing, kernel, density, walls and `max_speed` must be those of the run that wrote it.";
     SPH_COUPLING = "SPH007", Error, "Particles in a flow (`[sph]` of a volume-of-fluid case) that cannot be coupled: a key is missing or wrong, liquid or gravity of the two cases differ, a side of the zone is too near to the edge of the mesh, or the case has a model that does not go with them.";
     // pouring (step 42, `pour.plan`, `pour.run` and `pour.report`)
-    POUR_FILE = "POUR001", Error, "A pour file (step 42) that is not valid or that the chosen solver cannot take: an unknown key or a wrong value, a nozzle without a material, for the volume of fluid also a nozzle that moves or is tilted, nozzles at different heights or several materials; or a run of it that is not there or stopped.";
+    POUR_FILE = "POUR001", Error, "A pour file (step 42) that is not valid or that the chosen solver cannot take: an unknown key or a wrong value, a nozzle without a material, for the volume of fluid also several materials; or a run of it that is not there or stopped.";
     BOD_CASE = "BOD001", Error, "A body moved by forces (RV1, `[[bodies]]`) that is not valid: an unknown or missing key, a spring element with keys of another type, a spring law that names an element not defined or uses one twice, a damper, friction or expression inside a series stack, a table whose force decreases, a stop below the seat, or a restart file of other bodies.";
     CIR_CASE = "CIR001", Error, "A circuit case (SF7b) that is not valid: an unknown key or a wrong value, a tube to a node that does not exist, a circuit without a pressure or drum node, a drum above the critical pressure, a CHF table that is not complete.";
     CIR_CONVERGENCE = "CIR002", Error, "The Newton solve of a circuit did not converge or stalled: give start flows (`start_flow`) near the expected ones, check that every part of the circuit reaches a pressure or drum node, and that the flow can carry the heat.";
@@ -744,6 +744,7 @@ mod tests {
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
                     "SES", "FOG", "ENG", "CMP", "MON", "FUE", "SRC", "CAV", "LES", "BOD", "SPH",
                     "MEL", "NOZ", "EXC", "NUC", "RHE", "PVT", "CRY", "MLD", "FIB", "CUR", "FOM",
+                    "POUR",
                 ]
                 .contains(&p)
                     || p == "ADJ",
