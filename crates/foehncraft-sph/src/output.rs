@@ -17,7 +17,8 @@ pub const FORMAT: &str = "foehncraft.particles";
 /// field `nozzle`: the number of the nozzle that the particle is still in,
 /// from 1 on, or 0; one with a viscosity law the fields `viscosity` and
 /// `shear_rate` of the last step; one with `[energy]` the field
-/// `temperature` (K).
+/// `temperature` (K). A frame with the fields of [`crate::detail`] gets
+/// `region` and, with the walls, `wetted` and `wall_pressure`.
 #[cfg(feature = "hdf5")]
 pub fn write_particles(
     path: &std::path::Path,
@@ -65,6 +66,18 @@ pub fn write_particles(
     ];
     if !fluid.is_empty() {
         fields.push(one("fluid", &fluid));
+    }
+    if let Some(d) = &f.fields {
+        // (the wetted walls and the empty spaces, `crate::detail`)
+        for (name, values) in [
+            ("wetted", &d.wetted),
+            ("wall_pressure", &d.wall_pressure),
+            ("region", &d.region),
+        ] {
+            if values.len() == f.x.len() {
+                fields.push(one(name, values));
+            }
+        }
     }
     let nozzle: Vec<f64> = f.nozzle.iter().map(|&k| f64::from(k)).collect();
     if !nozzle.is_empty() {

@@ -16,6 +16,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 580 | [A wave under a heavy gas keeps its height: a reference density for full containers](#sph-reference-density) | S11 | `reference_density`, `start = "shaken"` |
 | 596 | [Surface tension against a gas: a drop in air, water on walls, water in a tube](#sph-gas-surface) | S12 | `surface_tension` with `[fluids]`, `contact_angle` |
 | 666 | [Nozzles that pour: a falling jet, and a row of nozzles over a plate](#sph-nozzles) | PO2 | `[[nozzle]]`, `array`, `path`, `flow` |
+| 671 | [What a wall feels: push, suction and friction on its parts, the empty spaces, the angular momentum](#sph-wall-loads) | S13 | `sph_loads.csv`, `sph_gaps.csv`, `sph_budget.csv`, `[[wall.part]]`, `[sph.rules]`, `[output] loads`, `gaps`, `[output.budget]` |
 | 672 | [A paste with a yield stress: between two cylinders, and a block that slumps to a heap](#sph-flow-laws) | PO3 | `[fluid.rheology]`, `viscous = "implicit"` |
 | 674 | [Warm honey stiffens on a cold plate, and oil that heats itself](#sph-temperature) | PO4 | `[energy]`, `[[wall]] temperature`, `shift` |
 
@@ -869,6 +870,95 @@ target/release/foehn call sph.run --input examples/cases/tools/sph_falling_jet.j
 python3 -m tools.plot.sph jet jet.png output/sph_falling_jet
 ```
 
+---
+
+<a id="sph-wall-loads"></a>
+## 671. What a wall feels: push, suction and friction on its parts, the empty spaces, the angular momentum
+
+<img src="../figures/gallery/sph_wall_shares.png" alt="Left, a drum with a hub and three bars that turn in water, after 0.4 s: the particles of the water coloured by pressure from dark blue at zero over green and yellow to red at 900 Pa at the bottom of the drum; wall particles with liquid beside them have black rims and the colour of the pressure they feel, dry ones are grey. Right above, the torque on the first bar over the time in its shares: the push on the faces that lead, a red line, falls to -0.6 N m per metre when the bar enters the water at 0.14 s and carries nearly all of the thin grey line of the whole load; the push on the faces that trail and slide, the friction in green and the suction in blue stay near zero. Right below, the wetted share of the inner and the outer half of the bar for the faces that lead, trail and slide: the leading faces are wet to between 0.6 and 1, the trailing faces mostly dry." width="800" height="486">
+
+A torque says how much a wall is loaded, not where and how. Every particle
+run now writes three more tables, and none of them changes a bit of the
+solution:
+
+- `sph_loads.csv` splits the load of every `[[wall]]` into **push** (the
+  liquid presses on the wall), **suction** (it pulls at the wall),
+  **friction** and the pull of the **surface tension**, as force and as
+  torque about the pivot of the wall. The shares come for the faces that
+  **lead** (they move into the liquid), that **trail** and that **slide**
+  along themselves, and for every part named with `[[wall.part]]`. With each
+  goes its area and its **wetted share**. The shares add up to the columns
+  of `sph.csv`.
+- `sph_gaps.csv` counts the **empty spaces**: those open to the air around
+  the liquid and those that liquid and walls close off, with their volumes.
+- `sph_budget.csv` is the **angular momentum budget** of the liquid: its
+  rate of change, the torques of the walls and of the weight, and the rest
+  that none of them gave.
+
+The picture above is the drum of [example 471](#sph-splashing) with the
+first bar cut into an inner and an outer half. Over the second half of the
+run the bar feels −0.406 N m/m: −0.384 of push, nearly all of it on the
+faces that lead, −0.022 of friction and −0.00003 of suction. The faces that
+trail are mostly dry. A wall of the particle liquid feels next to no
+suction; whether real water would hold on to the trailing face is the
+question of the [plan of S13 to S16](../requirements/step40-sph.md#plan-of-s13-to-s16),
+and these tables are its tool.
+
+<img src="../figures/gallery/sph_empty_spaces.png" alt="Above, three times of a closed tank with a wall of water between two air spaces, the particles coloured by pressure from 0 to 2900 Pa, magenta where the liquid lies beside an empty space that is closed off from the air: at the start the column stands from floor to lid with a magenta right edge, 1 open and 1 closed region; at 0.05 s it has sunk a little and still seals, its right edge magenta; at 0.6 s it lies in two heaps in the corners with drops in between, 1 open and 10 small closed regions. Below left, the volumes over the time: the open space stays at 0.105 square metres and the closed one at 0.045 until the seal breaks at 0.16 s, then the open space is 0.150 and the closed one near zero; the space that the liquid takes up and the volume of the liquid lie on each other at 0.03. Below right, the count of the closed regions, 1 until the seal breaks, then between 0 and 11 in the splash." width="800" height="413">
+
+The second picture is a closed tank with a wall of water between two air
+spaces. At the start the water seals the smaller one: the count gives
+0.1050 m² open and 0.0450 m² closed, both exact. At 0.16 s the water has
+run apart along the floor, the two spaces join, and the open space is
+0.1499 m² of 0.1500. The particle field `region` marks the liquid beside a
+closed space (magenta).
+
+<img src="../figures/gallery/sph_angular_momentum.png" alt="Left, the angular momentum budget of oil between two cylinders, the inner one set turning at once, over 4 s: the rate of the angular momentum, a black line, and the torque of the walls on the liquid, a dashed blue line, start at 2.9 N m per metre, fall on each other and reach zero after about 1.5 s; the rest, a red line, stays near zero. Right, the rest over the largest torque on a wall on a logarithmic axis: with the forms of the case, red, it stays near 0.001, below the dotted line of 1 %; with the forms that keep the angular momentum, blue, over the first half second, it lies near 10⁻¹⁵, which is rounding." width="800" height="304">
+
+| Check | Found | Reference |
+|---|---:|---:|
+| still water, push on the floor | 4905.8 N/m | the weight, 4905.0 N/m (+0.016 %) |
+| still water, suction and friction on the floor | 0 | none |
+| still water, wetted share of the sides | 0.500 and 0.500 | depth over height, 0.500 |
+| rotating cylinders at 4 s, friction torque, inner and outer | 0.41537 and 0.41054 N m/m | exact 0.41888 (−0.84 % and −1.99 %, band 2 %) |
+| rotating cylinders, torques of push and suction | 0.020 % of the exact torque | none |
+| water column before it is let go, air around it | 1 open region of 0.173502 m² | exact 0.173468 |
+| closed tank, open and closed air space | 0.1050 and 0.0450 m² | exact |
+| rest of the budget with forms that keep the angular momentum, cylinders from rest and water column | 9.1 · 10⁻¹¹ % and 0.0063 % of the largest term | exact 0 (band 1 %) |
+| sum of the shares against `sph.csv`, 2D and 3D, gear included | at most 8.4 · 10⁻¹⁰ of the largest share | the print of `sph.csv`, 10 digits |
+| restart file and `sph.csv` of the gear with the tables on and off | the same bytes | the same bytes |
+| seconds of the gear with 2 mm at the teeth with the tables, CPU threads | +1.1 % and +2.7 % in two runs of the check | at most 5 % |
+| the same with 1 mm at the teeth, NVIDIA RTX 2080, before the speed-up of 2027-01-01 | +32 %, not met | at most 5 % |
+
+```sh
+python3 tools/check/sph_loads.py --size 2         # 18 steps, 25 minutes on 4 cores
+python3 tools/check/sph_loads.py --backend cuda   # an NVIDIA GPU, against the CPU, the cost with 1 mm at the gear
+
+target/release/foehn call sph.run --input examples/cases/tools/sph_sealed_air_space.json
+python3 -m tools.plot.sph loads shares.png RUN bar1
+python3 -m tools.plot.sph spaces spaces.png output/sph_sealed_air_space
+python3 -m tools.plot.sph budget budget.png RUN
+```
+
+**What to know.** The budget shows a flaw that was there before: with the
+default forms the liquid itself does not keep its angular momentum. Between
+the cylinders it loses 1.15 % of the torque that passes through it (the
+outer cylinder gets 1.99 % too little, the inner 0.84 %), and in single
+rows of the water column the rest is up to 76 % of the largest term. The
+causes are the friction in its stress form, the shifting of particles and
+the pressure of liquid under tension; with friction along the pairs, no
+shifting and no tension the rest is zero to rounding
+([findings of S13](../requirements/step40-sph.md#findings-of-s13)). The
+push on a side wall of still water is 2.1 % low with 25 particles over the
+depth, and the wall above the waterline pulls at the water with 1 N/m. An
+empty space counts from about two particle spacings on; a splash shows a
+few small closed regions that are gaps between drops. The budget has no
+terms in the first row after a restart. An NVIDIA RTX 2080 ran the sums on
+2027-01-01: they add up to the loads of the card and the bytes are the same
+with the tables on and off. The tables cost 32 % there with 1 mm at the teeth
+(line 5 %), and the first row of `sph.csv` lacked the pressure of the liquid;
+both were changed after that run, which a card has not repeated.
+[Recipe 671](../recipes/particles.md#sph-wall-loads).
 <a id="sph-flow-laws"></a>
 ## 672. A paste with a yield stress: between two cylinders, and a block that slumps to a heap
 
