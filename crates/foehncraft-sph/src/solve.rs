@@ -16,6 +16,7 @@ use crate::case::{
 };
 use crate::couple::{Around, Outside};
 use crate::fill::{self, Kernel, Quality, Start};
+use crate::friction::Friction;
 use crate::grid::Grid;
 use crate::nozzle::{Fresh, Nozzles, Poured};
 use crate::restart::{Checkpoint, Head};
@@ -33,7 +34,7 @@ use std::time::Instant;
 /// Skin of the neighbour list over the smoothing length.
 pub(crate) const SKIN: f64 = 0.4;
 /// Particles per task.
-const GRAIN: usize = 512;
+pub(crate) const GRAIN: usize = 512;
 
 /// Steps from one sample of the loads on the walls to the next.
 pub(crate) const SAMPLE: usize = 4;
@@ -75,6 +76,13 @@ impl MeanLoads {
             s.add(l);
         }
         self.samples += 1;
+    }
+
+    /// Adds a part to the last sample.
+    pub(crate) fn more(&mut self, l: &[Load]) {
+        for (s, l) in self.sum.iter_mut().zip(l) {
+            s.add(l);
+        }
     }
 
     /// Whether there is nothing to report yet.
@@ -158,6 +166,11 @@ pub struct Frame {
     /// The nozzle that a particle is still in, from 1 on, or 0, with
     /// nozzles; else empty.
     pub nozzle: Vec<u8>,
+    /// The viscosity (Pa s) of every particle and its shear rate (1/s) in the
+    /// last step (0 at walls), with a viscosity law; else empty.
+    pub viscosity: Vec<f64>,
+    /// See `viscosity`.
+    pub shear_rate: Vec<f64>,
 }
 
 impl Frame {
@@ -197,6 +210,8 @@ impl Frame {
                 s.fluid.iter().copied().chain(walls).collect()
             },
             nozzle: Vec::new(),
+            viscosity: Vec::new(),
+            shear_rate: Vec::new(),
         }
     }
 }
@@ -225,6 +240,8 @@ pub struct Passes {
     pub moves: f64,
     /// Rates of strain: viscous stresses, law of the wall, eddies.
     pub strain: f64,
+    /// The implicit viscous step, with the viscosity laws.
+    pub friction: f64,
     /// Surface tension.
     pub films: f64,
     /// Accelerations, and with them the loads on the walls.
@@ -246,6 +263,7 @@ impl Passes {
         Self {
             moves: self.moves - before.moves,
             strain: self.strain - before.strain,
+            friction: self.friction - before.friction,
             films: self.films - before.films,
             forces: self.forces - before.forces,
             density: self.density - before.density,
@@ -292,6 +310,10 @@ pub struct Summary {
     pub quality: Quality,
     /// Mean number of list entries of a particle (the last list).
     pub neighbours: f64,
+    /// Mean iterations of a step for the friction (`sph.viscous =
+    /// "implicit"`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub friction_iterations: Option<f64>,
     /// Where the pair sums ran.
     pub device: String,
     /// Wall-clock seconds.
@@ -592,7 +614,7 @@ impl Motion {
     }
 
     /// The pivot at a time.
-    fn pivot_at(&self, t: f64) -> [f64; 3] {
+    pub(crate) fn pivot_at(&self, t: f64) -> [f64; 3] {
         let mut p = self.pivot;
         for d in 0..3 {
             p[d] += self.velocity[d] * self.share(t).0;
@@ -756,6 +778,8 @@ pub struct Solver<R> {
     /// The way out from the walls beside each particle (of the last density
     /// pass, in its order; see `DensitySums::escape`).
     pub(crate) escape: Vec<[f64; 3]>,
+    /// The implicit viscous step, if the case has one.
+    pub(crate) friction: Option<Friction<R>>,
     /// The loads on the walls.
     pub(crate) loads: MeanLoads,
     /// What is around the liquid of a coupled run.
@@ -828,7 +852,7 @@ pub(crate) const GAS: f64 = 10.0;
 pub(crate) const LOOK: usize = 3;
 
 /// Sum over `n` items in fixed chunks, the same for any thread count.
-fn total(n: usize, f: impl Fn(usize) -> f64 + Sync) -> f64 {
+pub(crate) fn total(n: usize, f: impl Fn(usize) -> f64 + Sync) -> f64 {
     let parts: Vec<f64> = (0..n.div_ceil(4096))
         .into_par_iter()
         .map(|k| (k * 4096..((k + 1) * 4096).min(n)).map(&f).sum())
@@ -1116,10 +1140,13 @@ impl<R: PairReal> Solver<R> {
             .iter()
             .max_by(|a, b| (a.viscosity / a.density).total_cmp(&(b.viscosity / b.density)))
             .map_or((c.fluid.viscosity, rho0), |m| (m.viscosity, m.density));
-        let thick = if several_fluids {
-            thick
-        } else {
-            (c.fluid.viscosity, rho0)
+        // an implicit viscous step has no such limit
+        let friction = Friction::of(c);
+        let viscosity = materials[0].viscosity;
+        let thick = match (friction.is_some(), several_fluids) {
+            (true, _) => (0.0, rho0),
+            (_, true) => thick,
+            _ => (viscosity, rho0),
         };
         let fine = start.field.as_ref().map_or(s.spacing, |f| f.fine);
         let fine_h = if several {
@@ -1135,7 +1162,7 @@ impl<R: PairReal> Solver<R> {
             grad: r(kernel.grad()),
             rho0: r(rho0),
             c0: r(c0),
-            shear: r(2.0 * (dim + 2.0) * c.fluid.viscosity),
+            shear: r(2.0 * (dim + 2.0) * viscosity),
             g: s.gravity.map(r),
             limiter: r(s.limiter),
             delta: r(2.0 * s.delta * kernel.h),
@@ -1144,18 +1171,17 @@ impl<R: PairReal> Solver<R> {
             surface: r(0.75 * dim),
             inv_w_spacing: r(1.0 / (f1.powi(4) * (5.0 - 4.0 * f1))),
             no_slip: u32::from(s.walls != WallSpec::Slip),
-            viscosity2: r(2.0 * c.fluid.viscosity),
+            viscosity2: r(2.0 * viscosity),
             flat: r(if s.dimension == 2 { 1.0 } else { 0.0 }),
             wall_law: r(if s.walls == WallSpec::WallFunction {
-                rho0 / c.fluid.viscosity
+                rho0 / viscosity
             } else {
                 0.0
             }),
             eddy: r(match s.turbulence {
                 TurbulenceSpec::None => 0.0,
                 TurbulenceSpec::Sigma => {
-                    (sgs::default_constant(sgs::SIGMA) * s.spacing).powi(2) * rho0
-                        / c.fluid.viscosity
+                    (sgs::default_constant(sgs::SIGMA) * s.spacing).powi(2) * rho0 / viscosity
                 }
             }),
             grad_unit: r(kernel.grad() * (2.0 * kernel.h).powi(s.dimension as i32 + 2)),
@@ -1280,7 +1306,7 @@ impl<R: PairReal> Solver<R> {
             reference: [reference, datum],
             shifting: s.shifting,
             riemann: s.stabilisation == StabilisationSpec::Riemann,
-            stress: s.viscous() == ViscousSpec::Stress
+            stress: c.viscous() != ViscousSpec::Pairs
                 && materials.iter().any(|m| m.viscosity > 0.0),
             listed: Vec::new(),
             listed_at: 0.0,
@@ -1331,6 +1357,7 @@ impl<R: PairReal> Solver<R> {
             loads: MeanLoads::default(),
             outside: None,
             nozzles,
+            friction,
             given: 0.0,
         };
         out.given = (0..n).map(|i| out.liquid.mass(i, out.mass)).sum();
@@ -1910,18 +1937,29 @@ impl<R: PairReal> Solver<R> {
     }
 
     /// The rates of strain, for the viscous force from corrected gradients.
-    fn strain_pass(&mut self) {
+    /// `fluid`: the densities and viscosities of the particles of several
+    /// fluids, else empty.
+    /// With `share` the last number of a rate is that of the gradients.
+    pub(crate) fn strain_pass(&mut self, fluid: &[[R; 2]], share: bool) {
         // (the view does not read the array that is written)
         let mut out = std::mem::take(&mut self.pack.strain);
         out.resize(2 * self.liquid.x.len(), [R::ZERO; 4]);
-        let (view, p) = (self.view(), &self.params);
+        let view = View {
+            fluid,
+            ..self.view()
+        };
+        let p = &self.params;
         out.as_chunks_mut::<2>()
             .0
             .par_iter_mut()
             .enumerate()
             .with_min_len(GRAIN)
             .for_each(|(i, s)| {
-                *s = sph::strain_rate::<R, true>(i, p, &view);
+                *s = if share {
+                    sph::strain_share::<R, true>(i, p, &view)
+                } else {
+                    sph::strain_rate::<R, true>(i, p, &view)
+                };
             });
         self.pack.strain = out;
     }
@@ -2009,6 +2047,18 @@ impl<R: PairReal> Solver<R> {
     pub(crate) fn rest(&self, i: usize) -> f64 {
         let k = self.liquid.kind.get(i);
         k.map_or(self.rho0, |k| self.kinds[usize::from(*k)].rho0)
+    }
+
+    /// The view of the forces: with an implicit viscous step every particle
+    /// has the viscosity of its law.
+    fn force_view(&self) -> View<'_, R> {
+        match &self.friction {
+            Some(f) if f.fluid.len() == self.liquid.x.len() => View {
+                fluid: &f.fluid,
+                ..self.view()
+            },
+            _ => self.view(),
+        }
     }
 
     /// The view of the pair sums.
@@ -2168,8 +2218,13 @@ impl<R: PairReal> Solver<R> {
         lap!(clock, self.passes.moves);
 
         let t1 = Instant::now();
-        if self.stress {
-            self.strain_pass();
+        if self.friction.is_some() {
+            self.thicken();
+            lap!(clock, self.passes.strain);
+        } else if self.stress {
+            let fluid = std::mem::take(&mut self.pack.fluid);
+            self.strain_pass(&fluid, false);
+            self.pack.fluid = fluid;
             lap!(clock, self.passes.strain);
         }
         if self.films {
@@ -2192,6 +2247,14 @@ impl<R: PairReal> Solver<R> {
             if *k > 0 {
                 *a = [0.0; 3];
             }
+        }
+        if self.friction.is_some() {
+            self.rub(dt, &mut accel)?;
+            if self.step.is_multiple_of(SAMPLE) {
+                let l = self.friction_loads();
+                self.loads.more(&l);
+            }
+            lap!(clock, self.passes.friction);
         }
         self.seconds.pairs += t1.elapsed().as_secs_f64();
 
@@ -2300,7 +2363,9 @@ impl<R: PairReal> Solver<R> {
             [R::ZERO; 3]
         } else {
             let curve = &self.pack.curve;
-            sph::film_pull::<R>(i, p, view, film, curve, rho, tension, &mut wall)
+            // (two particles with one fluid have the same numbers there,
+            // whatever the law of the viscosity makes of them)
+            sph::film_pull::<R>(i, p, &self.view(), film, curve, rho, tension, &mut wall)
         };
         let heft = sph::heft_of(p, view, i).to_f64();
         [0, 1, 2].map(|d| a[d].to_f64() + b[d].to_f64() + g[d] * heft)
@@ -2308,7 +2373,7 @@ impl<R: PairReal> Solver<R> {
 
     /// The accelerations with gravity.
     fn accelerations(&self) -> Vec<[f64; 3]> {
-        let (view, tension) = (self.view(), self.tension());
+        let (view, tension) = (self.force_view(), self.tension());
         (0..self.liquid.x.len())
             .into_par_iter()
             .with_min_len(GRAIN)
@@ -2330,7 +2395,7 @@ impl<R: PairReal> Solver<R> {
     }
 
     /// The sum of the loads of the blocks of particles, in their order.
-    fn sum_of(&self, parts: &[Vec<Load>]) -> Vec<Load> {
+    pub(crate) fn sum_of(&self, parts: &[Vec<Load>]) -> Vec<Load> {
         let mut sum = vec![Load::default(); self.motions.len()];
         for p in parts {
             for (a, b) in sum.iter_mut().zip(p) {
@@ -2350,7 +2415,7 @@ impl<R: PairReal> Solver<R> {
         }
         let n = self.liquid.x.len();
         let pivots: Vec<[f64; 3]> = self.motions.iter().map(|m| m.pivot_at(self.time)).collect();
-        let with = (&self.view(), &self.tension());
+        let with = (&self.force_view(), &self.tension());
         let parts: Vec<(Vec<[f64; 3]>, Vec<Load>)> = (0..n.div_ceil(GRAIN))
             .into_par_iter()
             .map(|k| {
@@ -2374,7 +2439,7 @@ impl<R: PairReal> Solver<R> {
         }
         let n = self.liquid.x.len();
         let pivots: Vec<[f64; 3]> = self.motions.iter().map(|m| m.pivot_at(self.time)).collect();
-        let with = (&self.view(), &self.tension());
+        let with = (&self.force_view(), &self.tension());
         let parts: Vec<Vec<Load>> = (0..n.div_ceil(GRAIN))
             .into_par_iter()
             .map(|k| {
@@ -2433,6 +2498,7 @@ impl<R: PairReal> Solver<R> {
         let l = &self.liquid;
         let n = l.x.len();
         let c2 = self.c0 * self.c0;
+        let (viscosity, shear_rate) = self.thickness();
         let mut f = Frame {
             step: self.step,
             time: self.time,
@@ -2452,6 +2518,8 @@ impl<R: PairReal> Solver<R> {
             volume: (0..l.m.len()).map(|i| l.m[i] / self.rest(i)).collect(),
             fluid: l.kind.clone(),
             nozzle: l.nozzle.clone(),
+            viscosity,
+            shear_rate,
         };
         if walls {
             let w = &self.walls;
@@ -2473,6 +2541,10 @@ impl<R: PairReal> Solver<R> {
             }
             if !f.nozzle.is_empty() {
                 f.nozzle.resize(all, 0);
+            }
+            if !f.viscosity.is_empty() {
+                f.viscosity.resize(all, 0.0);
+                f.shear_rate.resize(all, 0.0);
             }
             f.id.extend((0..w.x.len()).map(|i| (n + i) as u32));
         }
@@ -2526,6 +2598,8 @@ pub struct Numbers {
     pub sound_speed: f64,
     /// Mean number of list entries of a particle (the last list).
     pub neighbours: f64,
+    /// Mean iterations of an implicit viscous step.
+    pub friction_iterations: Option<f64>,
     /// Wall-clock seconds.
     pub seconds: Timings,
     /// Seconds of the passes.
@@ -2562,6 +2636,8 @@ impl<R: PairReal> Stepper for Solver<R> {
             changed: [self.counts.split, self.counts.merged],
             sound_speed: self.c0,
             neighbours: self.list.len() as f64 / self.liquid.x.len().max(1) as f64,
+            friction_iterations: (self.friction.as_ref())
+                .map(|f| f.iterations as f64 / f.steps.max(1) as f64),
             seconds: self.seconds,
             passes: self.passes,
             device: "CPU threads".into(),
@@ -2741,6 +2817,7 @@ pub fn resume(c: &Case, from: Option<Checkpoint>, o: &mut dyn Observer) -> Resul
         sound_speed: k.sound_speed,
         quality,
         neighbours: k.neighbours,
+        friction_iterations: k.friction_iterations,
         device: k.device,
         seconds: Timings {
             start: first,

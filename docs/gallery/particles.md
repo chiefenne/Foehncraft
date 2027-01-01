@@ -16,6 +16,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 580 | [A wave under a heavy gas keeps its height: a reference density for full containers](#sph-reference-density) | S11 | `reference_density`, `start = "shaken"` |
 | 596 | [Surface tension against a gas: a drop in air, water on walls, water in a tube](#sph-gas-surface) | S12 | `surface_tension` with `[fluids]`, `contact_angle` |
 | 666 | [Nozzles that pour: a falling jet, and a row of nozzles over a plate](#sph-nozzles) | PO2 | `[[nozzle]]`, `array`, `path`, `flow` |
+| 672 | [A paste with a yield stress: between two cylinders, and a block that slumps to a heap](#sph-flow-laws) | PO3 | `[fluid.rheology]`, `viscous = "implicit"` |
 
 ---
 
@@ -851,8 +852,8 @@ the given flow. A layer that passes the opening is free from there on, and a
 new one joins behind (Lastiwka, Basa & Quinlan 2009; Federico et al. 2012).
 So the mass is exact to a layer, whatever the size of the particles.
 
-**What to know.** The liquid has one viscosity: flow laws with a yield
-stress, as concrete has, and the temperature are the next stages
+**What to know.** Flow laws with a yield stress, as concrete has, are in
+[gallery 672](#sph-flow-laws); the temperature is a later stage
 ([step 42](../requirements/step42-pouring.md),
 [recipe 666](../recipes/particles.md#sph-nozzles)). The kernels for graphics
 cards have run on CPU threads only.
@@ -865,4 +866,73 @@ target/release/foehn call sph.run --input examples/cases/tools/sph_pour_row_on_p
 python3 -m tools.plot.sph pour pour.png output/sph_pour_row_on_plate
 target/release/foehn call sph.run --input examples/cases/tools/sph_falling_jet.json
 python3 -m tools.plot.sph jet jet.png output/sph_falling_jet
+```
+
+<a id="sph-flow-laws"></a>
+## 672. A paste with a yield stress: between two cylinders, and a block that slumps to a heap
+
+<img src="../figures/gallery/sph_paste_heap.png" alt="A block of paste 100 mm wide and 50 mm high stands on a grey plate, drawn as particles coloured by their shear rate. At 0.1 s it has sunk to a dome 170 mm wide, dark red where it shears fast beside the plate and yellow in the middle of its foot. At 10 s it is a flat heap 348 mm wide and 20 mm high, almost all blue because it hardly moves, with a green line of slow shear along the plate; a black line, the exact shape at rest, runs along its surface. Below, the half width against the time rises fast to 150 mm in half a second and then comes slowly near the black line at 176 mm" width="800" height="547">
+
+**A block of paste slumps.** `examples/cases/sph/paste_heap.toml`: a paste
+of 2000 kg/m³ with a yield stress of 20 Pa and 3 Pa s on top of it, as a
+block of 100 × 50 mm on a plate. It falls apart, and then its own yield
+stress bears the slope:
+
+```toml
+[fluid]
+density = 2000.0
+
+[fluid.rheology]
+model = "herschel_bulkley"
+yield_stress = 20.0    # Pa
+consistency = 3.0      # Pa s^n
+index = 1.0
+```
+
+The shape at rest is known for a flat heap, h = √(2B (L − x)) + πB/2 with
+B = τ_y/(ρ g) (Liu, Balmforth, Hormozi & Hewitt 2016). Eight particles over
+the height at the end:
+
+| | Particles of 2.5 mm, after 10 s | Exact, at rest | Band of the check |
+|---|---:|---:|---:|
+| Half width | 174.1 mm | 175.8 mm | 5 % |
+| Surface, root mean square | 2.3 % of the height off | | 6 % |
+| Load on the plate | 98.1 N/m | 98.1 N/m | 1 % |
+
+A heap comes near its rest ever more slowly: after 4 s it was 169 mm wide.
+
+<img src="../figures/gallery/sph_flow_laws.png" alt="Left, paste in the ring between a turning inner and a standing outer cylinder as particles coloured by their speed, from red at the inner cylinder over yellow and cyan to blue; outside a dashed circle near the outer wall it stands. Right, the speed around the axis against the radius for oil, a thinning liquid and the paste: the points of all three lie on the black exact curves; that of the oil is almost straight, that of the paste falls steepest and is zero from 95 mm on" width="800" height="320">
+
+**Three liquids between two cylinders, against the exact solutions.** The
+inner cylinder turns at 10 rad/s, the outer one stands
+(`rotating_cylinders.toml`, `rotating_cylinders_paste.toml`). The stress
+M/(2πr²) is the same for every liquid, so the speed follows from the law.
+Particles of 2 mm, 25 across the gap:
+
+| | Torque on the turning cylinder | on the standing one | Velocity, root mean square |
+|---|---:|---:|---:|
+| Oil, 1 Pa s | −0.8 % | −2.3 % | 0.08 % of that of the cylinder |
+| Power law, K = 3 Pa sⁿ, n = 0.5 | −0.7 % | −3.3 % | 0.18 % |
+| Paste, τ_y = 15 Pa, 1 Pa s | −0.8 % | −2.0 % | 0.09 % |
+| Band of the check | 5 % | 5 % | 1 % |
+
+**How it works.** The laws are those of the finite volumes
+([gallery 519](plastics.md#melt-viscosity)): power law, Cross,
+Carreau-Yasuda, Herschel-Bulkley and Cross-WLF. Every particle has the
+viscosity of its own shear rate. An implicit viscous step, solved by
+conjugate gradients, keeps the time step free of the viscosity; with an
+explicit one a paste at rest would need steps a thousand times as short
+([step 42](../requirements/step42-pouring.md)).
+
+**What to know.** The standing cylinder gets 2 to 3 % less torque than the
+turning one, as with the explicit step; it falls with the spacing. One
+temperature in the whole liquid so far, no stiffening at rest, and the CPU
+only. There is no measurement in these cases.
+
+```sh
+python3 tools/check/sph_flow_laws.py                # all four, 5 minutes on 4 cores
+
+target/release/foehn call sph.run --input examples/cases/tools/sph_paste_heap.json
+python3 -m tools.plot.sph heap heap.png output/sph_paste_heap
+python3 -m tools.plot.sph laws laws.png target/sph-flow-laws   # the runs of the check
 ```

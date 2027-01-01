@@ -8,9 +8,11 @@
 //! - [`fill`]: the particles at the start: a lattice, or packed onto the
 //!   shapes;
 //! - [`nozzle`]: liquid that comes in through openings;
+//! - [`rheology`]: viscosity laws, shared with the finite volumes;
 //! - [`adapt`]: particles of several sizes, split and merged;
 //! - [`grid`]: the search cells;
 //! - [`solve`]: the time steps on the CPU threads, in f64 or f32;
+//! - `friction`: the implicit viscous step and the viscosity laws;
 //! - [`device`]: the time steps on a GPU;
 //! - [`couple`]: the liquid in a flow that another solver computes;
 //! - [`output`]: the particle files.
@@ -22,10 +24,12 @@ pub mod case;
 pub mod couple;
 pub mod device;
 pub mod fill;
+mod friction;
 pub mod grid;
 pub mod nozzle;
 pub mod output;
 pub mod restart;
+pub mod rheology;
 pub mod shape;
 pub mod solve;
 
@@ -46,6 +50,8 @@ pub mod codes {
     pub const RESTART: &str = "SPH006";
     /// A coupling with a flow that the particles do not do.
     pub const COUPLING: &str = "SPH007";
+    /// A viscosity law that is not valid.
+    pub const RHEOLOGY: &str = "RHE001";
 }
 
 /// An error with its diagnostic code ([`codes`]).
