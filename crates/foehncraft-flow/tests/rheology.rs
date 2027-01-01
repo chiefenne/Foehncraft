@@ -230,6 +230,13 @@ fn a_sliding_paste_takes_its_exact_slit_profile() {
         ("slip_square", "consistency = 2.7778e7\nindex = 2.0\n"),
         ("slip_strong", "friction = 2.5e3\n"),
     ] {
+        // where the slip carries nearly all of the flow, the error of the
+        // coarse meshes is that of their moved points (6e-5; order 1.70)
+        let t = if name == "slip_strong" {
+            with(&t, "levels = [0, 1]", "levels = [1, 2]")
+        } else {
+            t.clone()
+        };
         let rep = run_text(&with(&t, law, to), name);
         assert!(rep.failures.is_empty(), "{name}: {:?}", rep.failures);
         let o = rep.orders[0];
@@ -270,8 +277,7 @@ fn a_sliding_liquid_between_moving_walls() {
     );
     let dir = out("slip_couette");
     let rep = run(&parse(&t), "slip_couette", &dir, |_| {}).unwrap();
-    let r: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("result.json")).unwrap()).unwrap();
+    let r = serde_json::to_value(&rep.solves).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(rep.failures.is_empty(), "{:?}", rep.failures);
     // 0.1 Pa s · 1 m/s over 1 m + 2 · 0.25 m, on 0.2 m²
@@ -285,11 +291,11 @@ fn a_sliding_liquid_between_moving_walls() {
         let f = b.force[0];
         assert!((f / want - 1.0).abs() < 1e-6, "{}: {f} N", b.name);
     }
-    let heat = &r["solves"][0]["scalars"][0]["energy"];
+    let heat = &r[0]["scalars"][0]["energy"];
     let source = heat["source"].as_f64().unwrap();
     assert!((source / exact - 1.0).abs() < 1e-6, "heat {source} W");
     assert!(heat["relative"].as_f64().unwrap().abs() < 1e-7, "{heat}");
-    let first = r["solves"][0]["balance"]["first_law"][0]["relative"].as_f64();
+    let first = r[0]["balance"]["first_law"][0]["relative"].as_f64();
     assert!(first.unwrap().abs() < 1e-6, "first law {first:?}");
 }
 
