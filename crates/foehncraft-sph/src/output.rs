@@ -15,7 +15,8 @@ pub const FORMAT: &str = "foehncraft.particles";
 /// several fluids also gets the field `fluid`: the number of the fluid, and
 /// the number of fluids at wall particles; one of a case with nozzles the
 /// field `nozzle`: the number of the nozzle that the particle is still in,
-/// from 1 on, or 0.
+/// from 1 on, or 0; one with a viscosity law the fields `viscosity` and
+/// `shear_rate` of the last step.
 #[cfg(feature = "hdf5")]
 pub fn write_particles(
     path: &std::path::Path,
@@ -67,6 +68,10 @@ pub fn write_particles(
     let nozzle: Vec<f64> = f.nozzle.iter().map(|&k| f64::from(k)).collect();
     if !nozzle.is_empty() {
         fields.push(one("nozzle", &nozzle));
+    }
+    if !f.viscosity.is_empty() {
+        fields.push(one("viscosity", &f.viscosity));
+        fields.push(one("shear_rate", &f.shear_rate));
     }
     let attrs = [
         ("format", Attr::Str(FORMAT)),

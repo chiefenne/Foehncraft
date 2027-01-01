@@ -10,7 +10,7 @@
 pub mod cpu;
 
 use crate::adapt::{Counts, Field};
-use crate::case::{Backend, Case};
+use crate::case::{Backend, Case, ViscousSpec};
 use crate::fill::Start;
 use crate::grid::Grid;
 use crate::nozzle::{Nozzles, Poured};
@@ -426,6 +426,12 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
     /// The solver at the start of a case. The CPU solver makes the first
     /// order of the particles.
     pub fn new(mut e: E, c: &Case, start: Start, from: Option<Checkpoint>) -> Result<Self, Error> {
+        if c.viscous() == ViscousSpec::Implicit {
+            return Err(Error::new(
+                codes::DEVICE,
+                "`sph.viscous = \"implicit\"`, and with it a `rheology`, computes on the CPU only so far: leave `run.backend` out",
+            ));
+        }
         let h = Solver::<R>::new(c, start, from)?;
         let (l, w) = (&h.liquid, &h.walls);
         let (n, nw) = (l.x.len(), w.x0.len());
@@ -1308,6 +1314,8 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             } else {
                 flags.iter().map(|f| k::nozzle_of(*f) as u8).collect()
             },
+            viscosity: Vec::new(),
+            shear_rate: Vec::new(),
         };
         if walls {
             let nw = self.nw;
@@ -1409,6 +1417,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             changed: [self.counts.split, self.counts.merged],
             sound_speed: self.c0,
             neighbours: all / n.max(1) as f64,
+            friction_iterations: None,
             seconds: self.seconds,
             passes: self.passes,
             device: self.e.device(),

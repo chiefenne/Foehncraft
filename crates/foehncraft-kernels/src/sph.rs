@@ -2801,6 +2801,157 @@ pub fn strain_rate<R: PairReal, const LANED: bool>(
     }
 }
 
+/// 2 (d + 2) times the viscosity between two particles: the harmonic mean
+/// of the two, because the stress between them is one.
+#[inline(always)]
+fn between<R: Real>(p: &Params<R>, a: R, b: R) -> R {
+    let two = R::from_f64(2.0);
+    two * (R::from_f64(5.0) - p.flat) * two * a * b / (a + b).max_of(R::from_f64(1e-30))
+}
+
+/// The friction along the pairs on liquid particle `i`, less its sign:
+/// Σ_j κ_ij e (e·(v_i − v_j)) with κ_ij = 2 (d + 2) μ_ij V_i V_j G
+/// (1 − r/2h)³, the force of Monaghan & Gingold (1983) with a viscosity of
+/// every particle, `fluid[i][1]`. The pairs give a symmetric matrix that is
+/// never negative: what an implicit step needs. A wall particle stands still
+/// and has the velocity of the straight profile through the wall. `wall(j,
+/// f)` gets the share of every wall particle.
+#[inline(always)]
+pub fn friction<R: PairReal, const LANED: bool, const ADAPT: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    mut wall: impl FnMut(usize, [R; 3]),
+) -> [R; 3] {
+    let (own, mine) = (s.fluid[i][1], s.v[i][3]);
+    let row = s.row(i);
+    let mut out = over_liquid::<R, 3, LANED, false, ADAPT, true>(
+        i,
+        p,
+        s,
+        row,
+        |k, d, dv, _, volume, _, other| {
+            let (_, ir, _, gw) = factors(k, d, volume);
+            let f = between(p, own, other[1]) * mine * gw * dot(dv, d) * ir * ir;
+            [f * d[0], f * d[1], f * d[2]]
+        },
+    );
+    if p.no_slip == 0 {
+        return out;
+    }
+    let (xi, vi) = (s.x[i], s.v[i]);
+    let hi = s.h::<ADAPT>(i);
+    let nearest = half_spacing::<R, ADAPT>(p, hi);
+    for k in row.liquid..row.all {
+        let (j, c) = unpack(s.list[row.first + k * row.step]);
+        let xj = s.wx[j];
+        let (d, r2) = pair(xi, xj, s.shift::<LANED>(c));
+        let q = reach::<R, ADAPT>(p, hi, s.wh::<ADAPT>(j));
+        if r2 >= q.support2 {
+            continue;
+        }
+        let (_, ir, _, gw) = factors(&q, d, xj[3]);
+        let f = between(p, own, own) * mine * gw * stretch(nearest, d, s.wn[j]) * ir * ir;
+        let f = f * dot([vi[0], vi[1], vi[2]], d);
+        let a = [f * d[0], f * d[1], f * d[2]];
+        for m in 0..3 {
+            out[m] += a[m];
+        }
+        wall(j, a);
+    }
+    out
+}
+
+/// f d d as xx, yy, zz, xy, yz, zx.
+#[inline(always)]
+fn square<R: Real>(f: R, d: [R; 3]) -> [R; 6] {
+    let g = [f * d[0], f * d[1], f * d[2]];
+    [
+        g[0] * d[0],
+        g[1] * d[1],
+        g[2] * d[2],
+        g[0] * d[1],
+        g[1] * d[2],
+        g[2] * d[0],
+    ]
+}
+
+/// The block of particle `i` on the diagonal of the matrix of [`friction`]
+/// as xx, yy, zz, xy, yz, zx.
+#[inline(always)]
+pub fn friction_block<R: PairReal, const LANED: bool, const ADAPT: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+) -> [R; 6] {
+    let (own, mine) = (s.fluid[i][1], s.v[i][3]);
+    let row = s.row(i);
+    let mut out = over_liquid::<R, 6, LANED, false, ADAPT, true>(
+        i,
+        p,
+        s,
+        row,
+        |k, d, _, _, volume, _, other| {
+            let (_, ir, _, gw) = factors(k, d, volume);
+            square(between(p, own, other[1]) * mine * gw * ir * ir, d)
+        },
+    );
+    if p.no_slip == 0 {
+        return out;
+    }
+    let xi = s.x[i];
+    let hi = s.h::<ADAPT>(i);
+    let nearest = half_spacing::<R, ADAPT>(p, hi);
+    for k in row.liquid..row.all {
+        let (j, c) = unpack(s.list[row.first + k * row.step]);
+        let xj = s.wx[j];
+        let (d, r2) = pair(xi, xj, s.shift::<LANED>(c));
+        let q = reach::<R, ADAPT>(p, hi, s.wh::<ADAPT>(j));
+        if r2 >= q.support2 {
+            continue;
+        }
+        let (_, ir, _, gw) = factors(&q, d, xj[3]);
+        let f = between(p, own, own) * mine * gw * stretch(nearest, d, s.wn[j]) * ir * ir;
+        let b = square(f, d);
+        for m in 0..6 {
+            out[m] += b[m];
+        }
+    }
+    out
+}
+
+/// The shear rate √(2 D:D) of the rate of strain D of a particle, as
+/// [`strain`] gives it.
+#[inline(always)]
+pub fn shear_rate<R: PairReal>(s: &[[R; 4]; 2]) -> R {
+    let (a, b) = (s[0], s[1]);
+    let two = R::from_f64(2.0);
+    let normal = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+    let shear = a[3] * a[3] + b[0] * b[0] + b[1] * b[1];
+    root(two * normal + two * two * shear)
+}
+
+/// The solution of (m I + B) x = r with the block B of [`friction_block`].
+#[inline(always)]
+pub fn block_solve(m: f64, b: &[f64; 6], r: [f64; 3]) -> [f64; 3] {
+    let (xx, yy, zz) = (m + b[0], m + b[1], m + b[2]);
+    let (xy, yz, zx) = (b[3], b[4], b[5]);
+    let c = [
+        yy * zz - yz * yz,
+        zx * yz - xy * zz,
+        xy * yz - zx * yy,
+        xx * zz - zx * zx,
+        xy * zx - xx * yz,
+        xx * yy - xy * xy,
+    ];
+    let f = 1.0 / (xx * c[0] + xy * c[1] + zx * c[2]);
+    [
+        f * (c[0] * r[0] + c[1] * r[1] + c[2] * r[2]),
+        f * (c[1] * r[0] + c[3] * r[1] + c[4] * r[2]),
+        f * (c[2] * r[0] + c[4] * r[1] + c[5] * r[2]),
+    ]
+}
+
 /// [`film`] in the form that the view asks for.
 #[inline(always)]
 pub fn film_of<R: PairReal>(
