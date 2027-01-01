@@ -34,7 +34,6 @@ use crate::device::{Buf, PlasticsOp};
 use crate::materials::RegionKind;
 use crate::simplec::Flow;
 use anyhow::Result;
-use foehncraft_kernels::plastics as kernels;
 use std::sync::Arc;
 
 pub use foehncraft_sph::rheology::{Law, Model, RheologySection, Shift};
@@ -435,6 +434,7 @@ pub(crate) fn refresh_fields(fl: &mut Flow) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use foehncraft_kernels::plastics as kernels;
 
     /// Gas constant, J/(mol K).
     const R: f64 = 8.314_462_618;
@@ -565,7 +565,7 @@ mod tests {
         let ratio = l.viscosity(1e-6, 520.0, p0) / l.viscosity(1e-6, 500.0, p0);
         assert!((ratio / a - 1.0).abs() < 1e-4, "{ratio} vs {a}");
         // glass: the ceiling
-        close(l.viscosity(1.0, 390.0, p0), CEILING);
+        close(l.viscosity(1.0, 390.0, p0), l.cap());
     }
 
     #[test]
@@ -595,7 +595,7 @@ mod tests {
         assert!(l.viscosity(1.0, 520.0, 1e5) < l.viscosity(1.0, 500.0, 1e5));
         assert!(l.viscosity(1.0, 500.0, 1e8) > l.viscosity(1.0, 500.0, 1e5));
         // below T*: the ceiling
-        close(l.viscosity(1.0, 360.0, 1e5), CEILING);
+        close(l.viscosity(1.0, 360.0, 1e5), l.cap());
     }
 
     #[test]
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn wrong_keys_are_refused() {
-        let code = |s: &RheologySection| crate::diag::of_error(&Law::new(s, "m").unwrap_err()).code;
+        let code = |s: &RheologySection| crate::diag::of_error(&checked(s, "m").unwrap_err()).code;
         // nothing given
         assert_eq!(code(&section(Model::PowerLaw)), "RHE001");
         // a key of another law
