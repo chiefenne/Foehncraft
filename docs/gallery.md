@@ -23,7 +23,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Boundary conditions](gallery/boundary-conditions.md) | slip walls, axisymmetric wedges, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute pressure values (D239) | 21, 67, 425, 426, 220 |
 | [Lagrangian sprays](gallery/sprays.md) | droplets as Lagrangian parcels in the gas flow: injectors, drag, gravity, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 306b, 318, 314, 319, 320, 321, 325, 324, 323, 326, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d, 527, 545, 549 |
 | [Porous regions](gallery/porous.md) | flow through porous matrices with a direction-dependent Darcy–Forchheimer resistance: a ceramic honeycomb, the exact pressure drop of a block | 273, 275, 407p, 392d |
-| [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502, 526, 558, 554, 551, 561 |
+| [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502, 526, 558, 554, 551, 561, 678 |
 | [Particles without a mesh](gallery/particles.md) | liquids that splash and break up as particles (smoothed particle hydrodynamics): a collapsing column, a stirred drum, water on a block | 471, 497, 499a, 499b, 521, 553, 556, 571, 576, 580, 596, 666, 671, 672, 670, 674 |
 | [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](gallery/plastics.md) | melts whose viscosity follows the shear rate, the temperature and the pressure: a slit die, exact power-law profiles | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604, 676 |
@@ -441,6 +441,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="sph-flow-laws"></a>672 | [A paste with a yield stress: between two cylinders, and a block that slumps to a heap](gallery/particles.md#sph-flow-laws) | [Particles without a mesh](gallery/particles.md) |
 | <a id="sph-temperature"></a>674 | [Warm honey stiffens on a cold plate, and oil that heats itself](gallery/particles.md#sph-temperature) | [Particles without a mesh](gallery/particles.md) |
 | <a id="paste-laws"></a>676 | [How hard must a heat sink press on its paste?](gallery/plastics.md#paste-laws) | [Plastics: melts and moulding](gallery/plastics.md) |
+| <a id="vof-nozzles"></a>678 | [Nozzles that stand in the mesh: a falling sheet and a layer laid by a moving slot](gallery/multiphase.md#vof-nozzles) | [Two fluids (volume of fluid)](gallery/multiphase.md) |
 
 ## Adding a feature
 

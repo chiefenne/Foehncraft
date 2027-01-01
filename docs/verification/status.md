@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**334 features: 51 verified, 282 partial, 1 unverified.**
+**335 features: 51 verified, 283 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -129,6 +129,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Flow | [Crystallisation of a melt by its cooling rate: Nakamura's model carried with the melt, the heat of crystallisation, a viscosity factor, a no-flow temperature (step 41, stage P4)](#flow-crystallisation) | partial |
 | Flow | [Whole moulding cycles: the mould as plates with heat capacity behind the cavity walls, a coolant behind them, chained cycles, the heat account and the ejection time (step 41, stage P5)](#flow-mould_cycle) | partial |
 | Flow | [The orientation of short fibres: the second-order orientation tensor carried by the flow and turned by the law of Folgar and Tucker with a hybrid, quadratic or linear closure (step 41, stage P6)](#flow-fibre_orientation) | partial |
+| Flow | [Nozzles inside the mesh of the volume of fluid (step 42, stage PO5)](#flow-vof-nozzles) | partial |
 | Flow | [Resins that cure: the degree of cure carried by the flow with the rate of Kamal and Sourour, an induction time, the heat of the cure and a viscosity that rises to the gel point (step 41, stage P7)](#flow-cure) | partial |
 | Conjugate heat transfer | [Solid regions, steady](#cht-steady) | verified |
 | Conjugate heat transfer | [Transient conjugate heat transfer](#cht-transient) | verified |
@@ -2129,6 +2130,27 @@ Gaps:
 - the transport of the components is first order along the streamlines of the shear case (0.007 on 80 cells); no realisability fix beyond the trace
 - the skins (shear across the thickness) and the core across the flow (spreading in the plane) are shown by two cases in two planes: no three-dimensional plate with both at once
 - the turning step runs on the host (downloads and uploads per step); on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2e-10 of the range; one rank; transient cases only
+
+<a id="flow-vof-nozzles"></a>
+
+### Nozzles inside the mesh of the volume of fluid (step 42, stage PO5)
+
+**partial** (a model without reference data; gaps written) · id `flow.vof-nozzles` · switch `[[vof.nozzle]]` · decisions D678
+
+- exact: [`vof_thick_sheet`](../../examples/cases/flow/vof_thick_sheet.toml): a falling sheet of 5 Pa s against the equation of a slender sheet (extensional viscosity 4 mu): speed within 0.2 % from one slot width below the opening on (band 3 %), flow at every height within 3.5 % (band 5 %) (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-nozzles))
+- exact: [`vof_moving_slot`](../../examples/cases/flow/vof_moving_slot.toml): the layer behind a moving slot is flow over speed thick: 6.03 against 6.00 mm (band 3 %), the liquid in the mesh is the integral of the flow (band 1 %) (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-nozzles))
+- consistency: [`vof_thick_drop`](../../examples/cases/flow/vof_thick_drop.toml): a thick drop becomes round at the same rate with two time steps, one four times the other (band 5 %) (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#vof-nozzles))
+- exact: [`the_liquid_grows_by_what_is_poured`](../../crates/foehncraft-flow/tests/pour_nozzles.rs): the liquid in the mesh grows by the integral of the flow, at rest, tilted and on a path
+- consistency: [`a_shut_nozzle_keeps_its_liquid`](../../crates/foehncraft-flow/tests/pour_nozzles.rs): a nozzle that is shut for 0.3 s keeps its liquid within 0.1 % (0.005 %)
+- exact: [`the_gas_beside_a_thick_liquid_adds_no_stress`](../../crates/foehncraft-flow/tests/quality.rs): the transposed stress of a face between liquid and gas takes the gradients weighted by the densities, to 1e-12; before, the air beside honey on cut cells sped itself up to 15 m/s
+- contract (bitwise): [`a_moving_nozzle_continues_bitwise`](../../crates/foehncraft-flow/tests/pour_nozzles.rs): a run stopped while the nozzle moves goes on bit by bit
+- contract (diagnostics): [`what_does_not_go_together_is_refused`](../../crates/foehncraft-flow/tests/pour_nozzles.rs): VOF001 with the reason
+
+Gaps:
+
+- a thick drop that its surface tension pulls round is 14 % (10 cells on the radius) and 11 % (20 cells) slower than the limit without inertia: the cells of the surface carry a share of the viscosity of the liquid
+- no measurement of a thread or a layer
+- one rank; never run on a GPU; no temperature of the liquid of a nozzle
 
 <a id="flow-cure"></a>
 
@@ -5624,8 +5646,8 @@ Gaps:
 Gaps:
 
 - no measurement of a pour yet: that is stage PO6 of step 42; the two solvers are held against each other
-- on the mesh one liquid, and nozzles at rest in the lid that point straight down (stage PO5)
-- two nozzles of eight cells in three dimensions are shown, not judged: the lid holds the last thread, which the particles let go
+- on the mesh one liquid
+- two nozzles of eight cells in three dimensions: their spread is shown, not judged
 
 <a id="sph-temperature"></a>
 
