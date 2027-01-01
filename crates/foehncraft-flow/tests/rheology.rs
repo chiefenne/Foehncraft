@@ -211,6 +211,88 @@ fn every_law_takes_its_exact_slit_profile() {
     assert!(FlowCase::from_toml(&none, &cases()).is_err());
 }
 
+/// A paste slides along both walls of a slit by the law τ = k sᵐ: the exact
+/// profile moved on by the speed of the law, second order.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_sliding_paste_takes_its_exact_slit_profile() {
+    let t = with(
+        &text("paste_slit_slip.toml"),
+        "levels = [0, 1, 2]",
+        "levels = [0, 1]",
+    );
+    let law = "consistency = 4564.0        # k (Pa (s/m)ᵐ)\nindex = 0.5                 # m\n";
+    // Navier's law and a square law with the same 3 mm/s at 250 Pa, and a
+    // slip that carries most of the flow
+    for (name, to) in [
+        ("slip_root", law),
+        ("slip_linear", "friction = 8.3333e4\n"),
+        ("slip_square", "consistency = 2.7778e7\nindex = 2.0\n"),
+        ("slip_strong", "friction = 2.5e3\n"),
+    ] {
+        let rep = run_text(&with(&t, law, to), name);
+        assert!(rep.failures.is_empty(), "{name}: {:?}", rep.failures);
+        let o = rep.orders[0];
+        assert!((1.7..=2.4).contains(&o), "{name}: observed order {o}");
+        let e = rep.solves[0].errors.as_ref().unwrap();
+        assert!(e.l2 < 0.02, "{name}: {e:?}");
+    }
+    assert_eq!(code(&with(&t, law, "consistency = 1.0\n")), "SLP001");
+    assert_eq!(code(&with(&t, law, "friction = -1.0\n")), "SLP001");
+}
+
+/// A liquid between a wall at rest and one that moves, sliding on both: the
+/// stress μ U/(h + 2 b) is exact on any mesh, and the walls' friction and the
+/// shear heat the liquid by all the work of the moving wall.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_sliding_liquid_between_moving_walls() {
+    let t = with(
+        &text("couette_viscous_heating.toml"),
+        "levels = [0, 1, 2]",
+        "levels = [0]",
+    );
+    let t = with(&t, "scalar_order = [1.8, 2.2]\n", "");
+    let t = with(
+        &t,
+        "exact = \"T0 + mu_f * U^2 / (2 * k_f) * y * (1 - y)\"\n",
+        "",
+    );
+    let t = with(
+        &t,
+        "[boundary.ymin.energy]",
+        "[boundary.ymin.slip]\nfriction = 0.4\n[boundary.ymin.energy]",
+    );
+    let t = with(
+        &t,
+        "[boundary.ymax.energy]",
+        "[boundary.ymax.slip]\nfriction = 0.4\n[boundary.ymax.energy]",
+    );
+    let dir = out("slip_couette");
+    let rep = run(&parse(&t), "slip_couette", &dir, |_| {}).unwrap();
+    let r: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("result.json")).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    // 0.1 Pa s · 1 m/s over 1 m + 2 · 0.25 m, on 0.2 m²
+    let exact = 0.1 / 1.5 * 0.2;
+    for b in &rep.solves[0].boundaries {
+        let want = match b.name.as_str() {
+            "ymin" => exact,
+            "ymax" => -exact,
+            _ => continue,
+        };
+        let f = b.force[0];
+        assert!((f / want - 1.0).abs() < 1e-6, "{}: {f} N", b.name);
+    }
+    let heat = &r["solves"][0]["scalars"][0]["energy"];
+    let source = heat["source"].as_f64().unwrap();
+    assert!((source / exact - 1.0).abs() < 1e-6, "heat {source} W");
+    assert!(heat["relative"].as_f64().unwrap().abs() < 1e-7, "{heat}");
+    let first = r["solves"][0]["balance"]["first_law"][0]["relative"].as_f64();
+    assert!(first.unwrap().abs() < 1e-6, "first law {first:?}");
+}
+
 /// The last row of the column `column` of the table `file` of a run.
 fn last(dir: &Path, file: &str, column: &str) -> f64 {
     let t = std::fs::read_to_string(dir.join(file)).unwrap();

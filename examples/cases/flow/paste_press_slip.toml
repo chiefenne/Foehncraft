@@ -1,0 +1,96 @@
+# A thick liquid that slides on both plates of a press, against its exact
+# force (step 41, wall slip).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/paste_press_slip.toml
+#
+# The press is that of paste_press.toml: a dab of 10 mm radius, pressed from
+# 0.4 to 0.2 mm at V = 0.4 mm/s. The liquid has one viscosity μ = 100 Pa s, and
+# the plates hold it back with the friction τ = β s, s its speed against the
+# plate; the slip length is b = μ/β = 0.1 mm. Its velocity is then
+# u_r = r f(x), and the force has two parts:
+#
+#   F = π μ V R⁴ · 3/(2 h³ (1 + 6 b/h)) + π R² μ V/h · (1 + 2 s)
+#
+# the first from the flow along the gap (without slip: Stefan 1874), the
+# second from the stretching of the layer, which counts when the liquid slides
+# (s: the part of the mean speed that is slip, (b/2)/(h/12 + b/2)). A liquid
+# that sticks needs 942 N at the end, this one 236 N.
+# `python3 tools/check/paste_slip.py` compares them.
+#
+# Air is so thin that the friction of the plates holds it: where the friction
+# is stiffer than 20 times μ/d of the cell at the wall, the fluid sticks. The
+# force of a single time step scatters: take the mean of ten.
+
+case_format = "0.7"
+
+[constants]
+V = 0.0004                           # speed of the heat sink (m/s)
+h0 = 0.0004                          # gap at the start (m)
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+wedge = 4.0                          # degrees
+upper = [0.0004, 0.0175, 1.0]
+cells = [12, 280, 1]
+
+[mesh_motion]
+displacement = ["-V*t*x/h0", 0.0, 0.0]
+
+[fluid]
+density = 2.0e6
+viscosity = 100.0
+
+[vof]
+scheme = "thinc"
+[[vof.phase]]
+name = "paste"
+density = 2.0e6
+[vof.phase.rheology]                 # the same at every shear rate
+model = "power_law"
+consistency = 100.0                  # Pa s
+index = 1.0
+max = 2.0e4
+[[vof.phase]]
+name = "air"
+density = 2000.0
+viscosity = 0.01
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 0.01, 1.0]
+
+[vof.venting]                        # the walls let the air out, else a film of it stays
+
+[boundary.xmin]                      # the chip
+type = "wall"
+[boundary.xmin.slip]
+friction = 1.0e6                     # Pa s/m: a slip length of 0.1 mm
+[boundary.xmax]                      # the heat sink
+type = "wall"
+[boundary.xmax.slip]
+friction = 1.0e6                     # Pa s/m: a slip length of 0.1 mm
+[boundary.ymax]                      # open: the air leaves
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+time_step = 5.0e-4
+steps = 1000
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+log_every = 50
+
+[output]
+fields_every = 250
+wall_csv = false
+
+[verification]
+require_convergence = false

@@ -421,7 +421,12 @@ pub fn evaluate(sol: &Solution, mesh: &Mesh, geo: &Geometry, case: &FlowCase) ->
                             pf * s[2] + fv[2] + tr[2],
                         ],
                         transposed: tr,
-                        ub: sol.ub.get(f - ni),
+                        // (the work is that of the wall, not of a liquid
+                        // that slides along it)
+                        ub: match crate::slip::of_face(sol, geo, f, ni) {
+                            Some(q) => sub(sol.ub.get(f - ni), q.slip),
+                            None => sol.ub.get(f - ni),
+                        },
                         flux,
                         conv: flux - frame_flux(&turning, mesh, geo, f, rho),
                         p: pf,

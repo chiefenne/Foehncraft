@@ -1,0 +1,73 @@
+# A liquid between two cylinders on which it slides: the torque against the
+# exact one (step 41, wall slip).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/taylor_couette_slip.toml
+#
+# The gap of taylor_couette_mrf.toml: the inner cylinder (r1 = 0.05 m) turns at
+# ω = 10 rad/s, the outer one (r2 = 0.10 m) is fixed. Both hold the liquid with
+# the friction τ = β s. The flow is u = A r + B/r, its shear stress 2 μ B/r²,
+# and the stress is the friction at both walls:
+#
+#   B = ω / (1/r1² − 1/r2² + (2 μ/β) (1/r1³ + 1/r2³)),   T = 4 π μ B L
+#
+# 1.611e-6 N m on the 0.01 m of this slice; 2.094e-6 N m if the liquid sticks.
+# The friction is the whole shear stress μ (du/dr − u/r), not μ du/dr: with
+# both cylinders turning at one speed the liquid turns with them as a solid and
+# nothing rubs. `python3 tools/check/paste_slip.py` checks that too.
+
+case_format = "0.6"
+
+[mesh.annulus]
+r_inner = 0.05
+r_outer = 0.10
+depth = 0.01
+n_theta = 64
+n_r = 16
+rotor_layers = 8
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 5e-4
+
+[constants]
+spin = 10.0
+
+[flow]
+convection = true
+
+[[mrf]]
+zone = "rotor"
+axis = [0.0, 0.0, 1.0]
+omega = 10.0
+
+[boundary.inner]
+type = "wall"
+velocity = ["-spin * y", "spin * x", 0.0]
+[boundary.inner.slip]
+friction = 0.1           # Pa s/m: a slip length of 5 mm
+[boundary.outer]
+type = "wall"
+[boundary.outer.slip]
+friction = 0.1
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.8
+
+[verification]
+levels = [0]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = false
