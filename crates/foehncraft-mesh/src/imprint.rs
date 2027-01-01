@@ -1269,6 +1269,9 @@ fn assemble_parts(parts: &[&Interface], mesh: &Mesh, angles: &[f64]) -> Result<A
         buf.clone()
     };
     let mut b = MeshBuilder::new(points, mesh.n_cells);
+    if mesh.has_shared_pairs() {
+        b.allow_shared_pairs();
+    }
     b.set_zones(mesh.zones.clone(), mesh.cell_zone.clone());
     let skipped: Vec<usize> = parts.iter().flat_map(|p| p.patches).collect();
     let skip = |name: &str| skipped.iter().any(|&i| mesh.boundaries[i].name == name);

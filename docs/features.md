@@ -20,7 +20,8 @@ validated range, one mesh only, …) in its report and its JSON result.
 - **Meshes.** Arbitrary polyhedral cells in 2D and 3D; the Gmsh v4, SU2, CGNS (HDF5),
   OpenFOAM polyMesh, Fluent `.msh`, VTK (`.vtk`, `.vtu`) and VTKHDF (also
   blocked) readers behind one mesh-format interface (2D SU2 files extruded
-  one layer), a VTU writer;
+  one layer), a VTU writer; two cells may share several faces in VTK and
+  VTKHDF files that say so;
   a built-in test mesher (hexahedra, tetrahedra, prisms, polyhedra; graded
   segments, the cylinder O-grid, annuli for rotors); a quality report (the
   pieces of a wall face of one cell judged as one face, which also give the

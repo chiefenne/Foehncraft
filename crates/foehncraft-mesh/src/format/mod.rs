@@ -40,6 +40,15 @@ use crate::mesh::Mesh;
 use std::collections::HashMap;
 use std::path::Path;
 
+/// The mark of a mesh file in which two cells may share several faces
+/// (KoflCraft's FC-14): the pieces of a bent interface that one joined face
+/// would fold, so that the cell would pass through itself. It is an integer
+/// attribute of `/VTKHDF` with the value 1, or the field-data string array
+/// of this name with the one entry `1` in a `.vtu`. In a file without the
+/// mark such a pair is an error, because it is the usual sign of a broken
+/// mesh.
+pub const SEVERAL_FACES: &str = "several_faces_per_cell_pair";
+
 /// A mesh read from a file.
 #[derive(Debug, Clone)]
 pub struct MeshFile {
@@ -346,6 +355,9 @@ pub struct ElementMesh {
     /// convention (VTK's wedges) leave it false: their cells are turned
     /// silently.
     pub warn_inverted: bool,
+    /// The file says that two cells may share several faces
+    /// ([`SEVERAL_FACES`]); without it such a pair is an error.
+    pub several_faces: bool,
 }
 
 /// The faces of the polyhedra of an [`ElementMesh`], kept as VTK face
@@ -614,6 +626,7 @@ impl ElementMesh {
             face_word,
             group_word,
             warn_inverted,
+            several_faces,
         } = self;
         let n_cells = cell_kind.len();
         if n_cells == 0 {
@@ -652,6 +665,9 @@ impl ElementMesh {
         drop(input);
 
         let mut soup = CellSoup::new(points);
+        if several_faces {
+            soup.allow_shared_pairs();
+        }
         let (mut at, mut ip) = (0usize, 0usize);
         // the renumbered faces of one polyhedron
         let mut buf: Vec<u32> = Vec::new();
