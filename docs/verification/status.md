@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**331 features: 51 verified, 279 partial, 1 unverified.**
+**332 features: 51 verified, 280 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -293,6 +293,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [Surface tension between a liquid and a gas as particles (L56, step 40 stage S12)](#sph-gas_surface) | partial |
 | Particles without a mesh | [Nozzles that pour particles (L57, step 42 stage PO2)](#sph-nozzles) | partial |
 | Particles without a mesh | [Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)](#sph-flow-laws) | partial |
+| Particles without a mesh | [Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)](#sph-temperature) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
 | Structures | [Linear structural solver: Euler–Bernoulli and Timoshenko beams, static and modal analyses (L53, MS5 part 1)](#structure-beams) | partial |
 | Structures | [Clamp springs per length of the clamp line and their fit to a measured frequency (D290)](#structure-clamp) | partial |
@@ -5557,7 +5558,6 @@ Gaps:
 
 - no measurement of a pour yet: that is stage PO6 of step 42
 - over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet
-- one temperature for each fluid (stage PO4)
 - no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)
 - not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)
 
@@ -5579,6 +5579,26 @@ Gaps:
 - no measurement of a paste yet: that is stage PO6 of step 42
 - on the CPU only; not for particles inside a finite-volume flow (both refused)
 - a law that depends on the pressure reads 1 atm everywhere
+
+<a id="sph-temperature"></a>
+
+### Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)
+
+**partial** (a model without reference data; gaps written) · id `sph.temperature` · switch `[energy]` · decisions D674
+
+- exact: [`heat_passes_between_cylinders`](../../crates/foehncraft-sph/tests/heat.rs): heat through a liquid between two cylinders, particles of 4 mm, one wall with a temperature and one with a heat transfer coefficient: heat flow and temperatures within 2 % at rest and within 5 % when the inner cylinder turns
+- exact: [`friction_heats_the_liquid`](../../crates/foehncraft-sph/tests/heat.rs): the friction of a turning cylinder: its heat within 5 % of the exact one, the heat into both cylinders within 1 % of it, the temperatures within 6 % of the largest rise
+- exact: [`air_cools_a_block`](../../crates/foehncraft-sph/tests/heat.rs): a block of liquid that air cools on its free surface follows the exponential of its heat capacity
+- consistency: [`the_law_reads_the_temperature_of_the_particle`](../../crates/foehncraft-sph/tests/heat.rs): each particle has the viscosity of its own temperature
+- consistency: [`a_hot_jet_goes_on_from_a_restart`](../../crates/foehncraft-sph/tests/heat.rs): a hot jet onto a cold plate, continued from its restart file, has the bits of the run that never stopped
+- exact: recorded run (python3 tools/check/sph_heat.py (cloud, 4 cores, 2027-01-01)): particles of 2 mm between two cylinders: at rest the heat flow 1.7 % below the exact one (band 2 %), temperatures within 0.39 % of the difference (band 2 %); with a turning cylinder and a viscosity that follows the temperature the torques 2.0 and 4.0 % low (band 5 %), the heat of the friction 2.0 % low (band 5 %), temperatures within 0.6 % of the largest rise (band 5 %), velocity within 0.28 % (band 2 %); first judged run, not in CI ([results](../gallery/particles.md#sph-temperature))
+
+Gaps:
+
+- in a sheared liquid the conduction across the shear is 3 to 4 % too strong, with 2 mm as with 4 mm particles; the test on friction heat had bands of 1 and 2 % in its first draft and has 5 % since this was found
+- no measurement of a hot pour yet: that is stage PO6 of step 42
+- constant density, conductivity and specific heat: no buoyancy, no expansion
+- on the CPU only; not with particles of several sizes or inside a finite-volume flow (refused)
 
 <a id="sph-coupled"></a>
 
