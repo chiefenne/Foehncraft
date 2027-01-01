@@ -39,6 +39,7 @@ pub use crate::plastics::{
     FoamStepArgs, MeltMobility, MeltMobilityArgs, MeltViscosity, MeltViscosityArgs, MeltVolume,
     MeltVolumeArgs,
 };
+pub use crate::wall_slip::{WallSlip, WallSlipArgs};
 
 /// A device array: address and length. The address is that of host memory
 /// for the CPU loops and of GPU memory for the PTX entries.
@@ -6306,7 +6307,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 139] = [
+pub const NAMES: [&str; 140] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -6446,6 +6447,7 @@ pub const NAMES: [&str; 139] = [
     MeltVolume::NAME,
     MeltMobility::NAME,
     FoamStep::NAME,
+    WallSlip::NAME,
 ];
 
 #[cfg(test)]
@@ -6517,6 +6519,7 @@ mod tests {
             size_of::<MeltVolumeArgs>(),
             size_of::<MeltMobilityArgs>(),
             size_of::<FoamStepArgs>(),
+            size_of::<WallSlipArgs>(),
         ];
         for s in sizes {
             assert!(s + 8 <= 4096, "argument block of {s} bytes");

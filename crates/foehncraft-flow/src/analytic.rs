@@ -158,7 +158,9 @@ pub enum Analytic {
     /// wall, for every law that the case gives the fluid
     /// (`[materials.<name>.rheology]` at the conditions of `[fluid]`), with
     /// its smoothing and its bounds (Bird, Armstrong & Hassager, Dynamics of
-    /// Polymeric Liquids, vol. 1, 1987).
+    /// Polymeric Liquids, vol. 1, 1987). Where the liquid slips along the
+    /// walls (`[boundary.<name>.slip]`, one law on both), its slip speed at
+    /// the stress of the walls comes on top.
     LawSlit {
         /// y of the lower wall.
         #[serde(default)]
@@ -179,6 +181,11 @@ pub enum Analytic {
         #[serde(skip)]
         #[schemars(skip)]
         law: (ViscosityLaw, f64, f64),
+        /// The speed (m/s) at which the liquid slides along both walls under
+        /// the stress G H, set by the case (`[boundary.<name>.slip]`).
+        #[serde(skip)]
+        #[schemars(skip)]
+        slip: f64,
     },
     /// Natural convection between two vertical walls of infinite height
     /// (stage 7b1): the hot wall at x = `lower`, the cold one at x =
@@ -781,10 +788,11 @@ impl Analytic {
                 upper,
                 pressure_gradient,
                 law,
+                slip,
                 ..
             } => {
                 let s = (x[1] - 0.5 * (upper + lower)).abs();
-                let u = law_slit(&law, pressure_gradient, 0.5 * (upper - lower), s);
+                let u = slip + law_slit(&law, pressure_gradient, 0.5 * (upper - lower), s);
                 [u, 0.0, 0.0]
             }
             Self::PipePoiseuille {
@@ -1208,6 +1216,21 @@ impl Analytic {
         self
     }
 
+    /// Sets the friction law of the walls of a slit, if the liquid slips.
+    pub fn with_slip(mut self, rule: Option<&crate::slip::SlipSection>) -> Self {
+        if let Self::LawSlit {
+            lower,
+            upper,
+            pressure_gradient: g,
+            slip,
+            ..
+        } = &mut self
+        {
+            *slip = rule.map_or(0.0, |r| r.speed(*g * 0.5 * (*upper - *lower)));
+        }
+        self
+    }
+
     /// Sets the operating pressure of the case (the pressure of the
     /// solver is relative to it) for the solutions given in absolute
     /// pressures.
@@ -1272,8 +1295,9 @@ impl Analytic {
                 upper,
                 pressure_gradient,
                 law,
+                slip,
                 ..
-            } => law_slit(&law, pressure_gradient, 0.5 * (upper - lower), 0.0),
+            } => slip + law_slit(&law, pressure_gradient, 0.5 * (upper - lower), 0.0),
             Self::BuoyantSlot {
                 lower,
                 upper,

@@ -153,6 +153,7 @@ pub mod twofluid;
 pub mod twofluid_energy;
 pub mod vof;
 pub mod walk;
+pub mod wall_slip;
 pub mod wet_particle;
 
 use foehncraft_core::index::FLAG_BIT;

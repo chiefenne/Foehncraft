@@ -574,6 +574,10 @@ pub enum BoundaryCondition {
         /// default 0.5).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         roughness_constant: Option<f64>,
+        /// The liquid slips along the wall against a friction (step 41,
+        /// pastes and melts; laminar flows); without the table it sticks.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slip: Option<crate::slip::SlipSection>,
     },
     /// Prescribed velocity.
     VelocityInlet {
@@ -1226,6 +1230,14 @@ impl BoundaryCondition {
                 roughness_constant, ..
             } => roughness_constant.unwrap_or(0.5),
             _ => 0.5,
+        }
+    }
+
+    /// The friction law of a wall where the liquid slips.
+    pub fn slip(&self) -> Option<&crate::slip::SlipSection> {
+        match self {
+            Self::Wall { slip, .. } => slip.as_ref(),
+            _ => None,
         }
     }
 
@@ -3070,7 +3082,14 @@ pub fn arrays<'a>(
             let vals = at.of(&p.name);
             let xf = geo.face_centroid[f];
             match bc {
-                BoundaryCondition::Wall { mass_flux, .. } => {
+                BoundaryCondition::Wall {
+                    mass_flux, slip, ..
+                } => {
+                    if slip.is_some() {
+                        // the rows have the normal stress of a symmetry
+                        // plane, crate::slip adds the friction
+                        a.mom_kind[fb] = MOM_SYMMETRY;
+                    }
                     let velocity = bc.wall_velocity(vals, xf, at.t);
                     // the tangential part of the given velocity; normal to
                     // the wall it moves with its zone if that turns (a

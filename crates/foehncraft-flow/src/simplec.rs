@@ -1490,6 +1490,8 @@ pub struct Physics {
     /// The viscosity and the shear rate per cell of a viscosity law (step
     /// 41, P1) of the last update ([`crate::rheology::update`]).
     pub rheology: Option<std::sync::Arc<crate::rheology::RheologyFields>>,
+    /// The walls where the liquid slips ([`crate::slip`]).
+    pub wall_slip: Option<std::sync::Arc<crate::slip::SlipWalls>>,
     /// The driving force per unit volume (N/m³) per cell of the periodic
     /// pairs that act on their own fluid part (several parts, D29), for the
     /// balances: it is not in `body_force`, which holds the driving that
@@ -1536,6 +1538,7 @@ impl Physics {
             all_speed_fields: None,
             les: None,
             rheology: None,
+            wall_slip: None,
             mass_rate: None,
             part_drive: None,
             volume: None,
@@ -1965,6 +1968,8 @@ pub struct Flow {
     pub(crate) les: Option<crate::les::Les>,
     /// The viscosity law of the fluid (step 41, P1).
     pub(crate) rheology: Option<Box<crate::rheology::Rheology>>,
+    /// The partial slip at walls ([`crate::slip`]).
+    pub(crate) slip: Option<crate::slip::Slip>,
     /// The crystallisation of a phase (step 41, P4).
     pub(crate) crystallisation: Option<Box<crate::crystallisation::Crystallisation>>,
     /// The mould behind the cavity walls (step 41, P5).
@@ -2783,6 +2788,7 @@ impl Flow {
             turbulence: None,
             les: None,
             rheology: None,
+            slip: None,
             crystallisation: None,
             mould: None,
             fibres: None,
@@ -3367,6 +3373,7 @@ impl Flow {
         crate::les::refresh_fields(self)?;
         // the viscosity of a law and the crystallinity (step 41, P1, P4)
         crate::rheology::refresh_fields(self)?;
+        crate::slip::refresh_fields(self)?;
         crate::crystallisation::refresh_fields(self)?;
         let f = self.f;
         let mut p = self.dev.download(f.p)?;
@@ -3630,6 +3637,8 @@ impl Flow {
             ub: f.ub,
             pb: f.pb,
         })?;
+        // the speed of the liquid at walls where it slips
+        crate::slip::velocity(self)?;
         // the mass balance of the convective outlets: one normal speed δ on
         // all of them, ρ Σ (u_b + δ n̂)·S = −(the other fixed fluxes)
         if let Some(cv) = self.conv
@@ -3759,7 +3768,10 @@ impl Flow {
             alpha,
             theta,
             time,
-            sink: self.immersed.as_ref().map(|i| i.sink),
+            sink: match &self.slip {
+                Some(s) => s.sink(),
+                None => self.immersed.as_ref().map(|i| i.sink),
+            },
             val: w.val,
             rhs: w.rhs,
             d: w.d,
@@ -3927,6 +3939,18 @@ impl Flow {
         let s = &self.settings;
         let (f, w) = (self.f, self.w);
         let uc = self.central_u.unwrap_or(f.u);
+        let full = if !compact
+            && (self.turbulence.is_some()
+                || self.density.is_some()
+                || self.les.is_some()
+                || (self.rheology.is_some() && self.vof.is_none()))
+        {
+            1.0
+        } else if !compact && self.vof.as_ref().is_some_and(|v| v.section.full_stress) {
+            2.0
+        } else {
+            0.0
+        };
         self.dev.momentum_faces(&MomentumFaceArgs {
             mass_flux: conv,
             u: f.u,
@@ -3964,18 +3988,7 @@ impl Flow {
             },
             // the variable density (stage 7c): the full stress μ (∇u +
             // ∇uᵀ − ⅔ (∇·u) I), the transposed part with ⅔ of the trace
-            transposed: if !compact
-                && (self.turbulence.is_some()
-                    || self.density.is_some()
-                    || self.les.is_some()
-                    || (self.rheology.is_some() && self.vof.is_none()))
-            {
-                1.0
-            } else if !compact && self.vof.as_ref().is_some_and(|v| v.section.full_stress) {
-                2.0
-            } else {
-                0.0
-            },
+            transposed: full,
             trace_free: if self.density.is_some() {
                 2.0 / 3.0
             } else if s.transposed_stress == TransposedStress::TraceFree {
@@ -4000,6 +4013,8 @@ impl Flow {
         if let Some(t) = self.turbulence.as_ref() {
             t.add_explicit_stress(&mut *self.dev, f.grad_u, f.u, f.ub, w.bf)?;
         }
+        // the friction of walls where the liquid slips
+        crate::slip::friction(self, full == 0.0)?;
         // the shock flux of the all-speed form (step 33, stage AS3b)
         self.compressible_shock_faces()
     }
@@ -6236,6 +6251,10 @@ impl Flow {
             let heat = crate::rheology::friction_heat(self)?;
             if let Some(sc) = self.scalars.as_mut() {
                 sc.set_friction(heat);
+            }
+            let heat = crate::slip::friction_heat(self)?;
+            if let Some(sc) = self.scalars.as_mut() {
+                sc.set_slip_heat(heat);
             }
         }
         let les_wall = self
