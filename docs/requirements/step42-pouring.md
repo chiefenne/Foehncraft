@@ -163,8 +163,11 @@ of their own.
   nozzle plus the flow over the area.
   The force also bears the weight of what is in the tube, so a nozzle that is
   shut keeps its liquid (without that, 11 % sank out in 0.3 s).
-  A ten times stronger force keeps it better still, but lays a wavy layer
-  below a slot that moves (17 % between its highest and lowest place).
+  While the nozzle is shut the force is 500 times as strong, because a pool
+  that hangs on the opening pulls too: below a slot 5 mm above a pool of
+  paste the tube ran empty in 3 s. With a stronger force on a nozzle that
+  pours and moves the layer comes out wavy (17 % between its highest and
+  lowest place at ten times the force).
 - **The source** is a volume per time in the continuity equation and in the
   transport of the volume fraction (Xia, Lu, Dabiri & Tryggvason 2018). Its
   sum is the flow of the case, so the amount is right on any mesh, for any

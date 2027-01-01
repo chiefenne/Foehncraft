@@ -142,7 +142,7 @@ fn a_shut_nozzle_keeps_its_liquid() {
     go(&text, &out).unwrap();
     let rows = table(&out, &["in_nozzles"]);
     let (first, last) = (rows[0][0], rows[rows.len() - 1][0]);
-    assert!((last / first - 1.0).abs() < 0.01, "{first} {last}");
+    assert!((last / first - 1.0).abs() < 0.001, "{first} {last}");
     let _ = std::fs::remove_dir_all(&out);
 }
 
