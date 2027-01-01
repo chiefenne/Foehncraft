@@ -7,17 +7,19 @@
 //! D = ½ (∇u + ∇uᵀ). The laws:
 //!
 //! - `power_law`: η = K γ̇ⁿ⁻¹ (Ostwald and de Waele);
-//! - `cross`: η = η₀ / (1 + (η₀ γ̇/τ*)¹⁻ⁿ) (Cross 1965);
+//! - `cross`: η = η∞ + (η₀ − η∞) / (1 + (η₀ γ̇/τ*)¹⁻ⁿ) (Cross 1965);
 //! - `carreau_yasuda`: η = η∞ + (η₀ − η∞) (1 + (λ γ̇)ᵃ)^((n−1)/a) (Carreau
 //!   1972, Yasuda 1981; a = 2 is Carreau's law);
 //! - `herschel_bulkley`: η = τ_y (1 − e^(−m γ̇))/γ̇ + K γ̇ⁿ⁻¹, the yield stress
 //!   made smooth after Papanastasiou (1987); n = 1 is a Bingham fluid;
+//! - `casson`: √η = √η_p + √(τ_y (1 − e^(−m γ̇))/γ̇) (Casson 1959), smooth in
+//!   the same way;
 //! - `cross_wlf`: the Cross law with η₀(T, p) = D₁ exp(−A₁ (T − T*)/(A₂ + T −
 //!   T*)), T* = D₂ + D₃ p, A₂ = Ã₂ + D₃ p (Williams, Landel and Ferry 1955),
 //!   the form in which the viscosity of thermoplastic melts is usually
 //!   published.
 //!
-//! The first four take the temperature and the pressure by a shift of the
+//! All but the last take the temperature and the pressure by a shift of the
 //! whole curve along the line of constant stress (time–temperature
 //! superposition): η(γ̇, T, p) = a η_ref(a γ̇) with a = a_T(T) e^(β (p − p_ref)),
 //! a_T after Arrhenius, exp(E/R (1/T − 1/T_ref)), or after Williams, Landel
@@ -143,6 +145,15 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         .and_then(|m| crate::materials::lookup(m, &case.materials).ok())
         .is_some_and(|m| m.rheology.is_some());
     if law(case)?.is_none() {
+        crate::need!(
+            !matches!(
+                case.analytic,
+                Some(crate::analytic::Analytic::LawSlit { .. })
+            ),
+            RHEOLOGY,
+            "[analytic] type = \"law-slit\" needs a fluid with a viscosity law \
+             ([materials.<name>.rheology])"
+        );
         return Ok(());
     }
     crate::need!(
@@ -484,6 +495,69 @@ mod tests {
             ..s
         };
         assert!(Law::new(&bad, "m").is_err());
+    }
+
+    #[test]
+    fn cross_takes_a_viscosity_at_high_shear() {
+        let s = RheologySection {
+            zero_shear: Some(1000.0),
+            critical_stress: Some(1e4),
+            index: Some(0.3),
+            infinite_shear: Some(100.0),
+            ..section(Model::Cross)
+        };
+        let l = Law::new(&s, "m").unwrap();
+        // half way between the two plateaus where η₀ γ̇ = τ*
+        close(l.viscosity(10.0, 300.0, 1e5), 550.0);
+        assert!((l.viscosity(1e12, 300.0, 1e5) / 100.0 - 1.0).abs() < 1e-4);
+        // none given and zero are the same law, bit for bit
+        let (mut none, mut zero) = (s.clone(), s.clone());
+        (none.infinite_shear, zero.infinite_shear) = (None, Some(0.0));
+        let (none, zero) = (Law::new(&none, "m").unwrap(), Law::new(&zero, "m").unwrap());
+        for r in [1e-3, 1.0, 37.0, 1e5] {
+            assert_eq!(
+                none.viscosity(r, 300.0, 1e5).to_bits(),
+                zero.viscosity(r, 300.0, 1e5).to_bits()
+            );
+        }
+        // it stays below the viscosity at rest
+        let bad = RheologySection {
+            infinite_shear: Some(1000.0),
+            ..s
+        };
+        assert!(Law::new(&bad, "m").is_err());
+    }
+
+    #[test]
+    fn casson_has_a_yield_stress_and_a_plastic_viscosity() {
+        let s = RheologySection {
+            yield_stress: Some(40.0),
+            plastic_viscosity: Some(10.0),
+            ..section(Model::Casson)
+        };
+        let l = Law::new(&s, "m").unwrap();
+        // √τ = √τ_y + √(η_p γ̇): at γ̇ = 4 the two roots are equal
+        close(l.viscosity(4.0, 300.0, 1e5) * 4.0, 160.0);
+        assert!((l.viscosity(1e9, 300.0, 1e5) / 10.0 - 1.0).abs() < 1e-3);
+        // at rest the smoothing leaves τ_y m beside η_p
+        let rest = (10.0f64.sqrt() + (40.0f64 * 1000.0).sqrt()).powi(2);
+        assert!((l.viscosity(0.0, 300.0, 1e5) / rest - 1.0).abs() < 1e-3);
+        // it has no index, and it needs both of its keys
+        let index = RheologySection {
+            index: Some(0.5),
+            ..s.clone()
+        };
+        let plastic = RheologySection {
+            plastic_viscosity: None,
+            ..s.clone()
+        };
+        let yielding = RheologySection {
+            yield_stress: None,
+            ..s
+        };
+        for bad in [index, plastic, yielding] {
+            assert!(Law::new(&bad, "m").is_err(), "{bad:?}");
+        }
     }
 
     #[test]

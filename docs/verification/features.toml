@@ -1388,7 +1388,7 @@ id = "flow.rheology"
 area = "Flow"
 title = "Viscosity laws for melts and other non-Newtonian fluids (step 41, stage P1)"
 switch = "[materials.<name>.rheology]"
-decisions = ["D550"]
+decisions = ["D550", "D676"]
 model = true
 evidence = [
   { kind = "exact", case = "power_law_slit", test = "crates/foehncraft-flow/tests/rheology.rs::a_thinning_fluid_takes_its_exact_slit_profile", what = "a power-law fluid with the index 0.5 between two plates against its exact profile on meshes with randomly moved points: L2 error of the velocity 3.63e-3, 9.53e-4, 2.55e-4 on 512 to 8192 cells, observed orders 1.93 and 1.90", doc = "docs/gallery/plastics.md#melt-viscosity" },
@@ -1400,10 +1400,15 @@ evidence = [
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/rheology.rs::a_law_refuses_what_it_does_not_have", what = "the settings that do not work with a law yet end in RHE001 or RHE002" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/host_transfers.rs::the_laws_of_plastics_stay_on_the_device", what = "the viscosity, the crystals, the cure and the fibres copy to the host only what the output reads (a steady run at the end, a run in time once per step for its balance) and nothing back" },
   { kind = "exact", test = "crates/foehncraft-kernels/src/plastics.rs::the_compressibility_is_the_slope_of_the_volume", what = "the compressibility of the melt in the device kernel is the slope of its specific volume (Tait and constant), without a jump at the reference pressure" },
+  { kind = "exact", case = "paste_slit", test = "crates/foehncraft-flow/tests/rheology.rs::every_law_takes_its_exact_slit_profile", what = "Herschel-Bulkley, Casson, Cross with a viscosity at high shear rates and Carreau-Yasuda in a slit against the exact profile of each law: observed orders 1.80 to 2.02, L2 error 2.9e-4 to 4.9e-4 on 64 cells across", doc = "docs/gallery/plastics.md#paste-laws" },
+  { kind = "exact", case = "paste_press", what = "the force on a dab of paste with a yield stress pressed from 0.4 to 0.2 mm against that of a thin layer (Covey & Stanmore 1981): at most 2.2 % off in means of ten steps (band 6 %, that of compression_disc); volume to 6e-12", doc = "docs/gallery/plastics.md#paste-laws" },
+  { kind = "exact", case = "paste_under_oil", what = "a layer of paste dragged by a liquid fifty times thinner against the exact stress: 9.2, 4.6 and 2.3 % too high on 17, 33 and 65 cells, first order", doc = "docs/gallery/plastics.md#paste-laws" },
 ]
 gaps = [
   "no measured case yet: the temperature and pressure dependence (Cross-WLF, the shifts) is checked by unit tests of the formulas and by the heat balance, not against a measured pressure drop",
-  "the yield-stress law and Carreau-Yasuda have unit tests of the formula only, no flow case",
+  "no wall slip: a paste sticks to the walls, and the force in gaps of some 0.1 mm comes out too high",
+  "a cell that holds a surface has one viscosity for both phases: the stress of a paste under a thinner liquid is first order in the cell size",
+  "the yield stress does not weaken with the time of shearing and the paste does not spring back (no thixotropy, no elastic stress); no measured paste",
   "laminar single-phase flows without regions, one rank, steady or implicit transient runs",
   "evaluated on the host in every outer iteration; on a GPU in short runs of the sweep only (RTX 2080, 2026-12-30, tools/check/gpu_sweep.py --first-runs): CPU = GPU to 2e-9 of the range for the slit and the die; in the heated slit the viscosity in the middle, where nothing shears, swings with the last bit, there CPU and GPU differ by 0.16 of its range and two CPU runs one bit apart by 0.15",
 ]
@@ -4796,7 +4801,6 @@ evidence = [
   { kind = "consistency", case = "immersed_layered_airfoil_y_plus", test = "crates/foehncraft-flow/tests/immersed.rs::first_height_follows_from_the_y_plus_asked_for", what = "the first height found from y_plus = 1 on the NACA 0012 at 10 degrees: 30.3, 12.2 and 6.8 um at Re = 1e6, 3e6 and 6e6 (flat plate 47.1, 17.0, 8.9 um), 95 % of the wall ends below y+ 1.06, 1.16 and 1.24; tilted plates: k-omega SST asked 1, ends at 0.98, k-epsilon asked 60, ends at 58.8", doc = "docs/gallery/immersed.md#immersed-layers-y-plus" },
   { kind = "exact", test = "crates/foehncraft-mesh/tests/layers.rs::fins_on_a_base", what = "a heat sink with fins two to three cells thick and gaps of four, turned against the mesh, cut out and kept as a solid: volume within 0.2 %, wall area within 0.5 %, layers on more than 80 % of the wall, every wall face ahead of the centres on both sides" },
   { kind = "exact", test = "crates/foehncraft-mesh/tests/layers.rs::a_fin_on_a_plate", what = "a fin on a plate kept as a solid, straight and turned about one and two axes, two to three cells thick: volume within 1e-4, wall area within 3e-4 (the edges and corners stay), layers on the whole wall and the full stack on 98 to 100 % of it, no pair of air cells steeper than 81 degrees, and no cell whose explicit diffusion part gives back more than 0.8 of its own value (from 1 on a diffusion equation grows)" },
-  { kind = "exact", test = "crates/foehncraft-mesh/src/layers/unfold.rs::folded_cubes_are_unfolded", what = "a block of cubes with inner points pushed through their neighbours: no cell is folded afterwards, the outside does not move" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/immersed.rs::heat_round_an_inner_corner", what = "heat conduction through a fin on a plate turned against the mesh: with one conductivity everywhere the temperature is the linear one between the two sides of the box, with metal in air the heat balance closes and nothing gets colder than the cold side (the wall gradient of version 2.4 grew 2.7-fold per iteration in the corner cells)", doc = "docs/gallery/immersed.md#immersed-layers-solid" },
   { kind = "exact", case = "immersed_layered_cylinder_cht", test = "crates/foehncraft-flow/tests/immersed.rs::layered_cylinder_cht_is_closer_than_the_cut", what = "a heated cylinder kept as a solid region 90 times as conductive as the fluid around it: temperature error (L2) 0.0499, 0.0161, 0.0047 K on 20, 40, 80 cells across against 0.0802, 0.0180, 0.0046 of the cut, heat balance to 1e-9; test: below 0.055 and 0.0175 K, and below the cut", doc = "docs/gallery/immersed.md#immersed-layers-solid" },
   { kind = "exact", case = "immersed_layered_contact_transient", test = "crates/foehncraft-flow/tests/immersed.rs::layers_on_both_sides_follow_a_temperature_front", what = "hot plastic in contact with cold water, six layers on each side of a wall at 25 degrees: temperature error after 15 s 0.228 K (cut 1.24 K), heat flow within 3.2 % of the exact one during the run (cut 27 %); test: 0.3 K and 4.5 %", doc = "docs/gallery/immersed.md#immersed-layers-solid" },
@@ -5201,7 +5205,6 @@ evidence = [
 gaps = [
   "no measurement of a pour yet: that is stage PO6 of step 42",
   "over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet",
-  "one temperature for each fluid (stage PO4)",
   "no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)",
   "not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)",
 ]
@@ -5246,6 +5249,28 @@ gaps = [
   "no measurement of a pour yet: that is stage PO6 of step 42; the two solvers are held against each other",
   "on the mesh one liquid, and nozzles at rest in the lid that point straight down (stage PO5)",
   "two nozzles of eight cells in three dimensions are shown, not judged: the lid holds the last thread, which the particles let go",
+]
+
+[[feature]]
+id = "sph.temperature"
+area = "Particles without a mesh"
+title = "Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)"
+switch = "[energy]"
+decisions = ["D674"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-sph/tests/heat.rs::heat_passes_between_cylinders", what = "heat through a liquid between two cylinders, particles of 4 mm, one wall with a temperature and one with a heat transfer coefficient: heat flow and temperatures within 2 % at rest and within 5 % when the inner cylinder turns" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/heat.rs::friction_heats_the_liquid", what = "the friction of a turning cylinder: its heat within 5 % of the exact one, the heat into both cylinders within 1 % of it, the temperatures within 6 % of the largest rise" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/heat.rs::air_cools_a_block", what = "a block of liquid that air cools on its free surface follows the exponential of its heat capacity" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/heat.rs::the_law_reads_the_temperature_of_the_particle", what = "each particle has the viscosity of its own temperature" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/heat.rs::a_hot_jet_goes_on_from_a_restart", what = "a hot jet onto a cold plate, continued from its restart file, has the bits of the run that never stopped" },
+  { kind = "exact", run = "python3 tools/check/sph_heat.py (cloud, 4 cores, 2027-01-01)", what = "particles of 2 mm between two cylinders: at rest the heat flow 1.7 % below the exact one (band 2 %), temperatures within 0.39 % of the difference (band 2 %); with a turning cylinder and a viscosity that follows the temperature the torques 2.0 and 4.0 % low (band 5 %), the heat of the friction 2.0 % low (band 5 %), temperatures within 0.6 % of the largest rise (band 5 %), velocity within 0.28 % (band 2 %); first judged run, not in CI", doc = "docs/gallery/particles.md#sph-temperature" },
+]
+gaps = [
+  "in a sheared liquid the conduction across the shear is 3 to 4 % too strong, with 2 mm as with 4 mm particles; the test on friction heat had bands of 1 and 2 % in its first draft and has 5 % since this was found",
+  "no measurement of a hot pour yet: that is stage PO6 of step 42",
+  "constant density, conductivity and specific heat: no buoyancy, no expansion",
+  "on the CPU only; not with particles of several sizes or inside a finite-volume flow (refused)",
 ]
 
 [[feature]]

@@ -235,7 +235,11 @@ impl Tool for Run {
         };
         let mut csv = std::io::BufWriter::new(std::fs::File::create(dir.join("sph.csv"))?);
         let walls: Vec<String> = c.wall.iter().map(|w| w.name.clone()).collect();
-        writeln!(csv, "{}", output::csv_header(&walls, !c.nozzle.is_empty()))?;
+        writeln!(
+            csv,
+            "{}",
+            output::csv_header(&walls, !c.nozzle.is_empty(), c.energy.is_some())
+        )?;
         for row in rows_until(&old, first.unwrap_or(0)) {
             writeln!(csv, "{row}")?;
         }
@@ -310,6 +314,7 @@ impl Tool for Run {
         let parts = [
             ("velocity slopes", p.strain),
             ("implicit friction", p.friction),
+            ("temperature", p.heat),
             ("surface tension", p.films),
             ("forces", p.forces),
             ("densities", p.density),

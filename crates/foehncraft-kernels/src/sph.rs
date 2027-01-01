@@ -2945,6 +2945,66 @@ pub fn friction_block<R: PairReal, const LANED: bool, const ADAPT: bool>(
     out
 }
 
+/// The heat of liquid particle `i`: what the other particles conduct into it
+/// (W), the change of its temperature because its shifting `drift` carries it
+/// through the gradient (K/s), and Σ_j V_j ∇W_ij over all neighbours (1/m),
+/// which points into the liquid at a surface and is zero inside. The
+/// velocities of the view are (T, 0, 0) and the second number of a fluid is
+/// its conductivity. The conduction is that of Cleary & Monaghan (1999, J.
+/// Comput. Phys. 148), with the harmonic mean of two conductivities, and keeps
+/// the heat. `wall(j, a, d)` gets the share `a` of wall particle `j` in the
+/// area of the wall at the particle (m²; their sum over all particles at a
+/// flat wall is its area) and the distance `d` of the particle from the
+/// surface: a · k (T_w − T_i)/d is the same exchange with a wall particle
+/// that has the temperature of the straight profile through the surface.
+#[inline(always)]
+pub fn heat<R: PairReal, const LANED: bool>(
+    i: usize,
+    p: &Params<R>,
+    s: &View<'_, R>,
+    drift: [R; 3],
+    mut wall: impl FnMut(usize, R, R),
+) -> [R; 5] {
+    let (own, mine) = (s.fluid[i][1], s.v[i][3]);
+    let row = s.row(i);
+    let two = R::from_f64(2.0);
+    let mut out = over_liquid::<R, 5, LANED, false, false, true>(
+        i,
+        p,
+        s,
+        row,
+        |k, d, dt, _, volume, _, other| {
+            let (_, _, _, gw) = factors(k, d, volume);
+            let b = other[1];
+            let mean = two * own * b / (own + b).max_of(R::from_f64(1e-30));
+            [
+                -(two * mean * mine * gw * dt[0]),
+                gw * dot(drift, d) * dt[0],
+                -gw * d[0],
+                -gw * d[1],
+                -gw * d[2],
+            ]
+        },
+    );
+    let (xi, hi) = (s.x[i], s.h::<false>(i));
+    for k in row.liquid..row.all {
+        let (j, c) = unpack(s.list[row.first + k * row.step]);
+        let (xj, n) = (s.wx[j], s.wn[j]);
+        let (d, r2) = pair(xi, xj, s.shift::<LANED>(c));
+        let q = reach::<R, false>(p, hi, s.wh::<false>(j));
+        if r2 >= q.support2 {
+            continue;
+        }
+        let (_, _, _, gw) = factors(&q, d, xj[3]);
+        for m in 0..3 {
+            out[2 + m] -= gw * d[m];
+        }
+        let away = (dot(d, [n[0], n[1], n[2]]) - n[3]).max_of(p.half_spacing);
+        wall(j, two * mine * gw * (away + n[3]), away);
+    }
+    out
+}
+
 /// The shear rate √(2 D:D) of the rate of strain D of a particle, as
 /// [`strain`] gives it.
 #[inline(always)]
