@@ -29,6 +29,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 554 | [Where a cavitating flow erodes its walls](#cavitation-erosion) |
 | 551 | [Bubbles in a rotating zone](#two-fluid-rotating-zone) |
 | 561 | [Let a propeller cavitate](#cavitating-propeller) |
+| 678 | [Pour a thick liquid out of a nozzle that stands in the mesh](#vof-nozzles) |
 
 ---
 
@@ -1196,3 +1197,54 @@ python3 -m tools.plot.propeller blades blades.png pptc/cavitation "Potsdam prope
 **6. What it leaves out.** Every blade sees the same flow, so no wake of a ship and no shaft that is inclined. The tip vortex needs a much finer mesh to hold its low pressure over a long way behind the blade.
 
 **7. Check it on your machine.** `python3 tools/check/propeller.py` runs the tests of the rotating frame with twisted faces and of the start from a steady run, one line per step. With `--blade BLADE.stp` it also builds the mesh and runs the propeller without cavitation.
+
+<a id="vof-nozzles"></a>
+## 678. Pour a thick liquid out of a nozzle that stands in the mesh
+
+Examples: `examples/cases/flow/vof_thick_sheet.toml`, `vof_moving_slot.toml`.
+With a [pour file](particles.md#pour-both-solvers) you get all of this
+written for you, and the same pour with particles.
+
+**1. Mesh a plain box** around everything the nozzle passes, and eight cells
+more behind the opening, where its tube stands. Give one side a
+`static-pressure-outlet`, so that air can leave.
+
+**2. Write the liquid as the first phase** and the nozzle below it:
+
+```toml
+[vof]
+full_stress = true        # the whole viscous stress: a must for a thick liquid
+
+[[vof.phase]]
+name = "syrup"
+density = 1400.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 50.0        # Pa s
+index = 1.0
+
+[[vof.nozzle]]
+name = "slot"
+diameter = 0.006                                  # m: in 2D the width of a slot
+path = [[0.0, 0.0, 0.01, 0.0], [1.2, 0.12, 0.01, 0.0]]   # s, m, m, m
+flow = [[0.0, 0.0], [0.02, 0.84], [1.2, 0.84]]    # s, kg/s (2D: per metre)
+```
+
+`position` in place of `path` holds it still; `direction`, `shape = "slot"`
+with `length`, `width` and `along`, and `array` are those of a
+[particle case](../cases/sph.md#particle-case-file-keys).
+
+**3. Let the plate vent** where the liquid lands (`[vof.venting]` with
+`walls`, `open = true` and a `pressure_scale` of the weight of five cells of
+liquid). Otherwise a film of air stays under it and the liquid slides.
+
+**4. Solve** with `algorithm = "piso"`, `outer_iterations = 4` and a time step
+that follows `max_cfl = 0.5`.
+
+**5. Read the amount** in `vof.csv`: `poured` is what the nozzles gave,
+`in_nozzles` what still stands in their tubes (m³), `in_walls` what
+stands in the walls of the tubes: a tube that moves through the cells leaves
+some there and gets it back (a few per cent of its content).
+
+**6. If it is refused** (`VOF001`): the message names the cause, mostly fewer
+than four cells across the opening or a tube that leaves the mesh.

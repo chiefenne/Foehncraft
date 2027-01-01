@@ -1,0 +1,61 @@
+# An ellipse of thick liquid pulls itself round by its surface tension (2D,
+# no gravity). Without inertia the difference of its axes falls with the rate
+# surface tension / (viscosity x radius) = 14 per second, at any time step
+# (step 42, PO5; tools/check/vof_nozzles.py, gallery 678).
+case_format = "0.8"
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [-0.01, -0.01, 0.0]
+upper = [0.01, 0.01, 0.001]
+cells = [40, 40, 1]
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+operating_pressure = 101325.0
+[boundary.xmin]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[vof]
+scheme = "thinc"
+surface_tension = 0.07
+full_stress = true
+[[vof.phase]]
+name = "syrup"
+density = 1400.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 1.0
+index = 1.0
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+[[vof.region]]
+shape = "field"
+fraction = "clamp(0.5 + (1 - hypot(x/0.0055, y/0.00454545))*0.005/0.0005, 0, 1)"
+[solver]
+algorithm = "piso"
+outer_iterations = 4
+log_every = 50
+[time]
+scheme = "bdf1"
+time_step = 2e-4
+end_time = 0.06
+[output]
+fields_interval = 0.01
+[verification]
+require_convergence = false

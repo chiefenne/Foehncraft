@@ -1,0 +1,82 @@
+# A sheet of thick syrup falls out of a slot that stands in the mesh
+# ([[vof.nozzle]]). One slot width below the opening the sheet is slender and
+# follows the equation of Trouton for a falling sheet: its speed holds only
+# if the pressure inside the sheet carries the sideways part of the viscous
+# stress (step 42, PO5; tools/check/vof_nozzles.py, gallery 678).
+case_format = "0.8"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+cells = [40, 62, 1]
+lower = [-0.02, -0.05, 0.0]
+upper = [0.02, 0.012, 0.001]
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+operating_pressure = 101325.0
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[boundary.xmin]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[vof]
+scheme = "thinc"
+surface_tension = 0.0
+full_stress = true
+
+[[vof.phase]]
+name = "syrup"
+density = 1400.0
+[vof.phase.rheology]
+model = "power_law"
+consistency = 5.0
+index = 1.0
+shift = "none"
+
+[[vof.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+
+[[vof.nozzle]]
+name = "slot"
+diameter = 0.01
+position = [0.0, 0.0, 0.0]
+flow = [[0.0, 0.0], [0.05, 4.2]]
+
+[solver]
+algorithm = "piso"
+outer_iterations = 4
+log_every = 50
+
+[time]
+scheme = "bdf1"
+time_step = 5e-5
+end_time = 0.25
+adaptive = true
+max_cfl = 0.5
+max_time_step = 1e-3
+
+[output]
+fields_interval = 0.05
+
+[verification]
+require_convergence = false

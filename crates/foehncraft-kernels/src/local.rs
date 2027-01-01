@@ -252,6 +252,7 @@ pub fn momentum<T: Real>(
         convection: T::from_f64(scheme.convection),
         // laminar flow of constant density: the transposed stress is zero
         transposed: T::ZERO,
+        rho: &[],
         trace_free: T::ZERO,
         // no viscosity law in the differentiated flow
         outflow_stress: T::ZERO,

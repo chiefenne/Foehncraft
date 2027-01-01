@@ -87,7 +87,7 @@ def scene(solver, path, top, plate):
                 b = c.glyph(geom=ball, scale=False, orient=False)
                 p.add_mesh(b, **(look if colour is None else {"color": colour, "smooth_shading": True}))
     else:
-        # closed where the liquid meets the plate and the lid of the mesh
+        # closed where the liquid meets the plate
         s = cells(path).clip_scalar("volume_fraction", value=0.5, invert=False).extract_surface(algorithm="dataset_surface")
         if s.n_points:
             s["height"] = 1e3 * s.points[:, 2]

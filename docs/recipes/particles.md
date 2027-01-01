@@ -977,9 +977,8 @@ law takes the shear rate and the temperature; its pressure is 1 atm.
    `[native.vof]`, with the keys of its own case.
 8. Check the tools: `python3 tools/check/pour.py`.
 
-**Which solver?** Particles for moving or tilted nozzles, several liquids,
-thin threads and any surface. The mesh where the air matters, and for a
-second opinion.
+**Which solver?** Particles for several liquids and thin threads. The
+mesh where the air matters or the pool is thin, and for a second opinion. Both take nozzles at any place, tilted and on a path.
 
 ([gallery 670](../gallery/particles.md#pour-both-solvers))
 

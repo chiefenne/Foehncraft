@@ -1883,6 +1883,8 @@ fn run_one<F: FnMut(&str)>(
         }
         None => None,
     };
+    // the nozzles inside the mesh (step 42, PO5)
+    let pour = crate::pour_nozzles::Nozzles::of(&case, mesh0, geo0)?;
     // the datums of the reports (SP1b, D262): the parcels see the same ones
     let datum_built = crate::datum::build(&case, mesh0, geo0)?;
     if let Some(sp) = spray.as_mut() {
@@ -3827,6 +3829,9 @@ fn run_one<F: FnMut(&str)>(
                 fg.react(&mut fl, h, t0 + h)?;
             }
             if let Some(p) = sph.as_mut() {
+                p.before_step(&mut fl, t0, h)?;
+            }
+            if let Some(p) = &pour {
                 p.before_step(&mut fl, t0, h)?;
             }
             let two_way = spray.as_ref().filter(|s| s.config().coupling.two_way());
