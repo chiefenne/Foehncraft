@@ -1,0 +1,43 @@
+# A block of stiff paste (2D, 80 mm long and 20 mm high) on a smooth slope of
+# 30 degrees: gravity is turned instead of the slope. The stress under it,
+# 98 Pa, is far below the yield stress, so the paste does not flow; it slides
+# as a whole against the friction tau = beta s and ends at the speed
+# rho g h sin(30)/beta = 0.2 m/s. Without [wall.slip] it stays where it is.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.002
+walls = "no-slip"
+gravity = [4.905, -8.496, 0.0]
+max_speed = 0.5
+
+[fluid]
+density = 1000.0
+
+[fluid.rheology]
+model = "herschel_bulkley"
+yield_stress = 400.0
+consistency = 50.0
+index = 1.0
+
+[[fill]]
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.08, 0.02, 0.0]
+
+[[wall]]
+name = "slope"
+shape = "box"
+lower = [-0.05, -0.02, 0.0]
+upper = [0.3, 0.0, 0.0]
+
+[wall.slip]
+friction = 490.5
+
+[time]
+end = 0.4
+
+[output]
+monitor_every = 0.005
+particles_every = 0.05

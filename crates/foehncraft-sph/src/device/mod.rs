@@ -1462,6 +1462,7 @@ impl<R: Kernels + Plain, E: Exec> Stepper for DeviceSolver<R, E> {
             loads,
             poured: self.poured()?,
             warmth: None,
+            slides: None,
         })
     }
 

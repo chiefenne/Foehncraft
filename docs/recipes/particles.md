@@ -20,6 +20,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 671 | [See what a wall feels: push, suction and friction on its parts, the empty spaces, the angular momentum](#sph-wall-loads) |
 | 672 | [Give particles a flow law: pastes, and liquids that thin](#sph-flow-laws) |
 | 674 | [Give particles a temperature: a cold plate, air, friction](#sph-temperature) |
+| 687 | [Let a thick liquid slide along a wall](#sph-wall-slip) |
 | 679 | [Pour honey or cement paste onto a surface of your own](#pour-honey-paste) |
 
 ---
@@ -1024,6 +1025,41 @@ finite-volume flow.
 
 ([gallery 674](../gallery/particles.md#sph-temperature))
 
+<a id="sph-wall-slip"></a>
+## 687. Let a thick liquid slide along a wall
+
+1. Put the friction below the wall it belongs to:
+
+   ```toml
+   [[wall]]
+   name = "slope"
+   shape = "box"
+   lower = [-0.05, -0.02, 0.0]
+   upper = [0.3, 0.0, 0.0]
+
+   [wall.slip]
+   friction = 490.5           # beta (Pa s/m): the stress is beta times the speed
+   ```
+
+2. Find β from a test: the stress at the wall over the speed along it. Or
+   from a slip length b that you know: β = μ/b.
+3. Walls without the table hold the liquid. With `[sph] walls = "slip"` they
+   let it slide freely.
+4. Leave `sph.viscous` out: the viscous step is implicit by itself. A flow law
+   (`[fluid.rheology]`) goes with it.
+5. Take 16 particles across a gap when the slip length is a tenth of it or
+   less; with a slip length as wide as the gap three are enough.
+6. Read `<wall>_slip_speed`, `<wall>_wetted` and `<wall>_friction_tz` in
+   `sph.csv`. In a steady flow the sum of `<wall>_friction_power` is that of
+   `<wall>_slip_heat` and `viscous_heat`: a quick check of a run.
+7. Check the solver: `python3 tools/check/sph_slip.py`.
+
+**Limits.** A constant friction, on the CPU, without `[energy]`, `[fluids]`,
+`[[nozzle]]`, `[[refine]]` and not inside a finite-volume flow: `SPH008` names
+what does not go with it. A friction that follows a power law is in the finite
+volumes so far.
+
+([gallery 687](../gallery/particles.md#sph-wall-slip))
 <a id="pour-honey-paste"></a>
 ## 679. Pour honey or cement paste onto a surface of your own
 

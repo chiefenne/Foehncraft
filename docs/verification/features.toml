@@ -5259,6 +5259,31 @@ gaps = [
 ]
 
 [[feature]]
+id = "sph.wall-slip"
+area = "Particles without a mesh"
+title = "Thick liquids as particles slide along walls against a friction (step 42)"
+switch = "[wall.slip]"
+decisions = ["D687"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-sph/tests/slide.rs::oil_slides_between_cylinders", what = "oil that slides between a standing and a turning cylinder, slip length as wide as the gap, 8 particles across: torques within 2 %, equal to 0.1 %, power of the walls and heat equal to 0.1 %, velocity within 1 %" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/slide.rs::oil_slides_a_little_between_cylinders", what = "the same with a slip length of a tenth of the gap, 16 particles across" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/slide.rs::no_friction_in_a_solid_rotation", what = "a thick liquid that turns slowly with both walls: friction torque below 0.1 % of that with a standing wall" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/slide.rs::a_block_of_paste_slides_down", what = "a block of stiff paste slides down a slope: speed within 5 %, wetted length within 3 %; without slip it stays" },
+  { kind = "exact", test = "crates/foehncraft-sph/tests/slide.rs::a_block_of_paste_slides_down_in_3d", what = "the same in 3D, five particles over the height: speed and wetted area within 5 %" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/slide.rs::the_shares_of_the_loads_hold_the_slip", what = "the friction of the slip is in the loads of the walls and of their parts, and the angular momentum budget of sliding oil has a rest of 0.01 % of the torque (test: 2 %)" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/slide.rs::slip_does_not_depend_on_the_threads", what = "the same bits on 1 and 3 threads" },
+  { kind = "exact", run = "python3 tools/check/sph_slip.py (cloud, 4 cores, 2027-01-01)", what = "16 particles across, slip lengths of 0.1, 1 and 10 gaps: torques at most 0.81 % off (band 2 %), power over heat within 0.025 % (band 0.1 %), velocity within 0.56 % (band 1 %); error of the torque 2.64, 0.80 and 0.21 % with 8, 16 and 24 across; a gap of 3 particles 0.20 % off (band 5 %); steps a tenth as long change the torque by 0.31 % (band 0.5 %); so much friction that the oil sticks 1.4 % off the torque without slip (band 3 %); block of paste 3.1 % too slow (band 5 %); first run, not in CI", doc = "docs/gallery/particles.md#sph-wall-slip" },
+]
+gaps = [
+  "with 8 particles across and a slip length of a tenth of the gap the torque is 2.6 to 4 % low: outside the band of 2 %, which is judged with 16",
+  "a fast solid rotation (1000 kg/m3, 10 rad/s, 10 Pa s) keeps a friction torque of 2.5 % of that with a standing wall, because the pressure forces do not keep the angular momentum exactly",
+  "a constant friction only: no power law, no yield stress at the wall, no dependence on pressure or temperature",
+  "no measurement of a sliding paste",
+  "on the CPU only; not with several fluids, fine zones, nozzles, a temperature, a turbulence model or inside a finite-volume flow (refused)",
+]
+
+[[feature]]
 id = "flow.vof-nozzles"
 area = "Flow"
 title = "Nozzles inside the mesh of the volume of fluid (step 42, stage PO5)"

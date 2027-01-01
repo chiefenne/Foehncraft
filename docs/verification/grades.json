@@ -3839,6 +3839,23 @@
    "range": {}
   },
   {
+   "id": "sph.wall-slip",
+   "title": "Thick liquids as particles slide along walls against a friction (step 42)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "with 8 particles across and a slip length of a tenth of the gap the torque is 2.6 to 4 % low: outside the band of 2 %, which is judged with 16",
+    "a fast solid rotation (1000 kg/m3, 10 rad/s, 10 Pa s) keeps a friction torque of 2.5 % of that with a standing wall, because the pressure forces do not keep the angular momentum exactly",
+    "a constant friction only: no power law, no yield stress at the wall, no dependence on pressure or temperature",
+    "no measurement of a sliding paste",
+    "on the CPU only; not with several fluids, fine zones, nozzles, a temperature, a turbulence model or inside a finite-volume flow (refused)"
+   ],
+   "range": {}
+  },
+  {
    "id": "flow.vof-nozzles",
    "title": "Nozzles inside the mesh of the volume of fluid (step 42, stage PO5)",
    "grade": "partial",

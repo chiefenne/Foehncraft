@@ -3,4 +3,5 @@ mod checks;
 mod couple;
 mod heat;
 mod nozzles;
+mod slide;
 mod thick;

@@ -1,0 +1,47 @@
+# Thick oil between a standing outer and a turning inner cylinder (2D) that
+# slides along both with the friction tau = beta s. The slip length mu/beta is
+# the width of the gap, so the torque is a quarter of that of an oil that
+# sticks. The exact torque, velocity and slip are known: u = A r + B/r.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.004
+start = "packed"
+walls = "no-slip"
+
+[fluid]
+density = 1000.0
+viscosity = 10.0
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+radius = 0.1
+
+[[wall]]
+name = "outer"
+shape = "cylinder"
+solid = "outside"
+center = [0.0, 0.0, 0.0]
+radius = 0.1
+
+[wall.slip]
+friction = 200.0
+
+[[wall]]
+name = "inner"
+shape = "cylinder"
+solid = "inside"
+center = [0.0, 0.0, 0.0]
+radius = 0.05
+omega = [0.0, 0.0, 10.0]
+
+[wall.slip]
+friction = 200.0
+
+[time]
+end = 3.0
+
+[output]
+monitor_every = 0.01

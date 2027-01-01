@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The diagnostic of an error of the particle solver (its code is one of
-/// `SPH001` to `SPH007`, registered in `foehncraft_flow::diag`).
+/// `SPH001` to `SPH008`, registered in `foehncraft_flow::diag`).
 fn diagnostic(e: foehncraft_sph::Error) -> anyhow::Error {
     let code = diag::info(e.code).map_or(diag::GENERAL, |c| c.code);
     diag::err(Diagnostic::new(code, e.message))
@@ -259,7 +259,12 @@ impl Tool for Run {
         writeln!(
             csv,
             "{}",
-            output::csv_header(&walls, !c.nozzle.is_empty(), c.energy.is_some())
+            output::csv_header(
+                &walls,
+                !c.nozzle.is_empty(),
+                c.energy.is_some(),
+                c.wall.iter().any(|w| w.slip.is_some()),
+            )
         )?;
         for row in rows_until(&old, first.unwrap_or(0)) {
             writeln!(csv, "{row}")?;

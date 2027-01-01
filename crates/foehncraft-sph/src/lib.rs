@@ -13,6 +13,7 @@
 //! - [`grid`]: the search cells;
 //! - [`solve`]: the time steps on the CPU threads, in f64 or f32;
 //! - `friction`: the implicit viscous step and the viscosity laws;
+//! - [`slip`]: thick liquids that slide along walls;
 //! - [`device`]: the time steps on a GPU;
 //! - [`couple`]: the liquid in a flow that another solver computes;
 //! - [`detail`]: the loads on the walls in shares, the wetted walls, the
@@ -35,6 +36,7 @@ pub mod output;
 pub mod restart;
 pub mod rheology;
 pub mod shape;
+pub mod slip;
 pub mod solve;
 
 /// The diagnostic codes of the SPH solver (registered with the other codes
@@ -54,6 +56,8 @@ pub mod codes {
     pub const RESTART: &str = "SPH006";
     /// A coupling with a flow that the particles do not do.
     pub const COUPLING: &str = "SPH007";
+    /// A wall slip that is not valid, or beside what it does not go with.
+    pub const SLIP: &str = "SPH008";
     /// A viscosity law that is not valid.
     pub const RHEOLOGY: &str = "RHE001";
 }

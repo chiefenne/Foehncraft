@@ -828,6 +828,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   Herschel-Bulkley with a yield stress, as pastes have. An implicit viscous
   step keeps the time step free of the viscosity
   ([gallery 672](gallery/particles.md#sph-flow-laws)); on the CPU.
+  With `[wall.slip]` a thick liquid slides along a wall against a friction
+  (τ = β s), also on walls that move or turn; the speed along the wall, the
+  friction and its heat are in the results
+  ([gallery 687](gallery/particles.md#sph-wall-slip)); on the CPU.
   A pour file (`pour-0.1`) says once what is poured, out of which nozzles and
   onto which surface; `pour.run` runs it with particles, as a volume of
   fluid, or with both, and measures them in the same way
