@@ -125,6 +125,25 @@ fn what_a_solver_cannot_take_is_refused() {
     assert!(plan(&format!("{up}{ROUND}flow = 0.01\n")).is_err());
 }
 
+/// The surface that is poured on lets the air out from under the liquid,
+/// under the weight of some cells of it.
+#[test]
+fn the_target_vents() {
+    let of = |text: &str| {
+        let t = table(&plan(text).unwrap(), Solver::Vof);
+        let v = t["vof"]["venting"].clone();
+        let scale = v["pressure_scale"].as_float().unwrap();
+        // (the pressure of the same step: a lagged one lets the load swing)
+        assert_eq!(v["open"].as_bool(), Some(true));
+        (v["walls"][0].as_str().unwrap().to_string(), scale)
+    };
+    let text = format!("{HEAD}{ROUND}flow = 0.01\n");
+    let (wall, scale) = of(&text);
+    assert_eq!(wall, "zmin");
+    let (_, half) = of(&text.replace("resolution = 0.002", "resolution = 0.001"));
+    assert!((scale / half - 2.0).abs() < 1e-9 && scale > 1.0);
+}
+
 /// The keys of `[native]` lie over those of the case.
 #[test]
 fn native_keys_win() {

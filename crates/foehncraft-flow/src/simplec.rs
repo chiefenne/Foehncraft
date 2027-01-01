@@ -1399,6 +1399,11 @@ pub struct Physics {
     /// the interior faces). The pressure at a wall is p_P plus this and the
     /// tangential part of the gradient without the body force.
     pub wall_weight: Option<std::sync::Arc<Vec<f64>>>,
+    /// `[vof] full_stress`: the momentum rows hold the whole viscous stress,
+    /// so the force on a wall has its normal part 2μ ∂u_n/∂n. It counts
+    /// where gas leaves through the wall (`[vof.venting]`) and the liquid
+    /// moves into its place.
+    pub full_stress: bool,
     /// The Brinkman sink s_P = μ χ_P V_P / K (kg/s) per cell of immersed
     /// bodies (L13 stage 1, D226); its force −s_P u_P is in the momentum
     /// rows.
@@ -1514,6 +1519,7 @@ impl Physics {
             wall_gradient: None,
             wall_jump: None,
             wall_weight: None,
+            full_stress: false,
             sink: None,
             immersed_fields: None,
             rho_var: None,
@@ -5254,6 +5260,7 @@ impl Flow {
             alpha_b,
             cos_b,
         )?;
+        self.phys.full_stress = v.section.full_stress;
         self.vof = Some(Box::new(v));
         // the volume flux of the start velocity: ṁ / ρ (one density so far)
         let rho = self.phys.rho;

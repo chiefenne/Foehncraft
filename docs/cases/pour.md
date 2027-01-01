@@ -8,7 +8,7 @@ and two solvers can run it: particles without a mesh
 
 | File | What | Solvers | See |
 |---|---|---|---|
-| `syrup_slot.toml` | a slot of 10 mm pours a syrup of 5 Pa s onto a plate (2D, 0.5 mm): fine enough to compare the solvers | 2 700 particles; 21 120 cells | [gallery 670](../gallery/particles.md#pour-both-solvers) |
+| `syrup_slot.toml` | a slot of 10 mm pours a syrup of 5 Pa s onto a plate (2D, 0.5 mm): fine enough to compare the solvers | 2 700 particles; 14 400 cells | [gallery 670](../gallery/particles.md#pour-both-solvers) |
 | `syrup_two_nozzles.toml` | two round nozzles pour 54 g of the same syrup onto a plate (3D, 2 mm) | 5 300 particles; 41 400 cells | [gallery 670](../gallery/particles.md#pour-both-solvers) |
 
 Tools ([list](../tools.md)):
@@ -46,18 +46,20 @@ An error in the file has the code `POUR001`
 
 | | Particles | Volume of fluid |
 |---|---|---|
-| Nozzle | a plug of particles in the opening, in any place and direction, also on a path | an opening in the lid of the mesh: at rest, straight down, all nozzles at one height |
+| Nozzle | a plug of particles in the opening, in any place and direction, also on a path | a tube of cells that stands in the mesh ([`[[vof.nozzle]]`](../gallery/multiphase.md#vof-nozzles)), in any place and direction, also on a path; at least four cells across |
 | Liquids | several | one |
 | Target | walls of particles | a `box` that carries the whole region is the floor of the mesh; any other shape is cut out of it (`[immersed]`) |
-| Mass | the integral of the flow to one layer | the speed of an opening is the flow over the area of its faces, so the volume is exact on any mesh |
+| Mass | the integral of the flow to one layer | a source behind the opening gives the flow, so the volume is exact on any mesh |
 | Sides of the region | liquid that leaves is removed and counted | open |
 | Thick liquids | an implicit viscous step, so that the time step does not fall with the viscosity | complete viscous stress at the surface (`[vof] full_stress`), 4 outer iterations |
+| Air under the liquid | there is none | the target lets the air out of its cells (`[vof.venting]` with `open = true`; within 4 time steps under the weight of 5 cells of liquid) |
+
+Liquid that lands shuts a film of air in below it. Real air drains out. On a
+mesh the film is one cell thick and stays: the liquid lies on a cushion and
+spreads too fast. That is why the target vents. To see the pour without it,
+set `[native.vof.vof.venting]` with a very high `pressure_scale`.
 
 What a solver cannot take is refused before anything is written.
-
-The lid of the mesh is closed beside the openings, and the liquid sticks to
-it: when the flow stops, the last thread hangs from the lid, where the
-nozzle of the particles lets go of it.
 
 ## The report
 

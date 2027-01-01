@@ -140,6 +140,14 @@ of their own.
 - **One report.** Both results go into columns as wide as the resolution,
   and everything is measured there: covered area, extent, height. The load
   is the force of the liquid on the target, the mean since the row before.
+- **The target lets the air out.** A film of air one cell thick stays shut in
+  between the liquid that lands and the mesh of the target, and the liquid
+  slides on it. The walls of the target vent
+  (`[vof.venting]`, step 41, P2), with `open = true`, so that the rate follows
+  the pressure of the same step and the load does not swing.
+- **The pressure at a thick surface.** With `[vof] full_stress` the pressure
+  force of the cells adds up over every face, so that it can balance the
+  viscous stress across the surface ([pitfalls](../pitfalls.md)).
 - **Refused before anything is written**: what the mesh cannot do yet, that
   is nozzles that move, tilt or stand at different heights, and more than one
   liquid (stage PO5 takes the nozzles into the mesh).
