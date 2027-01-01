@@ -42,7 +42,7 @@
 //!   writer's root attributes are not part of the mesh and are left out.
 //! - Two cells share several faces only in a file whose `/VTKHDF` has the
 //!   attribute `several_faces_per_cell_pair` = 1
-//!   ([`SEVERAL_FACES`](super::SEVERAL_FACES)); else it is an error.
+//!   ([`SEVERAL_FACES`]); else it is an error.
 //! - Memory: the partitions are read twice, one at a time. The first pass
 //!   reads the counts of each cell and the cell order; the second puts the
 //!   nodes of each cell straight where they belong in the arrays of the
