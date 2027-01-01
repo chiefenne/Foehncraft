@@ -9,7 +9,7 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `rotating_cylinders.toml` | oil between a standing and a turning cylinder (2D), exact velocity and torque | 5 884 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `rotating_cylinders_paste.toml` | a paste with a yield stress between the same cylinders (2D): it shears beside the turning one and stands farther out, exact velocity and torque | 5 884 | [gallery 672](../gallery/particles.md#sph-flow-laws) |
 | `paste_heap.toml` | a block of paste slumps on a plate and comes to rest as a heap (2D), exact shape at rest | 800 | [gallery 672](../gallery/particles.md#sph-flow-laws) |
-| `rotating_cylinders_slip.toml` | thick oil that slides along a turning and a standing cylinder against a friction (2D), exact velocity, slip and torque | 1 470 | [gallery 687](../gallery/particles.md#sph-wall-slip) |
+| `rotating_cylinders_slip.toml` | thick oil that slides along a turning and a standing cylinder against a friction (2D), exact velocity, slip and torque | 1 492 | [gallery 687](../gallery/particles.md#sph-wall-slip) |
 | `paste_slides_down.toml` | a block of stiff paste slides down a smooth slope as a whole (2D), exact speed | 400 | [gallery 687](../gallery/particles.md#sph-wall-slip) |
 | `drum_with_bars.toml` | three bars turn in a drum half full of oil (2D) | 4 738 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `drum_with_fine_bars.toml` | the same drum with fine particles that move with the bars | 3 189 | [gallery 497](../gallery/particles.md#sph-fine-zones) |
