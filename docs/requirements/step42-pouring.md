@@ -31,7 +31,7 @@ of their own.
 | PO1 | the pour file for both solvers and the common report | both solvers read the same file; the volume poured is the integral of the flow; radius and height alike on a fine slot | implemented |
 | PO3 | particles: the flow laws of `[[vof.phase]] rheology` with an implicit viscous step | exact profiles with and without a yield stress (between cylinders, because the particles have no periodic sides); a heap that comes to rest on its yield stress | implemented on the CPU; kernels for the GPU open |
 | PO4 | particles: temperature, heat through walls and to the air, friction heat, viscosity by temperature | exact conduction; friction heat in a slit | planned |
-| PO5 | volume of fluid: thick jets and drops, nozzles inside the mesh that move | exact and published results | planned |
+| PO5 | volume of fluid: thick jets and drops, nozzles inside the mesh that move | a falling sheet against its exact curve; the layer that a moving slot lays | implemented |
 | PO6 | honey and cement paste on a plate and on an STL surface, both solvers | a viscous pool that spreads (Huppert 1982); the spread of cement paste | planned |
 
 ## Nozzles of particles (D666)
@@ -134,9 +134,9 @@ of their own.
   one solver knows goes into `[native.particles]` or `[native.vof]` and is
   laid over its case.
 - **One nozzle, one meaning.** The keys of `[[nozzle]]` are those of a
-  particle case. On a mesh an opening is the set of faces whose centres lie
-  in it, and its speed is the flow over the area of those faces, so that the
-  volume poured is the integral of the flow on any mesh.
+  particle case. On a mesh the nozzle is a tube of cells with a source
+  behind the opening (D@N@, below), so that the volume poured is the integral
+  of the flow on any mesh.
 - **One report.** Both results go into columns as wide as the resolution,
   and everything is measured there: covered area, extent, height. The load
   is the force of the liquid on the target, the mean since the row before.
@@ -148,9 +148,41 @@ of their own.
 - **The pressure at a thick surface.** With `[vof] full_stress` the pressure
   force of the cells adds up over every face, so that it can balance the
   viscous stress across the surface ([pitfalls](../pitfalls.md)).
-- **Refused before anything is written**: what the mesh cannot do yet, that
-  is nozzles that move, tilt or stand at different heights, and more than one
-  liquid (stage PO5 takes the nozzles into the mesh).
+- **Refused before anything is written**: what a solver cannot take, for the
+  mesh more than one liquid and nozzles with fewer than four cells across.
+
+## Nozzles inside the mesh (D@N@)
+
+`[[vof.nozzle]]` of a flow case, with the keys of a particle nozzle
+([gallery](../gallery/multiphase.md#vof-nozzles)).
+
+- **The tube.** Behind the opening stand a plug of two cells, a source of
+  three and a closed end of one and a half, in a wall of one and a half
+  cells. All of it is held at a velocity by a penalty force (Angot, Bruneau &
+  Fabrie 1999): the wall at that of the nozzle, the liquid at that of the
+  nozzle plus the flow over the area.
+- **The source** is a volume per time in the continuity equation and in the
+  transport of the volume fraction (Xia, Lu, Dabiri & Tryggvason 2018). Its
+  sum is the flow of the case, so the amount is right on any mesh, for any
+  tilt and on a path. `vof.csv` has `poured` and `in_nozzles` (m³).
+- **The path** moves the tube through the mesh; the shares of the cells are
+  taken anew in every step.
+- **Restart** bit by bit, also in the middle of a path.
+- **Not with** ranks, a mesh that moves, particles or sprays in the same
+  case, two-fluid cases, a change of phase, or a gas as the first phase
+  (`VOF001`).
+
+### Findings
+
+- The pressure that balances the viscous stress across the surface was
+  several times too small; found with the falling sheet, cured in #670.
+- In the cells that a nozzle holds, the air in the wall of the tube is some
+  thousand times lighter than the liquid beside it. The pressure correction
+  sped the liquid there up to 1 000 m/s. Their faces now take the larger
+  density.
+- A thick drop that its surface tension pulls round is 11 to 14 % slower than
+  the limit without inertia (14 per second; 20 and 10 cells on the radius).
+  The cells of the surface have a share of the viscosity of the liquid.
 
 ## Search for patents (2027-01-01)
 
@@ -163,4 +195,5 @@ clearance.
 | Implicit viscosity of particles (PO3) | no patent on the implicit viscous step itself. US 8,762,117 B2 (Algoryx) claims a density constraint whose forces a linear system gives, and US 2015/0161810 A1 positions moved by constraints. Published: Litvinov et al. 2010; Zago et al. 2018 (lava, conjugate gradients on a GPU) | no constraint on density or positions is used; the plain viscous operator made implicit |
 | A skin with its own viscosity on the free surface | JP 2018-185743 A, granted (Fujitsu, Daido): particles of the surface get a higher viscosity than those inside | not used: the viscosity follows the temperature and the shear rate of each particle, never its place at the surface |
 | Very thick liquids as a volume of fluid in a chamber with walls (PO5) | US 9,135,380 B2 (Sumitomo Rubber, in force), claims read 2027-01-01: a chamber with a turning rotor whose wall has the slip speed α v_t + (1 − α) v_wall with α/(1 − α) from viscosity, wall distance and a slip factor. The volume of fluid and the viscous stress are not claimed | liquids stick to walls here; that slip formula is not used |
+| A source inside the mesh as a nozzle (PO5) | no patent that claims it. US 2015/0242545 A1 (pouring without a nozzle model) read. Published: Xia et al. 2018; Angot, Bruneau & Fabrie 1999 | used |
 | Pouring and printing of concrete | papers only | |

@@ -5227,6 +5227,27 @@ gaps = [
 ]
 
 [[feature]]
+id = "flow.vof-nozzles"
+area = "Flow"
+title = "Nozzles inside the mesh of the volume of fluid (step 42, stage PO5)"
+switch = "[[vof.nozzle]]"
+decisions = ["D@N@"]
+model = true
+evidence = [
+  { kind = "exact", case = "vof_thick_sheet", what = "a falling sheet of 5 Pa s against the equation of a slender sheet (extensional viscosity 4 mu): speed within 0.6 % from one slot width below the opening on (band 3 %), flow at every height within 3.9 % (band 5 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
+  { kind = "exact", case = "vof_moving_slot", what = "the layer behind a moving slot is flow over speed thick: 6.06 against 6.00 mm (band 3 %), the liquid in the mesh is the integral of the flow (band 1 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
+  { kind = "consistency", case = "vof_thick_drop", what = "a thick drop becomes round at the same rate with two time steps, one four times the other (band 5 %)", doc = "docs/gallery/multiphase.md#vof-nozzles" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::the_liquid_grows_by_what_is_poured", what = "the liquid in the mesh grows by the integral of the flow, at rest, tilted and on a path" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::a_moving_nozzle_continues_bitwise", what = "a run stopped while the nozzle moves goes on bit by bit" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/pour_nozzles.rs::what_does_not_go_together_is_refused", what = "VOF001 with the reason" },
+]
+gaps = [
+  "a thick drop that its surface tension pulls round is 14 % (10 cells on the radius) and 11 % (20 cells) slower than the limit without inertia: the cells of the surface carry a share of the viscosity of the liquid",
+  "no measurement of a thread or a layer",
+  "one rank; never run on a GPU; no temperature of the liquid of a nozzle",
+]
+
+[[feature]]
 id = "sph.pour-file"
 area = "Particles without a mesh"
 title = "One pour file for particles and for the volume of fluid, and one report (L57, step 42 stage PO1)"
@@ -5243,8 +5264,8 @@ evidence = [
 ]
 gaps = [
   "no measurement of a pour yet: that is stage PO6 of step 42; the two solvers are held against each other",
-  "on the mesh one liquid, and nozzles at rest in the lid that point straight down (stage PO5)",
-  "two nozzles of eight cells in three dimensions are shown, not judged: the lid holds the last thread, which the particles let go",
+  "on the mesh one liquid",
+  "two nozzles of eight cells in three dimensions: their spread is shown, not judged",
 ]
 
 [[feature]]

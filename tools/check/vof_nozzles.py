@@ -217,7 +217,7 @@ def main():
 
     for name, test in (("tests of the nozzles", "pour_nozzles::"), ("test of a plate that vents", "a_plate_that_vents")):
         if chosen(name):
-            command = ["cargo", "test", "--locked", "--profile", "ci", "-p", "foehncraft-flow", "--test", "main2", test]
+            command = ["cargo", "test", "--locked", "--profile", "ci", "-p", "foehncraft-flow", "--test", "flow2", test]
 
             def counted(r):
                 n = re.search(r"(\d+) passed; (\d+) failed", r.stdout)

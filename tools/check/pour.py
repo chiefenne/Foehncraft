@@ -17,8 +17,7 @@
   within 10 %, and the load on the plate within 5 % of each other. The load
   is not held against the weight here: as long as a thick jet hangs on its
   opening, the opening bears a part of it. The mass is judged as above.
-- The two nozzles have eight particles or cells across, and the lid of the
-  mesh holds the last thread, which the particles let go. Their spread is
+- The two nozzles have eight particles or cells across. Their spread is
   printed for both solvers and not judged.
 
 There is no measurement of this pour. Every step prints PASS or FAIL, its
