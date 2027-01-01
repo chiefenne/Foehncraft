@@ -59,6 +59,9 @@ foehncraft-tools = { path = "crates/foehncraft-tools", version = "2.5.0", defaul
 mesh-query = { git = "https://github.com/chiefenne/KoflCraft", rev = "e21bbee37366b1451c8602a0f02121129f6617a6" }
 mesh-step = { git = "https://github.com/chiefenne/KoflCraft", rev = "e21bbee37366b1451c8602a0f02121129f6617a6" }
 mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "e21bbee37366b1451c8602a0f02121129f6617a6" }
+# The rules of the wall layers (heights of a stack, room in a gap), the same
+# in KoflCraft.
+mesh-layers = { git = "https://github.com/chiefenne/KoflCraft", rev = "0d0d67d54ff90db790ec077f26c40ea933b17ac9" }
 # The plane block grids and the variational smoother of the relief valve
 # block grid (stage BV2): KoflCraft's shared crate, MIT, no dependencies,
 # pinned to the KoflCraft commit of tag block-smoother-v0.1.0 (#219).

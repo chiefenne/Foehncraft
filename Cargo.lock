@@ -531,6 +531,7 @@ dependencies = [
  "foehncraft-parallel",
  "hdf5-metno",
  "mesh-features",
+ "mesh-layers",
  "mesh-query",
  "mesh-step",
  "metis",
@@ -922,6 +923,11 @@ dependencies = [
  "mesh-query",
  "serde",
 ]
+
+[[package]]
+name = "mesh-layers"
+version = "1.2.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=0d0d67d54ff90db790ec077f26c40ea933b17ac9#0d0d67d54ff90db790ec077f26c40ea933b17ac9"
 
 [[package]]
 name = "mesh-query"
