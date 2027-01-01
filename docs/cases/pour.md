@@ -52,7 +52,7 @@ An error in the file has the code `POUR001`
 | Mass | the integral of the flow to one layer | a source behind the opening gives the flow, so the volume is exact on any mesh |
 | Sides of the region | liquid that leaves is removed and counted | open |
 | Thick liquids | an implicit viscous step, so that the time step does not fall with the viscosity | complete viscous stress at the surface (`[vof] full_stress`), 4 outer iterations |
-| Air under the liquid | there is none | the target lets the air out of its cells (`[vof.venting]` with `open = true`; within 4 time steps under the weight of 5 cells of liquid, never faster than a thread that falls through the region crosses two cells) |
+| Air under the liquid | there is none | the target lets the air out of its cells (`[vof.venting]` with `open = true`; within 4 time steps under the weight of 5 cells of liquid) |
 
 Liquid that lands shuts a film of air in below it. Real air drains out. On a
 mesh the film is one cell thick and stays: the liquid lies on a cushion and

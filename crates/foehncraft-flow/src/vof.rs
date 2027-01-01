@@ -400,12 +400,6 @@ pub struct VentingSection {
     /// The time steps in which the gas of a cell leaves (default 4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<f64>,
-    /// The least time in which the gas of a cell leaves (s, default 0: the
-    /// `steps` alone). Give it in a run with an adaptive time step and a
-    /// limit of the Courant number: a vent of so many steps gets faster as
-    /// the step gets shorter, and can drive the step towards nothing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub time: Option<f64>,
     /// The walls are open to the gas wherever it stands: a cell at a
     /// venting wall loses its gas also where it holds no melt yet, at the
     /// rate (1 − α)/(`steps` Δt) (p − `pressure`)/`pressure_scale` with the
@@ -441,8 +435,6 @@ struct Vent {
     scale: f64,
     /// [`VentingSection::steps`].
     steps: f64,
-    /// [`VentingSection::time`].
-    time: f64,
     /// The volume that leaves per cell volume and time (1/s), per cell.
     rate: Vec<f64>,
     /// [`VentingSection::open`].
@@ -452,18 +444,6 @@ struct Vent {
     /// With `open`, on the device: 1 in the cells, the rate and its change
     /// with the pressure (1/(s Pa)).
     bufs: Option<[Buf; 3]>,
-}
-
-impl Vent {
-    /// The time steps `dt` in which the gas of a cell leaves: at least
-    /// [`VentingSection::time`].
-    fn steps_of(&self, dt: f64) -> f64 {
-        if dt > 0.0 {
-            self.steps.max(self.time / dt)
-        } else {
-            self.steps
-        }
-    }
 }
 
 impl VofSection {
@@ -2421,7 +2401,6 @@ impl Vof {
             pressure,
             scale: section.pressure_scale.unwrap_or(1000.0),
             steps: section.steps.unwrap_or(4.0),
-            time: section.time.unwrap_or(0.0),
             rate: vec![0.0; self.volume.len()],
             open: section.open,
             dt: 0.0,
@@ -2509,7 +2488,7 @@ impl Vof {
         if let Some(x) = &self.vent {
             b.vent = x.bufs;
             b.gas = x.gas;
-            b.vents = [x.pressure, x.scale, x.steps_of(x.dt)];
+            b.vents = [x.pressure, x.scale, x.steps];
         }
         if let Some(q) = &self.squeeze {
             b.squeeze = q.bufs;
@@ -2550,7 +2529,7 @@ impl Vof {
                 continue;
             }
             let over = (p[c] - x.pressure) / x.scale;
-            x.rate[c] = gas * over.clamp(0.0, 1.0) / (x.steps_of(dt) * dt);
+            x.rate[c] = gas * over.clamp(0.0, 1.0) / (x.steps * dt);
         }
     }
 
