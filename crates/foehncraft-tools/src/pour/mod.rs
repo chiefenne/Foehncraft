@@ -277,18 +277,22 @@ fn rows(plan: &Plan, solver: Solver, dir: &Path) -> Result<Vec<Row>> {
         }
         Solver::Vof => {
             let monitors = Columns::read(&dir.join("monitors.csv"))?;
+            let csv = Columns::read(&dir.join("vof.csv"))?;
             let density = plan.file.materials[&plan.mouths[0].material].density;
             let down = format!("load.{}", ["x", "y", "z"][plan.up]);
             let mut cells = None;
             for (t, file) in frames(dir, "fields")? {
-                let pieces = liquid(plan, &file, &mut cells)?;
+                let mut pieces = liquid(plan, &file, &mut cells)?;
+                pieces.retain(|q| !plan.in_a_tube(q.x, t));
                 let mut r = measure(plan, t, &pieces);
                 // the mixture that went out through the open sides, as a mass
                 // and as a volume, gives the liquid in it
                 let (m, v) = (monitors.sum("out_mass", t)?, monitors.sum("out_volume", t)?);
                 let air = plan.file.air.density;
                 r.left = (density * (m - air * v) / (density - air)).max(0.0);
-                r.poured = density * r.volume + r.left;
+                // (the tubes are full from the start)
+                let held = csv.until("in_nozzles", t)? - csv.until("in_nozzles", 0.0)?;
+                r.poured = density * (csv.until("poured", t)? - held);
                 r.load = -monitors.mean(&down, before, t)?;
                 before = t;
                 out.push(r);

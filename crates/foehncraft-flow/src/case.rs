@@ -1535,6 +1535,7 @@ impl FlowCase {
         c.spray.surfaces_in_metres = metres;
         c.spray.resolve_paths(dir);
         c.sph.resolve_paths(dir);
+        crate::pour_nozzles::resolve_paths(&mut c.vof.nozzle, dir);
         if let Some(ch) = c.chemistry.as_mut() {
             ch.resolve_paths(dir);
         }
@@ -1886,6 +1887,7 @@ impl FlowCase {
         crate::nuclei::validate(self)?;
         crate::vof::validate(self)?;
         crate::sph::validate(self)?;
+        crate::pour_nozzles::validate(self)?;
         crate::twofluid::validate(self)?;
         crate::immersed::check_case(self)?;
         crate::datum::validate(self)?;

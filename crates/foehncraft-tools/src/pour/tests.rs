@@ -2,7 +2,6 @@
 
 use super::*;
 use foehncraft_flow::engine::BuildInfo;
-use foehncraft_flow::expr::{Vars, compile};
 use serde_json::json;
 
 const HEAD: &str = "pour_format = \"pour-0.1\"\n[pour]\nresolution = 0.002\n\
@@ -20,61 +19,46 @@ fn table(p: &Plan, s: Solver) -> toml::Table {
 }
 
 /// The particle case and the flow case are cases that their solvers read,
-/// and the lid lets in the mass that the flow gives, whatever the mesh.
+/// with the same nozzles, and the mesh of cubes holds the tubes.
 #[test]
 fn both_cases_are_read_by_their_solvers() {
-    for (shape, h) in [
-        ("diameter = 0.01\n", 0.002),
-        ("diameter = 0.01\n", 0.003),
+    let array =
+        "position = [0.0021, 0.0, 0.03]\narray = { kind = \"row\", count = 2, pitch = 0.03 }\n";
+    let moves = "path = [[0.0, -0.02, 0.0, 0.03], [1.0, 0.02, 0.0, 0.03]]\n";
+    let tilted = "position = [0.0, 0.0, 0.03]\ndirection = [1.0, 0.0, -1.0]\n";
+    for (shape, at, h) in [
+        ("diameter = 0.01\n", array, 0.002),
+        ("diameter = 0.013\n", moves, 0.003),
         (
-            "shape = \"slot\"\nlength = 0.021\nwidth = 0.007\nalong = [1.0, 1.0, 0.0]\n",
+            "shape = \"slot\"\nlength = 0.021\nwidth = 0.008\nalong = [1.0, 1.0, 0.0]\n",
+            array,
             0.002,
         ),
+        ("diameter = 0.01\n", tilted, 0.002),
     ] {
-        let text = format!("{HEAD}[[nozzle]]\nname = \"a\"\n{shape}position = [0.0021, 0.0, 0.03]\nflow = [[0.0, 0.0], [0.1, 0.05], [0.5, 0.05], [0.5, 0.0]]\narray = {{ kind = \"row\", count = 2, pitch = 0.03 }}\n")
+        let text = format!("{HEAD}[[nozzle]]\nname = \"a\"\n{shape}{at}flow = [[0.0, 0.0], [0.1, 0.05], [0.5, 0.05], [0.5, 0.0]]\n")
             .replace("resolution = 0.002", &format!("resolution = {h}"));
         let p = plan(&text).unwrap();
-        assert!((p.asked(1.0) - 2.0 * 0.0225).abs() < 1e-12);
+        let openings = if at == array { 2.0 } else { 1.0 };
+        assert!((p.asked(1.0) - openings * 0.0225).abs() < 1e-12);
         let sph = p.case(Solver::Particles).unwrap();
         foehncraft_sph::case::Case::from_toml(&sph, Path::new("")).unwrap();
         let vof = p.case(Solver::Vof).unwrap();
         let c = foehncraft_flow::case::FlowCase::from_toml(&vof, Path::new("")).unwrap();
         c.validate().unwrap();
-        // the volume through the lid, face by face, by the expressions
-        let t = table(&p, Solver::Vof);
-        let (n, lo, hi) = {
-            let g = &t["mesh"]["generate"];
-            let f = |k: &str, d: usize| g[k][d].as_float().unwrap();
-            let n = [0, 1].map(|d| g["cells"][d].as_integer().unwrap() as usize);
-            (
-                n,
-                [f("lower", 0), f("lower", 1)],
-                [f("upper", 0), f("upper", 1)],
-            )
-        };
-        let w = [0, 1].map(|d| (hi[d] - lo[d]) / n[d] as f64);
-        let (fill, speed) = (
-            t["vof"]["inflow"]["zmax"].as_str().unwrap().to_string(),
-            t["boundary"]["zmax"]["velocity"][2]
-                .as_str()
-                .unwrap()
-                .to_string(),
-        );
-        let env = c.env().unwrap();
-        let program = |s: &str| compile(s, &env, Vars::ALL, "lid").unwrap();
-        let (fill, speed) = (program(&fill), program(&speed));
-        let mut q = 0.0;
-        for i in 0..n[0] {
-            for j in 0..n[1] {
-                let x = [
-                    lo[0] + (i as f64 + 0.5) * w[0],
-                    lo[1] + (j as f64 + 0.5) * w[1],
-                    0.03,
-                ];
-                q -= w[0] * w[1] * fill.eval_at(x, 0.3) * speed.eval_at(x, 0.3);
-            }
+        let (a, b) = (table(&p, Solver::Particles), table(&p, Solver::Vof));
+        assert_eq!(a["nozzle"], b["vof"]["nozzle"]);
+        let g = &b["mesh"]["generate"];
+        for d in 0..3 {
+            let (lo, hi) = (
+                g["lower"][d].as_float().unwrap(),
+                g["upper"][d].as_float().unwrap(),
+            );
+            let n = g["cells"][d].as_integer().unwrap() as f64;
+            assert!(((hi - lo) / n / h - 1.0).abs() < 1e-9, "{d}: {lo} {hi} {n}");
         }
-        assert!((1400.0 * q / 0.1 - 1.0).abs() < 1e-9, "{shape} {h}: {q}");
+        assert_eq!(g["lower"][2].as_float(), Some(0.0));
+        assert!(g["upper"][2].as_float().unwrap() > 0.03 + 5.0 * h);
     }
 }
 
@@ -116,10 +100,20 @@ fn what_a_solver_cannot_take_is_refused() {
     };
     let moves = "[[nozzle]]\nname = \"arm\"\ndiameter = 0.01\nflow = 0.01\npath = [[0.0, 0.0, 0.0, 0.03], [1.0, 0.02, 0.0, 0.03]]\n";
     assert!(of(moves, Solver::Particles).is_ok());
-    assert!(of(moves, Solver::Vof).unwrap_err().contains("`arm` moves"));
-    let tilted = format!("{ROUND}flow = 0.01\ndirection = [1.0, 0.0, -1.0]\n");
-    assert!(of(&tilted, Solver::Particles).is_ok());
-    assert!(of(&tilted, Solver::Vof).unwrap_err().contains("tilted"));
+    assert!(of(moves, Solver::Vof).is_ok());
+    let two = HEAD.replace(
+        "[materials.syrup]",
+        "[materials.honey]\ndensity = 1400.0\nviscosity = 9.0\n[materials.syrup]",
+    );
+    let both = format!(
+        "{two}{ROUND}flow = 0.01\nfluid = \"honey\"\n{}flow = 0.01\nfluid = \"syrup\"\n",
+        ROUND
+            .replace("\"a\"", "\"b\"")
+            .replace("[0.0, 0.0", "[0.02, 0.0")
+    );
+    let both = plan(&both).unwrap();
+    assert!(both.case(Solver::Particles).is_ok());
+    assert!((both.case(Solver::Vof).unwrap_err().to_string()).contains("several materials"));
     let no = format!("{ROUND}flow = 0.01\nfluid = \"honey\"\n");
     assert!(
         of(&no, Solver::Vof)

@@ -3672,7 +3672,7 @@ impl Flow {
                 &crate::device::VofBufs {
                     alpha: Some(f.p),
                     alpha_f: Some(v.offset),
-                    flux: Some(v.rho_f),
+                    flux: Some(v.drive_f),
                     kappa: Some(v.rho_c),
                     alpha_b: Some(f.pb),
                     gnorm: v.wall_acceleration(),
@@ -4426,7 +4426,7 @@ impl Flow {
                 crate::device::VofOp::Reconstruct,
                 &crate::device::VofBufs {
                     alpha: Some(w.pc),
-                    flux: Some(v.rho_f),
+                    flux: Some(v.drive_f),
                     kappa: Some(v.rho_c),
                     out3: Some(w.gpc),
                     s: v.reconstruct_cap(),
