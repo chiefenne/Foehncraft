@@ -4055,7 +4055,8 @@ impl Flow {
                 .filter(|v| v.thick() || v.squeezes())
         {
             let diag = sym.then(|| w.diag.all());
-            v.wall_mobility(self.dev.as_mut(), w.val, diag, w.dc, max)?;
+            let friction = self.slip.as_ref().and_then(|s| s.sink());
+            v.wall_mobility(self.dev.as_mut(), w.val, diag, friction, w.dc, max)?;
             if sym {
                 self.dev.set_diagonal(w.val, w.diag.all()[2])?;
             }

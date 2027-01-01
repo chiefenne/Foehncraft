@@ -2772,6 +2772,7 @@ impl Vof {
         dev: &mut dyn FlowDevice,
         val: Buf,
         diag: Option<[Buf; 3]>,
+        friction: Option<Buf>,
         dc: Buf,
         max: usize,
     ) -> Result<usize> {
@@ -2793,6 +2794,12 @@ impl Vof {
                 x: [Some(a), Some(b), Some(c)],
                 d: least,
             })?;
+            // at a wall where the melt slips the least is the component across
+            // the wall, which has none of the friction: the flow along the
+            // wall would seem free
+            if let Some(f) = friction {
+                dev.lincomb(least, 1.0, least, 1.0, f)?;
+            }
             dev.set_diagonal(val, least)?;
         }
         let (it, _) = dev.solve(
