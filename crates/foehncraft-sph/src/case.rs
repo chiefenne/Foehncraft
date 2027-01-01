@@ -568,9 +568,10 @@ pub struct Output {
     /// `wall_pressure`.
     #[serde(default = "yes")]
     pub gaps: bool,
-    /// `[output.budget]`: `sph_budget.csv`, the angular momentum of the
-    /// liquid about an axis against the torques on it. Without the table
-    /// the axis of the first wall that turns is taken; no file without one.
+    /// `[output.budget]`: the axis of `sph_budget.csv`, the angular momentum
+    /// of the liquid about an axis against the torques on it. Without the
+    /// table: the axis and the pivot of the first wall that turns, else z
+    /// through the origin.
     #[serde(default)]
     pub budget: Option<Budget>,
 }

@@ -3788,6 +3788,23 @@
    "range": {}
   },
   {
+   "id": "sph.wall_loads",
+   "title": "What a wall of particles feels: its load in push, suction and friction for each part and face, the wetted share, the empty spaces, the angular momentum budget of the liquid (L56, step 40 stage S13)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "with the default forms the liquid does not keep its angular momentum: it loses 1.15 % of the torque between rotating cylinders, and in single rows of a collapsing water column the rest of the budget is up to 76 % of the largest term (friction in its stress form, shifting, the pressure of liquid under tension); the budget is judged with the forms that keep it",
+    "the friction torque on the outer of the rotating cylinders is 1.99 % low, 0.01 % inside its band, because of that loss",
+    "the push on a side wall of still water is 2.1 % low with 25 particles over the depth, and the wall above a waterline pulls at the water with about 1 N/m: the suction share is not zero at a waterline",
+    "no GPU card has run the new sums: the kernels are the same code and agree with the thread solver on the CPU threads; the cost on a GPU and with 1 mm at the teeth of the gear is not measured",
+    "an empty space counts from about two particle spacings on; a splash shows a few small closed regions that are gaps between drops",
+    "particles inside a finite-volume flow write none of the tables; with several fluids every fluid counts as liquid in the spaces; the first row of the budget after a restart has no terms"
+   ],
+   "range": {}
+  },
+  {
    "id": "sph.coupled",
    "title": "Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)",
    "grade": "partial",

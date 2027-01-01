@@ -229,7 +229,7 @@ pub struct Run;
 impl Tool for Run {
     const ID: &'static str = "sph.run";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Run a liquid as particles without a mesh (smoothed particle hydrodynamics, weakly compressible, Riemann or density-diffusion stabilisation, particle shifting, fine particles in zones and at walls by splitting and merging; 2D or 3D, walls from boxes, spheres, cylinders and STL files that stand, slide or turn) and write `result.json`, `sph.csv` (energies, extent of the liquid, force and torque on every wall) the particle files `sph/particles_*.vtkhdf` with `series.json` and `restart.sph`, from which `restart` goes on; returns the result.";
+    const SUMMARY: &'static str = "Run a liquid as particles without a mesh (smoothed particle hydrodynamics, weakly compressible, Riemann or density-diffusion stabilisation, particle shifting, fine particles in zones and at walls by splitting and merging; 2D or 3D, walls from boxes, spheres, cylinders and STL files that stand, slide or turn) and write `result.json`, `sph.csv` (energies, extent of the liquid, force and torque on every wall), `sph_loads.csv`, `sph_gaps.csv` and `sph_budget.csv` (the load of every wall in push, suction and friction for each of its parts and faces with the wetted share, the empty spaces open to the air or closed off from it, the angular momentum budget of the liquid), the particle files `sph/particles_*.vtkhdf` with `series.json` and `restart.sph`, from which `restart` goes on; returns the result.";
     const CATEGORY: Category = Category::Sph;
     const ACTION: Action = Action::StartRun;
     type Input = StartInput;
@@ -471,6 +471,9 @@ mod tests {
         assert!((f / (-9810.0 * 0.5) - 1.0).abs() < 0.05, "{f}");
         for file in [
             "sph.csv",
+            "sph_loads.csv",
+            "sph_gaps.csv",
+            "sph_budget.csv",
             "result.json",
             "series.json",
             "sph/particles_000000.vtkhdf",
@@ -511,14 +514,40 @@ mod tests {
         let late = go(json!({"case": short, "out": parts, "restart": from}));
         assert!(late.1.contains("SPH006"), "{}", late.1);
         ok(go(json!({"case": long, "out": parts, "restart": from})));
-        let rows = |d: &PathBuf| {
-            let t = std::fs::read_to_string(d.join("sph.csv")).unwrap();
+        let rows = |d: &PathBuf, file: &str| {
+            let t = std::fs::read_to_string(d.join(file)).unwrap();
             t.lines().map(str::to_string).collect::<Vec<_>>()
         };
         // the short run has a row and a file more, those of its end
-        let (a, b) = (rows(&whole), rows(&parts));
+        let (a, b) = (rows(&whole, "sph.csv"), rows(&parts, "sph.csv"));
         assert!(a.len() == 12 && b.len() <= 13, "{} {}", a.len(), b.len());
         assert!(a.iter().all(|r| b.contains(r)), "{a:?}\n{b:?}");
+        // the shares of the loads and the empty spaces go on in their files
+        // as well (D612)
+        for file in ["sph_loads.csv", "sph_gaps.csv"] {
+            let (a, b) = (rows(&whole, file), rows(&parts, file));
+            assert!(
+                a.len() > 11 && a.iter().all(|r| b.contains(r)),
+                "{file}: {a:?}\n{b:?}"
+            );
+        }
+        // and the angular momentum; its rate is not known in the first row
+        // after the restart, whose row before is not in the restart file
+        let momentum = |r: &String| r.split(',').take(3).collect::<Vec<_>>().join(",");
+        let (a, b) = (
+            rows(&whole, "sph_budget.csv"),
+            rows(&parts, "sph_budget.csv"),
+        );
+        let b: Vec<String> = b.iter().map(momentum).collect();
+        assert!(
+            a.len() == 12 && a.iter().all(|r| b.contains(&momentum(r))),
+            "{a:?}\n{b:?}"
+        );
+        let gone = a
+            .iter()
+            .filter(|r| !rows(&parts, "sph_budget.csv").contains(r))
+            .count();
+        assert!(gone <= 1, "{gone}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

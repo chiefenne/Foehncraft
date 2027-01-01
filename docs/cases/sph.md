@@ -5,6 +5,8 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | Case | What it is | Particles | Discussed in |
 |---|---|---|---|
 | `still_water.toml` | water at rest in a tank (2D): it stays at rest with the hydrostatic pressure | 1 250 | [step 40](../requirements/step40-sph.md) |
+| `still_water_parts.toml` | the same water with the floor and the two sides named as parts of the wall: the push on each part, its wetted share, exact values | 1 250 | [gallery 671](../gallery/particles.md#sph-wall-loads) |
+| `sealed_air_space.toml` | a wall of water between two air spaces of a closed tank (2D): the smaller space is counted as closed off from the air until the water falls apart | 1 200 | [gallery 671](../gallery/particles.md#sph-wall-loads) |
 | `water_column.toml` | a water column collapses in a tank (2D), Martin & Moyce 1952 | 6 498 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `rotating_cylinders.toml` | oil between a standing and a turning cylinder (2D), exact velocity and torque | 5 884 | [gallery 471](../gallery/particles.md#sph-splashing) |
 | `drum_with_bars.toml` | three bars turn in a drum half full of oil (2D) | 4 738 | [gallery 471](../gallery/particles.md#sph-splashing) |
@@ -55,6 +57,8 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[fluids.<name>]` | a further fluid as particles: `density`, `viscosity` and, if it shall bear any, `tension`. All fluids have the speed of sound of the run. A fluid lighter than a tenth of the heaviest is a gas and bears no tension by default. At most 15 further fluids; not for particles inside a finite-volume flow |
 | `[[fill]]` | a `shape` full of liquid, less the walls, with a start `velocity` and `omega` (rad/s) about `pivot`, a solid rotation, and `stretch`: rates of strain along x, y and z about `pivot` (1/s; they add up to zero), which set a drop swinging; `fluid`: the name of the further fluid it holds (default: that of `[fluid]`). Where two fills overlap, the later one holds its fluid |
 | `[[wall]]` | `name`, a `shape`, `solid = "inside"` (a body, default) or `"outside"` (a container), `velocity`, `omega` (rad/s) about `pivot`, `ramp`: time to come up to its speed evenly (s, default 0: at once). With a surface tension: `contact_angle`, the angle at which the free surface meets the wall, through the liquid (degrees, default 90; below 90 the liquid wets the wall), and `contact_hysteresis` (degrees, default 0): an edge that moves to the dry side meets the wall at `contact_angle` + `contact_hysteresis`, one that moves back at `contact_angle` − `contact_hysteresis`, and an edge between the two is held in its place; give some degrees, or a drop wanders |
+| `[[wall.part]]` | under a `[[wall]]`: a named part of it, for the shares of its load in `sph_loads.csv`: `name` and a `shape`. A wall particle belongs to the first part whose shape holds it at the start (`outside = true`: to the part when the shape does not hold it); the rest of the wall is the part `rest`. The parts move with the wall. At most 15 for a wall. Without named parts the wall is one part, `all` |
+| `[sph.rules]` | switches of the stand-in rules for a switch-off study, each true by default: `passing` (a wall that passes fast does not damp, D606), `holds` (a flat wall that slides fast holds the liquid, D607), `thin` (air gets in where a held layer is thin, D611), `foam` (foam closes, D608). Listing them as true changes no bit |
 | `[[refine]]` | fine particles: at a `wall` (its name; the zone moves with it) or in a `shape`, with their `spacing` (at least 1/8 of `[sph] spacing`) up to `distance` (m, default 0) from it. The start is always `packed` |
 | `[sph] growth` | growth of the spacing away from a fine zone (m per m, default 0.1) |
 | `shape` | `box` (`lower`, `upper`), `sphere` (`center`, `radius`), `cylinder` (`center`, `axis`, `radius`, `length`), `stl` (`file`, `scale`) |
@@ -62,6 +66,9 @@ All values in SI units; in 2D loads are per metre of depth.
 | `[output] particles_every`, `monitor_every` | time between particle files and between rows of `sph.csv` (s) |
 | `[output] restart_every` | time between restart files (s); one is written at the end in any case (default 0: only there) |
 | `[output] walls` | wall particles in the files too (default true) |
+| `[output] loads` | the three tables of what the walls feel, `sph_loads.csv`, `sph_gaps.csv` and `sph_budget.csv`, and their fields in the particle files (default true). The solution is the same bits with and without them |
+| `[output] gaps` | the count of the empty spaces, `sph_gaps.csv` and the field `region` (default true) |
+| `[output.budget] axis`, `point` | direction and a point of the axis of the angular momentum budget (`sph_budget.csv`); default: axis and pivot of the first wall that turns, else z through the origin |
 | `[run] backend` | `cpu` (default), `cuda` (NVIDIA) or `hip` (AMD, never run on one yet); `cpu-kernels` runs the GPU kernels on the CPU threads, for tests |
 | `[run] rust_ptx` | the kernel module of `gpu/ptx-kernels/build.py` (default: where it puts it) |
 
@@ -75,6 +82,36 @@ wall), `surface` (1 at the free surface), `particle_id` and, with several
 fluids, `fluid` (0 for `[fluid]`, then the further ones in the order of
 their names; the walls have the number after the last); `series.json`;
 `restart.sph`, from which the input `restart` of `sph.run` goes on.
+
+What the walls feel (D612, [recipe 671](../recipes/particles.md#sph-wall-loads)), a row
+for every row of `sph.csv`:
+
+- `sph_loads.csv`: for every wall, part and face the `area` of its first layer of
+  wall particles, the `wetted` share of that area (liquid within one particle
+  spacing of the face) and its load in four shares, each as force and as torque about
+  the pivot of the wall (`push_fx` .. `push_tz`, `suction_*`, `friction_*`,
+  `surface_*`): push, where the liquid presses on the wall, suction, where it pulls
+  at it, friction, and the pull of the surface tension. The shares of all rows of a
+  wall add up to its columns in `sph.csv`. The faces of a wall that moves are
+  `leading` (the normal into the liquid points along the velocity of the face,
+  within 60 degrees), `trailing` (against it) and `sliding`; a wall at rest has the
+  face `still`.
+- `sph_gaps.csv`: the empty spaces, counted on cells of the finest particles of the
+  case (`cell`): `liquid_volume` (that of the particles), `occupied_volume` (the
+  cells with liquid: more than the liquid where it has swollen), the number and the
+  volume of the regions that are open to the air (`open_regions`, `open_volume`) and
+  of those that liquid, or liquid and walls, close off from it (`closed_regions`,
+  `closed_volume`, `largest_closed`). A region is open when it reaches the edge of
+  the box of the walls; in a closed housing the largest region is the open one.
+- `sph_budget.csv`: the `angular_momentum` of the liquid about the axis, its `rate`
+  since the row before, the torque of the `walls` on the liquid (summed over every
+  step), that of the `weight`, and the `rest`: what neither gave. The rest is zero
+  for a liquid that keeps its angular momentum.
+
+The particle files then also hold `wetted` (1 on a wall particle with liquid at its
+face), `wall_pressure` (the pressure of the liquid there, Pa) and `region` (1 beside
+an open empty space, 2 beside a closed one, 0 elsewhere). The `seconds` of the
+summary have `outputs`, the seconds of the rows and the particle files.
 
 <a id="particles-in-a-flow"></a>
 ## Particles in a flow: `[sph]` of a flow case

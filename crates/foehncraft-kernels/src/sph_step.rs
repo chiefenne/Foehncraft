@@ -1313,9 +1313,9 @@ entry2!(
             }
         });
         let t = cross([0, 1, 2].map(|d| x[i][d] - a.about[d]), sum);
-        for d in 0..3 {
+        for (d, v) in t.iter().enumerate() {
             // (the particle writes its own part)
-            *a.torque.out().add(3 * i + d) = t[d];
+            *a.torque.out().add(3 * i + d) = *v;
         }
         let heft = sph::heft_of(&f.pairs.params, &f.pairs.view(), i).to_f64();
         *f.accel.out().add(i) = [0, 1, 2].map(|d| out[d].to_f64() + f.g[d] * heft);
@@ -1698,8 +1698,8 @@ entry2!(
             shares_of(share, m_i, lever, |k, v| *to.add(k) += v);
             let f = share.all.map(|v| -m_i * v.to_f64());
             let t = cross(about, f);
-            for d in 0..3 {
-                *row.add(width - 3 + d) += t[d];
+            for (d, v) in t.iter().enumerate() {
+                *row.add(width - 3 + d) += *v;
             }
         });
     }

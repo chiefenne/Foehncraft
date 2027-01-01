@@ -8,10 +8,11 @@
 //!   surface tension): the sums of the pair forces that `sph.csv` has as a
 //!   whole ([`Layout`], [`Shares`]).
 //! - The wetted share of a part: the share of its face that has liquid
-//!   within one particle spacing ([`wetted`]).
-//! - The empty spaces: the connected regions without liquid on a grid of
-//!   one spacing, each open to the outside of the liquid or closed in by
-//!   liquid and walls ([`gaps`]).
+//!   within one particle spacing ([`PartRow`]).
+//! - The empty spaces: the connected regions without liquid on cells of
+//!   the finest particle spacing of the case, with every particle spread
+//!   over them as a tent of its own size, each region open to the outside
+//!   of the liquid or closed in by liquid and walls ([`Gaps`]).
 //! - The angular momentum of the liquid about an axis and what changes it:
 //!   the walls, the weight, and a rest that is the error of the budget
 //!   ([`Budget`]).
@@ -27,6 +28,8 @@ use std::fmt::Write;
 
 /// The most named parts of a wall.
 pub const MOST_PARTS: usize = 15;
+/// Particles of a block of the sums of the angular momentum.
+const BLOCK: usize = 4096;
 
 /// Names of the kinds of a share, in the order of their numbers.
 pub const KINDS: [&str; 4] = ["push", "suction", "friction", "surface"];
@@ -483,12 +486,11 @@ fn faces(p: &Probe, spacing: f64, dim: usize) -> (Vec<f64>, Vec<bool>, Vec<f64>)
     let f = &p.frame;
     let (n, nw) = (f.liquid, f.x.len() - f.liquid);
     let liquid = &f.x[..n];
+    // (with several fluids of one size only the liquid has volumes)
     let size = |j: usize| {
-        if f.volume.is_empty() {
-            spacing
-        } else {
-            f.volume[n + j].powf(1.0 / dim as f64)
-        }
+        f.volume
+            .get(n + j)
+            .map_or(spacing, |v| v.powf(1.0 / dim as f64))
     };
     let widest = (0..nw).map(size).fold(spacing, f64::max);
     let cells = Cells::new(liquid, widest, dim);
@@ -935,14 +937,24 @@ impl Analyst {
             .collect();
         // the angular momentum of the liquid and the torque of its weight
         let (c, e, g) = (self.layout.about, self.layout.axis, self.gravity);
-        let (momentum, weight) = (0..n)
+        // (summed in blocks of particles that are added up in their order:
+        // the same bits whatever the threads do)
+        let blocks: Vec<(f64, f64)> = (0..n.div_ceil(BLOCK))
             .into_par_iter()
-            .map(|i| {
-                let r = [0, 1, 2].map(|d| f.x[i][d] - c[d]);
-                let m = p.mass(i);
-                (m * dot(cross(r, f.v[i]), e), m * dot(cross(r, g), e))
+            .map(|k| {
+                (k * BLOCK..((k + 1) * BLOCK).min(n)).fold((0.0, 0.0), |sum, i| {
+                    let r = [0, 1, 2].map(|d| f.x[i][d] - c[d]);
+                    let m = p.mass(i);
+                    (
+                        sum.0 + m * dot(cross(r, f.v[i]), e),
+                        sum.1 + m * dot(cross(r, g), e),
+                    )
+                })
             })
-            .reduce(|| (0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+            .collect();
+        let (momentum, weight) = blocks
+            .iter()
+            .fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
         let terms = match self.last {
             Some([t, before, weight_before]) if f.time > t && sampled.span > 0.0 => {
                 let rate = (momentum - before) / (f.time - t);

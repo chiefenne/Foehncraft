@@ -5182,6 +5182,33 @@ gaps = [
 ]
 
 [[feature]]
+id = "sph.wall_loads"
+area = "Particles without a mesh"
+title = "What a wall of particles feels: its load in push, suction and friction for each part and face, the wetted share, the empty spaces, the angular momentum budget of the liquid (L56, step 40 stage S13)"
+switch = "output.loads, output.gaps, output.budget, wall.part, sph.rules"
+decisions = ["D612"]
+model = false
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-sph/src/solve/tests.rs::the_shares_change_no_bit", what = "turning bars with named parts, with the tables on and off: positions, velocities, densities and the loads on the walls have the same bits; the same with the four rules named in [sph.rules]" },
+  { kind = "exact", test = "crates/foehncraft-sph/src/solve/tests.rs::the_loads_come_with_the_accelerations", what = "the shares of every wall, part and face add up to the load of the wall within rounding, and their torque about the point of the budget is that of the step (turning bars with parts, a disc in its housing with the wall function, a drop on a wall with surface tension)" },
+  { kind = "exact", test = "crates/foehncraft-sph/src/detail.rs::still_water_wets_the_walls_to_its_depth", what = "still water in an open tank: the wetted share of the floor is 1, that of the sides the depth over the height within one spacing" },
+  { kind = "exact", test = "crates/foehncraft-sph/src/detail.rs::liquid_seals_the_smaller_air_space", what = "a wall of liquid between two air spaces of a closed tank: the larger space is open, the smaller one closed, with its volume within one layer of cells; without the liquid nothing is closed" },
+  { kind = "exact", test = "crates/foehncraft-sph/src/detail.rs::a_hole_in_the_liquid_is_closed", what = "a round hole in the liquid of an open tank is one closed region of its area within the cells along its rim" },
+  { kind = "exact", test = "crates/foehncraft-sph/src/detail.rs::the_room_between_particles_is_no_empty_space", what = "particles in disorder by a tenth of their spacing on cells of a quarter of it: no closed region; four particles taken out: one closed region" },
+  { kind = "consistency", test = "crates/foehncraft-sph/src/device/tests.rs::the_loads_come_with_the_accelerations", what = "the GPU kernels on the CPU threads: the shares by bins from the device have the bits of the pass of their own, add up to the loads of the step and do not depend on the stretches the particles are taken in" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/sph.rs::a_restart_goes_on_in_the_same_files", what = "a run in two parts writes the rows of sph_loads.csv and sph_gaps.csv of the whole run; the angular momentum of sph_budget.csv is the same" },
+  { kind = "exact", run = "python3 tools/check/sph_loads.py --size 2 (cloud, 4 cores, 2027-01-01): ALL 18 STEPS PASSED", what = "still water: the push on the floor 0.016 % over the weight (band 1 %), no suction and no friction on it, wetted shares 1 and 0.500; rotating cylinders at 4 s: friction torques 0.84 and 1.99 % under the exact one (band 2 %), push and suction 0.020 % of it; the rest of the angular momentum budget 9.1e-11 % and 0.0063 % of the largest term with the forms that keep the angular momentum (band 1 %); the air around a water column and the two air spaces of a closed tank within a layer of cells of their exact volumes; the shares add up to the loads of sph.csv within 8.4e-10 of the largest share in 2D and 3D, with two fluids, with several sizes and on the gear; a tank full of two fluids has no empty space; restart file and sph.csv of the gear with the same bytes with the tables on and off; the gear with 2 mm at the teeth takes 1.1 % longer with the tables (line 5 %)", doc = "docs/gallery/particles.md#sph-wall-loads" },
+]
+gaps = [
+  "with the default forms the liquid does not keep its angular momentum: it loses 1.15 % of the torque between rotating cylinders, and in single rows of a collapsing water column the rest of the budget is up to 76 % of the largest term (friction in its stress form, shifting, the pressure of liquid under tension); the budget is judged with the forms that keep it",
+  "the friction torque on the outer of the rotating cylinders is 1.99 % low, 0.01 % inside its band, because of that loss",
+  "the push on a side wall of still water is 2.1 % low with 25 particles over the depth, and the wall above a waterline pulls at the water with about 1 N/m: the suction share is not zero at a waterline",
+  "no GPU card has run the new sums: the kernels are the same code and agree with the thread solver on the CPU threads; the cost on a GPU and with 1 mm at the teeth of the gear is not measured",
+  "an empty space counts from about two particle spacings on; a splash shows a few small closed regions that are gaps between drops",
+  "particles inside a finite-volume flow write none of the tables; with several fluids every fluid counts as liquid in the spaces; the first row of the budget after a restart has no terms",
+]
+
+[[feature]]
 id = "sph.coupled"
 area = "Particles without a mesh"
 title = "Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)"

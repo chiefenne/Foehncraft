@@ -15,6 +15,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 576 | [See where the time of a particle run goes, and keep its numbers when you make it faster](#sph-speed) |
 | 580 | [Keep the waves in a full tank of two fluids: a reference density and a shaken start](#sph-reference-density) |
 | 596 | [Give a liquid its surface tension against a gas](#sph-gas-surface) |
+| 671 | [See what a wall feels: push, suction and friction on its parts, the empty spaces, the angular momentum](#sph-wall-loads) |
 
 ---
 
@@ -752,3 +753,106 @@ viscosity of water alone. Not inside a finite-volume flow, and no GPU has
 run it yet.
 
 ([gallery 596](../gallery/particles.md#sph-gas-surface))
+
+<a id="sph-wall-loads"></a>
+## 671. See what a wall feels: push, suction and friction on its parts, the empty spaces, the angular momentum
+
+`sph.csv` gives one force and one torque for a wall. When that torque is off,
+three more tables say where it comes from (D612,
+[gallery 671](../gallery/particles.md#sph-wall-loads)). Every run with walls
+writes them, a row for every row of `sph.csv`; they change no bit of the run.
+
+1. Run the case as it is and plot the wall that interests you:
+
+   ```sh
+   target/release/foehn call sph.run --input examples/cases/tools/sph_drum_with_bars.json
+   python3 -m tools.plot.sph loads bar.png output/sph_drum_with_bars bar1
+   ```
+
+   The picture shows the pressure of the liquid and of the wet faces of the
+   walls, the torque of the wall in its shares over time, and the wetted
+   share of its faces. Without a name it takes the moving wall with the
+   largest load.
+2. Read `sph_loads.csv`. For every wall, part and face it has the `area`, the
+   `wetted` share of that area, and four shares of the load, each as force and
+   as torque about the pivot of the wall: `push_*` (the liquid presses on the
+   wall), `suction_*` (it pulls at it), `friction_*` and `surface_*` (the pull
+   of the surface tension). All rows of a wall at a step add up to its columns
+   in `sph.csv`.
+3. The faces come by themselves. A wall at rest has one face, `still`. On a
+   wall that moves, a face is `leading` where its normal into the liquid points
+   along its own velocity (within 60 degrees), `trailing` where it points
+   against it, and `sliding` in between. A bar that is pushed through a
+   liquid shows push on the leading faces; what it shows on the trailing
+   faces is the question of the air pressure
+   ([step 40](../requirements/step40-sph.md#plan-of-s13-to-s16)).
+4. Name further parts by shapes, under the wall they belong to:
+
+   ```toml
+   [[wall]]
+   name = "tank"
+   shape = "box"
+   solid = "outside"
+   lower = [0.0, 0.0, 0.0]
+   upper = [1.0, 1.0, 0.0]
+
+   [[wall.part]]
+   name = "floor"
+   shape = "box"
+   lower = [-1.0, -1.0, 0.0]
+   upper = [2.0, 0.0, 0.0]
+   ```
+
+   A wall particle belongs to the first part whose shape holds it at the
+   start (`outside = true` turns a shape around), the rest of the wall to the
+   part `rest`. The parts move with the wall; up to 15 for a wall. For a
+   gear, a cylinder about the axis up to the root circle with `outside = true`
+   names the teeth, and the leading and trailing faces of that part are the
+   two flanks.
+5. Read `sph_gaps.csv` for the air. The run counts the empty spaces on cells
+   of its finest particles: the regions that reach the edge of the box of the
+   walls are open to the air (in a closed housing: the largest one), the
+   others are closed off by liquid, or by liquid and walls. `closed_volume` and
+   `largest_closed` are the pockets behind a body; `occupied_volume` less
+   `liquid_volume` is the room between the particles of a liquid that has
+   swollen. A gap counts from about two particle spacings. In the particle
+   files `region` is 2 on the particles beside a closed space:
+
+   ```sh
+   target/release/foehn call sph.run --input examples/cases/tools/sph_sealed_air_space.json
+   python3 -m tools.plot.sph spaces spaces.png output/sph_sealed_air_space
+   ```
+6. Read `sph_budget.csv` for the angular momentum of the liquid about an
+   axis: its `rate`, the torque of the `walls` on the liquid, that of the
+   `weight`, and the `rest`. The axis is that of the first wall that turns;
+   set another with
+
+   ```toml
+   [output.budget]
+   axis = [0.0, 0.0, 1.0]
+   point = [0.0, 0.0, 0.0]
+   ```
+
+   and plot it with `python3 -m tools.plot.sph budget budget.png RUN`. A rest
+   that is not zero is angular momentum that the liquid made or lost by
+   itself. Three forms of the solver do that, each by about 1 % of the torque
+   that passes through the liquid or more: the viscous force from corrected
+   gradients (`viscous = "stress"`), the shifting, and the pressure of a
+   liquid under tension. With `viscous = "pairs"`, `shifting = false` and
+   `tension = 0.0` the rest is zero to 0.05 %; the wall torques of such a run
+   are worse, so these are settings for checking a budget, not for a result
+   ([step 40](../requirements/step40-sph.md#findings-of-s13)).
+7. Switch a stand-in rule off to see what it does to the shares, without
+   changing the code:
+
+   ```toml
+   [sph.rules]
+   passing = false    # D606; also: holds (D607), thin (D611), foam (D608)
+   ```
+8. The tables cost about 1 % of a run on the CPU threads. `[output] loads =
+   false` leaves all three out, `gaps = false` only the count of the empty
+   spaces. The restart file is the same bytes with and without them.
+9. The check of the feature: `python3 tools/check/sph_loads.py` (still water,
+   rotating cylinders, the water column, a sealed air space, a drum with bars,
+   three 3D cases, the same bytes, the cost; `--backend cuda` on an NVIDIA
+   GPU).
