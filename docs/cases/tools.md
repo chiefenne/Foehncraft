@@ -56,6 +56,8 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `sph_honey_on_cold_plate.json` | `sph.run` | hot honey runs onto a cold plate, 2D particles, into `output/sph_honey_on_cold_plate` ([gallery 674](../gallery/particles.md#sph-temperature)) |
 | `sph_falling_jet.json` | `sph.run` | a jet falls out of a round nozzle, 3D particles, into `output/sph_falling_jet` ([gallery 666](../gallery/particles.md#sph-nozzles)) |
 | `sph_pour_row_on_plate.json` | `sph.run` | three nozzles in a row pour onto a plate along a path, 3D particles, into `output/sph_pour_row_on_plate` ([gallery 666](../gallery/particles.md#sph-nozzles)) |
+| `pour_syrup_slot.json` | `pour.run` | a slot pours the same syrup in two dimensions, fine enough to compare both solvers, into `output/pour_syrup_slot` ([gallery 670](../gallery/particles.md#pour-both-solvers)) |
+| `pour_syrup_two_nozzles.json` | `pour.run` | two nozzles pour a syrup onto a plate, the same pour file with particles and as a volume of fluid, into `output/pour_syrup_two_nozzles` ([gallery 670](../gallery/particles.md#pour-both-solvers)) |
 | `sph_drop_on_wall_3d.json` | `sph.run` | the same in 3D, into `output/sph_drop_on_wall_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
 | `sph_drop_swings.json` | `sph.run` | a drop of water swings by its surface tension, 2D particles, into `output/sph_drop_swings` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |
 | `sph_drop_swings_3d.json` | `sph.run` | the same as a ball in 3D, into `output/sph_drop_swings_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |

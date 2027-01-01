@@ -827,6 +827,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   Herschel-Bulkley with a yield stress, as pastes have. An implicit viscous
   step keeps the time step free of the viscosity
   ([gallery 672](gallery/particles.md#sph-flow-laws)); on the CPU.
+  A pour file (`pour-0.1`) says once what is poured, out of which nozzles and
+  onto which surface; `pour.run` runs it with particles, as a volume of
+  fluid, or with both, and measures them in the same way
+  ([gallery 670](gallery/particles.md#pour-both-solvers)).
   With `[energy]` every particle has a temperature: heat is conducted between
   the particles, comes through walls (temperature, heat flux, or heat
   transfer coefficient) and the free surface (air and heat radiation), and

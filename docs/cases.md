@@ -29,6 +29,7 @@ The catalogue is split by physics; each page has its own table of contents.
 | [Radiation reference cases (`examples/cases/radiation/`)](cases/radiation.md) | the line-by-line reference of gas radiation (RA3): spectra, the exact slab, spectral Monte Carlo in slabs and boxes; line-by-line keys |
 | [Structural cases (`examples/cases/structure/`)](cases/structure.md) | the linear structural solver (L53, MS5): beams, shells, quadratic solids from Gmsh, clamp springs, contact with a seat and a stop, transient and thermal, static and modal analyses; structural keys |
 | [Particle cases (`examples/cases/sph/`)](cases/sph.md) | liquids as particles without a mesh (SPH, L56): still water, a collapsing column, rotating cylinders, a splashing drum; particle keys |
+| [Pours (`examples/cases/pour/`)](cases/pour.md) | liquids poured out of nozzles onto a plate or a surface, one file for particles and volume of fluid (L57); pour keys |
 | [Bodies moved by forces (`examples/cases/body/`)](cases/bodies.md) | bodies with one degree of freedom on a spring law, run without flow (RV1, MS2 core): pop-off of a relief plate, a pressure pulse, the spring library; body keys |
 | [Elastic structures in a flow (`[[structures]]`)](cases/structures.md) | walls of a flow that are the surface of a beam, shell or solid model, coupled both ways in every time step (MS6): the elastic bottom of a liquid layer, the flag of Turek and Hron, a reed valve |
 | [Tool inputs (`examples/cases/tools/`)](cases/tools.md) | JSON inputs of `foehn call`, one per tool of the registry (D196) |

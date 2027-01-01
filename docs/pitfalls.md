@@ -3368,6 +3368,35 @@ Found in GPU plan G8, stage 3 (evaporating drops in the parcel kernel, #461):
   sink of a fixed rate only draws air from ahead of the front; the sink of
   `[vof.venting]` acts where the pressure of the cell lies above that
   behind the vents, which is where the melt presses.
+- **The load of a wall that vents was too small.** The force on a wall took
+  the pressure and μ ∂u/∂n. With `[vof] full_stress` the momentum rows hold
+  the transposed stress too; its normal part is zero on a wall without slip,
+  but not where liquid moves into the place of the air that leaves, and
+  there the pressure is lower by that part. A slot pour of 5 Pa s showed up
+  to 9 % less load than the particles; the force now has the whole stress
+  (#670).
+- **A vent that follows the old pressure lets the load swing.** A film of
+  air under 1 cm of syrup of 5 Pa s: the load of the plate jumped from step
+  to step between 0 and twice the weight (right only in the mean), and with
+  a `pressure_scale` of a few cells of liquid up to 9 000 times the weight
+  at the start. More outer iterations do not help, the rate is that of the
+  step before. With `[vof.venting] open = true` the rate is in the pressure
+  rows, the load does not swing and it is the weight once the air is out.
+  While a film of one cell leaves, the load is up to a third too small
+  (#670).
+- **The pressure at the surface of a thick liquid was several times too
+  small.** The pressure force of a cell came from (∇p)_f/ρ_f of its faces
+  times its own density. That gives a cell beside air the acceleration of
+  the air, as a flow needs that only its density holds back. A thick liquid
+  resists by its viscous stress, which is a force: the two cells of a face
+  took (ρ_P + ρ_N)/(2 ρ_f) of the pressure difference, so the pressure that
+  balanced the stress was too small by that factor. A falling sheet of
+  5 Pa s carried 15 to 35 % of the sideways pressure of theory and fell up
+  to 12 % too fast, a drop pulled itself round at a rate that hung on the
+  time step, and two pools of syrup at rest weighed 9 % too much. Smaller
+  steps and more outer iterations changed nothing in the sheet. With
+  `full_stress` the faces now divide by the mean density of their cells,
+  which gives each face exactly its pressure difference (#670).
 - **The transposed stress did not survive the front.** As a flux, with an
   implicit share, with weights per face that end it at the front, and as a
   force per cell from the gradient of the viscosity inside the melt: each
