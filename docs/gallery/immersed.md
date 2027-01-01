@@ -1329,8 +1329,8 @@ published range.
 | Taylor–Couette, torque on the inner cylinder | 44 | +5.1 % | +0.04 % |
 | | 88 | +0.98 % | +0.01 % |
 | | 176 | +0.23 % | +0.02 % |
-| Stokes flow through an array of spheres, drag | 16 | −9.0 % | −1.8 % |
-| | 32 | −1.9 % | −0.9 % |
+| Stokes flow through an array of spheres, drag | 16 | −9.0 % | −1.9 % |
+| | 32 | −1.9 % | −1.1 % |
 
 The layers add cells at the wall, so compare at equal cell count too: the
 Taylor–Couette flow with layers on 44 cells across has 1 748 cells and a
@@ -1545,13 +1545,13 @@ right:
 |---|---|---|---|---|---|
 | cut at the wall, 1 mm | 96 297, 7 246 | 10.000, 10.000 W | 30.3 K | 31.9 K | 2.8 Pa |
 | cut at the wall, 0.5 mm | 217 582, 57 630 | 10.000, 10.000 W | 29.7 K | 31.6 K | 2.8 Pa |
-| **layers in the air, 1 mm** | 122 451, 12 972 | 10.000, 10.000 W | 36.5 K | 38.1 K | 3.0 Pa |
+| **layers in the air, 1 mm** | 122 441, 13 006 | 10.000, 10.000 W | 36.6 K | 38.2 K | 2.9 Pa |
 | **layers in the air, 0.5 mm** | 322 000, 80 088 | 10.000, 10.006 W | 35.4 K | 36.9 K | 3.0 Pa |
 | fitted mesh, coarse | 210 520, 20 160 | 10.000, 10.000 W | 34.4 K | 36.0 K | 3.0 Pa |
 | fitted mesh, fine | 301 201, 25 900 | 10.000, 10.000 W | 34.3 K | 35.9 K | 3.1 Pa |
 
 The fitted mesh gives the same temperature on both of its cell sizes. With
-layers the metal comes closer to it as the cells get smaller: 6 % off on
+layers the metal comes closer to it as the cells get smaller: 7 % off on
 1 mm, 3 % on 0.5 mm. The cut at the wall is 12 % off on 1 mm cells, on the
 other side, and 14 % on 0.5 mm. Place by place:
 

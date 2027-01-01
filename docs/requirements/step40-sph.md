@@ -365,12 +365,16 @@ acceleration and one for the density rate in each step.
   the rules D606, D607, D608 and D611 gets a switch (`[sph.rules]`, on by
   default), so that a switch-off study needs no scratch build. Nothing of
   this changes the solution. Check `python3 tools/check/sph_loads.py`
-  ([plan of S13 to S16](#plan-of-s13-to-s16)).
+  ([plan of S13 to S16](#plan-of-s13-to-s16)). **Implemented 2027-01-01
+  (#671)**, with the count of the gaps on cells of the finest spacing and
+  the particles spread over them
+  ([findings of S13](#findings-of-s13),
+  [gallery 671](../gallery/particles.md#sph-wall-loads)).
 - **D613** General checks of a liquid under air pressure (stage S14;
   planned, the go is still to come). Six cases in two dimensions, each in
   minutes on the CPU: a column that hangs in a tube closed at the top, a
   siphon, a plate moved square to itself deep under a free surface, the same
-  plate reaching through the surface, a cylinder that leaves water, and one
+  plate reaching through the surface, a cylinder that leaves oil, and one
   blade on a shaft that turns under a surface. Each is judged against an
   exact value or a measurement where there is one. Where a body moves, two
   twins are computed with it: the same body in the same tank closed by a lid
@@ -429,8 +433,8 @@ acceleration and one for the density rate in each step.
 | S10 | the same results in less time: the search for the neighbour lists, the loads on the walls, the seconds of the passes (planned as a time step of its own for every size, D518) | the same bytes and less time on the gear with 1 mm at the teeth, before against after | Fable |
 | S11 | a reference density for the pressure in a full container, so that a heavy second fluid does not cost the waves their height, and a start without rows (D580) | water that sloshes under a gas a fifth as heavy keeps 85 % of its height over a period; fluids at rest over a reference density with the bands of S8; the checks of S8 as before | Fable |
 | S12 | surface tension between a liquid and a gas as particles, in a form that keeps the momentum (D596) | a drop in air, water on walls, a meniscus in a tube | Sonnet or Opus |
-| S13 | what a wall feels (D612): the load of every wall in push, suction and friction for each of its parts, the wetted share, the volumes of the liquid and of the gaps that are open to the air or not, the angular momentum budget of the liquid, a switch for each of the rules D606 to D611 | the shares add up to the load of before; still water, rotating cylinders and a closed gap against exact values; the same bytes with the outputs on and off | Opus |
-| S14 | six general checks of a liquid under air pressure (D613): a hanging column, a siphon, a plate deep under a surface, the plate through the surface, a cylinder leaving water, a blade turning under a surface, with twins in the finite volumes and in a full container | each against an exact value, a measurement or a twin, with bands fixed before the first judged run; the lines that need the air pressure are stated as not met until S15 | Opus |
+| S13 | what a wall feels (D612): the load of every wall in push, suction and friction for each of its parts, the wetted share, the volumes of the liquid and of the gaps that are open to the air or not, the angular momentum budget of the liquid, a switch for each of the rules D606 to D611 | the shares add up to the load of before; still water, rotating cylinders and a closed gap against exact values; the same bytes with the outputs on and off. Implemented 2027-01-01 (#671), [findings](#findings-of-s13) | Opus |
+| S14 | six general checks of a liquid under air pressure (D613): a hanging column, a siphon, a plate deep under a surface, the plate through the surface, a cylinder leaving oil, a blade turning under a surface, with twins in the finite volumes and in a full container | each against an exact value, a measurement or a twin, with bands fixed before the first judged run; the lines that need the air pressure are stated as not met until S15 | Opus |
 | S15 | the air pressure of the particle liquid (D614) on two routes under one key, the history rule of the free surface and air reach by regions with closed pockets, compared by runs; then the rules D606 to D611 switched off one at a time (D615) | all lines of S14 within their bands at two sizes with the default route; no change with the limit of the air pressure; every older check within its band; the same bytes as before with the key off | Fable, highest effort |
 | S16 | the gears after the air pressure (D616): the switch-off study again at 30 m/s with the outputs of S13, the gear runs of the comparison of S15, then both measured rigs with the route that is kept | the bands of D512 and D515 as they stand | Opus; GPU runs by the maintainer |
 
@@ -476,11 +480,36 @@ Only S13 has the maintainer's go; each further stage starts on its own go.
   | siphon, vented crest | flow rate | exact: none | 2 % of the closed siphon | passes |
   | plate deep under a surface | drag over a travel of 1 to 4 heights, suction share, wetted share of the rear face | twin in a full container, twin in the finite volumes | 10 % of each twin; 0.05; 98 % | an open gap, about half the drag |
   | plate through the surface | drag, depth of the air gap, suction share | twin in the finite volumes | 15 %; 10 % or two spacings; below 0.05 | passes |
-  | cylinder leaving water | height of the lifted water, time at which the layer over it breaks | measured (Greenhow & Lin 1983, through Zhang et al. 2023b) | after the sources are read | parts too early |
+  | cylinder leaving oil | height of the lifted oil over the radius when its top passes the level of rest, at Fr = U²/(g a) of 2, 4 and 7; wetted share until then | measured (Ashraf et al. 2024): 0.95, 1.10, 1.22; twin in the finite volumes | 15 %; 10 %; 98 % | not known |
   | blade under a surface, deep | torque over turns 2 to 4, suction share, rest of the budget | both twins | 10 % and 15 %; 0.05; 2 % | a gap behind the blade |
   | blade under a surface, shallow | torque, air carried under the surface | twin in the finite volumes | 15 %; the air after the twin ran at two sizes | not known |
 
-  Every case is sized so that the pull is two to three times the head of
+  The sources behind the moving bodies (read 2027-01-01):
+  - Cylinder: the photographs of Greenhow & Lin 1983 do not serve as a
+    number. Zhang et al. 2023b (arXiv 2310.11179, figure 8) match them with
+    frames whose times differ by 0.075 s at the start and by 0.013 s at the
+    end. Ashraf, Vincent, Falla, Terrapon, Scheid & Dorbolo 2024 (arXiv
+    2406.16445) measured a cylinder that leaves water or silicone oil of
+    50 cSt at a constant speed, seven runs for every point: the height of
+    the lifted liquid in oil (figure 3b, read off) is 0.87, 1.00 and 1.11
+    radii at Fr = 2, 4 and 7 with a radius of 25 mm and 1.03, 1.20 and 1.34
+    with 12.5 mm. The authors put the difference down to the size of their
+    tank (0.785 m long, 0.275 m wide). A case in two dimensions lies between
+    the two in this respect, so the reference is the middle of the two
+    curves, and a band of 15 % holds both of them (9 %) and the scatter of
+    their points. With 12.5 mm the Reynolds number is 250 to 460. The pull
+    behind the cylinder, estimated as ½ ρ U², is only half of the head of
+    liquid above its rear at Fr = 2, equal to it at 4 and 1.75 times as large
+    at 7, where the cylinder passes the surface. So this check guards the
+    model with a measurement; it may pass on the code of today, and the
+    plates and the blade are the ones that tell the cause.
+  - Plate: no published drag curve serves as a reference. At a Reynolds
+    number of 1000 Xu & Nitsche 2014 (arXiv 1401.3365, figure 20b) and
+    Koumoutsakos & Shiels 1996 (J. Fluid Mech. 328) differ by tens of
+    percent over the first two lengths of travel, and Xu & Nitsche state
+    that their drag converges slowly. The two twins stay the reference.
+
+  Every other case is sized so that the pull is two to three times the head of
   liquid above (plate: 10 mm high, 100 mm deep, 2 m/s); slower, the code of
   today would pass for the wrong reason. The moving bodies run in a thick
   liquid at a Reynolds number of about 200, with 10 and 20 particles over the
@@ -537,7 +566,8 @@ Only S13 has the maintainer's go; each further stage starts on its own go.
 - **S16.** The switch-off study of S7b ran at 10 m/s, where the measured
   torque of 0.005 N m lies far below the accuracy of the sensor. It is
   repeated at 30 m/s (measured 0.165 N m, computed 0.369 N m) with the shares
-  of S13, as soon as S13 is merged. The judged gear runs follow the choice of
+  of S13, after the air pressure of S15 and not before (maintainer's card of
+  2027-01-01). The judged gear runs follow the choice of
   the route. If their lines are not met, the findings are written down and no
   band is widened.
 - **Open points.** A closed region smaller than about two cells can lose its
@@ -1442,11 +1472,121 @@ Seen in the first runs at 10 m/s, before D606:
 - Found with it: in a run with several fluids a fill that lies inside
   another one lost its start velocity and its rate of strain (the drop set
   swinging in air stood still). Fixed.
-WALLS_FINDING
 - Not checked: 3D, particles of several sizes, the GPU on a card (the
   kernels are the same code and agree with the thread solver on the CPU
   threads), particles inside a finite-volume flow (still refused there) and
   the surface between two liquids.
+
+## Findings of S13
+
+Stage S13 (D612, #671) adds outputs only; no number of a run changes. What
+the first runs with them showed (CPU threads, 2027-01-01; check
+`python3 tools/check/sph_loads.py`):
+
+- **A wall feels next to no suction.** In the drum with bars a bar feels
+  −0.406 N m/m over the second half of the run: −0.384 of push (−0.377 on
+  the faces that lead), −0.022 of friction and −0.00003 of suction. The
+  faces that trail are mostly dry (wetted share mostly 0 to 0.3) and carry
+  +0.004 of push and +0.0001 of suction. On the floor of still water the
+  suction and the friction are exactly zero and the push is the weight
+  (4905.8 N/m against 4905.0, +0.016 %). That is what the cause named in
+  the [plan](#plan-of-s13-to-s16) predicts. It is no proof of it: at the
+  speed of the bar, 0.7 m/s, real water near a free surface may let go as
+  well. The checks of S14 are sized for that question.
+- **The liquid does not keep its angular momentum with the default forms.**
+  The budget sets the rate of the angular momentum of the liquid against
+  the torques of the walls and of the weight; the rest is what the liquid
+  gained or lost by itself.
+  - Rotating cylinders in the steady state: the liquid loses 1.15 % of the
+    torque that passes through it. The inner cylinder gives 0.41537 N m/m
+    (−0.84 % of the exact 0.41888), the outer one takes 0.41054 (−1.99 %;
+    the band of S3 is 2 %). The friction in its stress form loses about
+    1.5 %, the shifting of the particles gives about 0.9 % back. The flow
+    is steady only after about 2.5 s; at the end of the example case, 2 s,
+    the outer torque is 2.3 % low because the liquid still speeds up.
+  - Water column: in single rows of the first 10 ms the rest is up to 76 %
+    of the largest term. The pressure of a particle under tension
+    (`[fluid] tension`) enters a pair as a difference, so the two forces of
+    a pair are equal and not opposite. The same form leaves a rest of up to
+    0.05 % in the first 60 ms of the cylinders set turning at once, while
+    pressure waves put liquid under tension.
+  - With friction along the pairs (`viscous = "pairs"`), `shifting = false`
+    and `tension = 0.0` the rest is 9.1 · 10⁻¹¹ % of the largest term for
+    the cylinders from rest and 0.0063 % for the water column. The output
+    is therefore right, and the rest of the default forms is a property of
+    these forms. The check judges the budget with the forms that keep the
+    angular momentum (band 1 %) and prints the rest of the default forms as
+    a stated number. The maintainer accepted that on 2027-01-01 (card "Yes,
+    record the loss as a finding"): the loss is a finding of this stage,
+    and no cure of the default forms belongs to it.
+  - This matters for S15: an air pressure keeps more liquid under tension,
+    where the pressure form of today does not keep the angular momentum.
+- **Still water.** The wetted share of the floor is 1, of the sides 0.500
+  (depth over height 0.5). The push on a side is 1200.3 N/m where the exact
+  one is 1226.3 (−2.1 % with 25 particles over the depth). The wall above
+  the waterline pulls at the water just below it with 1.0 N/m: the suction
+  share of a side is not zero at a waterline.
+- **The empty spaces.** The air around the water column before it is let go
+  is one open region of 0.173502 m² (exact 0.173468), and the space that
+  the water takes up is 0.006498 m² (exact 0.006532). In a closed tank with
+  a wall of water between two air spaces the count gives 0.1050 m² open and
+  0.0450 m² closed, both exact; the seal breaks at 0.16 s, and the open
+  space is then 0.1499 m² of 0.1500. A splash shows up to 19 small closed
+  regions (3.5 · 10⁻⁵ m² in all): gaps between drops that touch. The gear
+  with 2 mm at the teeth has no closed region in the first 2.4 ms.
+- **How the empty spaces are counted.** The decision names a grid of cells
+  of one spacing. With every particle counted in its own cell, the room
+  between the particles of a liquid in disorder came out as closed regions:
+  94 to 286 on the gear with 2 mm, and thousands where particles of several
+  sizes lie on cells of the finest one. The count now runs on cells of the
+  finest spacing of the case; every particle is spread over the cells as a
+  tent of its own size, and a cell is filled when the particles cover half
+  of it. A gap therefore counts from about two spacings of the particles
+  around it on, and the space the liquid takes up is known to about half a
+  cell at its surface (gear with 2 mm: 3.325 · 10⁻³ m³ against a volume of
+  3.386 · 10⁻³ m³).
+- **The sums.** The shares of every wall add up to its load in `sph.csv` to
+  at most 8.4 · 10⁻¹⁰ of the largest share of the wall, in 2D and 3D, with
+  particles of one and of several sizes and on the gear; `sph.csv` prints
+  ten digits. The difference is measured against the largest share, because
+  a wall that is loaded evenly all around has no net force. The restart
+  file and `sph.csv` of the gear with 2 mm have the same bytes with the
+  tables on and off and with the four rules named in `[sph.rules]`.
+- **The budget needs the torque of every step.** A torque taken only with
+  the monitor rows left a rest of 7 % at a start at once. The loads of the
+  walls are now summed in every step while a budget is written.
+- **Cost.** On the CPU threads the gear with 2 mm at the teeth (71,929
+  particles of oil, 103,322 of the walls, 426 steps) takes 51.96 s with the
+  tables and 51.39 s without, the faster of two runs each: +1.1 %, where
+  the check allows 5 %. A second run of the check gave 53.05 and 51.65 s,
+  +2.7 %; two equal runs differ by 3 to 4 % on that machine. A monitor row with the three tables takes about
+  0.1 s there (the count of the spaces is nine tenths of it). On a GPU
+  (NVIDIA RTX 2080, 2027-01-01, 1 mm at the teeth, 190,130 particles of oil
+  and 237,678 of the walls, 851 steps) the tables cost 32 %: 25.17 s against
+  19.08 s, 3.3 s of it the rows and files. **Not met.** Since then the gaps
+  are counted by runs of cells (0.26 to 0.09 s per count on a box of 3.3
+  million cells, 4 cores), once for a row and its particle file, and two
+  sums of the card are arranged for its threads. None of this changes a
+  number. A card has not measured it.
+- **A GPU card** (RTX 2080, 2027-01-01): the shares add up to the loads of
+  the card, and the restart file is the same bytes with the tables on and
+  off. The first row of the monitor differed from the CPU threads by 41 % of
+  the largest share: the device solver summed its first loads from positions
+  without pressures. Release 2.5.0 has this fault in the first row of
+  `sph.csv` on a GPU; every later row was right. Fixed; the test of the two
+  back ends holds the first row now. The fix has not run on a card.
+- Limits: particles inside a finite-volume flow write none of the three
+  tables. In a run with several fluids every fluid counts as liquid in the
+  spaces, air as particles included. The first row of the budget after a
+  restart has no terms. In a run with nozzles (step 42) the rest of the budget holds what
+  the nozzles do, since the budget has no term for it: the angular momentum
+  of the layers that join, the weight of the plugs, which does not move
+  them, and the force that holds them. For the row of three nozzles over a
+  plate the rest is 96 % of the largest term in the first row, where the
+  nozzles start, and 8 % on the mean of the last ten rows. The shares and
+  the wetted share of the plate are written as in every run; the spaces are
+  counted in the box of the walls, so liquid above an open plate is not in
+  them.
 
 ## Findings of S5
 

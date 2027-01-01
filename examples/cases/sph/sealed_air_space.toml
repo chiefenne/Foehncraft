@@ -1,0 +1,35 @@
+# A closed tank, 0.6 m wide and 0.3 m high (2D), with a wall of water from
+# floor to lid between two air spaces (step 40, D612). At the start the
+# water seals the smaller space on the right from the larger one on the
+# left: `sph_gaps.csv` counts the larger space as open, 0.105 m2, and the
+# smaller as closed, 0.045 m2. The water then falls apart along the floor,
+# the two spaces join, and no closed space is left.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.005
+gravity = [0.0, -9.81, 0.0]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+[[fill]]
+shape = "box"
+lower = [0.35, 0.0, 0.0]
+upper = [0.45, 0.3, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [0.6, 0.3, 0.0]
+
+[time]
+end = 0.6
+
+[output]
+monitor_every = 0.005
+particles_every = 0.05

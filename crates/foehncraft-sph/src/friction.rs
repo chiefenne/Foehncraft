@@ -22,7 +22,7 @@
 //! the block of every particle on the diagonal is the preconditioner.
 
 use crate::case::{Case, Material, ViscousSpec};
-use crate::solve::{GRAIN, Load, Solver, cross, dot, total};
+use crate::solve::{GRAIN, Load, Solver, dot, total};
 use crate::{Error, codes};
 use foehncraft_core::Real;
 use foehncraft_kernels::plastics::ViscosityLaw;
@@ -324,14 +324,15 @@ impl<R: PairReal> Solver<R> {
 
     /// The loads on the walls of the friction that damps the change of the
     /// velocities in the last step: with them the momentum that the liquid
-    /// loses is that which the walls get.
-    pub(crate) fn friction_loads(&self) -> Vec<Load> {
+    /// loses is that which the walls get. Last their shares.
+    pub(crate) fn friction_loads(&self) -> (Vec<Load>, Vec<f64>) {
         let nw = self.motions.len();
         let Some(f) =
             (self.friction.as_ref()).filter(|f| nw > 0 && f.change.len() == self.liquid.x.len())
         else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
+        let width = self.share_width();
         let l = &self.liquid;
         let pivots: Vec<[f64; 3]> = self.motions.iter().map(|m| m.pivot_at(self.time)).collect();
         let view = View {
@@ -340,25 +341,21 @@ impl<R: PairReal> Solver<R> {
             ..self.view()
         };
         let n = l.x.len();
-        let parts: Vec<Vec<Load>> = (0..n.div_ceil(GRAIN))
+        let parts: Vec<(Vec<Load>, Vec<f64>)> = (0..n.div_ceil(GRAIN))
             .into_par_iter()
             .map(|k| {
                 let mut out = vec![Load::default(); nw];
+                let mut shares = vec![0.0; width];
                 for i in k * GRAIN..((k + 1) * GRAIN).min(n) {
                     if self.ptr[2 * i + 1] == self.ptr[2 * i + 2] {
                         continue;
                     }
                     rub(i, &self.params, &view, |j, a| {
-                        let b = self.walls.wall[j] as usize;
                         let f = a.map(|v| MORE * v.to_f64());
-                        let t = cross([0, 1, 2].map(|d| l.x[i][d] - pivots[b][d]), f);
-                        for d in 0..3 {
-                            out[b].force[d] += f[d];
-                            out[b].torque[d] += t[d];
-                        }
+                        self.rubbed((&mut out, &mut shares), &pivots, i, j, f);
                     });
                 }
-                out
+                (out, shares)
             })
             .collect();
         self.sum_of(&parts)
