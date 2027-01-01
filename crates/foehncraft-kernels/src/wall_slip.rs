@@ -11,8 +11,12 @@
 //! the face is then the law at û, and it goes into the momentum rows as a
 //! force, implicit in u_P with the slope of the law.
 //!
-//! The law belongs to the wall. Two fluids of `[vof]` meet the same law: a
-//! gas is so thin that the friction of a paste holds it at the wall.
+//! The law belongs to the wall. Two fluids of `[vof]` meet the same law. The
+//! friction of a paste is a hundred times and more what a gas can pull with,
+//! and the slip of the gas is then a small difference of large numbers that
+//! makes the cells at the edge of a paste run away. Where the friction is
+//! stiffer than `hold` times μ D, the liquid's own hold on the wall, the fluid
+//! sticks: û is the velocity of the wall, and the stress the ordinary one.
 
 use crate::entry::{Entry, Mesh, Raw, Raw3, RawGrad};
 use crate::{ld, unpack_face};
@@ -55,6 +59,9 @@ pub struct WallSlipArgs {
     pub index: Raw<f64>,
     /// The speed s₀ of the smoothing (m/s).
     pub floor: f64,
+    /// The wall holds the fluid where the implicit part of the friction is
+    /// more than this many times μ D (∞: it always slides).
+    pub hold: f64,
     /// 1 where the rows have the Laplacian form ∇·(μ ∇u) of the viscous
     /// stress, 0 with the full stress (force).
     pub laplacian: f64,
@@ -83,26 +90,64 @@ pub struct SlipFace {
     pub force: [f64; 3],
     /// The implicit coefficient (kg/s).
     pub slope: f64,
+    /// The friction is so stiff that the fluid sticks.
+    pub sticks: bool,
 }
 
-/// The slip, force and coefficient of a face with the area vector `s`, from
-/// the velocity `u` of the liquid at the face (any normal part) and that of
-/// the wall `v`.
+/// The law g = k sᵐ of a wall face.
+#[derive(Clone, Copy, Debug)]
+pub struct Law {
+    /// k (Pa (s/m)ᵐ).
+    pub k: f64,
+    /// m.
+    pub m: f64,
+    /// The speed of the smoothing (m/s).
+    pub floor: f64,
+    /// The implicit coefficient above which the fluid sticks (kg/s).
+    pub hold: f64,
+}
+
+impl Law {
+    /// The slip, force and coefficient of a face with the area vector `s`,
+    /// from the velocity `u` of the liquid at the face (any normal part) and
+    /// that of the wall `v`.
+    #[inline(always)]
+    pub fn face(&self, s: [f64; 3], u: [f64; 3], v: [f64; 3]) -> SlipFace {
+        let (a2, slip) = along(s, u, v);
+        let speed = math::sqrt(slip[0] * slip[0] + slip[1] * slip[1] + slip[2] * slip[2]);
+        let h = math::sqrt(a2) * friction(self.k, self.m, self.floor, speed);
+        // between the slope along the slip, m h, and the one across it, h:
+        // neither direction is then off by more than |1 − m|/(1 + m)
+        let slope = REACH * 0.5 * (1.0 + self.m) * h;
+        SlipFace {
+            slip,
+            force: [h * slip[0], h * slip[1], h * slip[2]],
+            slope,
+            sticks: slope > self.hold,
+        }
+    }
+}
+
+/// A face where the fluid sticks: the stress of a wall without a slip law,
+/// with the coefficient `md` = μ D and the velocity `u` of the cell.
 #[inline(always)]
-pub fn slip_face(k: f64, m: f64, floor: f64, s: [f64; 3], u: [f64; 3], v: [f64; 3]) -> SlipFace {
+pub fn stick_face(md: f64, s: [f64; 3], u: [f64; 3], v: [f64; 3]) -> SlipFace {
+    let d = along(s, u, v).1;
+    SlipFace {
+        slip: [0.0; 3],
+        force: [md * d[0], md * d[1], md * d[2]],
+        slope: md,
+        sticks: true,
+    }
+}
+
+/// |S|² and the part of u − v along the face.
+#[inline(always)]
+fn along(s: [f64; 3], u: [f64; 3], v: [f64; 3]) -> (f64, [f64; 3]) {
     let a2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
     let d = [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
     let dn = (d[0] * s[0] + d[1] * s[1] + d[2] * s[2]) / a2;
-    let slip = [d[0] - dn * s[0], d[1] - dn * s[1], d[2] - dn * s[2]];
-    let speed = math::sqrt(slip[0] * slip[0] + slip[1] * slip[1] + slip[2] * slip[2]);
-    let h = math::sqrt(a2) * friction(k, m, floor, speed);
-    SlipFace {
-        slip,
-        force: [h * slip[0], h * slip[1], h * slip[2]],
-        // between the slope along the slip, m h, and the one across it, h:
-        // neither direction is then off by more than |1 − m|/(1 + m)
-        slope: REACH * 0.5 * (1.0 + m) * h,
-    }
+    (a2, [d[0] - dn * s[0], d[1] - dn * s[1], d[2] - dn * s[2]])
 }
 
 /// The three steps of the wall slip around the momentum rows.
@@ -133,7 +178,18 @@ impl Entry for WallSlip {
                 let v = three(&a.wall, fb);
                 let m = ld(a.index.get(), fb);
                 let s = three(&a.m.area, f);
-                (slip_face(k, m, a.floor, s, u, v), v, s, c)
+                let md = ld(a.m.mu_face.get(), f) * ld(a.m.dgeo.get(), f);
+                let law = Law {
+                    k,
+                    m,
+                    floor: a.floor,
+                    hold: a.hold * md,
+                };
+                let mut q = law.face(s, u, v);
+                if q.sticks {
+                    q = stick_face(md, s, three(&a.u, c), v);
+                }
+                (q, v, s, c)
             };
             if a.op == SLIP_CELLS {
                 let (lo, hi) = (
@@ -205,22 +261,39 @@ impl Entry for WallSlip {
 mod tests {
     use super::*;
 
+    fn law(k: f64, m: f64, hold: f64) -> Law {
+        Law {
+            k,
+            m,
+            floor: 1e-9,
+            hold,
+        }
+    }
+
     #[test]
     fn the_force_follows_the_law_along_the_wall() {
         let s = [0.0, 2.0, 0.0];
-        let q = slip_face(50.0, 1.0, 1e-9, s, [0.3, 7.0, 0.4], [0.0, 1.0, 0.0]);
+        let q = law(50.0, 1.0, f64::INFINITY).face(s, [0.3, 7.0, 0.4], [0.0, 1.0, 0.0]);
         assert_eq!(q.slip, [0.3, 0.0, 0.4]);
         assert!((q.force[0] - 30.0).abs() < 1e-12 && (q.force[2] - 40.0).abs() < 1e-12);
-        assert_eq!(q.force[1], 0.0);
+        assert!(q.force[1] == 0.0 && !q.sticks);
         // 10 (Pa (s/m)^½) √0.25 on 2 m²
-        let q = slip_face(10.0, 0.5, 1e-9, s, [0.25, 0.0, 0.0], [0.0; 3]);
+        let q = law(10.0, 0.5, f64::INFINITY).face(s, [0.25, 0.0, 0.0], [0.0; 3]);
         assert!((q.force[0] - 10.0).abs() < 1e-9, "{}", q.force[0]);
     }
 
     #[test]
     fn the_law_stays_finite_at_rest() {
-        let q = slip_face(10.0, 0.5, 1e-9, [1.0, 0.0, 0.0], [0.0; 3], [0.0; 3]);
+        let q = law(10.0, 0.5, f64::INFINITY).face([1.0, 0.0, 0.0], [0.0; 3], [0.0; 3]);
         assert_eq!(q.force, [0.0; 3]);
         assert!(q.slope.is_finite() && q.slope > 0.0);
+    }
+
+    #[test]
+    fn a_thin_fluid_sticks_with_its_own_stress() {
+        let (s, u) = ([0.0, 2.0, 0.0], [0.5, 3.0, 0.0]);
+        assert!(law(50.0, 1.0, 100.0).face(s, u, [0.0; 3]).sticks);
+        let q = stick_face(4.0, s, u, [0.0; 3]);
+        assert_eq!((q.slip, q.force), ([0.0; 3], [2.0, 0.0, 0.0]));
     }
 }

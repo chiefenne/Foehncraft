@@ -3121,6 +3121,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             k: self.r(a.law[0]),
             index: self.r(a.law[1]),
             floor: a.floor,
+            hold: a.hold,
             laplacian: if a.laplacian { 1.0 } else { 0.0 },
             u: self.r3(a.u),
             g: self.rg(&a.grad_u),

@@ -1741,6 +1741,9 @@ pub struct WallSlipOps {
     pub law: [Buf; 2],
     /// The speed of the smoothing (m/s).
     pub floor: f64,
+    /// The fluid sticks where the friction is this many times stiffer than
+    /// μ D (∞: never).
+    pub hold: f64,
     /// The rows have the Laplacian form of the viscous stress.
     pub laplacian: bool,
     /// The velocity per cell.

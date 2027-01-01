@@ -74,10 +74,18 @@ impl SlipSection {
 /// second is none.
 const FLOOR: f64 = 1e-9;
 
+/// Beside a gas ([vof]) a fluid sticks where the friction is this many times
+/// stiffer than its own hold on the wall, μ D; the slip left out is then below
+/// 1/20 of the speed in the cell at the wall. Without a gas nothing needs
+/// it, and every slip counts.
+const HOLD: f64 = 20.0;
+
 /// The laws of the walls and their arrays.
 #[derive(Debug, Clone)]
 pub struct Slip {
     law: [Vec<f64>; 2],
+    /// [`HOLD`] beside a gas, else ∞.
+    hold: f64,
     bufs: Option<[Buf; 3]>,
 }
 
@@ -93,6 +101,7 @@ impl Slip {
 pub struct SlipWalls {
     /// k (below 0: no slip law) and m per boundary face.
     law: [Vec<f64>; 2],
+    hold: f64,
     /// The velocity of the wall per boundary face.
     wall: [Vec<f64>; 3],
 }
@@ -217,18 +226,27 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &Mesh) -> Result<()> {
     fl.dev.upload(b[0], &law[0])?;
     fl.dev.upload(b[1], &law[1])?;
     fl.dev.fill(b[2], 0.0)?;
-    fl.slip = Some(Slip { law, bufs: Some(b) });
+    fl.slip = Some(Slip {
+        law,
+        hold: if case.vof.phase.is_empty() {
+            f64::INFINITY
+        } else {
+            HOLD
+        },
+        bufs: Some(b),
+    });
     Ok(())
 }
 
 fn step(fl: &mut Flow, op: u64, laplacian: bool) -> Result<()> {
-    let Some([a, b, sink]) = fl.slip.as_ref().and_then(|s| s.bufs) else {
+    let Some((hold, [a, b, sink])) = fl.slip.as_ref().and_then(|s| Some((s.hold, s.bufs?))) else {
         return Ok(());
     };
     fl.dev.wall_slip(&WallSlipOps {
         op,
         law: [a, b],
         floor: FLOOR,
+        hold,
         laplacian,
         u: fl.f.u,
         grad_u: fl.f.grad_u,
@@ -256,7 +274,7 @@ pub(crate) fn friction(fl: &mut Flow, laplacian: bool) -> Result<()> {
 
 /// What the output needs of the walls.
 pub(crate) fn refresh_fields(fl: &mut Flow) -> Result<()> {
-    let Some(law) = fl.slip.as_ref().map(|s| s.law.clone()) else {
+    let Some((law, hold)) = fl.slip.as_ref().map(|s| (s.law.clone(), s.hold)) else {
         return Ok(());
     };
     let w = fl.f.ub_set;
@@ -265,7 +283,7 @@ pub(crate) fn refresh_fields(fl: &mut Flow) -> Result<()> {
         fl.dev.download(w.y)?,
         fl.dev.download(w.z)?,
     ];
-    fl.phys.wall_slip = Some(Arc::new(SlipWalls { law, wall }));
+    fl.phys.wall_slip = Some(Arc::new(SlipWalls { law, hold, wall }));
     Ok(())
 }
 
@@ -286,7 +304,13 @@ pub(crate) fn of_face(fl: &Solution, geo: &Geometry, f: usize, ni: usize) -> Opt
         *ui += (0..3).map(|j| g[j] * (xf[j] - xc[j])).sum::<f64>();
     }
     let v = [w.wall[0][fb], w.wall[1][fb], w.wall[2][fb]];
-    Some(k::slip_face(kf, m, FLOOR, geo.face_area[f], u, v))
+    let law = k::Law {
+        k: kf,
+        m,
+        floor: FLOOR,
+        hold: w.hold * fl.mu_eff_at(f) * fl.disc.dgeo[f],
+    };
+    Some(law.face(geo.face_area[f], u, v)).filter(|q| !q.sticks)
 }
 
 /// The heat of the friction at the walls per cell (W/m³), at the velocity of
@@ -312,7 +336,14 @@ pub(crate) fn friction_heat(fl: &mut Flow) -> Result<Option<Vec<f64>>> {
         }
         let at = |v: &[Vec<f64>; 3]| [v[0][fb], v[1][fb], v[2][fb]];
         let s = d.face_area.get(ni + fb);
-        let q = k::slip_face(kf, m, FLOOR, s, at(&ub), at(&wall));
+        // (a fluid that sticks has û = V: no slip, no heat)
+        let law = k::Law {
+            k: kf,
+            m,
+            floor: FLOOR,
+            hold: f64::INFINITY,
+        };
+        let q = law.face(s, at(&ub), at(&wall));
         let c = d.owner[ni + fb] as usize;
         heat[c] += (0..3).map(|i| q.force[i] * q.slip[i]).sum::<f64>() / d.cell_volume[c];
     }
