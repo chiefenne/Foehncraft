@@ -3017,7 +3017,7 @@ pub fn shear_rate<R: PairReal>(s: &[[R; 4]; 2]) -> R {
 }
 
 /// How much of the viscosity the force along the pairs leaves out, as a
-/// number below zero (see [`Sym`]). It damps what the velocity differs from
+/// number below zero (see `Sym`). It damps what the velocity differs from
 /// its gradients, and there a small change of the shear rate changes the
 /// stress of a law by the viscosity `tangent` = dτ/dγ̇ only. With the whole
 /// τ/γ̇ of a paste that yields it would add to the yield stress. Where the
