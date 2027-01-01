@@ -49,16 +49,14 @@ const SOURCE: f64 = 3.0;
 /// much gives a wavy layer below a nozzle that moves (17 % between its
 /// highest and its lowest place).
 const FORCING: f64 = 20.0;
-/// The same while the nozzle is shut. A pool or a thread that hangs on the
-/// opening pulls at the liquid in the tube as hard as gravity does, and with
-/// the long steps of a slow pool the weaker force lets the tube run empty.
-const SHUT: f64 = 1e4;
-/// The same behind the plug (source and closed end) while it pours: a thread
-/// pulls more out of a tube than its source gives, and with `FORCING` the
-/// rest came in as air through the closed end (9 % of the honey of a pool).
-/// `SHUT` there is too much for a nozzle that moves: the cells its wall
-/// leaves and enters change by that factor at once, and the run diverged.
-const BEHIND: f64 = 1e3;
+/// The same while the nozzle is shut, and always behind the plug (source and
+/// closed end). A pool or a thread that hangs on the opening pulls at the
+/// liquid in the tube as hard as gravity does: with `FORCING` a shut tube ran
+/// empty over a slow pool, and a tube that pours let air in through its closed
+/// end (9 % of the honey of a pool). Ten or a hundred times more spreads the
+/// coefficients of the pressure equation so far that its multigrid (single
+/// precision) lost its positive sign below a nozzle that moves.
+const HELD: f64 = 100.0;
 /// Fewest cells across an opening.
 const ACROSS: f64 = 4.0;
 /// Share of what the flow is behind (or ahead of) its integral that a step
@@ -473,11 +471,7 @@ impl Nozzles {
                     let c = s.cell as usize;
                     rate[c] += q / openings * s.source / whole / self.volume[c];
                     if s.tube > given[c].0 {
-                        let forcing = match (shut, s.deep) {
-                            (true, _) => SHUT,
-                            (_, true) => BEHIND,
-                            _ => FORCING,
-                        };
+                        let forcing = if shut || s.deep { HELD } else { FORCING };
                         let u =
                             [0, 1, 2].map(|d| moves[d] + speed * s.speed * n.mouths.direction[d]);
                         given[c] = (s.tube, u, forcing);
