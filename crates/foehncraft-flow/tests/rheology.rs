@@ -166,6 +166,51 @@ fn a_law_refuses_what_it_does_not_have() {
     assert_eq!(code(&coupled), "RHE002");
 }
 
+/// The laws that no other case runs, each on the exact profile of
+/// `type = "law-slit"`, second order on two meshes.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn every_law_takes_its_exact_slit_profile() {
+    let paste = "model = \"herschel_bulkley\"\nyield_stress = 100.0   # Pa\n\
+                 consistency = 20.0     # Pa sⁿ\nindex = 0.5\n";
+    let t = with(
+        &text("paste_slit.toml"),
+        "levels = [0, 1, 2]",
+        "levels = [0, 1]",
+    );
+    for (name, law) in [
+        ("herschel_bulkley", paste),
+        (
+            "casson",
+            "model = \"casson\"\nyield_stress = 100.0\nplastic_viscosity = 2.0\n",
+        ),
+        (
+            "cross",
+            "model = \"cross\"\nzero_shear = 200.0\ncritical_stress = 50.0\n\
+             index = 0.3\ninfinite_shear = 2.0\n",
+        ),
+        (
+            "carreau",
+            "model = \"carreau_yasuda\"\nzero_shear = 200.0\ntime = 2.0\n\
+             index = 0.4\ninfinite_shear = 2.0\ntransition = 1.5\n",
+        ),
+    ] {
+        let rep = run_text(&with(&t, paste, law), name);
+        assert!(rep.failures.is_empty(), "{name}: {:?}", rep.failures);
+        let o = rep.orders[0];
+        assert!((1.7..=2.3).contains(&o), "{name}: observed order {o}");
+        let e = rep.solves[0].errors.as_ref().unwrap();
+        assert!(e.l2 < 0.02, "{name}: {e:?}");
+    }
+    // the exact profile of a law needs a law
+    let none = with(
+        &with(&t, paste, ""),
+        "[materials.paste.rheology]",
+        "[materials.other]",
+    );
+    assert!(FlowCase::from_toml(&none, &cases()).is_err());
+}
+
 /// The last row of the column `column` of the table `file` of a run.
 fn last(dir: &Path, file: &str, column: &str) -> f64 {
     let t = std::fs::read_to_string(dir.join(file)).unwrap();

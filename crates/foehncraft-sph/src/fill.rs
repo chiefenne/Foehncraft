@@ -105,6 +105,8 @@ pub struct Start {
     /// The fluid of every particle, a number of [`Case::materials`]; empty
     /// with one fluid.
     pub fluid: Vec<u8>,
+    /// The temperature of every particle, with `[energy]`, else empty.
+    pub temperature: Vec<f64>,
     /// Wall particles.
     pub walls: Vec<WallParticle>,
     /// Volume of a particle.
@@ -367,7 +369,9 @@ pub fn start(c: &Case) -> Result<Start, Error> {
         .collect();
     quality.surface_rms = (near.iter().sum::<f64>() / near.len().max(1) as f64).sqrt();
 
+    let materials = c.materials();
     let mut out = Start {
+        temperature: Vec::new(),
         x: Vec::new(),
         v: Vec::new(),
         fluid: Vec::new(),
@@ -394,6 +398,11 @@ pub fn start(c: &Case) -> Result<Start, Error> {
                 out.v.push(c.fill[k].start(*x));
                 if !c.fluids.is_empty() {
                     out.fluid.push(c.fluid_of(&c.fill[k]));
+                }
+                if c.energy.is_some() {
+                    let own = || materials[usize::from(c.fluid_of(&c.fill[k]))].temperature;
+                    out.temperature
+                        .push(c.fill[k].temperature.unwrap_or_else(own));
                 }
                 if let Some(v) = volumes.get(i) {
                     out.volumes.push(*v);

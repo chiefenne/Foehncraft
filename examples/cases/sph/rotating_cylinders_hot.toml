@@ -1,0 +1,59 @@
+# A very thick oil between a standing outer and a turning inner cylinder (2D):
+# its friction heats it, the two cylinders carry the heat off at 300 K, and
+# the warm liquid is thinner (Arrhenius). Temperature, velocity and torque are
+# those of an ordinary differential equation across the gap, which
+# tools/check/sph_heat.py solves. The steady state does not know the specific
+# heat: a small one brings it within a second.
+case_format = "sph-0.2"
+
+[sph]
+dimension = 2
+spacing = 0.002
+start = "packed"
+walls = "no-slip"
+
+[fluid]
+density = 1000.0
+conductivity = 0.5      # W/(m K)
+specific_heat = 0.25    # J/(kg K)
+temperature = 300.0     # K, at the start
+
+[fluid.rheology]        # 100 Pa s at 300 K
+model = "power_law"
+consistency = 100.0
+index = 1.0
+shift = "arrhenius"
+activation_energy = 5e4 # J/mol
+reference_temperature = 300.0
+
+[energy]
+viscous_heating = true
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0]
+radius = 0.1
+
+[[wall]]
+name = "outer"
+shape = "cylinder"
+solid = "outside"
+center = [0.0, 0.0, 0.0]
+radius = 0.1
+temperature = 300.0
+
+[[wall]]
+name = "inner"
+shape = "cylinder"
+solid = "inside"
+center = [0.0, 0.0, 0.0]
+radius = 0.05
+omega = [0.0, 0.0, 10.0]
+temperature = 300.0
+
+[time]
+end = 2.0
+
+[output]
+monitor_every = 0.01
+particles_every = 0.25

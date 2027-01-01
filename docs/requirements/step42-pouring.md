@@ -33,7 +33,7 @@ of their own.
 | PO2 | particles: nozzles that feed in liquid, arrays, flow over time, a path; liquid that leaves the domain | the mass to a layer of particles; a falling jet thins as free fall demands | implemented |
 | PO1 | the pour file for both solvers and the common report | both solvers read the same file; the volume poured is the integral of the flow; radius and height alike on a fine slot | implemented |
 | PO3 | particles: the flow laws of `[[vof.phase]] rheology` with an implicit viscous step | exact profiles with and without a yield stress (between cylinders, because the particles have no periodic sides); a heap that comes to rest on its yield stress | implemented on the CPU; kernels for the GPU open |
-| PO4 | particles: temperature, heat through walls and to the air, friction heat, viscosity by temperature | exact conduction; friction heat in a slit | planned |
+| PO4 | particles: temperature, heat through walls and to the air, friction heat, viscosity by temperature | exact conduction; the friction heat between two cylinders | implemented on the CPU |
 | PO5 | volume of fluid: thick jets and drops, nozzles inside the mesh that move | a falling sheet against its exact curve; the layer that a moving slot lays | implemented |
 | PO6 | honey and cement paste on a plate and on an STL surface, both solvers | a viscous pool that spreads (Huppert 1982); the spread of cement paste | planned |
 
@@ -209,10 +209,43 @@ of their own.
 - On cut cells the air beside the liquid sped itself up through the
   transposed stress ([pitfalls](../pitfalls.md)). The gradient of a face in
   that term is now weighted by the densities of its two cells. The falling
-  sheet came a little closer to its exact speed (+0.4 instead of +0.6 %).
+  sheet came a little closer to its exact speed (+0.2 instead of +0.6 %).
 - A thick drop that its surface tension pulls round is 11 to 14 % slower than
   the limit without inertia (14 per second; 20 and 10 cells on the radius).
   The cells of the surface have a share of the viscosity of the liquid.
+
+## Temperature of the particles (D674)
+
+`[energy]` of a particle case ([keys](../cases/sph.md#particle-case-file-keys)).
+
+- **Conduction** along the pairs with the harmonic mean of the two
+  conductivities (Cleary & Monaghan 1999). What one particle gives, the other
+  takes, so the heat is kept.
+- **Walls.** A particle near a wall has a share of its area, from the
+  gradient of the kernel over the wall. Through it goes the heat flux of the
+  wall, or that of its temperature over the distance from the wall to the
+  particle, with a heat transfer coefficient in series.
+- **The free surface.** The same gradient of the whole sum gives the area of
+  the free surface (the colour gradient of Brackbill, Kothe & Zemach 1992).
+  Air and heat radiation act on it; a particle with less than a tenth of a
+  free side counts as inside.
+- **The friction** heats each particle with μ γ̇² of its flow law.
+- **The step** is explicit, with 0.1 ρ c h²/k as its limit. In thick liquids
+  that is far above the limit of sound, so it costs no steps.
+- **Shifted particles** take the temperature of the place they are moved to,
+  over the gradient of the temperature.
+- **Restart** files hold the temperatures, and the run goes on with the
+  same bits.
+- **Not** with `[[refine]]`, on a GPU, or inside a finite-volume flow. The
+  density stays constant: no buoyancy, no expansion.
+
+### Findings
+
+- In a liquid at rest the conduction is exact within 1 %. In one that is
+  sheared it carries 3 to 4 % too much across the shear, with 2 mm as with
+  4 mm particles, and without the term of the shift just the same: the
+  arrangement of the particles turns with the shear. The bands of the
+  turning cylinder are therefore 5 %, and 2 % at rest.
 
 ## Search for patents (2027-01-01)
 
@@ -223,6 +256,7 @@ clearance.
 |---|---|---|
 | Layers of particles at an inlet (PO2) | no patent that claims it. Published: Lastiwka, Basa & Quinlan 2009; Federico et al. 2012; Tafuni et al. 2018 | used |
 | Implicit viscosity of particles (PO3) | no patent on the implicit viscous step itself. US 8,762,117 B2 (Algoryx) claims a density constraint whose forces a linear system gives, and US 2015/0161810 A1 positions moved by constraints. Published: Litvinov et al. 2010; Zago et al. 2018 (lava, conjugate gradients on a GPU) | no constraint on density or positions is used; the plain viscous operator made implicit |
+| Heat between particles and at their free surface (PO4) | no patent on conduction along the pairs or on the heat of a free surface. CN 107798198 B (North China Univ. of Technology, in force): melting ice with packets of photons and water that sticks to it. US 2023/0008334 A1 (E8ight): which cells of polygons a particle hits. Published: Cleary & Monaghan 1999; Brackbill, Kothe & Zemach 1992; Zago et al. 2018 | no packets of photons, no melting; the published sums are used |
 | A skin with its own viscosity on the free surface | JP 2018-185743 A, granted (Fujitsu, Daido): particles of the surface get a higher viscosity than those inside | not used: the viscosity follows the temperature and the shear rate of each particle, never its place at the surface |
 | Very thick liquids as a volume of fluid in a chamber with walls (PO5) | US 9,135,380 B2 (Sumitomo Rubber, in force), claims read 2027-01-01: a chamber with a turning rotor whose wall has the slip speed α v_t + (1 − α) v_wall with α/(1 − α) from viscosity, wall distance and a slip factor. The volume of fluid and the viscous stress are not claimed | liquids stick to walls here; that slip formula is not used |
 | A source inside the mesh as a nozzle (PO5) | no patent that claims it. US 2015/0242545 A1 (pouring without a nozzle model) read. Published: Xia et al. 2018; Angot, Bruneau & Fabrie 1999 | used |

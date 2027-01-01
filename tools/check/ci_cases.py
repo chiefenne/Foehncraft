@@ -313,6 +313,8 @@ FLOW = {
         "two_melts_layers", "two_melts_core",
         # compression moulding (step 41, P8)
         "compression_disc",
+        # pastes (step 41): the press on a part of its steps (ARGS)
+        "paste_slit", "paste_press", "paste_under_oil",
         # foam moulding (step 41, P8)
         "foam_rise", "foam_bubble", "foam_mould",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
@@ -542,6 +544,7 @@ ARGS = {
     F + "infusion_plate.toml": ["--set", "time.end_time=5.0"],
     F + "two_melts_core.toml": ["--set", "time.steps=40"],
     F + "compression_disc.toml": ["--set", "time.steps=60"],
+    F + "paste_press.toml": ["--set", "time.steps=60"],
     F + "foam_rise.toml": ["--set", "time.steps=100"],
     F + "foam_bubble.toml": ["--set", "time.steps=100"],
     F + "foam_mould.toml": ["--set", "time.steps=60"],

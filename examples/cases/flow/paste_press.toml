@@ -1,0 +1,95 @@
+# A dab of thermal paste that is pressed flat between a chip and its heat
+# sink, against the force of a thin layer with a yield stress (step 41)
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/paste_press.toml
+#
+# A round dab of 10 mm radius lies in a gap of 0.4 mm. The heat sink comes
+# down at 0.4 mm/s until 0.2 mm are left. The paste is a Herschel-Bulkley
+# fluid: yield stress 200 Pa, consistency 100 Pa sⁿ, index 0.5; round values,
+# no product. At every radius r it flows outwards with the mean speed
+# V r/(2 h) like a slit flow, whose wall stress τ_w follows from that speed;
+# the pressure gradient is 2 τ_w/h, and the force is its integral
+#
+#   F = ∫ π r² 2 τ_w(r)/h dr   from 0 to R = R0 sqrt(h0/h)
+#
+# (Covey & Stanmore 1981). `python3 tools/check/paste.py` compares the two.
+# The force of a single time step scatters by up to 10 %, when the edge of
+# the dab enters new cells: take the mean of ten steps.
+#
+# Leave `relaxation` of the law away in a run in time: 0.5 makes the viscosity
+# lag behind within the time step, and the force comes out 10 to 17 % too high.
+#
+# y is the radius, x the height. The mesh is a wedge of 4 degrees whose cells
+# flatten with the gap. The densities are 800 times the real ones, so that
+# the time step can be longer: inertia still does not show (recipe 599).
+
+case_format = "0.7"
+
+[constants]
+V = 0.0004                           # speed of the heat sink (m/s)
+h0 = 0.0004                          # gap at the start (m)
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+wedge = 4.0                          # degrees
+upper = [0.0004, 0.0175, 1.0]
+cells = [12, 140, 1]
+
+[mesh_motion]
+displacement = ["-V*t*x/h0", 0.0, 0.0]
+
+[fluid]
+density = 2.0e6
+viscosity = 100.0
+
+[vof]
+scheme = "thinc"
+[[vof.phase]]
+name = "paste"
+density = 2.0e6
+[vof.phase.rheology]
+model = "herschel_bulkley"
+yield_stress = 200.0                 # Pa
+consistency = 100.0                  # Pa sⁿ
+index = 0.5
+max = 2.0e4                          # Pa s, where the paste hardly moves
+[[vof.phase]]
+name = "air"
+density = 2000.0
+viscosity = 0.1
+[[vof.region]]
+shape = "box"
+lower = [-1.0, -1.0, -1.0]
+upper = [1.0, 0.01, 1.0]
+
+[vof.venting]                        # the walls let the air out, else a film of it stays
+
+[boundary.xmin]                      # the chip
+type = "wall"
+[boundary.xmax]                      # the heat sink
+type = "wall"
+[boundary.ymax]                      # open: the air leaves
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+time_step = 5.0e-4
+steps = 1000
+
+[solver]
+algorithm = "piso"
+outer_iterations = 8
+log_every = 50
+
+[output]
+fields_every = 250
+wall_csv = false
+
+[verification]
+require_convergence = false

@@ -591,7 +591,7 @@ impl<'a> Particles<'a> {
     pub fn csv_head(&self) -> String {
         format!(
             "{},entered,left,lost",
-            foehncraft_sph::output::csv_header(&self.walls, false)
+            foehncraft_sph::output::csv_header(&self.walls, false, false)
         )
     }
 

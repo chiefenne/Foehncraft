@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 666 | [Pour a liquid out of nozzles](#sph-nozzles) |
 | 670 | [Pour a liquid onto a surface with both solvers](#pour-both-solvers) |
 | 672 | [Give particles a flow law: pastes, and liquids that thin](#sph-flow-laws) |
+| 674 | [Give particles a temperature: a cold plate, air, friction](#sph-temperature) |
 
 ---
 
@@ -815,7 +816,7 @@ yield stress, as concrete has: [recipe 672](#sph-flow-laws). No GPU has run the 
    density = 2000.0
 
    [fluid.rheology]
-   model = "herschel_bulkley"  # or power_law, cross, carreau_yasuda, cross_wlf
+   model = "herschel_bulkley"  # or casson, power_law, cross, carreau_yasuda, cross_wlf
    yield_stress = 20.0         # Pa
    consistency = 3.0           # Pa s^n
    index = 1.0
@@ -873,3 +874,44 @@ law takes the shear rate and the temperature; its pressure is 1 atm.
 mesh where the air matters or the pool is thin, and for a second opinion. Both take nozzles at any place, tilted and on a path.
 
 ([gallery 670](../gallery/particles.md#pour-both-solvers))
+
+<a id="sph-temperature"></a>
+## 674. Give particles a temperature: a cold plate, air, friction
+
+1. Give the liquid its heat data and the temperature it starts with. A
+   section `[energy]`, also an empty one, turns the temperature on:
+
+   ```toml
+   [fluid]
+   density = 1400.0
+   conductivity = 0.36     # W/(m K)
+   specific_heat = 2900.0  # J/(kg K)
+   temperature = 313.15    # K
+
+   [energy]
+   ```
+
+2. Say what every wall does: `temperature` (K), or `heat_flux` (W/m²), or
+   `heat_transfer_coefficient` with `ambient_temperature`. A wall without
+   any of them lets no heat through.
+3. For the free surface add `[energy.surface]` with
+   `heat_transfer_coefficient`, `ambient_temperature` and `emissivity`.
+4. A nozzle pours at the temperature of its liquid; `temperature` in
+   `[[nozzle]]` gives it its own.
+5. To let the liquid stiffen in the cold, give its law a `shift`:
+   `"arrhenius"` with `activation_energy` (J/mol) and
+   `reference_temperature`, or `"wlf"`, or the law `cross_wlf`. Without a
+   shift the temperature goes along and changes nothing.
+6. Make the particles small enough for the cold layer, which is about
+   √(π a t) thick with a = k/(ρ c): honey 0.9 mm after 3 s, so 0.25 mm, not
+   1 mm.
+7. Friction warms a thick liquid that is stirred or pumped:
+   `[energy] viscous_heating = true` adds that heat. A pour does not need it.
+8. Look at `temperature` in the particle files, and in `sph.csv` at the
+   lowest, mean and highest temperature and at the heat flows of the walls.
+9. Check the solver: `python3 tools/check/sph_heat.py`.
+
+**Limits.** On the CPU, with constant density, not for particles inside a
+finite-volume flow.
+
+([gallery 674](../gallery/particles.md#sph-temperature))
