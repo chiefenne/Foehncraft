@@ -1423,6 +1423,12 @@ Found with the outputs of what a wall feels
   pressure of liquid under tension (entered as a difference) do not keep
   the angular momentum. With all three off the rest is rounding; with them
   on it is a finding about the forms, not an error of the output.
+- **Compare two back ends from row 0, not only at the end.** A device solver
+  is built from a host state, and the positions it took for the neighbour
+  lists carry no pressure. The first row of `sph.csv` on a GPU showed loads
+  of a twentieth of the weight, for as long as that back end exists, while
+  every later row agreed to rounding. The comparison of the back ends now
+  holds the first row too.
 - **Measure the sum of shares against the largest share, not against the
   sum.** A wall that is loaded evenly all around has no net force: its
   force in the monitor file is rounding noise, and a relative difference to

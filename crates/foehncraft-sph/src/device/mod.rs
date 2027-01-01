@@ -431,6 +431,7 @@ pub struct DeviceSolver<R: Kernels + Plain, E: Exec> {
     /// (empty without `detail`).
     torque: Array<f64>,
     torque_blocks: Array<f64>,
+    torque_top: Array<f64>,
     /// The shares of the last sample, the torque of the last step about the
     /// point of the budget, and what was gathered for the last row of the
     /// monitor.
@@ -584,6 +585,14 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
                     0
                 },
             )?,
+            torque_top: Array::new(
+                e_,
+                if bin_width > 0 {
+                    3 * room.div_ceil(LOAD_BLOCK).div_ceil(LOAD_BLOCK)
+                } else {
+                    0
+                },
+            )?,
             sample: Vec::new(),
             turned: [0.0; 3],
             row: crate::detail::Sampled::default(),
@@ -620,6 +629,10 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
         s.place_walls()?;
         s.build_lists()?;
         s.time = h.time;
+        // (the lists take the positions they were built from, without
+        // pressures; the first row of the monitor sums its loads before any
+        // step has packed them)
+        s.px.set(&mut s.e, &h.pack.x)?;
         if s.step > 0 && s.level.is_some() {
             // (a run that goes on: its mean density as the steps sum it,
             // block by block, not as the host does)
@@ -996,6 +1009,8 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
                 .renew(e, self.stretch / LOAD_BLOCK * width)?;
             self.torque.renew(e, 3 * room)?;
             self.torque_blocks.renew(e, 3 * room.div_ceil(LOAD_BLOCK))?;
+            self.torque_top
+                .renew(e, 3 * room.div_ceil(LOAD_BLOCK).div_ceil(LOAD_BLOCK))?;
         }
         self.room = room;
         Ok(())
@@ -1281,8 +1296,18 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
             width: 3,
         };
         self.launch::<k::LoadSum>(blocks, &a)?;
+        // (a second level of blocks: the last sum runs in a thread for each
+        // number, one row after the other, on few rows)
+        let upper = blocks.div_ceil(LOAD_BLOCK);
+        let top = self.torque_top.raw(3 * upper);
+        let a = k::LoadSumArgs {
+            shares: sums,
+            out: top,
+            width: 3,
+        };
+        self.launch::<k::LoadSum>(upper, &a)?;
         let a = k::ColumnSumArgs {
-            rows: sums,
+            rows: top,
             out: self.bin_sums.raw(3),
             width: 3,
             keep: 0,
@@ -1344,7 +1369,7 @@ impl<R: Kernels + Plain, E: Exec> DeviceSolver<R, E> {
                     width: width as u64,
                     out: sums,
                 };
-                self.launch::<k::BinSum>(blocks, &b)?;
+                self.launch::<k::BinSum>(width * blocks, &b)?;
                 let b = k::ColumnSumArgs {
                     rows: sums,
                     out: self.bin_sums.raw(width),

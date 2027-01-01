@@ -549,6 +549,28 @@ fn tent_up_to(u: f64, r: f64) -> f64 {
     }
 }
 
+/// Connected sets of cells, as runs along the first direction.
+struct Sets {
+    /// The runs of row `r` of the grid are `first[r]..first[r + 1]`.
+    first: Vec<usize>,
+    /// Where every run begins and ends in its row.
+    runs: Vec<(u32, u32)>,
+    /// The set of every run, numbered in the order of their first cells.
+    of: Vec<u32>,
+    /// Number of sets.
+    len: usize,
+}
+
+impl Sets {
+    fn row(&self, r: usize) -> std::ops::Range<usize> {
+        self.first[r]..self.first[r + 1]
+    }
+
+    fn run(&self, i: usize) -> (usize, usize) {
+        (self.runs[i].0 as usize, self.runs[i].1 as usize)
+    }
+}
+
 /// The empty spaces on a grid over the walls.
 struct Spaces {
     origin: [f64; 3],
@@ -705,6 +727,8 @@ impl Spaces {
             }
         });
         out.count(size.powi(dim as i32));
+        // (only the classes of the cells are asked after the count)
+        out.kind = Vec::new();
         out
     }
 
@@ -726,84 +750,144 @@ impl Spaces {
         }
     }
 
-    /// The connected sets of the cells that `take` holds: for every cell
-    /// its set (`u32::MAX`: none), and the number of sets.
-    fn sets(&self, take: impl Fn(u8) -> bool) -> (Vec<u32>, usize) {
-        let mut set = vec![u32::MAX; self.kind.len()];
-        let mut sets = 0;
-        let mut stack = Vec::new();
-        let steps = &self.stride[..self.dim];
-        for c in 0..self.kind.len() {
-            if set[c] != u32::MAX || !take(self.kind[c]) {
-                continue;
+    /// The connected sets of the cells that `take` holds. The cells are
+    /// taken in runs along the first direction and runs that touch are
+    /// joined: a grid of some million cells is counted with the rows of the
+    /// monitor.
+    fn sets(&self, take: impl Fn(u8) -> bool) -> Sets {
+        let [nx, ny, nz] = self.dims;
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        let mut first = Vec::with_capacity(ny * nz + 1);
+        // for every run an earlier run of its set, itself at the root
+        let mut root: Vec<u32> = Vec::new();
+        let find = |root: &mut Vec<u32>, mut a: u32| {
+            while root[a as usize] != a {
+                let up = root[root[a as usize] as usize];
+                root[a as usize] = up;
+                a = up;
             }
-            set[c] = sets as u32;
-            stack.push(c);
-            while let Some(a) = stack.pop() {
-                // (a cell that is taken is no border cell: its neighbours
-                // exist)
-                for step in steps {
-                    for b in [a - step, a + step] {
-                        if set[b] == u32::MAX && take(self.kind[b]) {
-                            set[b] = sets as u32;
-                            stack.push(b);
+            a
+        };
+        for c2 in 0..nz {
+            for c1 in 0..ny {
+                let r = first.len();
+                first.push(runs.len());
+                let from = self.cell([0, c1, c2]);
+                let row = &self.kind[from..from + nx];
+                let mut x = 0;
+                while let Some(start) = row[x..].iter().position(|k| take(*k)) {
+                    let start = x + start;
+                    let end = row[start..].iter().position(|k| !take(*k));
+                    x = end.map_or(nx, |e| start + e);
+                    root.push(runs.len() as u32);
+                    runs.push((start as u32, x as u32));
+                }
+                // (joined with the runs that touch them through a face, in
+                // the rows before this one)
+                let before = [
+                    (c1 > 0).then(|| r - 1),
+                    (self.dim == 3 && c2 > 0).then(|| r - ny),
+                ];
+                for other in before.into_iter().flatten() {
+                    let (mut i, mut j) = (first[r], first[other]);
+                    while i < runs.len() && j < first[other + 1] {
+                        let (a, b) = (runs[i], runs[j]);
+                        if a.0 < b.1 && b.0 < a.1 {
+                            let p = find(&mut root, i as u32);
+                            let q = find(&mut root, j as u32);
+                            // (the earlier root stays: its first cell is
+                            // the first of both)
+                            root[p.max(q) as usize] = p.min(q);
+                        }
+                        if a.1 <= b.1 {
+                            i += 1;
+                        } else {
+                            j += 1;
                         }
                     }
                 }
             }
-            sets += 1;
         }
-        (set, sets)
+        first.push(runs.len());
+        // (the sets in the order of their first cells)
+        let mut of = vec![0_u32; root.len()];
+        let mut len = 0;
+        for a in 0..root.len() as u32 {
+            let r = find(&mut root, a);
+            of[a as usize] = if r == a {
+                len += 1;
+                len - 1
+            } else {
+                of[r as usize]
+            };
+        }
+        Sets {
+            first,
+            runs,
+            of,
+            len: len as usize,
+        }
     }
 
     fn count(&mut self, cell_volume: f64) {
         // the spaces between the walls, and the empty regions in them
-        let (space, spaces) = self.sets(|k| k == EMPTY || k == LIQUID);
-        let (region, regions) = self.sets(|k| k == EMPTY);
-        let mut edge = vec![false; spaces];
-        let mut wet = vec![false; spaces];
-        let mut cells = vec![0.0_f64; regions];
-        let mut reaches = vec![false; regions];
-        let mut home = vec![0_usize; regions];
+        let space = self.sets(|k| k == EMPTY || k == LIQUID);
+        let region = self.sets(|k| k == EMPTY);
+        let mut edge = vec![false; space.len];
+        let mut wet = vec![false; space.len];
+        let mut cells = vec![0.0_f64; region.len];
+        let mut reaches = vec![false; region.len];
+        let mut home = vec![0_usize; region.len];
         let mut occupied = 0.0;
         let (dims, dim, last) = (self.dims, self.dim, self.last);
-        for c2 in 0..dims[2] {
-            for c1 in 0..dims[1] {
-                let row = self.cell([0, c1, c2]);
-                for c0 in 0..dims[0] {
-                    let (c, at) = (row + c0, [c0, c1, c2]);
-                    let kind = self.kind[c];
-                    if kind == SOLID {
-                        continue;
-                    }
-                    // at the edge of the box, and the share of the cell
-                    // that lies in the box: less than 1 for the last cells
-                    // of a box that is no whole number of cells
-                    let mut at_edge = false;
-                    let mut inside = 1.0;
-                    for d in 0..dim {
-                        at_edge |= at[d] == 0 || at[d] + 1 == dims[d];
-                        if at[d] + 1 == dims[d] {
-                            inside *= last[d];
-                        }
-                    }
-                    let s = space[c] as usize;
-                    edge[s] |= at_edge;
-                    if kind == LIQUID {
-                        wet[s] = true;
-                        occupied += inside;
-                    } else {
-                        let r = region[c] as usize;
-                        cells[r] += inside;
-                        reaches[r] |= at_edge;
-                        home[r] = s;
+        let (nx, ny) = (dims[0], dims[1]);
+        for row in 0..ny * dims[2] {
+            let (c1, c2) = (row % ny, row / ny);
+            // at the edge of the box, and the share of the cells of the row
+            // that lies in the box: less than 1 for the last cells of a box
+            // that is no whole number of cells
+            let (mut row_edge, mut row_inside) = (false, 1.0);
+            for (d, c) in [(1, c1), (2, c2)] {
+                if d < dim {
+                    row_edge |= c == 0 || c + 1 == dims[d];
+                    if c + 1 == dims[d] {
+                        row_inside *= last[d];
                     }
                 }
             }
+            // (`count` cells of the row, the last one of it among them)
+            let volume = |count: usize, with_last: bool| {
+                let end = if with_last { last[0] - 1.0 } else { 0.0 };
+                (count as f64 + end) * row_inside
+            };
+            let from = self.cell([0, c1, c2]);
+            let kind = &self.kind[from..from + nx];
+            for i in space.row(row) {
+                let (a, b) = space.run(i);
+                let s = space.of[i] as usize;
+                edge[s] |= row_edge || a == 0 || b == nx;
+                let liquid = kind[a..b].iter().filter(|k| **k == LIQUID).count();
+                if liquid > 0 {
+                    wet[s] = true;
+                    occupied += volume(liquid, b == nx && kind[nx - 1] == LIQUID);
+                }
+            }
+            let mut j = space.first[row];
+            for i in region.row(row) {
+                let (a, b) = region.run(i);
+                // (the run of the space that the empty cells are part of)
+                while space.run(j).1 <= a {
+                    j += 1;
+                }
+                let r = region.of[i] as usize;
+                home[r] = space.of[j] as usize;
+                cells[r] += volume(b - a, b == nx);
+                reaches[r] |= row_edge || a == 0 || b == nx;
+            }
         }
         // the largest region of every space that is closed off from the edge
-        let mut largest = vec![None; spaces];
-        for r in 0..regions {
+        let mut largest = vec![None; space.len];
+        for r in 0..region.len {
             let best = &mut largest[home[r]];
             if best.is_none_or(|b: usize| cells[r] > cells[b]) {
                 *best = Some(r);
@@ -819,7 +903,7 @@ impl Spaces {
         };
         let g = &mut self.numbers;
         g.occupied_volume = occupied * cell_volume;
-        for r in 0..regions {
+        for r in 0..region.len {
             if !wet[home[r]] {
                 continue;
             }
@@ -833,9 +917,14 @@ impl Spaces {
                 g.largest_closed = g.largest_closed.max(volume);
             }
         }
-        for (c, r) in region.iter().enumerate() {
-            if *r != u32::MAX && wet[home[*r as usize]] {
-                self.class[c] = if open(*r as usize) { 1 } else { 2 };
+        for row in 0..ny * dims[2] {
+            let from = self.cell([0, row % ny, row / ny]);
+            for i in region.row(row) {
+                let r = region.of[i] as usize;
+                if wet[home[r]] {
+                    let (a, b) = region.run(i);
+                    self.class[from + a..from + b].fill(if open(r) { 1 } else { 2 });
+                }
             }
         }
     }
@@ -872,6 +961,9 @@ pub struct Analyst {
     gravity: [f64; 3],
     /// Time, angular momentum and torque of the weight of the row before.
     last: Option<[f64; 3]>,
+    /// The empty spaces of the row before and its step: a particle file of
+    /// the same step takes them, without a count of its own.
+    counted: Option<(usize, Spaces)>,
 }
 
 impl Analyst {
@@ -889,6 +981,7 @@ impl Analyst {
             dim: c.sph.dimension,
             gravity: c.sph.gravity,
             last: None,
+            counted: None,
         })
     }
 
@@ -966,13 +1059,14 @@ impl Analyst {
             _ => None,
         };
         self.last = Some([f.time, momentum, weight]);
+        self.counted = self
+            .gaps
+            .then(|| (f.step, Spaces::new(p, self.cell, self.dim)));
         Row {
             step: f.step,
             time: f.time,
             parts,
-            gaps: self
-                .gaps
-                .then(|| Spaces::new(p, self.cell, self.dim).numbers),
+            gaps: self.counted.as_ref().map(|(_, s)| s.numbers),
             budget: Budget { momentum, terms },
         }
     }
@@ -994,7 +1088,14 @@ impl Analyst {
             }
         }
         if self.gaps {
-            let spaces = Spaces::new(p, self.cell, self.dim);
+            let fresh;
+            let spaces = match &self.counted {
+                Some((step, spaces)) if *step == f.step => spaces,
+                _ => {
+                    fresh = Spaces::new(p, self.cell, self.dim);
+                    &fresh
+                }
+            };
             out.region =
                 f.x.par_iter()
                     .map(|x| f64::from(spaces.beside_point(*x)))

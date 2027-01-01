@@ -1795,26 +1795,24 @@ pub struct BinSumArgs {
 
 entry!(
     /// The shares of the loads, summed over blocks of particles: those of
-    /// the particles with a wall particle in their list.
+    /// the particles with a wall particle in their list. One thread for
+    /// every number of a block, so that on a GPU the threads of a group
+    /// read numbers that lie side by side.
     BinSum,
     BinSumArgs,
     "bin_sum",
-    |b, a| {
+    |t, a| {
         let (bins, ptr) = (a.bins.get(), a.ptr.get());
         let (width, from) = (a.width as usize, a.from as usize);
-        let out = a.out.out().add(width * b);
-        for k in 0..width {
-            // (the block writes its own part)
-            *out.add(k) = 0.0;
-        }
+        let (b, k) = (t / width, t % width);
+        let mut sum = 0.0;
         for i in b * LOAD_BLOCK..((b + 1) * LOAD_BLOCK).min(bins.len() / width) {
-            if ptr[2 * (from + i)] == ptr[2 * (from + i) + 1] {
-                continue;
-            }
-            for k in 0..width {
-                *out.add(k) += bins[width * i + k];
+            if ptr[2 * (from + i)] != ptr[2 * (from + i) + 1] {
+                sum += bins[width * i + k];
             }
         }
+        // (the thread writes its own sum)
+        *a.out.out().add(t) = sum;
     }
 );
 

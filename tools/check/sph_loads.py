@@ -477,10 +477,16 @@ def cost(runs, size, end):
     del results[len(quiet):]
     on, off = min(seconds["on"]), min(seconds["off"])
     s = found["on"]
+    # (where the time goes, of the last run of each: the steps, the rows and
+    # files, and the sampled forces of the timed steps)
+    split = " against ".join(
+        f"{f['seconds']['pairs']:.2f} + {f['seconds']['outputs']:.2f} + {f['passes']['forces']:.2f}" for f in (s, found["off"])
+    )
     text = (
         f"gear with {size:g} mm at the teeth, {s['particles']:,} particles of oil and {s['wall_particles']:,} of the walls, {s['steps']:,} steps, {s['device']}: "
-        f"{on:.2f} s with the outputs ({s['seconds']['outputs']:.2f} s of them for the rows and files), {off:.2f} s without, the faster of two runs each "
-        f"({', '.join(f'{v:.2f}' for v in seconds['on'])} and {', '.join(f'{v:.2f}' for v in seconds['off'])} s): {100 * (on / off - 1):+.1f} % (at most {100 * COST:.0f} %)"
+        f"{on:.2f} s with the outputs, {off:.2f} s without, the faster of two runs each "
+        f"({', '.join(f'{v:.2f}' for v in seconds['on'])} and {', '.join(f'{v:.2f}' for v in seconds['off'])} s): {100 * (on / off - 1):+.1f} % (at most {100 * COST:.0f} %); "
+        f"steps + rows and files + forces of the steps that sample, in s, with against without: {split}"
     )
     report(on / off - 1 <= COST, name, text, time.time() - t0)
 

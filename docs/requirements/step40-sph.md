@@ -1572,10 +1572,12 @@ the first runs with them showed (CPU threads, 2027-01-01; check
   terms. In a run with nozzles (step 42) the rest of the budget holds what
   the nozzles do, since the budget has no term for it: the angular momentum
   of the layers that join, the weight of the plugs, which does not move
-  them, and the force that holds them. The row of three nozzles over a
-  plate shows a rest of 8 % of the largest term. The shares and the wetted
-  share of the plate are written as in every run; the spaces are counted
-  in the box of the walls, so liquid above an open plate is not in them.
+  them, and the force that holds them. For the row of three nozzles over a
+  plate the rest is 96 % of the largest term in the first row, where the
+  nozzles start, and 8 % on the mean of the last ten rows. The shares and
+  the wetted share of the plate are written as in every run; the spaces are
+  counted in the box of the walls, so liquid above an open plate is not in
+  them.
 
 ## Findings of S5
 
