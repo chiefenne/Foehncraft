@@ -85,7 +85,7 @@ def mass_of(out, name):
     from tools.plot.sph import frames, read
 
     s = json.loads((out / "result.json").read_text(encoding="utf-8"))["summary"]["poured"]
-    x, liquid, nozzle, density, volume = read(frames(str(out))[-1][1], "nozzle", "density", "volume")
+    _, liquid, nozzle, density, volume = read(frames(str(out))[-1][1], "nozzle", "density", "volume")
     one = float((density * volume)[liquid].mean())
     sites = {JET: 79, ROW: 3 * 20}[name]
     return s, one * int((nozzle[liquid] == 0).sum()), one * sites
@@ -133,7 +133,7 @@ def end_of(out):
 def row(out):
     """The row over the plate: (passed, text)."""
     s, free, layer = mass_of(out, ROW)
-    last, load = end_of(out)
+    _, load = end_of(out)
     weight = free * GRAVITY
     ok = (
         abs(s["poured"] - s["asked"]) <= layer
@@ -169,7 +169,7 @@ def run(name, backend, foehn):
 def same(a, b):
     """The row on two backends: (passed, text)."""
     (ra, la), (rb, lb) = end_of(a), end_of(b)
-    (sa, fa, layer), (sb, fb, _) = mass_of(a, ROW), mass_of(b, ROW)
+    (_, fa, layer), (_, fb, _) = mass_of(a, ROW), mass_of(b, ROW)
     far = max(abs(ra[k] - rb[k]) for k in ("x_min", "x_max", "y_min", "y_max"))
     ok = abs(fa - fb) <= 1.001 * layer and far < 2 * 0.002 and abs(la / lb - 1) < 0.02
     return ok, f"on the plate {1e3 * fa:.2f} and {1e3 * fb:.2f} g, edges at most {1e3 * far:.2f} mm apart (band 4), load {-la:.3f} and {-lb:.3f} N (band 2 %)"
