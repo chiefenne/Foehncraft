@@ -37,8 +37,8 @@ fn cylinders(inner: &str, outer: &str, energy: &str, turning: &str) -> (Monitor,
     let w = m.warmth.as_mut().unwrap();
     let mean =
         |f: &dyn Fn(&Monitor) -> f64| late.iter().map(|m| f(m)).sum::<f64>() / late.len() as f64;
-    for b in 0..2 {
-        w.walls[b] = mean(&|m| m.warmth.as_ref().unwrap().walls[b]);
+    for (b, w) in w.walls.iter_mut().enumerate() {
+        *w = mean(&|m| m.warmth.as_ref().unwrap().walls[b]);
     }
     w.friction = mean(&|m| m.warmth.as_ref().unwrap().friction);
     let f = k.last.unwrap();

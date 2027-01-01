@@ -26,7 +26,7 @@ Part of the [Case catalogue](../cases.md): liquids as particles, without a mesh 
 | `falling_jet.toml` | a jet of water falls out of a round nozzle and leaves the domain (3D): mass, speed and width against free fall | 4 433 at the end | [gallery 666](../gallery/particles.md#sph-nozzles) |
 | `pour_row_on_plate.toml` | a row of three nozzles pours a thick syrup onto a plate along a path (3D) | 14 340 at the end | [gallery 666](../gallery/particles.md#sph-nozzles) |
 | `rotating_cylinders_hot.toml` | thick oil that its own friction heats between a turning and a standing cylinder (2D) against the exact equations | 5 900 | [gallery 674](../gallery/particles.md#sph-temperature) |
-| `honey_on_cold_plate.toml` | hot honey runs out of a slot onto a cold plate and stiffens there (2D) | 3 700 at the end | [gallery 674](../gallery/particles.md#sph-temperature) |
+| `honey_on_cold_plate.toml` | hot honey runs out of a slot onto a cold plate and stiffens there (2D) | 3 900 at the end | [gallery 674](../gallery/particles.md#sph-temperature) |
 | `drop_into_pool.toml`, `sloshing_water.toml` | the particles of the [coupled cases](flow.md) `sph_drop_into_pool.toml` and `sph_sloshing.toml` | 6 208, 5 000 | [gallery 499](../gallery/particles.md#sph-in-a-flow) |
 | `column_on_block.toml` | a water column runs onto a block (3D), the tank of Kleefsman et al. 2005 | 82 350 | [gallery 471](../gallery/particles.md#sph-splashing) |
 

@@ -1359,26 +1359,28 @@ def honey(out, run, hot=""):
     times, and the width of the pool over the time."""
     from matplotlib.colors import LogNorm
 
-    end = frames(run)[-1][0]
-    fig = plt.figure(figsize=(13.5, 9))
-    grid = fig.add_gridspec(4, 2, height_ratios=[1, 1, 1, 1.1], hspace=0.35, wspace=0.08, left=0.06, right=0.98, top=0.95, bottom=0.06)
-    for k, when in enumerate((0.8, 3.0, end)):
+    end, last = frames(run)[-1]
+    x, liquid, _ = read(last, "temperature")
+    wide = 1.1e3 * np.abs(x[liquid, 0]).max()
+    fig = plt.figure(figsize=(13.5, 8))
+    grid = fig.add_gridspec(4, 2, height_ratios=[1, 1, 1, 1.3], hspace=0.45, wspace=0.16, left=0.06, right=0.98, top=0.95, bottom=0.06)
+    for k, when in enumerate((1.0, 4.0, end)):
         time, path = nearest(run, when)
         x, liquid, t = read(path, "temperature")
         mu = read(path, "viscosity")[2][liquid]
         x, t = 1e3 * x[liquid], t[liquid] - 273.15
-        for n, (c, norm) in enumerate(((t, plt.Normalize(5, 60)), (mu, LogNorm(0.5, 200)))):
+        for n, (c, norm) in enumerate(((t, plt.Normalize(5, 40)), (mu, LogNorm(3, 160)))):
             a = fig.add_subplot(grid[k, n])
-            m = a.scatter(x[:, 0], x[:, 1], c=c, s=5, lw=0, cmap=RAINBOW + "_r" * n, norm=norm)
-            a.axhspan(-2, 0, color="0.75")
-            a.set(xlim=(-60, 60), ylim=(-2, 34), aspect="equal", title=f"t = {time:.1f} s")
+            m = a.scatter(x[:, 0], x[:, 1], c=c, s=4, lw=0, cmap=RAINBOW + "_r" * n, norm=norm)
+            a.axhspan(-1, 0, color="0.75")
+            a.set(xlim=(-wide, wide), ylim=(-1, 10), aspect="equal", title=f"t = {time:.1f} s")
             if n:
                 a.set_yticklabels([])
             else:
                 a.set_ylabel("mm")
             fig.colorbar(m, ax=a, label=("temperature (°C)", "viscosity (Pa s)")[n], fraction=0.025, pad=0.02)
     a = fig.add_subplot(grid[3, :])
-    for folder, colour, text in ((run, "#1f6fd0", "plate at 5 °C"), (hot, "#d9480f", "plate at 60 °C")):
+    for folder, colour, text in ((run, "#1f6fd0", "plate at 5 °C"), (hot, "#d9480f", "plate at 40 °C, as warm as the honey")):
         if folder:
             d = table(folder)
             a.plot(d["time"], 1e3 * (d["x_max"] - d["x_min"]), color=colour, lw=2, label=text)

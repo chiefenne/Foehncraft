@@ -17,6 +17,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 596 | [Surface tension against a gas: a drop in air, water on walls, water in a tube](#sph-gas-surface) | S12 | `surface_tension` with `[fluids]`, `contact_angle` |
 | 666 | [Nozzles that pour: a falling jet, and a row of nozzles over a plate](#sph-nozzles) | PO2 | `[[nozzle]]`, `array`, `path`, `flow` |
 | 672 | [A paste with a yield stress: between two cylinders, and a block that slumps to a heap](#sph-flow-laws) | PO3 | `[fluid.rheology]`, `viscous = "implicit"` |
+| 674 | [Warm honey stiffens on a cold plate, and oil that heats itself](#sph-temperature) | PO4 | `[energy]`, `[[wall]] temperature`, `shift` |
 
 ---
 
@@ -853,7 +854,7 @@ new one joins behind (Lastiwka, Basa & Quinlan 2009; Federico et al. 2012).
 So the mass is exact to a layer, whatever the size of the particles.
 
 **What to know.** Flow laws with a yield stress, as concrete has, are in
-[gallery 672](#sph-flow-laws); the temperature is a later stage
+[gallery 672](#sph-flow-laws), the temperature in [gallery 674](#sph-temperature)
 ([step 42](../requirements/step42-pouring.md),
 [recipe 666](../recipes/particles.md#sph-nozzles)). The kernels for graphics
 cards have run on CPU threads only.
@@ -925,9 +926,9 @@ explicit one a paste at rest would need steps a thousand times as short
 ([step 42](../requirements/step42-pouring.md)).
 
 **What to know.** The standing cylinder gets 2 to 3 % less torque than the
-turning one, as with the explicit step; it falls with the spacing. One
-temperature in the whole liquid so far, no stiffening at rest, and the CPU
-only. There is no measurement in these cases.
+turning one, as with the explicit step; it falls with the spacing. The
+temperature is in [gallery 674](#sph-temperature). No stiffening at rest,
+and the CPU only. There is no measurement in these cases.
 
 ```sh
 python3 tools/check/sph_flow_laws.py                # all four, 5 minutes on 4 cores
@@ -935,4 +936,80 @@ python3 tools/check/sph_flow_laws.py                # all four, 5 minutes on 4 c
 target/release/foehn call sph.run --input examples/cases/tools/sph_paste_heap.json
 python3 -m tools.plot.sph heap heap.png output/sph_paste_heap
 python3 -m tools.plot.sph laws laws.png target/sph-flow-laws   # the runs of the check
+```
+
+<a id="sph-temperature"></a>
+## 674. Warm honey stiffens on a cold plate, and oil that heats itself
+
+<img src="../figures/gallery/sph_honey_on_cold_plate.png" alt="Honey from a slot on a cold plate at 1, 4 and 10 s, coloured by temperature and by viscosity: a cold, stiff layer grows above the plate, and the pool stays narrower than on a warm plate" width="800" height="474">
+
+**Honey of 40 °C runs out of a slot onto a plate of 5 °C.**
+`examples/cases/sph/honey_on_cold_plate.toml`: a slot of 4 mm, 6 s long
+1 cm/s, particles of 0.25 mm. The honey has 3.5 Pa s in the jet and up to
+150 Pa s at the plate. Heat goes through honey slowly: after 10 s the cold
+layer is some 1 mm thick, and above it the honey is as warm as it came.
+The pool slides on a layer that gets thicker and stiffer:
+
+| At 10 s | Plate at 5 °C | Plate at 40 °C |
+|---|---:|---:|
+| Width of the pool | 64.6 mm | 73.3 mm |
+| Lowest temperature of the honey | 7.3 °C | 39.2 °C |
+
+```toml
+[fluid]
+conductivity = 0.36     # W/(m K)
+specific_heat = 2900.0  # J/(kg K)
+temperature = 313.15    # K
+
+[fluid.rheology]
+model = "power_law"
+consistency = 16.0      # Pa s, at the reference temperature
+index = 1.0
+shift = "arrhenius"
+activation_energy = 7.8e4
+reference_temperature = 298.15
+
+[energy.surface]        # the air of the room
+heat_transfer_coefficient = 10.0
+ambient_temperature = 293.15
+emissivity = 0.9
+```
+
+The viscosity is that of a measured honey (Saxena, Panicker & Gautam 2014).
+There is no measurement of this pour.
+
+<img src="../figures/gallery/sph_warm_oil.png" alt="Left, thick oil in the ring between a turning inner and a standing outer cylinder as particles coloured by how much warmer than the cylinders they are: blue at both cylinders, red in the middle with 8.5 kelvin. Middle, the temperature against the radius: the points lie on the black exact curve, which rises from zero to 8.5 kelvin at 68 millimetres and falls back to zero. Right, the speed around the axis: the points lie on the exact curve, which differs clearly from the dashed one without the heat" width="800" height="265">
+
+**Oil that its own friction heats, against the exact equations.**
+`rotating_cylinders_hot.toml`: both cylinders are at 300 K, the inner one
+turns. The friction warms the oil in the middle by 8.5 K, the warm oil is
+thinner, and the speed bends away from that of a cold oil. And the same ring
+at rest, with heat from a room of 400 K through a heat transfer coefficient:
+
+| | Particles of 2 mm, off the exact value | Band of the check |
+|---|---:|---:|
+| At rest: heat flow in and out | −1.7 %, −1.7 % | 2 % |
+| At rest: temperatures, root mean square | 0.4 % of the 100 K | 2 % |
+| Turning: torque on the turning and the standing cylinder | −2.0 %, −4.0 % | 5 % |
+| Turning: heat of the friction; heat into the cylinders | −2.0 %; −2.3 % | 5 % |
+| Turning: temperatures, root mean square | 0.6 % of the largest rise | 5 % |
+| Turning: velocity, root mean square | 0.3 % of that of the cylinder | 2 % |
+
+**How it works.** Every particle has a temperature. Heat goes from particle
+to particle with the form of Cleary & Monaghan (1999), which gives one heat
+flow also between liquids of different conductivity; what one particle loses
+the other gets, so no heat is lost. A wall has a temperature, a heat flux or
+a heat transfer coefficient. At the free surface the liquid loses heat to
+the air and by radiation. What the friction takes from the motion it gives
+to the temperature ([step 42](../requirements/step42-pouring.md)).
+
+**What to know.** The density stays constant, so warm liquid does not rise.
+No stiffening at rest and no setting yet, and the CPU only.
+
+```sh
+python3 tools/check/sph_heat.py                # both rings, 5 minutes on 4 cores
+
+target/release/foehn call sph.run --input examples/cases/tools/sph_honey_on_cold_plate.json
+python3 -m tools.plot.sph honey honey.png output/sph_honey_on_cold_plate
+python3 -m tools.plot.sph warm warm.png target/sph-heat/turning-cylinder
 ```
