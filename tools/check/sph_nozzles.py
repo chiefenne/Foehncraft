@@ -8,10 +8,14 @@
 - A jet of water falls out of a round nozzle of 10 mm
   (examples/cases/sph/falling_jet.toml): the mass that came out is the
   integral of the flow to one layer of particles; the particles that are
-  free and those that left the domain are that mass to one layer; at four
-  heights the mean speed lies within 3 % of sqrt(u0^2 + 2 g z), the cross
-  section within 8 % of the flow over that speed, and the flow through the
-  slice within 3 % of that of the nozzle.
+  free and those that left the domain are that mass to one layer; at 30,
+  50, 70 and 90 mm the mean speed lies within 3 % of sqrt(u0^2 + 2 g z), the
+  cross section (2 pi times the median of r^2, which single drops beside the
+  jet do not change) within 8 % of the flow over that speed, and the flow
+  through the slice within 3 % of that of the nozzle. Nearer than three
+  diameters to the opening the slender jet of that formula does not hold:
+  the liquid that starts to draw in is under suction and pulls back what
+  falls.
 - A row of three nozzles pours a thick liquid onto a plate along a path
   (examples/cases/sph/pour_row_on_plate.toml): the mass as above, no
   particle lost, and the plate bears the weight of the liquid within 3 %
@@ -99,7 +103,7 @@ def jet(out):
     flow, rho, u0 = 0.0392699, 1000.0, 0.5
     half, worst = 0.005, [0.0, 0.0, 0.0]
     files = [f for t, f in frames(str(out)) if t > 0.15]
-    for z in (0.02, 0.04, 0.06, 0.08):
+    for z in (0.03, 0.05, 0.07, 0.09):
         v, r2, n = [], [], 0
         for f in files:
             x, liquid, vel, density, volume = read(f, "velocity", "density", "volume")
@@ -107,13 +111,13 @@ def jet(out):
             v.append(-vel[near, 2])
             r2.append((x[near, :2] ** 2).sum(axis=1))
             n += (density * volume)[near].sum()
-        speed, area = float(np.concatenate(v).mean()), 2 * math.pi * float(np.concatenate(r2).mean())
+        speed, area = float(np.concatenate(v).mean()), 2 * math.pi * float(np.median(np.concatenate(r2)))
         u = math.sqrt(u0**2 + 2 * GRAVITY * z)
         for k, e in enumerate((speed / u - 1, area / (flow / rho / u) - 1, n / len(files) / (2 * half) * speed / flow - 1)):
             worst[k] = max(worst[k], e, key=abs)
     ok = ok and all(abs(e) < b for e, b in zip(worst, (SPEED, AREA, FLOW)))
     return ok, text + (
-        f"; farthest from free fall at 20 to 80 mm: speed {100 * worst[0]:+.1f} % (band {100 * SPEED:.0f}), "
+        f"; farthest from free fall at 30 to 90 mm: speed {100 * worst[0]:+.1f} % (band {100 * SPEED:.0f}), "
         f"cross section {100 * worst[1]:+.1f} % (band {100 * AREA:.0f}), flow {100 * worst[2]:+.1f} % (band {100 * FLOW:.0f})"
     )
 

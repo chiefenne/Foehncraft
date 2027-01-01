@@ -5182,6 +5182,30 @@ gaps = [
 ]
 
 [[feature]]
+id = "sph.nozzles"
+area = "Particles without a mesh"
+title = "Nozzles that pour particles (L57, step 42 stage PO2)"
+switch = "nozzle"
+decisions = ["D666"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-sph/tests/nozzles.rs::a_jet_keeps_its_mass_and_thins_in_free_fall", what = "a jet of water out of a round nozzle of 10 mm, particles of 1.25 mm: the free particles and those that left the domain are the mass poured, which is the integral of the flow to one layer; the speed within 3 % of free fall and the cross section within 8 % of the free jet" },
+  { kind = "exact", test = "crates/foehncraft-sph/src/nozzle/tests.rs::a_flow_and_its_integral", what = "a flow over time with ramps and a step: its value and its exact integral" },
+  { kind = "exact", test = "crates/foehncraft-sph/src/nozzle/tests.rs::the_sites_fill_the_openings", what = "the sites of round openings and slots, single and in rows, rings and grids: their area and centre are those of the opening, no two closer than a particle" },
+  { kind = "consistency", test = "crates/foehncraft-sph/src/nozzle/tests.rs::a_plug_goes_with_its_flow_and_path", what = "the plug of a nozzle goes the way of its flow along the path, and new layers join without a gap" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/nozzles.rs::a_moving_nozzle_goes_on_from_a_restart", what = "a run with a nozzle that moves, continued from its restart file, has the bits of the run that never stopped, on the CPU solver and with the GPU kernels, and the two agree; a flow changed for the time before the restart is refused" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/nozzles.rs::a_nozzle_pours_another_fluid", what = "a second fluid poured into a tank of another one: every particle has the density and the mass of its fluid, on the CPU solver and with the GPU kernels" },
+  { kind = "exact", run = "python3 tools/check/sph_nozzles.py (cloud, 4 cores, 2027-01-01)", what = "a jet of water with particles of 1 mm: poured 11.771 g of 11.781 g asked for, as much in the jet and gone through the bottom (band one layer, 0.079 g), at 30 to 90 mm the speed at most 1.1 % below free fall (band 3 %), the cross section at most 6.6 % above the free jet (band 8 %), the flow within 1.2 % (band 3 %); three nozzles in a row over a plate: 157.25 g of 157.50 g, all on the plate (band 0.67 g), the load on the plate 1.3 % above the weight (band 3 %); after the first run the cross section was changed from the mean to the median of r^2, the heights from 20-80 to 30-90 mm, and the plate was made larger; the bands stayed; not in CI", doc = "docs/gallery/particles.md#sph-nozzles" },
+]
+gaps = [
+  "no measurement of a pour yet: that is stage PO6 of step 42",
+  "over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet",
+  "one viscosity for each fluid: no flow law with a yield stress and no temperature (stages PO3 and PO4)",
+  "no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)",
+  "not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)",
+]
+
+[[feature]]
 id = "sph.coupled"
 area = "Particles without a mesh"
 title = "Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)"
