@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**332 features: 51 verified, 280 partial, 1 unverified.**
+**333 features: 51 verified, 281 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -292,6 +292,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Particles without a mesh | [A reference density for the pressure of particles in a full container, and a start without rows (L56, step 40 stage S11)](#sph-reference) | partial |
 | Particles without a mesh | [Surface tension between a liquid and a gas as particles (L56, step 40 stage S12)](#sph-gas_surface) | partial |
 | Particles without a mesh | [Nozzles that pour particles (L57, step 42 stage PO2)](#sph-nozzles) | partial |
+| Particles without a mesh | [What a wall of particles feels: its load in push, suction and friction for each part and face, the wetted share, the empty spaces, the angular momentum budget of the liquid (L56, step 40 stage S13)](#sph-wall_loads) | partial |
 | Particles without a mesh | [Flow laws of the particles (power law, yield stress and more) with an implicit viscous step (L57, step 42 stage PO3)](#sph-flow-laws) | partial |
 | Particles without a mesh | [Temperature of the particles: conduction, walls, free surface, friction heat (L57, step 42 stage PO4)](#sph-temperature) | partial |
 | Particles without a mesh | [Particles coupled both ways with a volume-of-fluid flow, in all of the liquid or in a zone of it (L56, step 40 stage S5)](#sph-coupled) | partial |
@@ -5560,6 +5561,32 @@ Gaps:
 - over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet
 - no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)
 - not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)
+
+<a id="sph-wall_loads"></a>
+
+### What a wall of particles feels: its load in push, suction and friction for each part and face, the wetted share, the empty spaces, the angular momentum budget of the liquid (L56, step 40 stage S13)
+
+**partial** (gaps written) · id `sph.wall_loads` · switch `output.loads, output.gaps, output.budget, wall.part, sph.rules` · decisions D612
+
+- exact: [`the_shares_change_no_bit`](../../crates/foehncraft-sph/src/solve/tests.rs): turning bars with named parts, with the tables on and off: positions, velocities, densities and the loads on the walls have the same bits; the same with the four rules named in [sph.rules]
+- exact: [`the_loads_come_with_the_accelerations`](../../crates/foehncraft-sph/src/solve/tests.rs): the shares of every wall, part and face add up to the load of the wall within rounding, and their torque about the point of the budget is that of the step (turning bars with parts, a disc in its housing with the wall function, a drop on a wall with surface tension)
+- exact: [`the_shares_hold_the_implicit_friction`](../../crates/foehncraft-sph/src/solve/tests.rs): with the viscosity taken implicitly (a flow law), the friction of that step is in the friction share of the wall and in the torque of the budget; the shares add up to the load of the wall
+- exact: [`still_water_wets_the_walls_to_its_depth`](../../crates/foehncraft-sph/src/detail.rs): still water in an open tank: the wetted share of the floor is 1, that of the sides the depth over the height within one spacing
+- exact: [`liquid_seals_the_smaller_air_space`](../../crates/foehncraft-sph/src/detail.rs): a wall of liquid between two air spaces of a closed tank: the larger space is open, the smaller one closed, with its volume within one layer of cells; without the liquid nothing is closed
+- exact: [`a_hole_in_the_liquid_is_closed`](../../crates/foehncraft-sph/src/detail.rs): a round hole in the liquid of an open tank is one closed region of its area within the cells along its rim
+- exact: [`the_room_between_particles_is_no_empty_space`](../../crates/foehncraft-sph/src/detail.rs): particles in disorder by a tenth of their spacing on cells of a quarter of it: no closed region; four particles taken out: one closed region
+- consistency: [`the_loads_come_with_the_accelerations`](../../crates/foehncraft-sph/src/device/tests.rs): the GPU kernels on the CPU threads: the shares by bins from the device have the bits of the pass of their own, add up to the loads of the step and do not depend on the stretches the particles are taken in
+- consistency: [`a_restart_goes_on_in_the_same_files`](../../crates/foehncraft-tools/src/sph.rs): a run in two parts writes the rows of sph_loads.csv and sph_gaps.csv of the whole run; the angular momentum of sph_budget.csv is the same
+- exact: recorded run (python3 tools/check/sph_loads.py --size 2 (cloud, 4 cores, 2027-01-01): ALL 18 STEPS PASSED): still water: the push on the floor 0.016 % over the weight (band 1 %), no suction and no friction on it, wetted shares 1 and 0.500; rotating cylinders at 4 s: friction torques 0.84 and 1.99 % under the exact one (band 2 %), push and suction 0.020 % of it; the rest of the angular momentum budget 9.1e-11 % and 0.0063 % of the largest term with the forms that keep the angular momentum (band 1 %); the air around a water column and the two air spaces of a closed tank within a layer of cells of their exact volumes; the shares add up to the loads of sph.csv within 8.4e-10 of the largest share in 2D and 3D, with two fluids, with several sizes and on the gear; a tank full of two fluids has no empty space; restart file and sph.csv of the gear with the same bytes with the tables on and off; the gear with 2 mm at the teeth takes 1.1 % and 2.7 % longer with the tables in two runs of the check (line 5 %) ([results](../gallery/particles.md#sph-wall-loads))
+
+Gaps:
+
+- with the default forms the liquid does not keep its angular momentum: it loses 1.15 % of the torque between rotating cylinders, and in single rows of a collapsing water column the rest of the budget is up to 76 % of the largest term (friction in its stress form, shifting, the pressure of liquid under tension); the budget is judged with the forms that keep it
+- the friction torque on the outer of the rotating cylinders is 1.99 % low, 0.01 % inside its band, because of that loss
+- the push on a side wall of still water is 2.1 % low with 25 particles over the depth, and the wall above a waterline pulls at the water with about 1 N/m: the suction share is not zero at a waterline
+- cost not met on a GPU: +32 % with 1 mm at the teeth of the gear on an RTX 2080 (line 5 %), before the speed-up of 2027-01-01 that a card has not measured; the fix of the first row of sph.csv on a GPU has not run on a card either
+- an empty space counts from about two particle spacings on; a splash shows a few small closed regions that are gaps between drops
+- particles inside a finite-volume flow write none of the tables; with several fluids every fluid counts as liquid in the spaces; the first row of the budget after a restart has no terms; with nozzles the rest of the budget holds what they bring in and hold (a row of three nozzles over a plate: 96 % of the largest term in the first row, 8 % on the mean of the last ten); the spaces are counted in the box of the walls, so liquid above an open plate is not in them
 
 <a id="sph-flow-laws"></a>
 
