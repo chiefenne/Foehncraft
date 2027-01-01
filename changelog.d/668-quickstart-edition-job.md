@@ -1,0 +1,1 @@
+- **The downloads of the quick start come from a GitHub job** ([quickstart-edition.yml](.github/workflows/quickstart-edition.yml)). It computes both cases with the released programs, compares the numbers with the page and attaches the files to the release.
