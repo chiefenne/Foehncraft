@@ -43,6 +43,11 @@ Each entry of `views.json` names in `_picture` the repository whose page shows
 it. Copy the pictures to `docs/figures/quickstart/` here and in KoflCraft, and
 to `docs/images/quickstart/` in MurmelCraft. Look at every one of them.
 
-The downloads belong to the Foehncraft release named in `edition.toml`:
+**The downloads** are made on GitHub: Actions ▸ *Quick start edition* ▸ Run
+workflow, with *upload* checked
+([quickstart-edition.yml](../../../.github/workflows/quickstart-edition.yml)).
+The job computes both cases with the released programs, compares the numbers
+and attaches two files to the Foehncraft release named in `edition.toml`:
 `t-junction-<edition>.zip` (input files and view files) and
-`t-junction-<edition>-finished.zip` (meshes and results).
+`t-junction-<edition>-finished.zip` (meshes and results). It never replaces a file that is
+already there, so a changed edition needs a new number.
