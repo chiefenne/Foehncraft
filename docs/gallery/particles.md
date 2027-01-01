@@ -1239,6 +1239,8 @@ python3 tools/check/sph_slip.py                # all eight, a minute on 4 cores
 target/release/foehn call sph.run --input examples/cases/tools/sph_paste_slides_down.json
 python3 -m tools.plot.sph slip slip.png target/sph-slip    # the runs of the check
 python3 -m tools.plot.sph slide slide.png target/sph-slip
+```
+
 <a id="pour-honey-paste"></a>
 ## 679. Honey and cement paste, poured onto a plate and over two hills
 
