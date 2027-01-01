@@ -13,9 +13,12 @@
 - Cement paste with a yield stress from a slot spreads and comes to rest. At
   rest the height is h = sqrt(2 B (L - x)) + pi/2 B with B = tau0 / (rho g)
   (Liu, Balmforth, Hormozi & Hewitt 2016, J. Non-Newtonian Fluid Mech. 238,
-  65-79, eq. 9); the volume gives the half width L. Within 5 %, and the height
-  in the middle within 10 %. Without the second term, the pull along the
-  layer, the pool would be 11 % wider: the layer is only 13 B high.
+  65-79, eq. 9); the volume gives the half width L. Within 5 %, and the mean
+  height from 10 mm beside the middle to 10 mm before the edge (one height of
+  the pool) within 5 %. Without the second term, the pull along the layer,
+  the pool would be 11 % wider: the layer is only 13 B high. The height in
+  the middle is printed, not judged: there the formula has a ridge with a
+  sharp edge, and it holds only where the slope does not turn.
 - In both pools the mass poured is the integral of the flow (particles: to
   one layer of the nozzle, volume of fluid: to 1 %).
 - A nozzle on a path pours honey over two hills (a surface from an STL
@@ -54,7 +57,9 @@ PASTE = (2100.0, 15.3)
 LAYER = 1400.0 * math.pi / 4 * 0.025**2 / 300
 # the same of the slots (kg/m)
 SHEET = {"honey_pool": 1400.0 * 0.008 * 0.001, "paste_pool": 2100.0 * 0.01 * 0.001}
-EDGE, WIDTH, MIDDLE, SAME, LOAD, MASS = 0.05, 0.05, 0.10, 0.15, 0.05, 0.01
+# the paste is compared this far from its middle and from its edge (m)
+AWAY = 0.01
+EDGE, WIDTH, HEIGHT, SAME, LOAD, MASS = 0.05, 0.05, 0.05, 0.15, 0.05, 0.01
 
 results = []
 
@@ -138,12 +143,37 @@ def honey(rows):
     return abs(off) <= EDGE and len(t) > 5, f"edge {100 * off:+.1f} % against Huppert (band {100 * EDGE:.0f} %), {1e3 * x[0]:.0f} to {1e3 * x[-1]:.0f} mm, clock off by {-at / slope:+.2f} s, {len(t)} times"
 
 
-def paste(rows):
+def heights(run, solver, spacing=0.001):
+    """Places (m) and heights of the liquid at the end of a plane run."""
+    import numpy as np
+
+    sys.path.insert(0, str(ROOT))
+    from tools.plot.pour import files
+    from tools.plot.pour_spread import field, speeds
+
+    path = files(run, solver)[-1][1]
+    if solver == "particles":
+        x, _ = speeds(path)
+        share = np.ones(len(x))
+    else:
+        x, share, _ = field(path)
+    column = np.floor(x[:, 0] / spacing).astype(int)
+    h = np.bincount(column - column.min(), share * spacing)
+    return (np.arange(len(h)) + column.min() + 0.5) * spacing, h
+
+
+def paste(rows, run, solver):
+    import numpy as np
+
     end = rows[-1]
     wide, high = pool_at_rest(end["volume"] / 2)
-    a, b = half(end) / wide - 1, end["height"] / high - 1
+    depth = PASTE[1] / (PASTE[0] * G)
+    x, h = heights(run, solver)
+    on = (abs(x) >= AWAY) & (abs(x) <= wide - AWAY)
+    exact = np.sqrt(2 * depth * (wide - abs(x[on]))) + math.pi / 2 * depth
+    a, b, middle = half(end) / wide - 1, h[on].sum() / exact.sum() - 1, end["height"] / high - 1
     before = min(rows, key=lambda r: abs(r["time"] - (end["time"] - 1)))
-    return abs(a) <= WIDTH and abs(b) <= MIDDLE, f"half width {1e3 * half(end):.1f} of {1e3 * wide:.1f} mm, {100 * a:+.1f} % (band {100 * WIDTH:.0f} %), height {1e3 * end['height']:.1f} of {1e3 * high:.1f} mm, {100 * b:+.1f} % (band {100 * MIDDLE:.0f} %), {1e3 * (half(end) - half(before)):+.2f} mm in the last second"
+    return abs(a) <= WIDTH and abs(b) <= HEIGHT, f"half width {1e3 * half(end):.1f} of {1e3 * wide:.1f} mm, {100 * a:+.1f} % (band {100 * WIDTH:.0f} %), height {100 * b:+.1f} % (band {100 * HEIGHT:.0f} %), in the middle {1e3 * end['height']:.1f} of {1e3 * high:.1f} mm, {100 * middle:+.1f} % (not judged), {1e3 * (half(end) - half(before)):+.2f} mm in the last second"
 
 
 def hills_mass(solver, rows):
@@ -190,7 +220,7 @@ def main():
             continue
         rows = {r["solver"]: r["rows"] for r in json.loads((out / "pour.json").read_text(encoding="utf-8"))["runs"]}
         for solver, r in rows.items():
-            judge = {"honey_pool": honey, "paste_pool": paste}.get(case, lambda r, s=solver: hills_mass(s, r))
+            judge = {"honey_pool": honey, "paste_pool": lambda r, s=solver, run=out: paste(r, run, s)}.get(case, lambda r, s=solver: hills_mass(s, r))
             ok, text = judge(r)
             report(ok, f"{title}, {NAMES[solver]}", text)
             if case != "honey_hills":

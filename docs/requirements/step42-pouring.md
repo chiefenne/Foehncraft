@@ -191,7 +191,7 @@ of their own.
   the limit without inertia (14 per second; 20 and 10 cells on the radius).
   The cells of the surface have a share of the viscosity of the liquid.
 
-## Honey and cement paste against exact results (D@P@)
+## Honey and cement paste against exact results (D679)
 
 `tools/check/pour_spread.py` runs three pour files with both solvers.
 
@@ -201,17 +201,23 @@ of their own.
   his equation for the shape and gets η = 1.001. The honey needs time to fall
   and the slot is no line, so the start of the clock is free: the slope of
   x_N^{5/4} over the time from 5 s on is judged.
-- **Cement paste at rest** (2D). The yield stress holds the slope:
-  ρ g h dh/dx = −τ₀, so h² = 2τ₀ (L − x)/(ρ g), and the area of one side is
-  (2/3) √(2τ₀/ρg) L^{3/2}. The values of the paste are those of a rheometer
-  (Herschel-Bulkley, water to cement 0.52: τ₀ = 15.3 Pa, K = 0.83 Pa sⁿ,
-  n = 0.99; PMC10820004).
+- **Cement paste at rest** (2D). The yield stress holds the slope. In a thin
+  layer h² = 2B (L − x) with B = τ₀/(ρ g). The next order in the thickness,
+  with the pull along the layer, is h = √(2B (L − x)) + (π/2) B (Liu,
+  Balmforth, Hormozi & Hewitt 2016, J. Non-Newtonian Fluid Mech. 238, 65-79,
+  eq. 9), and the area of one side (2/3) √(2B) L^{3/2} + (π/2) B L. The
+  values of the paste are those of a rheometer (Herschel-Bulkley, water to
+  cement 0.52: τ₀ = 15.3 Pa, K = 0.83 Pa sⁿ, n = 0.99; PMC10820004).
 - **Honey over two hills** (3D). Nothing exact is known. The mass, the load
   against the weight, and one solver against the other.
 
-The bands were set before the runs that are judged: 5 % for both edges, 10 %
-for the height in the middle of the paste, 15 % between the solvers on the
-hills, where the nozzle is eight particles or cells wide.
+The bands: 5 % for both edges and for the mean height of the paste from
+10 mm beside its middle to 10 mm before its edge, 15 % between the solvers on
+the hills, where the nozzle is eight particles or cells wide. The first
+version of the check judged the paste by its height in the middle (band
+10 %). The formula has a sharp ridge there, where the slope turns and its
+assumptions end, and the pools are round: that height is now printed and no
+longer judged, and the mean height took its place, with half the band.
 
 ### Findings
 

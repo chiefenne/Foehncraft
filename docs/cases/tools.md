@@ -54,9 +54,9 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `sph_paste_heap.json` | `sph.run` | a block of paste slumps to a heap, 2D particles, into `output/sph_paste_heap` ([gallery 672](../gallery/particles.md#sph-flow-laws)) |
 | `sph_falling_jet.json` | `sph.run` | a jet falls out of a round nozzle, 3D particles, into `output/sph_falling_jet` ([gallery 666](../gallery/particles.md#sph-nozzles)) |
 | `sph_pour_row_on_plate.json` | `sph.run` | three nozzles in a row pour onto a plate along a path, 3D particles, into `output/sph_pour_row_on_plate` ([gallery 666](../gallery/particles.md#sph-nozzles)) |
-| `pour_honey_hills.json` | `pour.run` | a nozzle on a path pours honey over two hills from an STL file, with both solvers, into `output/pour_honey_hills` ([gallery @P@](../gallery/particles.md#pour-honey-paste)) |
-| `pour_honey_pool.json` | `pour.run` | honey fed at a constant rate spreads over a plate, with both solvers, into `output/pour_honey_pool` ([gallery @P@](../gallery/particles.md#pour-honey-paste)) |
-| `pour_paste_pool.json` | `pour.run` | cement paste spreads and comes to rest, with both solvers, into `output/pour_paste_pool` ([gallery @P@](../gallery/particles.md#pour-honey-paste)) |
+| `pour_honey_hills.json` | `pour.run` | a nozzle on a path pours honey over two hills from an STL file, with both solvers, into `output/pour_honey_hills` ([gallery 679](../gallery/particles.md#pour-honey-paste)) |
+| `pour_honey_pool.json` | `pour.run` | honey fed at a constant rate spreads over a plate, with both solvers, into `output/pour_honey_pool` ([gallery 679](../gallery/particles.md#pour-honey-paste)) |
+| `pour_paste_pool.json` | `pour.run` | cement paste spreads and comes to rest, with both solvers, into `output/pour_paste_pool` ([gallery 679](../gallery/particles.md#pour-honey-paste)) |
 | `pour_syrup_slot.json` | `pour.run` | a slot pours the same syrup in two dimensions, fine enough to compare both solvers, into `output/pour_syrup_slot` ([gallery 670](../gallery/particles.md#pour-both-solvers)) |
 | `pour_syrup_two_nozzles.json` | `pour.run` | two nozzles pour a syrup onto a plate, the same pour file with particles and as a volume of fluid, into `output/pour_syrup_two_nozzles` ([gallery 670](../gallery/particles.md#pour-both-solvers)) |
 | `sph_drop_on_wall_3d.json` | `sph.run` | the same in 3D, into `output/sph_drop_on_wall_3d` ([gallery 571](../gallery/particles.md#sph-surface-tension)) |

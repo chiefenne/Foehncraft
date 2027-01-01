@@ -67,7 +67,7 @@ def pool(ax, run, t, line, most, wide, high):
     x, v = speeds(path)
     left = x[:, 0] < 0
     size = (72 * ax.get_position().width * ax.figure.get_figwidth() / (2 * wide)) ** 2
-    ax.scatter(1e3 * x[left, 0], 1e3 * x[left, 1], c=v[left], cmap=RAINBOW, vmin=0, vmax=most, s=max(1.2 * size, 1.5), lw=0, rasterized=True)
+    ax.scatter(1e3 * x[left, 0], 1e3 * x[left, 1], c=v[left], cmap=RAINBOW, vmin=0, vmax=most, s=max(1.3 * size, 7.0), lw=0, rasterized=True)
     time, path = near(run, "vof", t)
     gx, gy, (share, speed) = grid(*field(path))
     liquid = np.ma.masked_where((share < 0.5) | (gx[None, :] < 0), speed)
@@ -85,6 +85,7 @@ def pools(out, honey, paste):
     density, viscosity, q, _ = HONEY
     nu, eta = viscosity / density, huppert()
     y, f = (np.array(v)[::-1] for v in fed_pool())
+    y, f = np.append(y, 1.0), np.append(f, 0.0)
 
     def edge(t):
         return eta * (G * q**3 / (3 * nu)) ** 0.2 * t**0.8
@@ -106,7 +107,7 @@ def pools(out, honey, paste):
     places = [[0.055, 0.80, 0.56, 0.145], [0.055, 0.60, 0.56, 0.145], [0.055, 0.28, 0.56, 0.145], [0.055, 0.08, 0.56, 0.145]]
     ax = [fig.add_axes(p) for p in places]
     for a, t in zip(ax[:2], (7.0, 15.0)):
-        picture = pool(a, honey, t, thin(t), 30.0, 145.0, 12.0)
+        picture = pool(a, honey, t, thin(t), 30.0, 145.0, 16.0)
     fig.colorbar(picture, cax=fig.add_axes([0.63, 0.60, 0.01, 0.345]), label="speed (mm/s)", extend="max")
     ax[0].set_title("honey, 5 Pa s, fed at a constant rate (black: Huppert 1982)", fontsize=11)
     for a, t in zip(ax[2:], (2.0, end["time"])):
