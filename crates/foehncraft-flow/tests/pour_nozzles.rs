@@ -211,7 +211,9 @@ fn what_does_not_go_together_is_refused() {
         ("thin", &thin, "4 cells across"),
         ("high", &high, "not in the mesh"),
     ] {
-        let e = format!("{:#}", go(text, &folder(name)).unwrap_err());
-        assert!(e.contains("VOF001") && e.contains(says), "{name}: {e}");
+        let e = go(text, &folder(name)).unwrap_err();
+        assert_eq!(foehncraft_flow::diag::of_error(&e).code, "VOF001", "{name}");
+        let e = format!("{e:#}");
+        assert!(e.contains(says), "{name}: {e}");
     }
 }
