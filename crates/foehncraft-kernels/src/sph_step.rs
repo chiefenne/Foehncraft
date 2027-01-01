@@ -63,6 +63,11 @@ pub fn bin_of(first: &[u32], code: u32, face: u32) -> usize {
     let face = if face < faces { face } else { faces - 1 };
     (first[m] + faces * (code >> PART_SHIFT) + face) as usize
 }
+/// First bit of the number of the nozzle that a particle is still in, from 1
+/// on; 0: a free particle.
+pub const NOZZLE_SHIFT: u32 = 16;
+/// Nozzles of a case at most.
+pub const NOZZLES: usize = 16;
 
 type V3 = [f64; 3];
 
@@ -427,7 +432,7 @@ pub struct State {
     pub rho: Raw<f64>,
     /// Rates of the densities.
     pub rate: Raw<f64>,
-    /// [`SURFACE`] and [`ALONE`].
+    /// [`SURFACE`], [`ALONE`], the fluid and the nozzle.
     pub flags: Raw<u32>,
     /// Numbers of the particles at the start.
     pub id: Raw<u32>,
@@ -482,6 +487,72 @@ pub struct Kinds {
 pub fn kind_of(flags: u32) -> usize {
     (flags >> KIND_SHIFT) as usize & (KINDS - 1)
 }
+
+/// The number of the nozzle that holds a particle, from 1 on; 0: none.
+#[inline(always)]
+pub fn nozzle_of(flags: u32) -> usize {
+    (flags >> NOZZLE_SHIFT) as usize & 31
+}
+
+/// The plugs of liquid in the nozzles of a run in a step.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Leads {
+    /// Their velocities over the step.
+    pub velocity: [V3; NOZZLES],
+    /// Centres of the openings at its start.
+    pub at: [V3; NOZZLES],
+    /// The way the liquid leaves, of length 1.
+    pub direction: [V3; NOZZLES],
+}
+
+impl Leads {
+    /// Whether a particle at `x` has passed the opening of nozzle `k` (from
+    /// 1 on).
+    #[inline(always)]
+    pub fn passed(&self, k: usize, x: V3) -> bool {
+        let (o, e) = (self.at[k - 1], self.direction[k - 1]);
+        dot([x[0] - o[0], x[1] - o[1], x[2] - o[2]], e) > 0.0
+    }
+}
+
+/// Arguments of [`Lead`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct LeadArgs {
+    /// The liquid; velocities, shifting and flags are written.
+    pub s: State,
+    /// The accelerations, which are set to zero in the nozzles; empty: the
+    /// start of a step.
+    pub accel: Raw<V3>,
+    /// The nozzles.
+    pub leads: Leads,
+}
+
+entry!(
+    /// The particles in nozzles: at the start of a step those past the
+    /// opening are set free and the others get the velocity of their plug;
+    /// after the forces these have no acceleration.
+    Lead,
+    LeadArgs,
+    "lead",
+    |i, a| {
+        let s = &a.s;
+        let flags = s.flags.read(i);
+        let k = nozzle_of(flags);
+        if k == 0 {
+            return;
+        }
+        if !a.accel.get().is_empty() {
+            *a.accel.out().add(i) = [0.0; 3];
+        } else if a.leads.passed(k, s.x.get()[i]) {
+            *s.flags.out().add(i) = flags & !(31 << NOZZLE_SHIFT);
+        } else {
+            *s.v.out().add(i) = a.leads.velocity[k - 1];
+            *s.drift.out().add(i) = [0.0; 3];
+        }
+    }
+);
 
 /// Writes the offset and pressure of particle `i` with the flags `flags`. The
 /// pressure is never under the largest tension, also with the densities half
@@ -1815,7 +1886,7 @@ entry!(
 );
 
 /// The names of all entries.
-pub const NAMES: [&str; 40] = [
+pub const NAMES: [&str; 41] = [
     Cells::NAME,
     Count::NAME,
     Order::NAME,
@@ -1828,6 +1899,7 @@ pub const NAMES: [&str; 40] = [
     LoadSum::NAME,
     BinSum::NAME,
     ColumnSum::NAME,
+    Lead::NAME,
     Sort::<f32>::TEXT,
     PlaceWalls::<f32>::TEXT,
     Reaches::<f32>::TEXT,

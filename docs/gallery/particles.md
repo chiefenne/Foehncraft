@@ -15,6 +15,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 576 | [The same numbers in less time: where the time of a particle run goes](#sph-speed) | S10 | `summary.passes`, `tools/check/sph_speed.py` |
 | 580 | [A wave under a heavy gas keeps its height: a reference density for full containers](#sph-reference-density) | S11 | `reference_density`, `start = "shaken"` |
 | 596 | [Surface tension against a gas: a drop in air, water on walls, water in a tube](#sph-gas-surface) | S12 | `surface_tension` with `[fluids]`, `contact_angle` |
+| 666 | [Nozzles that pour: a falling jet, and a row of nozzles over a plate](#sph-nozzles) | PO2 | `[[nozzle]]`, `array`, `path`, `flow` |
 | 671 | [What a wall feels: push, suction and friction on its parts, the empty spaces, the angular momentum](#sph-wall-loads) | S13 | `sph_loads.csv`, `sph_gaps.csv`, `sph_budget.csv`, `[[wall.part]]`, `[sph.rules]`, `[output] loads`, `gaps`, `[output.budget]` |
 
 ---
@@ -798,6 +799,77 @@ python3 -m tools.plot.sph contact walls.png 60=RUN 90=RUN 120=RUN 60=RUN 90=RUN 
 ```
 
 ---
+
+<a id="sph-nozzles"></a>
+## 666. Nozzles that pour: a falling jet, and a row of nozzles over a plate
+
+<img src="../figures/gallery/sph_pour_row_on_plate.png" alt="Three grey round nozzles in a row pour a thick syrup, drawn as particles coloured by their height, onto a light grey plate at four times. At 0.4 s three short strands lie behind three red streams. At 0.9 s the strands reach along the plate and the liquid piles up to 8 mm where the nozzles turn. At 1.5 s the first strands have run together into one sheet 3 mm high, and the nozzles lay three new strands on their way back. At 2.2 s the flow has stopped, the new strands touch each other, and no liquid has reached the edge of the plate" width="800" height="443">
+
+**A row of nozzles on a path.** `examples/cases/sph/pour_row_on_plate.toml`:
+three round openings of 10 mm, 25 mm apart, pour a thick syrup
+(1400 kg/m³, 5 Pa s) onto a plate 40 mm below. They move along the plate at
+0.25 m/s, to the side, and back. Each gives 30 g/s, with a soft start and a
+soft stop:
+
+```toml
+[[nozzle]]
+name = "arm"
+diameter = 0.01
+along = [0.0, 1.0, 0.0]     # the row lies across the way
+array = { kind = "row", count = 3, pitch = 0.025 }
+path = [[0.0, 0.0, 0.0, 0.04], [0.8, 0.2, 0.0, 0.04], [1.0, 0.2, 0.08, 0.04], [1.8, 0.0, 0.08, 0.04]]
+flow = [[0.0, 0.0], [0.05, 0.03], [1.75, 0.03], [1.8, 0.0]]
+```
+
+The strands run together behind the nozzles into a sheet about 3 mm high.
+Of the 157.50 g asked for 157.25 g were poured, less than a layer of
+particles away (0.67 g); all of it lies on the plate, which bears 1.562 N
+where the liquid weighs 1.543 N (+1.3 %, band 3 %). Particles of 2 mm, 14 340
+at the end, 200 s on 4 cores while a second program ran.
+There is no measurement of this case.
+
+<img src="../figures/gallery/sph_falling_jet.png" alt="Left, a slice through a jet of water that falls out of a round nozzle of 10 mm, as particles coloured by their speed from blue at the opening over green to red 100 mm below; grey particles above the opening are the liquid still in the nozzle; the jet gets thinner on its way down and its edge follows a black line. Middle, the speed against the way down: red points a little below the black line of free fall near the opening and on it further down, from 0.5 to 1.5 m/s. Right, the diameter against the way down: blue points lie above the black line of the free jet over the first 30 mm and about it further down, from 10 to 6 mm." width="800" height="431">
+
+**A falling jet, against free fall.** `falling_jet.toml`: water leaves an
+opening of 10 mm at 0.5 m/s and falls 100 mm, where it leaves the domain.
+Without friction the speed is √(u₀² + 2 g z) and the cross section the flow
+over that speed.
+
+| | Particles of 1 mm | Band of the check |
+|---|---:|---:|
+| Mass poured, of 11.781 g asked for | 11.771 g | one layer, 0.079 g |
+| Mass in the jet and gone through the bottom | 11.771 g | one layer |
+| Speed at 30 to 90 mm, farthest from free fall | −1.1 % | 3 % |
+| Cross section there | +6.6 % | 8 % |
+| Flow through a slice there | −1.2 % | 3 % |
+
+Over the first three diameters the jet is slower and wider than the formula.
+The liquid that starts to draw in is under suction and holds back what
+falls; the formula leaves that out.
+
+**How it works.** In each nozzle stands a plug of particles that moves with
+the given flow. A layer that passes the opening is free from there on, and a
+new one joins behind (Lastiwka, Basa & Quinlan 2009; Federico et al. 2012).
+So the mass is exact to a layer, whatever the size of the particles.
+
+**What to know.** The liquid has one viscosity: flow laws with a yield
+stress, as concrete has, and the temperature are the next stages
+([step 42](../requirements/step42-pouring.md),
+[recipe 666](../recipes/particles.md#sph-nozzles)). The kernels for graphics
+cards have run on CPU threads only.
+
+```sh
+python3 tools/check/sph_nozzles.py                  # the CPU threads, 3 minutes on 4 cores
+python3 tools/check/sph_nozzles.py --backend cuda   # an NVIDIA GPU, and against the CPU
+
+target/release/foehn call sph.run --input examples/cases/tools/sph_pour_row_on_plate.json
+python3 -m tools.plot.sph pour pour.png output/sph_pour_row_on_plate
+target/release/foehn call sph.run --input examples/cases/tools/sph_falling_jet.json
+python3 -m tools.plot.sph jet jet.png output/sph_falling_jet
+```
+
+---
+
 <a id="sph-wall-loads"></a>
 ## 671. What a wall feels: push, suction and friction on its parts, the empty spaces, the angular momentum
 
@@ -853,7 +925,7 @@ closed space (magenta).
 | rest of the budget with forms that keep the angular momentum, cylinders from rest and water column | 9.1 · 10⁻¹¹ % and 0.0063 % of the largest term | exact 0 (band 1 %) |
 | sum of the shares against `sph.csv`, 2D and 3D, gear included | at most 8.4 · 10⁻¹⁰ of the largest share | the print of `sph.csv`, 10 digits |
 | restart file and `sph.csv` of the gear with the tables on and off | the same bytes | the same bytes |
-| seconds of the gear with 2 mm at the teeth with the tables, CPU threads | +1.1 % | at most 5 % |
+| seconds of the gear with 2 mm at the teeth with the tables, CPU threads | +1.1 % and +2.7 % in two runs of the check | at most 5 % |
 
 ```sh
 python3 tools/check/sph_loads.py --size 2         # 18 steps, 25 minutes on 4 cores

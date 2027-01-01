@@ -1532,7 +1532,8 @@ the first runs with them showed (CPU threads, 2027-01-01; check
 - **Cost.** On the CPU threads the gear with 2 mm at the teeth (71,929
   particles of oil, 103,322 of the walls, 426 steps) takes 51.96 s with the
   tables and 51.39 s without, the faster of two runs each: +1.1 %, where
-  the check allows 5 %. A monitor row with the three tables takes about
+  the check allows 5 %. A second run of the check gave 53.05 and 51.65 s,
+  +2.7 %; two equal runs differ by 3 to 4 % on that machine. A monitor row with the three tables takes about
   0.1 s there (the count of the spaces is nine tenths of it). The cost with
   1 mm at the teeth and on a GPU is not measured yet; the check measures it
   with `--backend cuda`.
@@ -1542,7 +1543,13 @@ the first runs with them showed (CPU threads, 2027-01-01; check
   Particles inside a finite-volume flow write none of the three tables. In
   a run with several fluids every fluid counts as liquid in the spaces, air
   as particles included. The first row of the budget after a restart has no
-  terms.
+  terms. In a run with nozzles (step 42) the rest of the budget holds what
+  the nozzles do, since the budget has no term for it: the angular momentum
+  of the layers that join, the weight of the plugs, which does not move
+  them, and the force that holds them. The row of three nozzles over a
+  plate shows a rest of 8 % of the largest term. The shares and the wetted
+  share of the plate are written as in every run; the spaces are counted
+  in the box of the walls, so liquid above an open plate is not in them.
 
 ## Findings of S5
 

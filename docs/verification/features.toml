@@ -5182,6 +5182,30 @@ gaps = [
 ]
 
 [[feature]]
+id = "sph.nozzles"
+area = "Particles without a mesh"
+title = "Nozzles that pour particles (L57, step 42 stage PO2)"
+switch = "nozzle"
+decisions = ["D666"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-sph/tests/nozzles.rs::a_jet_keeps_its_mass_and_thins_in_free_fall", what = "a jet of water out of a round nozzle of 10 mm, particles of 1.25 mm: the free particles and those that left the domain are the mass poured, which is the integral of the flow to one layer; the speed within 3 % of free fall and the cross section within 8 % of the free jet" },
+  { kind = "exact", test = "crates/foehncraft-sph/src/nozzle/tests.rs::a_flow_and_its_integral", what = "a flow over time with ramps and a step: its value and its exact integral" },
+  { kind = "exact", test = "crates/foehncraft-sph/src/nozzle/tests.rs::the_sites_fill_the_openings", what = "the sites of round openings and slots, single and in rows, rings and grids: their area and centre are those of the opening, no two closer than a particle" },
+  { kind = "consistency", test = "crates/foehncraft-sph/src/nozzle/tests.rs::a_plug_goes_with_its_flow_and_path", what = "the plug of a nozzle goes the way of its flow along the path, and new layers join without a gap" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/nozzles.rs::a_moving_nozzle_goes_on_from_a_restart", what = "a run with a nozzle that moves, continued from its restart file, has the bits of the run that never stopped, on the CPU solver and with the GPU kernels, and the two agree; a flow changed for the time before the restart is refused" },
+  { kind = "consistency", test = "crates/foehncraft-sph/tests/nozzles.rs::a_nozzle_pours_another_fluid", what = "a second fluid poured into a tank of another one: every particle has the density and the mass of its fluid, on the CPU solver and with the GPU kernels" },
+  { kind = "exact", run = "python3 tools/check/sph_nozzles.py (cloud, 4 cores, 2027-01-01)", what = "a jet of water with particles of 1 mm: poured 11.771 g of 11.781 g asked for, as much in the jet and gone through the bottom (band one layer, 0.079 g), at 30 to 90 mm the speed at most 1.1 % below free fall (band 3 %), the cross section at most 6.6 % above the free jet (band 8 %), the flow within 1.2 % (band 3 %); three nozzles in a row over a plate: 157.25 g of 157.50 g, all on the plate (band 0.67 g), the load on the plate 1.3 % above the weight (band 3 %); after the first run the cross section was changed from the mean to the median of r^2, the heights from 20-80 to 30-90 mm, and the plate was made larger; the bands stayed; not in CI", doc = "docs/gallery/particles.md#sph-nozzles" },
+]
+gaps = [
+  "no measurement of a pour yet: that is stage PO6 of step 42",
+  "over the first three diameters a falling jet is up to 5 % slower than free fall and wider than the free jet",
+  "one viscosity for each fluid: no flow law with a yield stress and no temperature (stages PO3 and PO4)",
+  "no GPU has run a nozzle yet (the kernels are the same and agree on the CPU threads)",
+  "not with particles of several sizes, a start pressure or a reference density, nor inside a finite-volume flow (refused)",
+]
+
+[[feature]]
 id = "sph.wall_loads"
 area = "Particles without a mesh"
 title = "What a wall of particles feels: its load in push, suction and friction for each part and face, the wetted share, the empty spaces, the angular momentum budget of the liquid (L56, step 40 stage S13)"
@@ -5197,7 +5221,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-sph/src/detail.rs::the_room_between_particles_is_no_empty_space", what = "particles in disorder by a tenth of their spacing on cells of a quarter of it: no closed region; four particles taken out: one closed region" },
   { kind = "consistency", test = "crates/foehncraft-sph/src/device/tests.rs::the_loads_come_with_the_accelerations", what = "the GPU kernels on the CPU threads: the shares by bins from the device have the bits of the pass of their own, add up to the loads of the step and do not depend on the stretches the particles are taken in" },
   { kind = "consistency", test = "crates/foehncraft-tools/src/sph.rs::a_restart_goes_on_in_the_same_files", what = "a run in two parts writes the rows of sph_loads.csv and sph_gaps.csv of the whole run; the angular momentum of sph_budget.csv is the same" },
-  { kind = "exact", run = "python3 tools/check/sph_loads.py --size 2 (cloud, 4 cores, 2027-01-01): ALL 18 STEPS PASSED", what = "still water: the push on the floor 0.016 % over the weight (band 1 %), no suction and no friction on it, wetted shares 1 and 0.500; rotating cylinders at 4 s: friction torques 0.84 and 1.99 % under the exact one (band 2 %), push and suction 0.020 % of it; the rest of the angular momentum budget 9.1e-11 % and 0.0063 % of the largest term with the forms that keep the angular momentum (band 1 %); the air around a water column and the two air spaces of a closed tank within a layer of cells of their exact volumes; the shares add up to the loads of sph.csv within 8.4e-10 of the largest share in 2D and 3D, with two fluids, with several sizes and on the gear; a tank full of two fluids has no empty space; restart file and sph.csv of the gear with the same bytes with the tables on and off; the gear with 2 mm at the teeth takes 1.1 % longer with the tables (line 5 %)", doc = "docs/gallery/particles.md#sph-wall-loads" },
+  { kind = "exact", run = "python3 tools/check/sph_loads.py --size 2 (cloud, 4 cores, 2027-01-01): ALL 18 STEPS PASSED", what = "still water: the push on the floor 0.016 % over the weight (band 1 %), no suction and no friction on it, wetted shares 1 and 0.500; rotating cylinders at 4 s: friction torques 0.84 and 1.99 % under the exact one (band 2 %), push and suction 0.020 % of it; the rest of the angular momentum budget 9.1e-11 % and 0.0063 % of the largest term with the forms that keep the angular momentum (band 1 %); the air around a water column and the two air spaces of a closed tank within a layer of cells of their exact volumes; the shares add up to the loads of sph.csv within 8.4e-10 of the largest share in 2D and 3D, with two fluids, with several sizes and on the gear; a tank full of two fluids has no empty space; restart file and sph.csv of the gear with the same bytes with the tables on and off; the gear with 2 mm at the teeth takes 1.1 % and 2.7 % longer with the tables in two runs of the check (line 5 %)", doc = "docs/gallery/particles.md#sph-wall-loads" },
 ]
 gaps = [
   "with the default forms the liquid does not keep its angular momentum: it loses 1.15 % of the torque between rotating cylinders, and in single rows of a collapsing water column the rest of the budget is up to 76 % of the largest term (friction in its stress form, shifting, the pressure of liquid under tension); the budget is judged with the forms that keep it",
@@ -5205,7 +5229,7 @@ gaps = [
   "the push on a side wall of still water is 2.1 % low with 25 particles over the depth, and the wall above a waterline pulls at the water with about 1 N/m: the suction share is not zero at a waterline",
   "no GPU card has run the new sums: the kernels are the same code and agree with the thread solver on the CPU threads; the cost on a GPU and with 1 mm at the teeth of the gear is not measured",
   "an empty space counts from about two particle spacings on; a splash shows a few small closed regions that are gaps between drops",
-  "particles inside a finite-volume flow write none of the tables; with several fluids every fluid counts as liquid in the spaces; the first row of the budget after a restart has no terms",
+  "particles inside a finite-volume flow write none of the tables; with several fluids every fluid counts as liquid in the spaces; the first row of the budget after a restart has no terms; with nozzles the rest of the budget holds what they bring in and hold (8 % of the largest term for a row of three nozzles over a plate); the spaces are counted in the box of the walls, so liquid above an open plate is not in them",
 ]
 
 [[feature]]

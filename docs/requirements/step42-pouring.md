@@ -1,0 +1,93 @@
+# Step 42: pouring concrete, honey and other thick liquids (D666)
+
+Status: maintainer request of 2026-12-26 ("pouring concrete, honey and
+other materials ... a pouring nozzle (or arrangement of nozzles) and a plate
+(or arbitrary surface) to pour onto ... aligned as good as possible with
+existing FV, multi-phase tools like VOF and/or Euler-Euler"), planned in six
+decisions; go for the stages PO1 to PO6 after the release 2.5.0, started
+2027-01-01. **Stage PO2 implemented 2027-01-01 (#666)**,
+[gallery 666](../gallery/particles.md#sph-nozzles). The later stages (PO7 to
+PO11: stiffening at rest, setting, moulds, printing, stones) each need a go
+of their own.
+
+## Decisions of the maintainer
+
+| | Decision |
+|---|---|
+| 1 | One pour file for both solvers: materials, nozzles and the target surface are written once and run as particles or as a volume of fluid; one report compares spread, height and load |
+| 2 | Pour and spread on a surface first, then moulds, then printing |
+| 3 | The flow laws with the temperature at once: the particles get an energy equation in this round |
+| 4 | Nozzles round or as a slot, in any place and direction, each with its material, temperature and flow over time; single, in a row, a ring or a grid; moving on a path. Vessels that tilt come later |
+| 5 | One paste first, stones later as a second Euler-Euler phase |
+| 6 | Go for PO1 to PO6 |
+
+## Stages
+
+| Stage | Content | Check | State |
+|---|---|---|---|
+| PO2 | particles: nozzles that feed in liquid, arrays, flow over time, a path; liquid that leaves the domain | the mass to a layer of particles; a falling jet thins as free fall demands | implemented |
+| PO1 | the pour file for both solvers and the common report | both solvers read the same file; the volume poured is the integral of the flow | next (moved behind PO2: the file needs a solver that pours) |
+| PO3 | particles: the flow laws of `[[vof.phase]] rheology` with an implicit viscous step | exact slit profiles with and without a yield stress; a layer on a slope that stops at its yield stress | planned |
+| PO4 | particles: temperature, heat through walls and to the air, friction heat, viscosity by temperature | exact conduction; friction heat in a slit | planned |
+| PO5 | volume of fluid: thick jets and drops, nozzles inside the mesh that move | exact and published results | planned |
+| PO6 | honey and cement paste on a plate and on an STL surface, both solvers | a viscous pool that spreads (Huppert 1982); the spread of cement paste | planned |
+
+## Nozzles of particles (D666)
+
+`[[nozzle]]` of a particle case ([keys](../cases/sph.md#particle-case-file-keys)).
+
+- **The opening** is a pattern of sites, each as large as a particle: a slot
+  a rectangle of them, a round hole rings a spacing wide with the particles
+  of their area, each ring turned against the next. Every nozzle of an
+  `array` has the same sites.
+- **The plug.** Behind the opening stands a plug of layers a spacing apart,
+  as deep as the kernel and two spacings more, so that the liquid at the
+  opening has all its neighbours. Its particles are in the pair sums as all
+  others, with a density of their own, but move with the velocity of their
+  plug. A layer that passes the opening is free from there on; a new one
+  joins the end when there is room (Lastiwka, Basa & Quinlan 2009; Federico
+  et al. 2012).
+- **The mass.** The plug has gone ∫ṁ dt / (ρ n Δx^(d−1)) with n sites, and
+  its velocity in a step is the exact way of that step over its length. What
+  came out is the integral of the flow to less than a layer, whatever area
+  the sites have. `sph.csv` has `poured`, `asked` (the integral) and `left`
+  (what left the domain), in kg.
+- **The path** moves the opening with straight lines between its points; the
+  liquid leaves with the velocity of the nozzle on top of its own.
+- **Devices.** One new kernel entry, `sph_lead`, at the start of a step and
+  after the forces. Layers join on the host while the lists are built, once
+  for every spacing that the plug goes on.
+- **Restart.** The file holds the layers of every nozzle; a flow or a path
+  changed for later times goes on, one changed for the time before is
+  refused (`SPH006`).
+- **Not with** `[[refine]]`, a start pressure, a reference density, or
+  particles inside a finite-volume flow.
+
+### Findings
+
+- The speed of a falling jet lies under that of free fall as if the liquid
+  fell 1.5 to 2 mm less (round opening of 10 mm, water, 0.5 m/s), with 1 mm
+  as with 1.25 mm particles. Liquid that starts to draw in is under suction,
+  and that holds back what falls. The slender jet of u = √(u₀² + 2 g z) does
+  not hold within about three diameters of the opening; from there on the
+  speed is 1 to 2 % low.
+- Without tension (`[fluid] tension = 0`) the speed is closer (1 % at two
+  diameters), but the jet does not draw in: its cross section is 1.6 times
+  that of the free jet, full of gaps. So the default, which bears tension,
+  is right for pouring.
+- Single particles leave the surface of a water jet with six particles
+  across. They carry little mass but double the mean of r² in a slice; a
+  cross section has to be measured by the median.
+
+## Search for patents (2027-01-01)
+
+As the rule in `AGENTS.md` asks; Google Patents and the open web, no legal
+clearance.
+
+| Method | Found | What follows |
+|---|---|---|
+| Layers of particles at an inlet (PO2) | no patent that claims it. Published: Lastiwka, Basa & Quinlan 2009; Federico et al. 2012; Tafuni et al. 2018 | used |
+| Implicit viscosity of particles (PO3) | no patent on the implicit viscous step itself. US 8,762,117 B2 (Algoryx) claims a density constraint whose forces a linear system gives, and US 2015/0161810 A1 positions moved by constraints. Published: Litvinov et al. 2010; Zago et al. 2018 (lava, conjugate gradients on a GPU) | no constraint on density or positions is used; the plain viscous operator made implicit |
+| A skin with its own viscosity on the free surface | JP 2018-185743 A, granted (Fujitsu, Daido): particles of the surface get a higher viscosity than those inside | not used: the viscosity follows the temperature and the shear rate of each particle, never its place at the surface |
+| Very thick liquids as a volume of fluid in a chamber with walls (PO5) | US 9,135,380 B2 (Sumitomo Rubber), the claims still to be read in full | to read before PO5 |
+| Pouring and printing of concrete | papers only | |

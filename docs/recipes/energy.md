@@ -4300,7 +4300,8 @@ resistance at a given pressure drop changes much less.
 <a id="quickstart-t-junction"></a>
 ## 528. Take a pipe junction from its STL to a turbulent flow with heat
 
-The [quick start](../quickstart.md) explains every step. In short, with the
+The [quick start](../quickstart.md) and its
+[second part](../quickstart-refine.md) explain every step. In short, with the
 files of [examples/quickstart](../../examples/quickstart):
 
 ```

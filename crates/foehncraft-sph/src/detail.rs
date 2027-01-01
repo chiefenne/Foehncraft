@@ -1150,6 +1150,7 @@ mod tests {
                 volume: Vec::new(),
                 fluid: Vec::new(),
                 fields: None,
+                nozzle: Vec::new(),
                 x,
             },
             normal,

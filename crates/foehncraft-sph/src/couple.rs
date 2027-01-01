@@ -388,6 +388,9 @@ impl Coupled {
                 "the particles of a coupled run compute on the CPU: leave `run.backend` out",
             );
         }
+        if !c.nozzle.is_empty() {
+            return bad("a coupled run has no nozzles: leave `[[nozzle]]` out");
+        }
         if !c.refine.is_empty() {
             return bad("a coupled run has particles of one size: leave `[[refine]]` out");
         }

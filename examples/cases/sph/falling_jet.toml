@@ -1,0 +1,30 @@
+# A jet of water falls out of a round nozzle (3D, gallery: particle nozzles):
+# 10 mm wide and 0.5 m/s fast at the opening, it gets faster and thinner as
+# free fall demands, u = √(u₀² + 2 g z) and d = d₀ √(u₀/u), and leaves the
+# domain 0.1 m further down. No surface tension.
+case_format = "sph-0.2"
+
+[sph]
+dimension = 3
+spacing = 0.001
+gravity = [0.0, 0.0, -9.81]
+# the liquid that falls through the bottom is taken out and counted
+domain = [[-0.02, -0.02, -0.1], [0.02, 0.02, 0.0]]
+
+[fluid]
+density = 1000.0
+viscosity = 1.0e-3
+
+[[nozzle]]
+name = "tap"
+diameter = 0.01
+position = [0.0, 0.0, 0.0]
+# π/4 d² ρ u₀
+flow = 0.0392699
+
+[time]
+end = 0.3
+
+[output]
+monitor_every = 0.005
+particles_every = 0.05

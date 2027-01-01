@@ -36,6 +36,7 @@ entries! {
     sph_load_sum => s::LoadSum,
     sph_bin_sum => s::BinSum,
     sph_column_sum => s::ColumnSum,
+    sph_lead => s::Lead,
     sph_sort_f32 => s::Sort<f32>,
     sph_place_walls_f32 => s::PlaceWalls<f32>,
     sph_reaches_f32 => s::Reaches<f32>,

@@ -434,7 +434,8 @@ pub fn start(c: &Case) -> Result<Start, Error> {
             ),
         ));
     }
-    out.domain = domain(c, &sh, lo, hi, dx, planar);
+    let nozzles = crate::nozzle::Nozzles::new(c)?.bounds(c.time.end);
+    out.domain = domain(c, &sh, lo, hi, dx, planar, nozzles);
     out.field = field;
     Ok(out)
 }
@@ -447,6 +448,7 @@ fn domain(
     hi: [f64; 3],
     dx: f64,
     planar: bool,
+    nozzles: Option<([f64; 3], [f64; 3])>,
 ) -> ([f64; 3], [f64; 3]) {
     let (mut a, mut b) = if let Some([a, b]) = c.sph.domain {
         (a, b)
@@ -459,6 +461,12 @@ fn domain(
     for d in 0..3 {
         a[d] -= dx;
         b[d] += dx;
+    }
+    if let Some((lo, hi)) = nozzles {
+        for d in 0..3 {
+            a[d] = a[d].min(lo[d] - dx);
+            b[d] = b[d].max(hi[d] + dx);
+        }
     }
     if planar {
         (a[2], b[2]) = (-dx, dx);

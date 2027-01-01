@@ -1,0 +1,55 @@
+{
+  "format": "murmelcraft.session",
+  "format_version": "1.46",
+  "mesh": {
+    "path": "../run_fine/fields.vtkhdf",
+    "absolute": ""
+  },
+  "camera": {
+    "target": [
+      0.0,
+      0.095,
+      0.01
+    ],
+    "distance": 0.36,
+    "yaw_deg": 0.0,
+    "pitch_deg": 0.0,
+    "projection": "perspective_ortho_faces",
+    "fov_deg": 30.0,
+    "snapped": true,
+    "roll_deg": 0.0
+  },
+  "display": {
+    "color_by": "field",
+    "render_mode": "shaded_edges",
+    "metric": "non_orthogonality",
+    "threshold": null,
+    "pick": "cell",
+    "hidden": [],
+    "isolated": [],
+    "selection": [],
+    "colors": {},
+    "patch_colors": {
+      "patch:inlet_cold": "#D38151",
+      "patch:inlet_hot": "#7EABF6",
+      "patch:outlet": "#D2A249",
+      "patch:symmetry": "#ED8B8B",
+      "patch:walls": "#988BDD"
+    },
+    "field": {
+      "name": "temperature",
+      "component": "magnitude"
+    },
+    "mesh_look": "see_through",
+    "geometry": {
+      "look": "faces"
+    }
+  },
+  "colors": {},
+  "view_cube": {
+    "placement": "top_right",
+    "auto_hide": false,
+    "distance_px": 120.0,
+    "position": null
+  }
+}

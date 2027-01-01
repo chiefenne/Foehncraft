@@ -229,7 +229,7 @@ pub struct Run;
 impl Tool for Run {
     const ID: &'static str = "sph.run";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Run a liquid as particles without a mesh (smoothed particle hydrodynamics, weakly compressible, Riemann or density-diffusion stabilisation, particle shifting, fine particles in zones and at walls by splitting and merging; 2D or 3D, walls from boxes, spheres, cylinders and STL files that stand, slide or turn) and write `result.json`, `sph.csv` (energies, extent of the liquid, force and torque on every wall), `sph_loads.csv`, `sph_gaps.csv` and `sph_budget.csv` (the load of every wall in push, suction and friction for each of its parts and faces with the wetted share, the empty spaces open to the air or closed off from it, the angular momentum budget of the liquid), the particle files `sph/particles_*.vtkhdf` with `series.json` and `restart.sph`, from which `restart` goes on; returns the result.";
+    const SUMMARY: &'static str = "Run a liquid as particles without a mesh (smoothed particle hydrodynamics, weakly compressible, Riemann or density-diffusion stabilisation, particle shifting, fine particles in zones and at walls by splitting and merging; liquid from round and slot nozzles, single or in rows, rings and grids, that may move on a path; 2D or 3D, walls from boxes, spheres, cylinders and STL files that stand, slide or turn) and write `result.json`, `sph.csv` (energies, extent of the liquid, force and torque on every wall), `sph_loads.csv`, `sph_gaps.csv` and `sph_budget.csv` (the load of every wall in push, suction and friction for each of its parts and faces with the wetted share, the empty spaces open to the air or closed off from it, the angular momentum budget of the liquid), the particle files `sph/particles_*.vtkhdf` with `series.json` and `restart.sph`, from which `restart` goes on; returns the result.";
     const CATEGORY: Category = Category::Sph;
     const ACTION: Action = Action::StartRun;
     type Input = StartInput;
@@ -256,7 +256,7 @@ impl Tool for Run {
         };
         let mut csv = std::io::BufWriter::new(std::fs::File::create(dir.join("sph.csv"))?);
         let walls: Vec<String> = c.wall.iter().map(|w| w.name.clone()).collect();
-        writeln!(csv, "{}", output::csv_header(&walls))?;
+        writeln!(csv, "{}", output::csv_header(&walls, !c.nozzle.is_empty()))?;
         for row in rows_until(&old, first.unwrap_or(0)) {
             writeln!(csv, "{row}")?;
         }
@@ -315,7 +315,10 @@ impl Tool for Run {
             .collect();
         let mut warnings = Vec::new();
         if s.lost > 0 {
-            let text = format!("{} of {} particles left the domain", s.lost, s.particles);
+            let text = match &s.poured {
+                None => format!("{} of {} particles left the domain", s.lost, s.particles),
+                Some(p) => format!("{} particles left the domain ({:.4e} kg)", s.lost, p.left),
+            };
             ctx.line(&format!("{} {text}", diag::SPH_LOST));
             warnings.push(Diagnostic::new(diag::SPH_LOST, text));
         }
@@ -339,6 +342,12 @@ impl Tool for Run {
             s.time,
             s.particle_steps_per_second * 1e-6
         ));
+        if let Some(p) = &s.poured {
+            ctx.line(&format!(
+                "the nozzles poured {:.6e} kg, the flows of the case give {:.6e} kg",
+                p.poured, p.asked
+            ));
+        }
         if !c.refine.is_empty() {
             ctx.line(&format!(
                 "{} particles split, {} pairs merged",

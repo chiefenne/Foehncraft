@@ -34,6 +34,9 @@ pub struct Case {
     /// The walls.
     #[serde(default)]
     pub wall: Vec<Wall>,
+    /// Openings through which liquid comes in.
+    #[serde(default)]
+    pub nozzle: Vec<crate::nozzle::Nozzle>,
     /// Where the particles are smaller than `sph.spacing`.
     #[serde(default)]
     pub refine: Vec<Refine>,
@@ -795,8 +798,27 @@ impl Case {
             return bad("`fluid.surface_tension` must not be negative");
         }
         // (a coupled run may start without liquid: it comes in later)
-        if self.fill.is_empty() && self.sph.domain.is_none() {
-            return bad("no `[[fill]]`: the case has no liquid");
+        if self.fill.is_empty() && self.nozzle.is_empty() && self.sph.domain.is_none() {
+            return bad("no `[[fill]]` and no `[[nozzle]]`: the case has no liquid");
+        }
+        if !self.nozzle.is_empty() {
+            if self.fill.is_empty() && self.wall.is_empty() && self.sph.domain.is_none() {
+                return bad("a `[[nozzle]]` without walls and liquid needs `sph.domain`");
+            }
+            if !self.refine.is_empty() {
+                return bad("`[[nozzle]]` needs particles of one size: leave `[[refine]]` out");
+            }
+            if self.fluid.pressure > 0.0 || s.reference_density > 0.0 {
+                return bad(
+                    "`[[nozzle]]` needs a free surface: `fluid.pressure` and `sph.reference_density` are for containers that are full",
+                );
+            }
+            for (k, n) in self.nozzle.iter().enumerate() {
+                if self.nozzle[..k].iter().any(|o| o.name == n.name) {
+                    return bad(&format!("two nozzles are named `{}`", n.name));
+                }
+            }
+            crate::nozzle::Nozzles::new(self)?;
         }
         if !pos(self.time.end) || !(pos(self.time.courant) && self.time.courant <= 1.0) {
             return bad("`time.end` must be positive and `time.courant` in (0, 1]");
@@ -956,7 +978,7 @@ impl Case {
             .chain(self.refine.iter_mut().filter_map(|r| r.shape.as_mut()))
     }
 
-    /// The surface files of the case.
+    /// The surface files and the path files of the case.
     pub fn files(&self) -> Vec<PathBuf> {
         let shapes = self.fill.iter().map(|f| &f.shape);
         shapes
@@ -970,6 +992,10 @@ impl Case {
                 ShapeSpec::Surface { file, .. } => Some(self.base.join(file)),
                 _ => None,
             })
+            .chain(self.nozzle.iter().filter_map(|n| match &n.path {
+                Some(crate::nozzle::Track::File(f)) => Some(self.base.join(f)),
+                _ => None,
+            }))
             .collect()
     }
 }
