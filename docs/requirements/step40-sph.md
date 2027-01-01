@@ -346,6 +346,72 @@ acceleration and one for the density rate in each step.
   liquid leave it. The bands were fixed before the first judged run and are
   not widened ([findings of S12](#findings-of-s12)).
 
+- **D612** What a wall feels (stage S13, maintainer's go of 2027-01-01). A
+  run writes the load of every `[[wall]]` in shares: push, where the liquid
+  presses on the wall, suction, where it pulls at it, friction, and the pull
+  of the surface tension. The shares are given for the whole wall and for
+  its parts, as force and as torque about the pivot of the wall, and they
+  add up to the columns of `sph.csv`. Parts come without a key from the
+  motion of the wall: faces that lead, whose normal points along their own
+  velocity, faces that trail, and faces that slide along themselves.
+  `[[wall.part]]` names further parts by a shape that moves with the wall.
+  With each part goes its wetted share, the share of its area with liquid
+  within one particle spacing. The gaps of a run are counted on a grid of
+  cells of one spacing: the volume of the liquid, the space it takes up, the
+  empty space that is connected to the air, the empty space that is not, and
+  the small gaps between particles inside the liquid. The angular momentum
+  budget of the liquid about an axis sets its rate of change against the
+  torques of every wall and of gravity and shows what is left over. Each of
+  the rules D606, D607, D608 and D611 gets a switch (`[sph.rules]`, on by
+  default), so that a switch-off study needs no scratch build. Nothing of
+  this changes the solution. Check `python3 tools/check/sph_loads.py`
+  ([plan of S13 to S16](#plan-of-s13-to-s16)).
+- **D613** General checks of a liquid under air pressure (stage S14;
+  planned, the go is still to come). Six cases in two dimensions, each in
+  minutes on the CPU: a column that hangs in a tube closed at the top, a
+  siphon, a plate moved square to itself deep under a free surface, the same
+  plate reaching through the surface, a cylinder that leaves water, and one
+  blade on a shaft that turns under a surface. Each is judged against an
+  exact value or a measurement where there is one. Where a body moves, two
+  twins are computed with it: the same body in the same tank closed by a lid
+  and full of liquid under a start pressure above the largest suction, which
+  the particles compute rightly without any air pressure, and the same case
+  in the finite volumes with the air as a second fluid. A twin counts as a
+  reference only where its own result changes by less than a third of the
+  band from one size to the next finer one, and where the two twins agree
+  within the band. The bands are fixed by the maintainer's card before the
+  first judged run of a check and are not widened. Until stage S15 the lines
+  that need the air pressure are stated as not met. Check
+  `python3 tools/check/sph_air.py`.
+- **D614** The air pressure of the particle liquid (stage S15; planned, the
+  go is still to come. Maintainer's decision of 2027-01-01: both routes are
+  built and compared). `[sph] air` says which gaps the air reaches: `"off"`
+  as before, `"history"` or `"regions"`. With both, liquid that the air does
+  not reach is no free surface. It keeps its pressure, also below zero down
+  to `[fluid] tension`, which is the air pressure of the run and is limited
+  to a share of ρ c₀², and the wall beside it takes that pressure with its
+  sign. With `"history"` the air reaches a particle only if the test on the
+  positions says free surface and the particle or a neighbour was free
+  surface in the step before (Moghimi & Quinlan 2019; Zhang et al. 2023a).
+  With `"regions"` the empty space is sorted into connected regions in every
+  step: a region open to the air space has the air pressure, a region cut
+  off from it keeps its air and follows a gas law, a region that opens in
+  the liquid holds none, and the difference to the air pressure acts on the
+  particles at its rim. No gas particle is created. The default, and whether
+  the other route stays, follow from the comparison on the checks of S14, on
+  the older checks and on both gear rigs, by the maintainer's card.
+- **D615** The stand-in rules after the air pressure (stage S15; planned).
+  D606, D607 with D611, and D608 are switched off one at a time with the air
+  pressure on, on the checks of S14, on the older checks and on the gears. A
+  rule stays only if a judged number needs it, by the maintainer's card for
+  each rule.
+- **D616** The gears after the air pressure (stage S16; planned). The
+  switch-off study is repeated on the second rig at 30 m/s with the outputs
+  of S13. Both measured rigs run with the air pressure, judged with the bands
+  of D512 and D515 as they stand, in three dimensions, at every speed and
+  with 1 mm at the teeth, and with 0.5 mm by the maintainer's card. Nothing
+  is fitted to a gear number.
+
 ## Stages
 
 | Stage | Content | Checks | Model for the work |
@@ -363,7 +429,149 @@ acceleration and one for the density rate in each step.
 | S10 | the same results in less time: the search for the neighbour lists, the loads on the walls, the seconds of the passes (planned as a time step of its own for every size, D518) | the same bytes and less time on the gear with 1 mm at the teeth, before against after | Fable |
 | S11 | a reference density for the pressure in a full container, so that a heavy second fluid does not cost the waves their height, and a start without rows (D580) | water that sloshes under a gas a fifth as heavy keeps 85 % of its height over a period; fluids at rest over a reference density with the bands of S8; the checks of S8 as before | Fable |
 | S12 | surface tension between a liquid and a gas as particles, in a form that keeps the momentum (D596) | a drop in air, water on walls, a meniscus in a tube | Sonnet or Opus |
+| S13 | what a wall feels (D612): the load of every wall in push, suction and friction for each of its parts, the wetted share, the volumes of the liquid and of the gaps that are open to the air or not, the angular momentum budget of the liquid, a switch for each of the rules D606 to D611 | the shares add up to the load of before; still water, rotating cylinders and a closed gap against exact values; the same bytes with the outputs on and off | Opus |
+| S14 | six general checks of a liquid under air pressure (D613): a hanging column, a siphon, a plate deep under a surface, the plate through the surface, a cylinder leaving water, a blade turning under a surface, with twins in the finite volumes and in a full container | each against an exact value, a measurement or a twin, with bands fixed before the first judged run; the lines that need the air pressure are stated as not met until S15 | Opus |
+| S15 | the air pressure of the particle liquid (D614) on two routes under one key, the history rule of the free surface and air reach by regions with closed pockets, compared by runs; then the rules D606 to D611 switched off one at a time (D615) | all lines of S14 within their bands at two sizes with the default route; no change with the limit of the air pressure; every older check within its band; the same bytes as before with the key off | Fable, highest effort |
+| S16 | the gears after the air pressure (D616): the switch-off study again at 30 m/s with the outputs of S13, the gear runs of the comparison of S15, then both measured rigs with the route that is kept | the bands of D512 and D515 as they stand | Opus; GPU runs by the maintainer |
 
+## Plan of S13 to S16
+
+Planned on 2027-01-01, after the gear torques of S6 and S7b were not met.
+Only S13 has the maintainer's go; each further stage starts on its own go.
+
+- **The cause that the plan follows**, from reading the code and the papers
+  on 2026-12-31, not yet shown by a run: the particle liquid has no air
+  pressure around it. Pressures count from zero at the free surface, and
+  three places keep suction off the walls. The share of a wall in `momentum`
+  cancels a tension along the normal, so a wall feels no suction. A wall that
+  moves away lowers the pressure in `density` only down to zero. And a
+  particle with too few neighbours is a free surface, judged from the
+  positions alone in every step, and goes back to the density of rest. The
+  liquid therefore lets go of a wall that leaves it once the pull exceeds the
+  head of liquid above, where a real liquid holds on up to about 1 bar unless
+  air has a path. This is general, not a gear matter. D606, D607, D608 and
+  D611 stand in for it locally: they decide by the speed of a wall or by a
+  pace, not by whether air can get there.
+- **Three rules.** Every constant of the air pressure is fixed on the
+  general checks of S14: nothing is fitted to a gear number, and the gears
+  run again only with a model that passes the checks. The bands of a check
+  are fixed by the maintainer's card before its first judged run and are not
+  widened; the bands of D512 and D515 stay. No patented method is used, and
+  every search is recorded here.
+- **Order.** S13 comes first, because without it a failed check or gear run
+  says only that the torque is off, not which part of a wall carries the
+  error. S14 comes before S15, so that the bands exist before the model does.
+  The plate deep under a surface is also the test of the cause: if it keeps
+  its drag on the code of today, the plan stops for a new assessment.
+- **The checks of S14 with the bands as proposed** (to be fixed by card
+  before the first judged run; "today" is what the code before S15 is
+  expected to show):
+
+  | Check | Judged | Reference | Proposed band | Today |
+  |---|---|---|---|---|
+  | hanging column, closed | height, pressure under the lid, load on the lid | exact: the column stays, −ρ g H under the lid | one spacing; 5 % | falls |
+  | hanging column, vented lid | height | exact: the level of the bath | two spacings | passes |
+  | hanging column, air pressure of ρ g 0.6 H | height | exact: 0.6 H | two spacings | falls |
+  | siphon, thick oil | flow rate, pressure at the crest | exact: plane Poiseuille flow | 10 % | no flow |
+  | siphon, vented crest | flow rate | exact: none | 2 % of the closed siphon | passes |
+  | plate deep under a surface | drag over a travel of 1 to 4 heights, suction share, wetted share of the rear face | twin in a full container, twin in the finite volumes | 10 % of each twin; 0.05; 98 % | an open gap, about half the drag |
+  | plate through the surface | drag, depth of the air gap, suction share | twin in the finite volumes | 15 %; 10 % or two spacings; below 0.05 | passes |
+  | cylinder leaving water | height of the lifted water, time at which the layer over it breaks | measured (Greenhow & Lin 1983, through Zhang et al. 2023b) | after the sources are read | parts too early |
+  | blade under a surface, deep | torque over turns 2 to 4, suction share, rest of the budget | both twins | 10 % and 15 %; 0.05; 2 % | a gap behind the blade |
+  | blade under a surface, shallow | torque, air carried under the surface | twin in the finite volumes | 15 %; the air after the twin ran at two sizes | not known |
+
+  Every case is sized so that the pull is two to three times the head of
+  liquid above (plate: 10 mm high, 100 mm deep, 2 m/s); slower, the code of
+  today would pass for the wrong reason. The moving bodies run in a thick
+  liquid at a Reynolds number of about 200, with 10 and 20 particles over the
+  body. Every line is judged at two particle sizes. The vented lines must
+  pass before and after S15: a model that holds liquid where air has a path
+  fails them.
+- **The two routes of S15** share everything but one question, which gaps
+  the air reaches. Shared: the air pressure of a run is `[fluid] tension`,
+  limited to a share of ρ c₀² (first value 5 %, fixed on the checks of S14);
+  liquid that the air does not reach is no free surface, keeps its density
+  and bears tension down to that limit; the wall beside it takes the pressure
+  with its sign; liquid that the air reaches stays at gauge pressure zero.
+  - `"history"`: a particle is free surface only if the test on the
+    positions says so and the particle or a neighbour was free surface in the
+    step before (Moghimi & Quinlan 2019, Eng. Anal. Bound. Elem. 106; Zhang,
+    Zhang, Zhang & Hu 2023a, arXiv 2206.06875). One flag per particle.
+  - `"regions"`: the empty space is sorted into connected regions on a grid
+    of one spacing in every step, with the search of S13. A region open to
+    the air space has the air pressure. A region cut off from it keeps its
+    air and follows a gas law; regions that join add their air, a region that
+    splits shares it by volume. A region that opens inside the liquid or at a
+    wall holds none. The difference to the air pressure acts on the particles
+    at the rim through `open_side`. No gas particle is created. Keeping a
+    volume and a pressure for every gas region follows the bubble model of
+    free-surface lattice Boltzmann codes (Anderl et al. 2014, Comput. Math.
+    Appl. 67) and Goldade & Batty 2017 (arXiv 1711.11470).
+  - Expected before any run: the routes agree wherever no air gets enclosed.
+    Enclosed air stays a bubble with the regions and is gone with the history
+    rule, which lets a pocket close under constant pressure. The history rule
+    is the smaller change and costs less per step.
+- **The comparison of the routes** runs each route, and `air = "off"` beside
+  it, with the rules D606 to D611 as they are and switched off: the checks of
+  S14 at two sizes; the older checks with a free surface (`sph.py`,
+  `sph_gpu.py`, `sph_tension.py`), in a full container (`sph_disc.py`) and
+  coupled with the finite volumes, each within its band; the checks with air
+  as particles (`sph_fluids.py`, `sph_reference.py`, `sph_gas_surface.py`)
+  with the same bytes; the time per step (`sph_speed.py`); and both gear rigs
+  on the GPU with 2 mm at the teeth, the first rig also with 1 mm. How the
+  result is read is fixed before the runs:
+  1. A route qualifies if every line of S14 is met at both sizes, every older
+     check stays within its band, and doubling the limit of the air pressure
+     changes no judged number by more than a third of its band.
+  2. If only one route qualifies, it is kept and the other one is removed.
+  3. If both qualify and no judged number differs by more than its band,
+     gears included, the history rule is kept and the regions are removed,
+     except the search of S13.
+  4. If both qualify and differ, the route that meets more gear lines becomes
+     the default; the other one stays as a value of the key only if it is
+     better on some case.
+  5. If none qualifies, the findings are written down with the shares of S13,
+     no rule is fitted to a gear number, and the cause is assessed anew.
+
+  The maintainer decides by card in every case.
+- **S16.** The switch-off study of S7b ran at 10 m/s, where the measured
+  torque of 0.005 N m lies far below the accuracy of the sensor. It is
+  repeated at 30 m/s (measured 0.165 N m, computed 0.369 N m) with the shares
+  of S13, as soon as S13 is merged. The judged gear runs follow the choice of
+  the route. If their lines are not met, the findings are written down and no
+  band is widened.
+- **Open points.** A closed region smaller than about two cells can lose its
+  air between two steps. Both routes let the air through a layer of liquid
+  thinner than about one spacing, and both let it in at once, where real air
+  needs time to pass a narrow neck. Liquid that a wall pulls at can clump;
+  published help exists (Lyu et al. 2021, Appl. Ocean Res. 117; Zhang, Fan,
+  Zhang, Adams & Hu 2023b, arXiv 2310.11179) and gets its own patent search
+  before it is built. The cost of the regions on a GPU is not known. The grid
+  of the regions has to follow the local spacing of `[[refine]]`. Runs with
+  air as particles and coupled zones carry their own air and stay as they
+  are. Neither route models the flow of the air itself or air dissolved in
+  the oil.
+- **Patents** (searched 2026-12-31 and 2027-01-01, Google Patents full text,
+  32 queries with and without the classes G06F30/25, G06F30/28 and G06T13/60,
+  about 30 documents read; no legal clearance):
+  - The history rule is claim 1 of an IBM family of 2011: JP5576309B2
+    (cancelled on 2018-07-11 for unpaid fees), US8935135B2 (lapsed from
+    2019-01-13 for unpaid fees) and US8949086B2 (expired for fees), with no
+    member outside Japan and the US. The maintainer checked the family on
+    Espacenet as well and decided on 2027-01-01 that the rule may be used.
+  - No granted patent was found on air reach by connected regions. A Samsung
+    application family of 2015 (KR20170067374A, US20170161413A1, EP3179390A1,
+    CN106855900A) describes bubbles as flood-filled empty cells with a gas
+    equation; it was never granted. Fujitsu JP7246636B2 (Japan, in force)
+    detects spaces that liquid particles enclose and creates bubble particles
+    there; the regions create no particle.
+  - Nothing was found on suction at walls or on an air pressure applied at
+    free-surface particles.
+  - Seen and not used: US7739088B2, US11501481B2, US11455444B2, US10068037B2,
+    US11113438B2, JP7395456B2, JP5892257B2, JP7453779B2, CN118013809B,
+    CN115374722A, CN118656939A, CN117828947A.
+  - Espacenet, J-PlatPat and CNIPA were not searched by the agent, and
+    applications younger than 18 months are not public.
 
 ## Findings of S1
 
