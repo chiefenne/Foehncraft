@@ -61,7 +61,7 @@ The test `dam_break_martin_moyce` repeats the run on h = a/8 and holds the front
 | CICSAM | 0.19 |
 | Upwind | 1.10 |
 | Semi-Lagrangian level set (computer-graphics benchmark) | 0.27 |
-| 678 | [Nozzles that stand in the mesh: a falling sheet and a layer laid by a moving slot](#vof-nozzles) | PO5 | `[[vof.nozzle]]`, `path`, `full_stress`, `vof.csv` columns `poured` and `in_nozzles` |
+| 678 | [Nozzles that stand in the mesh: a falling sheet and a layer laid by a moving slot](#vof-nozzles) | PO5 | `[[vof.nozzle]]`, `path`, `full_stress`, `vof.csv` columns `poured`, `in_nozzles` and `in_walls` |
 
 `vof_static_drop.toml` holds a drop of R = 2 mm at rest. It gives a Laplace jump of 32.2 Pa against the exact 35 Pa, with spurious currents of 0.18 m/s.
 
@@ -1047,7 +1047,7 @@ python3 -m tools.plot.propeller blades blades.png pptc/cavitation "Potsdam prope
 <a id="vof-nozzles"></a>
 ## 678. Nozzles that stand in the mesh: a falling sheet and a layer laid by a moving slot
 
-<img src="../figures/gallery/vof_thick_sheet.png" alt="First and second picture: a sheet of syrup that hangs from a slot and gets thinner as it falls, coloured by its speed (green below the slot to dark red at the outlet, 0.3 to 0.66 m/s) and by its pressure (light blue, 110 pascal below that of the air, to red at the outlet). Third, the speed against the way below the slot: blue circles on the black curve of theory, far below the dotted one of free fall. Fourth, the pressure in the middle of the sheet: red circles on the black curve, from minus 112 to zero pascal" width="800" height="320">
+<img src="../figures/gallery/vof_thick_sheet.png" alt="First and second picture: a sheet of syrup that hangs from a slot and gets thinner as it falls, coloured by its speed (green below the slot to dark red at the outlet, 0.3 to 0.69 m/s) and by its pressure (light blue, 110 pascal below that of the air, to red at the outlet). Third, the speed against the way below the slot: blue circles on the black curve of theory, far below the dotted one of free fall. Fourth, the pressure in the middle of the sheet: red circles on the black curve, from minus 112 to zero pascal" width="800" height="320">
 
 **A sheet of syrup of 5 Pa s falls out of a slot.** The slot, 10 mm wide, is
 no boundary of the mesh: it is given by its place, direction and flow
@@ -1058,9 +1058,9 @@ viscosity against stretching is four times that against shear, Trouton 1906):
 
 | From 10 mm below the slot on | Off the exact curve | Band of the check |
 |---|---:|---:|
-| Speed, cells of 1 mm | +0.3 % | 3 % |
-| Speed, cells of 0.5 mm (the picture) | +0.5 % | 3 % |
-| Flow at every height, 1 mm | −4.5 % | 5 % |
+| Speed, cells of 1 mm | +0.2 % | 3 % |
+| Speed, cells of 0.5 mm (the picture) | +0.1 % | 3 % |
+| Flow at every height, 1 mm | −3.5 % | 5 % |
 
 The pressure is the point of the second and fourth picture. A sheet that is
 stretched draws in from the sides, and only a pressure below that of the air
@@ -1071,7 +1071,7 @@ too small and the sheet fell up to 12 % too fast, whatever the time step.
 
 **A slot moves over a plate at 0.1 m/s and lays a layer.** The path of the
 nozzle is a few points in time (`path`). Behind it the layer must be as thick
-as the flow over the speed, 6.00 mm (dashed). It is 6.02 mm (+0.3 %, band
+as the flow over the speed, 6.00 mm (dashed). It is 6.03 mm (+0.5 %, band
 3 %), and the liquid in the mesh is the integral of the flow.
 
 **How it works.** Behind the opening the cells of a short tube are held: its
@@ -1083,8 +1083,9 @@ nozzle.
 **What to know.**
 
 - At least four cells across the opening, and a pressure outlet somewhere.
-- The wall of the tube is one and a half cells thick. The sheet leaves from
-  its outer edge, so right below the opening it is wider than the slot.
+- The wall of the tube is one and a half cells thick. A tube that moves
+  through the cells leaves liquid in them; its wall gives that back to the
+  source, and about 3 % of what the tube holds stays there (`in_walls`).
 - A drop of this syrup that its surface tension pulls round does so 11 to
   14 % slower than the limit without inertia, with 20 and 10 cells on its
   radius. The rate no longer hangs on the time step.

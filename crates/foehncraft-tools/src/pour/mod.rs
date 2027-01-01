@@ -291,7 +291,8 @@ fn rows(plan: &Plan, solver: Solver, dir: &Path) -> Result<Vec<Row>> {
                 let air = plan.file.air.density;
                 r.left = (density * (m - air * v) / (density - air)).max(0.0);
                 // (the tubes are full from the start)
-                let held = csv.until("in_nozzles", t)? - csv.until("in_nozzles", 0.0)?;
+                let held = csv.until("in_nozzles", t)? - csv.until("in_nozzles", 0.0)?
+                    + csv.until("in_walls", t)?;
                 r.poured = density * (csv.until("poured", t)? - held);
                 r.load = -monitors.mean(&down, before, t)?;
                 before = t;

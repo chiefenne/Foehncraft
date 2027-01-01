@@ -49,16 +49,21 @@ const SOURCE: f64 = 3.0;
 /// much gives a wavy layer below a nozzle that moves (17 % between its
 /// highest and its lowest place).
 const FORCING: f64 = 20.0;
-/// The same while the nozzle is shut. A pool or a thread that hangs on the
-/// opening pulls at the liquid in the tube as hard as gravity does, and with
-/// the long steps of a slow pool the weaker force lets the tube run empty.
-const SHUT: f64 = 1e4;
-/// The same behind the plug (source and closed end) while it pours: a thread
-/// pulls more out of a tube than its source gives, and with `FORCING` the
-/// rest came in as air through the closed end (9 % of the honey of a pool).
-/// `SHUT` there is too much for a nozzle that moves: the cells its wall
-/// leaves and enters change by that factor at once, and the run diverged.
-const BEHIND: f64 = 1e3;
+/// The same while the nozzle is shut, and always behind the plug (source and
+/// closed end), for a nozzle that stands. A pool or a thread that hangs on
+/// the opening pulls at the liquid in the tube as hard as gravity does: with
+/// `FORCING` a shut tube ran empty over a slow pool, and a tube that pours
+/// let air in through its closed end (9 % of the honey of a pool).
+const HELD: f64 = 1e4;
+/// The same for a nozzle on its way. 1e3 and 1e4 spread the coefficients of
+/// the pressure equation so far that its multigrid (single precision) lost
+/// its positive sign below a nozzle that moves.
+const HELD_MOVING: f64 = 100.0;
+/// Share of the liquid in the wall of a tube that goes back to the source in
+/// a step. A tube that moves through the cells leaves some of its liquid in
+/// them (up to a tenth of a pour), which a wall does not hold. The step that
+/// takes it out is the one after next, so more than a third would swing.
+const SOAKED: f64 = 0.25;
 /// Fewest cells across an opening.
 const ACROSS: f64 = 4.0;
 /// Share of what the flow is behind (or ahead of) its integral that a step
@@ -248,19 +253,31 @@ pub struct Nozzles {
     depth: f64,
 }
 
+/// What the nozzles do in the fluxes of a step.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Flows {
+    /// Liquid that the sources give, per cell volume and time (1/s).
+    pub(crate) rate: Vec<f64>,
+    /// Liquid that leaves the wall of a tube for its source; air takes its
+    /// place (1/s).
+    pub(crate) soaked: Vec<f64>,
+    /// Flow of each nozzle, and what its wall gives back (m³/s).
+    pub(crate) now: Vec<f64>,
+    pub(crate) back: Vec<f64>,
+}
+
 /// The source of the nozzles in the volume of fluid ([`crate::vof::Vof`]).
 #[derive(Debug, Clone, Default)]
 pub struct Pour {
-    /// Volume per cell volume and time (1/s) in the fluxes of now, and in
-    /// those of the step that follows.
-    pub(crate) rate: Vec<f64>,
-    pub(crate) next: Option<(Vec<f64>, Vec<f64>)>,
-    /// Flow of each nozzle in the fluxes of now (m³/s).
-    pub(crate) now: Vec<f64>,
+    /// In the fluxes of now, and in those of the step that follows.
+    pub(crate) flows: Flows,
+    pub(crate) next: Option<Flows>,
     /// What each has poured (m³).
     pub(crate) poured: Vec<f64>,
     /// The parts of the cells in the liquid of the tubes.
     pub(crate) inside: Vec<(u32, f64)>,
+    /// The parts of the cells in the walls of the tubes.
+    walls: Vec<(u32, f64)>,
     /// The cells that a nozzle holds (tube with its wall).
     held: Vec<bool>,
 }
@@ -269,11 +286,16 @@ impl Pour {
     /// Nozzles that have poured nothing yet.
     pub(crate) fn new(nozzles: usize, cells: usize) -> Self {
         Self {
-            rate: vec![0.0; cells],
+            flows: Flows {
+                rate: vec![0.0; cells],
+                soaked: vec![0.0; cells],
+                now: vec![0.0; nozzles],
+                back: vec![0.0; nozzles],
+            },
             next: None,
-            now: vec![0.0; nozzles],
             poured: vec![0.0; nozzles],
             inside: Vec::new(),
+            walls: Vec::new(),
             held: vec![false; cells],
         }
     }
@@ -283,14 +305,42 @@ impl Pour {
         self.held[cell]
     }
 
+    /// Before α moves over `dt`: a wall gives no more than half of what it
+    /// still has. The source has counted on the rest, so the nozzle has
+    /// poured that much more and the next steps pour less.
+    pub(crate) fn limit(&mut self, alpha: &[f64], volume: &[f64], dt: f64) {
+        let Flows { soaked, back, .. } = &mut self.flows;
+        let mut missing = 0.0;
+        for ((w, a), v) in soaked.iter_mut().zip(alpha).zip(volume) {
+            let most = 0.5 * a.max(0.0) / dt;
+            if *w > most {
+                missing += (*w - most) * v * dt;
+                *w = most;
+            }
+        }
+        let all: f64 = back.iter().sum();
+        if missing > 0.0 && all > 0.0 {
+            for (p, b) in self.poured.iter_mut().zip(back.iter()) {
+                *p += missing * b / all;
+            }
+        }
+    }
+
     /// After α has moved over `dt` with the fluxes of now.
     pub(crate) fn moved(&mut self, dt: f64) {
-        for (p, q) in self.poured.iter_mut().zip(&self.now) {
+        for (p, q) in self.poured.iter_mut().zip(&self.flows.now) {
             *p += q * dt;
         }
-        if let Some((rate, now)) = self.next.take() {
-            (self.rate, self.now) = (rate, now);
+        if let Some(next) = self.next.take() {
+            self.flows = next;
         }
+    }
+
+    /// The volume of the liquid that stands in the walls of the tubes.
+    pub(crate) fn soaked(&self, alpha: &[f64], volume: &[f64]) -> f64 {
+        (self.walls.iter())
+            .map(|&(c, w)| in_wall(alpha[c as usize], w) * volume[c as usize])
+            .sum()
     }
 
     /// The volume of the liquid in the tubes.
@@ -299,6 +349,12 @@ impl Pour {
             .map(|&(c, s)| s * alpha[c as usize] * volume[c as usize])
             .sum()
     }
+}
+
+/// The share of a cell that is liquid in the wall of a tube, when the wall
+/// takes the share `wall`: what does not fit beside it.
+fn in_wall(alpha: f64, wall: f64) -> f64 {
+    (alpha - (1.0 - wall)).max(0.0)
 }
 
 impl Nozzles {
@@ -449,16 +505,31 @@ impl Nozzles {
         let pour = (fl.vof.as_deref_mut())
             .and_then(|v| v.pour.as_mut())
             .context("nozzles without [vof]")?;
-        let mut rate = vec![0.0; nc];
+        let (mut rate, mut soaked) = (vec![0.0; nc], vec![0.0; nc]);
         let mut given: Vec<(f64, [f64; 3], f64)> = vec![(0.0, [0.0; 3], FORCING); nc];
         let mut now = Vec::with_capacity(self.list.len());
+        let mut given_back = vec![0.0; self.list.len()];
         pour.inside.clear();
+        pour.walls.clear();
+        let mut tubes: Vec<Vec<Vec<Share>>> = Vec::with_capacity(self.list.len());
+        // the part of a cell that is liquid of any tube: where tubes touch,
+        // the wall of one holds no liquid of the other back
+        let mut bore = vec![0.0f64; nc];
+        for n in &self.list {
+            let of = (self.openings(n, t1))
+                .map(|at| self.tube(n, at))
+                .collect::<Result<Vec<_>>>()?;
+            for s in of.iter().flatten() {
+                bore[s.cell as usize] = bore[s.cell as usize].max(s.liquid);
+            }
+            tubes.push(of);
+        }
         for (k, n) in self.list.iter().enumerate() {
             let openings = n.mouths.centres.len() as f64;
             // what comes out over the next step: the flow, and a part of
             // what is missing to its integral
             let of_case = |t: f64| n.rate.sum(t) / self.density * self.depth * openings;
-            let done = pour.poured[k] + pour.now[k] * dt;
+            let done = pour.poured[k] + pour.flows.now[k] * dt;
             let q = (of_case(t1 + dt) - of_case(t1) + CATCH_UP * (of_case(t1) - done)) / dt;
             let q = q.max(0.0);
             let shut = of_case(t1 + dt) <= of_case(t1);
@@ -466,18 +537,27 @@ impl Nozzles {
             let speed = q / openings / (n.hole.area() * self.depth);
             let (a, b) = (n.way.at(t0), n.way.at(t1));
             let moves = [0, 1, 2].map(|d| (b[d] - a[d]) / dt);
-            for at in self.openings(n, t1) {
-                let tube = self.tube(n, at)?;
+            let held = if moves == [0.0; 3] { HELD } else { HELD_MOVING };
+            for tube in &tubes[k] {
                 let whole: f64 = tube.iter().map(|s| s.source).sum();
-                for s in &tube {
+                // liquid in the wall of the tube goes back to its source
+                let mut back = 0.0;
+                for s in tube {
                     let c = s.cell as usize;
-                    rate[c] += q / openings * s.source / whole / self.volume[c];
+                    let wall = (s.tube - bore[c]).max(0.0);
+                    let r = SOAKED * in_wall(alpha[c], wall) / dt;
+                    pour.walls.push((s.cell, wall));
+                    if r > soaked[c] {
+                        back += (r - soaked[c]) * self.volume[c];
+                        soaked[c] = r;
+                    }
+                }
+                given_back[k] += back;
+                for s in tube {
+                    let c = s.cell as usize;
+                    rate[c] += (q / openings + back) * s.source / whole / self.volume[c];
                     if s.tube > given[c].0 {
-                        let forcing = match (shut, s.deep) {
-                            (true, _) => SHUT,
-                            (_, true) => BEHIND,
-                            _ => FORCING,
-                        };
+                        let forcing = if shut || s.deep { held } else { FORCING };
                         let u =
                             [0, 1, 2].map(|d| moves[d] + speed * s.speed * n.mouths.direction[d]);
                         given[c] = (s.tube, u, forcing);
@@ -488,7 +568,12 @@ impl Nozzles {
                 }
             }
         }
-        pour.next = Some((rate, now));
+        pour.next = Some(Flows {
+            rate,
+            soaked,
+            now,
+            back: given_back,
+        });
         for (h, g) in pour.held.iter_mut().zip(&given) {
             *h = g.0 > 0.0;
         }
