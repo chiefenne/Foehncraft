@@ -22,6 +22,7 @@ Part of the [Example gallery](../gallery.md): liquids as particles, by smoothed 
 | 674 | [Warm honey stiffens on a cold plate, and oil that heats itself](#sph-temperature) | PO4 | `[energy]`, `[[wall]] temperature`, `shift` |
 | 687 | [Thick liquids slide along walls: oil between two cylinders, and a block of paste on a slope](#sph-wall-slip) | WS1 | `[wall.slip]` |
 | 679 | [Honey and cement paste, poured onto a plate and over two hills](#pour-honey-paste) | PO6 | `pour.run`, `path`, `[target] shape = "surface"` |
+| 695 | [Four liquids in one film: gear oil, honey, molten plastic, thermal paste](#particle-film) | S4 to PO6 | `[[wall]] shape = "stl"`, `omega`, `velocity`, `[[nozzle]]`, `path`, `[fluid.rheology]` |
 
 ---
 
@@ -1315,3 +1316,55 @@ python3 tools/check/pour_spread.py             # all three pours, about 50 minut
 target/release/foehn call pour.run --input examples/cases/tools/pour_honey_hills.json
 python3 -m tools.plot.pour_spread surface hills.png output/pour_honey_hills
 ```
+
+<a id="particle-film"></a>
+## 695. Four liquids in one film: gear oil, honey, molten plastic, thermal paste
+
+<img src="../figures/gallery/particle_film.jpg" alt="Four pictures of the film. Top left, a gearbox cut open, its lower gear in golden oil that the gears throw up to the top shaft. Top right, four glass jars under four nozzles, filled with amber honey to different heights. Bottom left, a print head over the spiral wall of a turquoise fan housing, the new layer shining on top. Bottom right, three flattened lines of grey paste on a chip under a clear plate" width="1600" height="900">
+
+<img src="../../assets/readme/hero_particle_film.webp" alt="Rendered film of 32 seconds in four scenes: three gear shafts in a cut-open gearbox throw golden oil up to the top shaft; honey runs out of four nozzles into four glass jars, one after the other; a print head lays a new layer of turquoise plastic on the spiral wall of a fan housing; three lines of grey thermal paste on a chip are pressed into one flat pad under a clear plate" width="900" height="506">
+
+[MP4, 1280 x 720](../../assets/readme/hero_particle_film.mp4).
+
+Four runs of the particle solver, one scene of eight seconds each. **The
+liquids are the results of the runs. The rest is drawn:** the gears, jars,
+nozzles, chip and plate are rendered with the sizes of the cases, and the
+surface of a liquid is laid around its particles and smoothed. This is a
+demonstration. Nothing in it is compared with a measurement, and no torque,
+filling time or pad thickness should be read from it.
+
+| Scene | Liquid | Particles | Computed | Shown |
+|---|---|---:|---:|---|
+| Gear oil: three shafts, two gear pairs, 400 rpm at the large gear | 870 kg/m³, 0.08 Pa s | 205 210 of 1.25 mm | 0.15 s | about 70 times slower |
+| Honey: four nozzles of 12 mm into four jars, each half a second later | 1400 kg/m³, 10 Pa s | 108 850 of 1.5 mm at the end | 2.5 s | about 3 times slower |
+| 3D printing: a new layer on a fan housing, 0.1 m/s | 1200 kg/m³, Cross law, 2000 Pa s at rest | 18 300 of 0.75 mm at the end | 3.2 s | about 2.5 times slower |
+| Thermal paste: three lines under a plate that comes down at 30 mm/s | 2500 kg/m³, Herschel-Bulkley, yield stress 50 Pa | 57 600 of 0.3125 mm | 0.13 s | slower, and not evenly |
+
+None of the runs lost a particle.
+
+**What to know.**
+
+- The gear scene starts with the oil at rest, and the gears reach their speed
+  after 0.05 s. It ends before the flow is steady.
+- The jars are not full at the end of the film. Each nozzle pours for 2.5 s,
+  enough for about 60 % of a jar, and the film ends when the first is done.
+- Only the top layer of the fan housing is liquid. The layers below are a
+  solid wall, and the plastic does not cool or set.
+- The print nozzle and the paste lines are far larger than in practice, and
+  the paste is pressed faster, so that the runs stay short.
+- Honey needs `courant = 0.25` here. With the default step the run stops with
+  `SPH003` after 0.06 s.
+
+```sh
+python3 examples/applications/particle_film/shapes.py      # gears, jars, housing and the path of the nozzle
+cargo build --release -p foehncraft-cli
+target/release/foehn call sph.run --input examples/cases/tools/particle_film_gears.json
+target/release/foehn call sph.run --input examples/cases/tools/particle_film_honey.json
+target/release/foehn call sph.run --input examples/cases/tools/particle_film_fan_housing.json
+target/release/foehn call sph.run --input examples/cases/tools/particle_film_paste.json
+```
+
+The four runs took about eight hours side by side on four CPU cores. The
+pictures were rendered with Blender from the particle files.
+
+Recipe: [695](../recipes/particles.md#particle-film).

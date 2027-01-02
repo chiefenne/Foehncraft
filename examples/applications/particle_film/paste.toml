@@ -1,7 +1,6 @@
 # Three lines of thermal paste pressed by a flat plate at 30 mm/s: the fourth
 # scene of the particle film.
-# 57 600 particles. A demonstration: nothing here is
-# compared with a measurement.
+# 57 600 particles. A demonstration, not compared with a measurement.
 #
 #   foehn call sph.run --input examples/cases/tools/particle_film_paste.json
 

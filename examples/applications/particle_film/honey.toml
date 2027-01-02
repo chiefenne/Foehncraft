@@ -1,7 +1,6 @@
 # Honey (10 Pa s) out of four nozzles into four jars, one after the other, each
 # half a second later: the second scene of the particle film.
-# 108 850 particles at the end. A demonstration: nothing here is
-# compared with a measurement.
+# 108 850 particles at the end. A demonstration, not compared with a measurement.
 #
 #   python3 examples/applications/particle_film/shapes.py      # writes the STL files
 #   foehn call sph.run --input examples/cases/tools/particle_film_honey.json

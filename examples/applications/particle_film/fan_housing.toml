@@ -1,7 +1,6 @@
 # One new layer of plastic on the wall of a fan housing, the nozzle on a path at
 # 0.1 m/s: the third scene of the particle film. The layers below are a solid wall.
-# 18 300 particles at the end. A demonstration: nothing here is
-# compared with a measurement.
+# 18 300 particles at the end. A demonstration, not compared with a measurement.
 #
 #   python3 examples/applications/particle_film/shapes.py      # writes the STL files
 #   foehn call sph.run --input examples/cases/tools/particle_film_fan_housing.json

@@ -22,6 +22,7 @@ Part of the [Recipes](../recipes.md): liquids as particles (smoothed particle hy
 | 674 | [Give particles a temperature: a cold plate, air, friction](#sph-temperature) |
 | 687 | [Let a thick liquid slide along a wall](#sph-wall-slip) |
 | 679 | [Pour honey or cement paste onto a surface of your own](#pour-honey-paste) |
+| 695 | [Choose the settings of a particle run for a film](#particle-film) |
 
 ---
 
@@ -1106,3 +1107,27 @@ volumes so far.
 6. Check the tools: `python3 tools/check/pour_spread.py`.
 
 ([gallery 679](../gallery/particles.md#pour-honey-paste))
+
+<a id="particle-film"></a>
+## 695. Choose the settings of a particle run for a film
+
+1. Start from the case of the film that is nearest to yours, in
+   `examples/applications/particle_film/`: `gears.toml` (turning walls in an
+   oil bath), `honey.toml` (nozzles into vessels), `fan_housing.toml` (a
+   nozzle on a path) or `paste.toml` (a plate that presses). `shapes.py`
+   writes the STL files they need and shows how to make your own.
+2. Run it coarse first, with twice the `spacing`: 8 times fewer particles and
+   larger steps. Look at the pictures before you refine.
+3. Take `start = "lattice"` for a large filling of a simple shape. `"packed"`
+   fits round walls better and takes much longer to start.
+4. Set `max_speed` to the speed of the fastest wall or stream, not much higher:
+   the time step follows it. If a thick liquid stops with `SPH003`, lower
+   `time.courant`, for honey to 0.25.
+5. Write the particles often enough that nothing moves far between two files,
+   with `output.particles_every`. For gears a tooth must move less than half
+   a tooth pitch from one picture to the next, else the gears seem to turn
+   backwards.
+6. A run of hours should write `output.restart_every`.
+7. Say with the film what is computed and what is drawn.
+
+([gallery 695](../gallery/particles.md#particle-film))

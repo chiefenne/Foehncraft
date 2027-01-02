@@ -1,7 +1,6 @@
 # Three shafts of a gearbox in an oil bath, 0.15 s: the first scene of the
 # particle film. 400 rpm at the large gear, oil up to a third of it.
-# 205 210 particles. A demonstration: nothing here is
-# compared with a measurement.
+# 205 210 particles. A demonstration, not compared with a measurement.
 #
 #   python3 examples/applications/particle_film/shapes.py      # writes the STL files
 #   foehn call sph.run --input examples/cases/tools/particle_film_gears.json
