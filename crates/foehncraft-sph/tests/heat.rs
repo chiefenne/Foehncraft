@@ -3,6 +3,7 @@
 use crate::checks::{Keep, case};
 use foehncraft_sph::Error;
 use foehncraft_sph::case::{Backend, Case};
+use foehncraft_sph::output::write_particles;
 use foehncraft_sph::restart::Checkpoint;
 use foehncraft_sph::solve::{Frame, Monitor, Observer, resume, run};
 use std::f64::consts::PI;
@@ -255,4 +256,30 @@ fn wrong_heat_is_refused() {
         "{}",
         e.message
     );
+}
+
+/// `[output] walls = false` shortens every field of the particle files, also
+/// those of nozzles, flow laws and temperatures.
+#[test]
+fn particle_files_without_walls_have_fields_of_one_length() {
+    let law = "conductivity = 1.0\nspecific_heat = 100.0\ntemperature = 300.0\n\
+               [fluid.rheology]\nmodel = \"power_law\"\nconsistency = 1.0\nindex = 0.5\n";
+    let mut c = case(
+        "rotating_cylinders.toml",
+        &[
+            ("spacing = 0.002", "spacing = 0.005"),
+            ("viscosity = 1.0\n", law),
+            ("[time]\nend = 2.0", "[energy]\n[time]\nend = 0.01"),
+        ],
+    );
+    c.output.walls = true;
+    let mut k = Keep::default();
+    run(&c, &mut k).unwrap();
+    let mut f = k.last.unwrap();
+    f.nozzle = vec![0; f.x.len()];
+    assert!(f.liquid < f.x.len() && f.viscosity.len() == f.x.len());
+    assert_eq!(f.temperature.len(), f.x.len());
+    f.without_walls();
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("without_walls.vtkhdf");
+    write_particles(&file, "without walls", &f, 0.005, 0.01, 1.0, &[1000.0]).unwrap();
 }
