@@ -5628,7 +5628,7 @@ Gaps:
 - with the default forms the liquid does not keep its angular momentum: it loses 1.15 % of the torque between rotating cylinders, and in single rows of a collapsing water column the rest of the budget is up to 76 % of the largest term (friction in its stress form, shifting, the pressure of liquid under tension); the budget is judged with the forms that keep it
 - the friction torque on the outer of the rotating cylinders is 1.99 % low, 0.01 % inside its band, because of that loss
 - the push on a side wall of still water is 2.1 % low with 25 particles over the depth, and the wall above a waterline pulls at the water with about 1 N/m: the suction share is not zero at a waterline
-- cost not met on a GPU: +32 % with 1 mm at the teeth of the gear on an RTX 2080 (line 5 %), before the speed-up of 2027-01-01 that a card has not measured; the fix of the first row of sph.csv on a GPU has not run on a card either
+- cost not met on a GPU: +10 % with 1 mm at the teeth of the gear on an RTX 2080 (21.21 s with the tables, 19.25 s without, 2027-01-02; line 5 %)
 - an empty space counts from about two particle spacings on; a splash shows a few small closed regions that are gaps between drops
 - particles inside a finite-volume flow write none of the tables; with several fluids every fluid counts as liquid in the spaces; the first row of the budget after a restart has no terms; with nozzles the rest of the budget holds what they bring in and hold (a row of three nozzles over a plate: 96 % of the largest term in the first row, 8 % on the mean of the last ten); the spaces are counted in the box of the walls, so liquid above an open plate is not in them
 
