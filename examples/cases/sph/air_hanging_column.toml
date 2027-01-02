@@ -1,0 +1,66 @@
+# A column of liquid hangs in a tube that is closed at its top and dips with
+# its open end into a bath (2D; step 40, D613). The pressure of the air on the
+# bath holds it up as long as the air cannot get into the tube: 0.1 m of this
+# liquid need 981 Pa. Exact: the column stays, and under the lid the pressure
+# is 981 Pa below that of the air.
+#
+# The twins of tools/check/sph_air.py change one line each: a vent in the lid
+# (the two halves of `lid` moved apart) lets the column fall to the level of
+# the bath, and an air pressure of 589 Pa (`tension`) holds 0.06 m of it.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.002
+gravity = [0.0, -9.81, 0.0]
+max_speed = 1.5
+walls = "no-slip"
+
+# tension: the pressure of the air, here 5 % of the density times the square
+# of the speed of sound of the run
+[fluid]
+density = 1000.0
+viscosity = 0.5
+tension = 1.125e4
+
+[[fill]]
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.12, 0.05, 0.0]
+
+[[fill]]
+shape = "box"
+lower = [0.05, 0.05, 0.0]
+upper = [0.07, 0.15, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [0.12, 0.2, 0.0]
+
+[[wall]]
+name = "left"
+shape = "box"
+lower = [0.042, 0.025, 0.0]
+upper = [0.05, 0.158, 0.0]
+
+[[wall]]
+name = "right"
+shape = "box"
+lower = [0.07, 0.025, 0.0]
+upper = [0.078, 0.158, 0.0]
+
+[[wall]]
+name = "lid"
+shape = "box"
+lower = [0.05, 0.15, 0.0]
+upper = [0.07, 0.158, 0.0]
+
+[time]
+end = 1.2
+
+[output]
+monitor_every = 0.005
+particles_every = 0.05
