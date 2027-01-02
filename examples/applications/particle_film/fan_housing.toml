@@ -1,0 +1,47 @@
+# One new layer of plastic on the wall of a fan housing, the nozzle on a path at
+# 0.1 m/s: the third scene of the particle film. The layers below are a solid wall.
+# 18 300 particles at the end. A demonstration: nothing here is
+# compared with a measurement.
+#
+#   python3 examples/applications/particle_film/shapes.py      # writes the STL files
+#   foehn call sph.run --input examples/cases/tools/particle_film_fan_housing.json
+
+case_format = "sph-0.2"
+
+[sph]
+dimension = 3
+spacing = 0.00075
+walls = "no-slip"
+gravity = [0.0, 0.0, -9.81]
+domain = [[-0.13, -0.125, -0.006], [0.13, 0.13, 0.02]]
+max_speed = 1.5
+
+[fluid]
+density = 1200.0
+
+[fluid.rheology]
+model = "cross"
+zero_shear = 2000.0
+critical_stress = 3.0e4
+index = 0.35
+
+[[wall]]
+name = "lower"
+shape = "stl"
+file = "lower_layers.stl"
+scale = 0.001
+
+[[nozzle]]
+name = "hot"
+diameter = 0.006
+path = "path.csv"
+flow = [[0.0, 0.0], [0.05, 0.002880]]
+
+[time]
+end = 3.2
+
+[output]
+restart_every = 0.02
+particles_every = 0.0166666667
+monitor_every = 0.005
+walls = false

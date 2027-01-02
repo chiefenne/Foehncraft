@@ -1,0 +1,80 @@
+# Honey (10 Pa s) out of four nozzles into four jars, one after the other, each
+# half a second later: the second scene of the particle film.
+# 108 850 particles at the end. A demonstration: nothing here is
+# compared with a measurement.
+#
+#   python3 examples/applications/particle_film/shapes.py      # writes the STL files
+#   foehn call sph.run --input examples/cases/tools/particle_film_honey.json
+
+case_format = "sph-0.2"
+
+[sph]
+dimension = 3
+spacing = 0.0015
+walls = "no-slip"
+viscous = "implicit"
+gravity = [0.0, 0.0, -9.81]
+domain = [[-0.18, -0.045, -0.01], [0.18, 0.045, 0.15]]
+max_speed = 1.5
+
+[fluid]
+density = 1400.0
+viscosity = 10.0
+
+[[wall]]
+name = "jar0"
+shape = "stl"
+file = "jar_0.stl"
+scale = 0.001
+
+[[nozzle]]
+name = "n0"
+diameter = 0.012
+position = [-0.135, 0.0, 0.115]
+flow = [[0.0, 0.0], [0.0, 0.0], [0.1, 0.075], [2.4, 0.075], [2.5, 0.0]]
+
+[[wall]]
+name = "jar1"
+shape = "stl"
+file = "jar_1.stl"
+scale = 0.001
+
+[[nozzle]]
+name = "n1"
+diameter = 0.012
+position = [-0.045, 0.0, 0.115]
+flow = [[0.0, 0.0], [0.5, 0.0], [0.6, 0.075], [2.9, 0.075], [3.0, 0.0]]
+
+[[wall]]
+name = "jar2"
+shape = "stl"
+file = "jar_2.stl"
+scale = 0.001
+
+[[nozzle]]
+name = "n2"
+diameter = 0.012
+position = [0.045, 0.0, 0.115]
+flow = [[0.0, 0.0], [1.0, 0.0], [1.1, 0.075], [3.4, 0.075], [3.5, 0.0]]
+
+[[wall]]
+name = "jar3"
+shape = "stl"
+file = "jar_3.stl"
+scale = 0.001
+
+[[nozzle]]
+name = "n3"
+diameter = 0.012
+position = [0.135, 0.0, 0.115]
+flow = [[0.0, 0.0], [1.5, 0.0], [1.6, 0.075], [3.9, 0.075], [4.0, 0.0]]
+
+[time]
+end = 2.516
+courant = 0.25
+
+[output]
+restart_every = 0.02
+particles_every = 0.015625
+monitor_every = 0.005
+walls = false
