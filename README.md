@@ -56,6 +56,9 @@ blast.</sub>
     <td><a href="docs/gallery/energy.md#laptop-heat-pipe"><img src="assets/readme/hero_heat_pipe.jpg" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack: the far half shows the wick surface, red where water evaporates over the chips and blue where the vapour condenses over the fins; the near half shows the liquid pressure in the wick with white arrows of the liquid flowing back; stream lines of the vapour run from the chips to the cold end" width="900" height="506"></a></td>
   </tr>
   <tr>
+    <td><a href="docs/gallery/particles.md#particle-film"><img src="assets/readme/hero_particle_film.webp" alt="Rendered film of 32 seconds in four scenes: three gear shafts in a cut-open gearbox throw golden oil up to the top shaft; honey runs out of four nozzles into four glass jars, one after the other; a print head lays a new layer of turquoise plastic on the spiral wall of a fan housing; three lines of grey thermal paste on a chip are pressed into one flat pad under a clear plate" width="900" height="506"></a></td>
+  </tr>
+  <tr>
     <td><a href="docs/gallery/sprays.md#spray-g"><img src="assets/readme/hero_spray_g_cutaway.jpg" alt="The eight plumes of the ECN Spray G gasoline injector in 3D at 0.4 ms, cut open along the plane of plumes 1 and 5 under the injector: drops as spheres coloured by their diameter, liquid blobs at the holes breaking up into clouds of small drops with larger drops at the plume heads; behind them the plane shows the fuel vapour on one side and the gas cooled by evaporation on the other, with labels and colour bars" width="900" height="506"></a></td>
   </tr>
   <tr>
@@ -74,7 +77,9 @@ blast.</sub>
 
 <sub>Real results of Foehncraft, each linked to its entry: a flattened
 laptop heat pipe cooling two chips, with evaporation, condensation and the
-liquid in the wick; the eight plumes of the ECN Spray G gasoline injector
+liquid in the wick; four liquids as particles, gear oil, honey, molten
+plastic and thermal paste ([MP4](assets/readme/hero_particle_film.mp4), the
+liquids computed, the scenery drawn, a demonstration); the eight plumes of the ECN Spray G gasoline injector
 cut open at 0.4 ms, with the fuel vapour and the gas cooled by evaporation
 behind them; a shell and tube heat exchanger cut open; a fluid bed
 dryer-cooler for sugar in the first minute of a wet batch; water boiling

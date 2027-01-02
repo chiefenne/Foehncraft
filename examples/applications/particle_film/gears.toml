@@ -1,0 +1,77 @@
+# Three shafts of a gearbox in an oil bath, 0.15 s: the first scene of the
+# particle film. 400 rpm at the large gear, oil up to a third of it.
+# 205 210 particles. A demonstration, not compared with a measurement.
+#
+#   python3 examples/applications/particle_film/shapes.py      # writes the STL files
+#   foehn call sph.run --input examples/cases/tools/particle_film_gears.json
+
+case_format = "sph-0.2"
+
+[sph]
+dimension = 3
+spacing = 0.00125
+walls = "no-slip"
+start = "lattice"
+gravity = [0.0, -9.81, 0.0]
+max_speed = 9.0
+
+[fluid]
+density = 870.0
+viscosity = 0.08
+tension = 9.0e4
+
+[[fill]]
+shape = "box"
+lower = [-0.08650000000000001, -0.08650000000000001, -0.033]
+upper = [0.15859605238461016, -0.025, 0.033]
+
+[[wall]]
+name = "housing"
+shape = "stl"
+file = "gearbox.stl"
+scale = 0.001
+solid = "outside"
+
+[[wall]]
+name = "gear_47"
+shape = "stl"
+file = "gear_47.stl"
+scale = 0.001
+omega = [0.0, 0.0, 41.88790204786391]
+pivot = [0.0, 0.0, 0.0]
+ramp = 0.05
+
+[[wall]]
+name = "gear_19"
+shape = "stl"
+file = "gear_19.stl"
+scale = 0.001
+omega = [0.0, 0.0, -103.6174419078739]
+pivot = [0.08109605238461019, 0.05678406719875356, 0.0]
+ramp = 0.05
+
+[[wall]]
+name = "gear_41"
+shape = "stl"
+file = "gear_41.stl"
+scale = 0.001
+omega = [0.0, 0.0, -103.6174419078739]
+pivot = [0.08109605238461019, 0.05678406719875356, 0.0]
+ramp = 0.05
+
+[[wall]]
+name = "gear_20"
+shape = "stl"
+file = "gear_20.stl"
+scale = 0.001
+omega = [0.0, 0.0, 212.41575591114147]
+pivot = [0.06520724412808608, 0.1468939765993706, 0.0]
+ramp = 0.05
+
+[time]
+end = 0.1515
+
+[output]
+restart_every = 0.002
+particles_every = 0.0005
+monitor_every = 0.0005
