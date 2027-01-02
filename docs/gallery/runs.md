@@ -1246,8 +1246,9 @@ The order of the designs is the same in all three columns, and the loss agrees
 within 20 %. The gain in evenness does not carry over in full. The jets
 behind the vanes merge into other patterns when the same design runs in time,
 so the flow of the most even row is two to six times more even than that of the
-drawn one, not six times for certain. The steady averages are good for
-ranking designs; the chosen design needs its run in time.
+drawn one, not six times for certain. The steady averages tell good
+designs from poor ones, but below an unevenness of about 0.7 they do not rank
+them ([gallery 700](#vane-each)); the chosen design needs its run in time.
 
 **Limits.** One seed per search, so the ranking of the strategies is that of
 one draw. In 2D the wakes swing more than in a real duct. The duct is
