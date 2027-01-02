@@ -24,7 +24,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275, 407p |
 | [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 502, 526, 558, 554, 551, 561, 678 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
-| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 553, 521, 556, 571, 576, 580, 596, 666, 671, 672, 670, 674, 687, 679 |
+| [Particles without a mesh](recipes/particles.md) | run a liquid as particles: shapes, walls that turn, the particle start, the results | 471, 497, 499a, 499b, 501, 553, 521, 556, 571, 576, 580, 596, 666, 671, 672, 670, 674, 687, 679, 695 |
 | [Melting and solidification](recipes/melting.md) | let a material melt or freeze: the melting table, the start, the output | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](recipes/plastics.md) | give a melt its viscosity law: the laws, temperature and pressure, shear heating | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604, 676, 685 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308, 515, 532 |
@@ -39,7 +39,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
 | [Post-processing](recipes/post-processing.md) | derived fields with the output and from restart files (`foehn post derive`) | 30, 108, 110 |
 | [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 203, 396e |
-| [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 535 |
+| [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 698, 535 |
 
 ## All recipes by number
 
@@ -455,6 +455,8 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="pour-honey-paste"></a>679 | [Pour honey or cement paste onto a surface of your own](recipes/particles.md#pour-honey-paste) | [Particles without a mesh](recipes/particles.md) |
 | <a id="paste-slip"></a>685 | [Let a paste slide along a wall](recipes/plastics.md#paste-slip) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="sph-wall-slip"></a>687 | [Let a thick liquid slide along a wall](recipes/particles.md#sph-wall-slip) | [Particles without a mesh](recipes/particles.md) |
+| <a id="particle-film"></a>695 | [Choose the settings of a particle run for a film](recipes/particles.md#particle-film) | [Particles without a mesh](recipes/particles.md) |
+| <a id="vane-row"></a>698 | [Optimise a shape or a position with your own mesher](recipes/runs.md#vane-row) | [Run control and health](recipes/runs.md) |
 
 ## Adding a feature
 

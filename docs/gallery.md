@@ -24,7 +24,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Lagrangian sprays](gallery/sprays.md) | droplets as Lagrangian parcels in the gas flow: injectors, drag, gravity, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 306b, 318, 314, 319, 320, 321, 325, 324, 323, 326, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d, 527, 545, 549 |
 | [Porous regions](gallery/porous.md) | flow through porous matrices with a direction-dependent Darcy–Forchheimer resistance: a ceramic honeycomb, the exact pressure drop of a block | 273, 275, 407p, 392d |
 | [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375, 375a, 375b, 375c, 407b, 407c, 407m, 407n, 454, 470, 472, 479, 480, 481, 482, 483, 484, 492, 502, 526, 558, 554, 551, 561, 678 |
-| [Particles without a mesh](gallery/particles.md) | liquids that splash and break up as particles (smoothed particle hydrodynamics): a collapsing column, a stirred drum, water on a block | 471, 497, 499a, 499b, 521, 553, 556, 571, 576, 580, 596, 666, 671, 672, 670, 674, 687, 679 |
+| [Particles without a mesh](gallery/particles.md) | liquids that splash and break up as particles (smoothed particle hydrodynamics): a collapsing column, a stirred drum, water on a block | 471, 497, 499a, 499b, 521, 553, 556, 571, 576, 580, 596, 666, 671, 672, 670, 674, 687, 679, 695 |
 | [Melting and solidification](gallery/melting.md) | materials that melt and freeze: the exact freezing front, wax between aluminium fins | 508, 510, 512, 514, 516, 584, 592, 594, 597, 598, 605 |
 | [Plastics: melts and moulding](gallery/plastics.md) | melts whose viscosity follows the shear rate, the temperature and the pressure: a slit die, exact power-law profiles | 519, 544, 547, 555, 560, 562, 564, 566, 568, 572, 590, 599, 600, 602, 603, 604, 676, 685 |
 | [Structures](gallery/structure.md) | the linear structural solver for reeds and other parts the flow moves: beams, MITC shells and quadratic solids, clamp springs and their fit to a measured frequency, contact with a seat and a stop, static, modal and transient analyses, thermal loads, temperatures mapped from a flow case (MS5, MS6) | 295, 297, 299, 300, 302, 308, 515, 532 |
@@ -39,7 +39,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Adjoint](gallery/adjoint.md) | derivatives of a result by the numbers of its case, and maps of what a force, an obstacle or a wall flow at each point changes: the pressure drop of a laminar bend | 537 |
 | [Verification](gallery/verification.md) | the discretisation uncertainty of mesh sweeps (grid convergence index) and the generated verification manual | 25, 170, 271 |
 | [Post-processing](gallery/post-processing.md) | derived fields: vorticity, Q, λ₂, wall shear stress, y⁺, from the run or a restart file | 22, 108, 110 |
-| [Run control, health and adjoint readiness](gallery/runs.md) | adjoint-ready kernels, runs that a program drives, balances and the divergence report, the log, the table columns, scheduled changes, iteration budgets, the tool registry and journal, the MCP server, the control port and an assistant's study | 17, 18, 19, 27, 28, 29, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 535 |
+| [Run control, health and adjoint readiness](gallery/runs.md) | adjoint-ready kernels, runs that a program drives, balances and the divergence report, the log, the table columns, scheduled changes, iteration budgets, the tool registry and journal, the MCP server, the control port and an assistant's study | 17, 18, 19, 27, 28, 29, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 698, 535 |
 
 ## All examples by number
 
@@ -445,6 +445,8 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="pour-honey-paste"></a>679 | [Honey and cement paste, poured onto a plate and over two hills](gallery/particles.md#pour-honey-paste) | [Particles without a mesh](gallery/particles.md) |
 | <a id="paste-slip"></a>685 | [Does the paste stick or slide?](gallery/plastics.md#paste-slip) | [Plastics: melts and moulding](gallery/plastics.md) |
 | <a id="sph-wall-slip"></a>687 | [Thick liquids slide along walls: oil between two cylinders, and a block of paste on a slope](gallery/particles.md#sph-wall-slip) | [Particles without a mesh](gallery/particles.md) |
+| <a id="particle-film"></a>695 | [Four liquids in one film: gear oil, honey, molten plastic, thermal paste](gallery/particles.md#particle-film) | [Particles without a mesh](gallery/particles.md) |
+| <a id="vane-row"></a>698 | [Where should the vanes stand: even flow against pressure loss](gallery/runs.md#vane-row) | [Run control, health and adjoint readiness](gallery/runs.md) |
 
 ## Adding a feature
 

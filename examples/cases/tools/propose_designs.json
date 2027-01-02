@@ -1,0 +1,91 @@
+{
+  "strategy": "bayesian",
+  "parameters": [
+    {
+      "name": "height",
+      "min": -0.17,
+      "max": -0.05
+    },
+    {
+      "name": "turn",
+      "min": -45.0,
+      "max": 45.0
+    }
+  ],
+  "objectives": [
+    "unevenness"
+  ],
+  "evaluated": [
+    {
+      "parameters": {
+        "height": -0.08,
+        "turn": 0
+      },
+      "objectives": {
+        "unevenness": 1.41
+      }
+    },
+    {
+      "parameters": {
+        "height": -0.1,
+        "turn": -25
+      },
+      "objectives": {
+        "unevenness": 1.29
+      }
+    },
+    {
+      "parameters": {
+        "height": -0.1,
+        "turn": 25
+      },
+      "objectives": {
+        "unevenness": 1.51
+      }
+    },
+    {
+      "parameters": {
+        "height": -0.1,
+        "turn": 15
+      },
+      "objectives": {
+        "unevenness": 1.56
+      }
+    },
+    {
+      "parameters": {
+        "height": -0.168,
+        "turn": -43
+      },
+      "objectives": {
+        "unevenness": 1.06
+      }
+    },
+    {
+      "parameters": {
+        "height": -0.138,
+        "turn": -20
+      },
+      "objectives": {
+        "unevenness": 1.46
+      }
+    },
+    {
+      "parameters": {
+        "height": -0.078,
+        "turn": 24.5
+      },
+      "objectives": {
+        "unevenness": 1.48
+      }
+    },
+    {
+      "parameters": {
+        "height": -0.05,
+        "turn": 40
+      }
+    }
+  ],
+  "count": 4,
+  "seed": 1
+}

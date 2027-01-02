@@ -54,7 +54,7 @@ FLOW = {
         "channel_zeta_f0", "cavity_re1000_coupled", "channel_heated_keps", "channel_heated_pr0025",
         "channel_eb", "channel_rotating_sst", "square_duct_qcr", "pipe_turbulent_sst",
         "tjunction_mixing", "diffuser_sst", "diffuser_sst_corrected", "diffuser_channel_profile",
-        "ubend_sst", "ubend_channel_profile",
+        "ubend_sst", "ubend_channel_profile", "vane_channel",
         "porous_storage_charge", "spray_evaporation", "porous_honeycomb_channel",
         # the 3D honeycomb store (porous PM3): on 14 x 14 x 45 cells for 50 minutes (ARGS)
         "porous_storage_stack_3d",

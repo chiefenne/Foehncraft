@@ -270,6 +270,17 @@ def test_every_tool_through_call(tmp_path):
             "objectives": ["iterations", "deviation"],
             "parameters": [{"key": "solver.amg_rebuild", "values": [5, 20]}],
         },
+        # the next designs of a search over parameters: no run, only numbers
+        "study.propose": {
+            "strategy": "bayesian",
+            "parameters": [{"name": "angle", "min": -45.0, "max": 45.0}],
+            "objectives": ["loss"],
+            "evaluated": [
+                {"parameters": {"angle": a}, "objectives": {"loss": (a - 10.0) ** 2}}
+                for a in (-40.0, -20.0, 0.0, 20.0, 40.0, 30.0, -30.0, -10.0)
+            ],
+            "count": 2,
+        },
         "sph.run": {"case": sph_case, "out": tmp_path / "sph"},
         "sph.fill": {"case": sph_case, "out": tmp_path / "sph_fill"},
         # one pour for the particles and the volume of fluid (step 42)

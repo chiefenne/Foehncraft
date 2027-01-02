@@ -18,6 +18,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `ramp_expression.json` | `expression.eval` | a ramped parabolic inlet profile with constants, at three points |
 | `scalar_mms.json` | `study.scalar` | the manufactured-solution sweep of scalar transport on polygons (observed order about 2) |
 | `settings_cavity.json` | `study.settings` | a small settings search (D566) of the lid-driven cavity at Re = 100 with the cost counted in iterations: 12 candidates over the usual settings of a steady case, into `output/tools/settings-cavity` ([gallery 535](../gallery/runs.md#settings-search)) |
+| `propose_designs.json` | `study.propose` | the next four designs of a search (D208, D210): two parameters of a row of vanes, eight designs with one failed, kriging and expected improvement ([gallery 698](../gallery/runs.md#vane-row)) |
 | `session_open_cavity.json` | `session.open` | opens the cavity of `flow/session_cavity_teacher.toml` as a flow session (D105); the session lives as long as the process, so from the command line it is useful inside a script |
 | `session_cavity_stepping.jsonl` | `journal.replay` | a script of the stepping API (D105): open, advance 100, snapshot, advance 50, restore, advance 50, get, info, close, all in one process with `foehn run --script` |
 | `cavity_session.jsonl` | `journal.replay` | a script of four calls (check, run, derive, read) for `foehn run --script` (D197); not an input of `foehn call` but its `script` |
@@ -58,6 +59,10 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `sph_honey_on_cold_plate.json` | `sph.run` | hot honey runs onto a cold plate, 2D particles, into `output/sph_honey_on_cold_plate` ([gallery 674](../gallery/particles.md#sph-temperature)) |
 | `sph_falling_jet.json` | `sph.run` | a jet falls out of a round nozzle, 3D particles, into `output/sph_falling_jet` ([gallery 666](../gallery/particles.md#sph-nozzles)) |
 | `sph_pour_row_on_plate.json` | `sph.run` | three nozzles in a row pour onto a plate along a path, 3D particles, into `output/sph_pour_row_on_plate` ([gallery 666](../gallery/particles.md#sph-nozzles)) |
+| `particle_film_gears.json` | `sph.run` | three shafts of a gearbox in an oil bath, 3D particles, hours; first run `examples/applications/particle_film/shapes.py`, into `output/particle_film_gears` ([gallery 695](../gallery/particles.md#particle-film)) |
+| `particle_film_honey.json` | `sph.run` | honey into four jars, 3D particles, hours; first run `examples/applications/particle_film/shapes.py`, into `output/particle_film_honey` ([gallery 695](../gallery/particles.md#particle-film)) |
+| `particle_film_fan_housing.json` | `sph.run` | one layer printed on a fan housing, 3D particles, hours; first run `examples/applications/particle_film/shapes.py`, into `output/particle_film_fan_housing` ([gallery 695](../gallery/particles.md#particle-film)) |
+| `particle_film_paste.json` | `sph.run` | three lines of thermal paste under a plate, 3D particles, hours, into `output/particle_film_paste` ([gallery 695](../gallery/particles.md#particle-film)) |
 | `pour_honey_hills.json` | `pour.run` | a nozzle on a path pours honey over two hills from an STL file, with both solvers, into `output/pour_honey_hills` ([gallery 679](../gallery/particles.md#pour-honey-paste)) |
 | `pour_honey_pool.json` | `pour.run` | honey fed at a constant rate spreads over a plate, with both solvers, into `output/pour_honey_pool` ([gallery 679](../gallery/particles.md#pour-honey-paste)) |
 | `pour_paste_pool.json` | `pour.run` | cement paste spreads and comes to rest, with both solvers, into `output/pour_paste_pool` ([gallery 679](../gallery/particles.md#pour-honey-paste)) |

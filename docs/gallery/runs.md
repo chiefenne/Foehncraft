@@ -20,6 +20,7 @@ Part of the [Example gallery](../gallery.md): adjoint-ready kernels, runs that a
 | 402 | [Monitors a viewer can read: torque, flows and heat as tables that grow](#monitors) | 7 | `[[monitor]]` quantities in `monitors.csv` with units in its TOML header, `monitor.<name>` log columns, tables on disk with every log line, a log a program can read, table rows through the control port; the torque of Taylor–Couette flow against the exact value (D425) |
 | 633 | [How long until a dye is mixed: the standard deviation of a scalar](#dye-mixing) | 7 | `volume_deviation`, `volume_min`, `volume_max` and `phase` of `[[monitor]]`; a dye stirred in a cavity whose lid and floor move in turns falls below 5 % after 46 s (D425) |
 | 550 | [Where the time goes: a run that says why it is slow](#run-timing) | 5 | seconds per phase of every iteration in `timing.csv`, a message for each slow iteration with its reason, findings with the settings that help, `foehn post timing` during and after the run |
+| 698 | [Where should the vanes stand: even flow against pressure loss](#vane-row) | 26 | `study.propose`: a row of five vanes in a duct, searched with Sobol sampling, NSGA-II and kriging for even flow and for low loss; KoflCraft meshes every design anew (D208, D210) |
 | 535 | [A search of the solver settings: the fastest settings with the same answer](#settings-search) | 7 | `foehn study settings`: candidates over case keys against a tight reference run, the Pareto front of wall time against deviation, the effect of every setting, the gain at the same stopping test, the check on a finer mesh; three searches, one confirmed, two that leave the settings as they are (D566) |
 
 ---
@@ -1165,6 +1166,123 @@ python3 -m tools.plot.run_timing_chart docs/figures/gallery/run_timing_duct.svg 
 [↑ back to top](#run-control-health-and-adjoint-readiness)
 
 ---
+
+<a id="vane-row"></a>
+## 698. Where should the vanes stand: even flow against pressure loss
+
+<img src="../figures/gallery/vane_row_fields.png" alt="Four designs of a row of five vanes in a duct that turns by 90 degrees, the speed in colours from 0 to 20 m/s. As drawn: the jet runs down the right wall, the left 40 percent flow back. In between: the jet splits into one stream at each side wall. Most even: the vanes, turned the other way and fanned out, spread the flow over the whole width. Lowest loss: the vanes hang below the jet, which stays whole at the right wall. Below each: the flow through the entry plane of the porous layer relative to an even flow." width="800" height="459">
+
+*The same five vanes, moved and turned:* as drawn they let the jet run down
+the right wall, turned by about 50° the other way and fanned out they spread
+it over the whole duct. Moved out of the jet they cost the least pressure.
+
+Air at 15 m/s comes through a flat duct, turns by 90° and goes down an exit
+run four times as wide (Re = 99 000). Two thirds down, at the dashed line, a
+porous layer begins that wants the same flow everywhere. The layer itself is
+not modelled. Five numbers place the row: where its first and its last vane
+stand, its height, the turn of the middle vane, and by how much each vane is
+turned further than its left neighbour. The question has two answers, one
+for each target:
+
+- **unevenness**: the root mean square of v/v̄ − 1 over the entry plane of
+  the layer, 0 for an even flow;
+- **loss**: the loss of total pressure from the inlet to that plane.
+
+`study.propose` says which designs to run next. The script
+`examples/studies/vane_row/study.py` moves the vanes in the section file,
+lets KoflCraft mesh it anew (`kofl mesh`, one second), runs the case and adds
+a row to the table, four designs at a time.
+
+<img src="../figures/gallery/vane_row_search.png" alt="Left and middle: the best unevenness and the best pressure loss against the flow runs spent, for Sobol sampling, the genetic and the Bayesian search, each searching for this target alone and for both at once. Right: every design in the plane of the two targets with the trade-off curve from unevenness 0.24 at 111 Pa to 1.65 at 22 Pa, and four named designs as stars." width="800" height="252">
+
+Each search had 40 flow runs of about 50 s on one core. The same first
+designs start all three strategies. Best values, and in brackets those of a
+search for both targets at once:
+
+| Strategy | Unevenness | Loss (Pa) |
+|---|---|---|
+| vanes as drawn | 1.41 | 58.7 |
+| no vanes | 1.68 | 23.2 |
+| Sobol sampling | 0.45 | 29.2 |
+| genetic (NSGA-II) | 0.97 (0.50) | 28.1 (22.6) |
+| Bayesian (kriging, expected improvement) | 0.63 (0.52) | 21.6 (22.1) |
+| Bayesian, turn up to 90°, 24 more runs | **0.24** | – |
+
+What the searches say:
+
+- **Even flow costs pressure.** The trade-off curve runs from 22 Pa at 1.65
+  to 111 Pa at 0.24; no design has both. On this mesh a middle design reaches 0.52 for
+  91 Pa, and for about the loss of the drawn vanes (61 Pa) it gets to 1.18.
+- **The lowest loss is a row out of the way.** It hangs low and far left in
+  the dead corner, and the flow passes it as if it were not there.
+- **No strategy wins everywhere.** For the smooth target, the loss, the
+  kriging model is ahead. The unevenness has several valleys. Both searches
+  for it alone settled in the wrong one, and a lucky Sobol point found the
+  right one. Searching for both targets at once kept more kinds of designs
+  alive and did better on the unevenness than searching for it alone.
+- **An optimum at a bound is no optimum.** The best designs pressed against
+  the 45° allowed for the turn. With a wider range, and every earlier run
+  known to the model, 24 runs halved the unevenness.
+- **Swinging wakes are part of the answer.** Behind stalled vanes the wakes
+  swing, and a steady run does not settle. A first version of the script threw
+  such designs out, and with them the most even one of its first four. Both
+  targets are now averages over the iterations 400 to 800, which three designs
+  run to 2500 iterations keep within 2 %. They are not the averages of a run in
+  time, see below.
+
+**Does it hold?** The four designs in the picture were meshed again with 35 000
+cells and layers that resolve the walls (y⁺ about 1), and three of them were
+run on in time on the mesh of the searches until their flow was steady:
+
+| Design | Search (9 700 cells) | Walls resolved (35 000 cells) | Run in time |
+|---|---|---|---|
+| as drawn | 1.41 at 59 Pa | 1.48 at 61 Pa | 1.40 at 60 Pa |
+| in between | 0.52 at 91 Pa | 0.88 at 80 Pa, still drifting | 1.05 at 76 Pa |
+| most even | 0.24 at 111 Pa | 0.33 at 115 Pa | 0.68 at 99 Pa |
+| lowest loss | 1.65 at 22 Pa | 1.71 at 23 Pa | – |
+
+The order of the designs is the same in all three columns, and the loss agrees
+within 20 %. The gain in evenness does not carry over in full. The jets
+behind the vanes merge into other patterns when the same design runs in time,
+so the flow of the most even row is two to six times more even than that of the
+drawn one, not six times for certain. The steady averages are good for
+ranking designs; the chosen design needs its run in time.
+
+**Limits.** One seed per search, so the ranking of the strategies is that of
+one draw. In 2D the wakes swing more than in a real duct. The duct is
+designed here without the resistance of the layer, which evens the flow by
+itself. An unevenness of 0.24 still leaves the peak 36 % above the mean;
+freeing each vane and its shape is the next step.
+
+**Methods.** Sobol points with the directions of Joe and Kuo (2008),
+NSGA-II (Deb et al. 2002), kriging with expected improvement (Jones, Schonlau
+and Welch 1998), several designs at once by the constant liar (Ginsbourger et
+al. 2010), several targets by random weights (ParEGO, Knowles 2006).
+
+| | |
+|---|---|
+| Code | `crates/foehncraft-opt/src/sobol.rs`, `genetic.rs`, `bayes.rs` (strategies), `crates/foehncraft-tools/src/propose.rs` (the tool) |
+| Tests | in the same files |
+| Check | `python3 tools/check/design_search.py` (`--vanes` adds the drawn vanes) |
+| Case files | `flow/vane_channel.toml`, `tools/propose_designs.json` |
+| Study | `examples/studies/vane_row/study.py`, `vanes.py`; the part is the flue gas channel of KoflCraft |
+
+```
+S=examples/studies/vane_row/study.py
+python3 $S drawn                       # the drawn vanes, and none
+python3 $S search                      # seven searches, 70 minutes on 4 cores
+python3 $S wide --budget 24            # 6 minutes
+EVEN='even={"x_first": 0.53, "x_last": 0.73, "height": -0.10178, "turn": -49.914, "fan": 8.905}'
+MIDDLE='middle={"x_first": 0.44, "x_last": 0.63, "height": -0.07675, "turn": -41.917, "fan": -4.058}'
+LOW='low={"x_first": 0.46519, "x_last": 0.63, "height": -0.16582, "turn": -4.056, "fan": 12.0}'
+python3 $S drawn drawn "$EVEN" "$MIDDLE" "$LOW"
+python3 $S fine drawn "$EVEN" "$MIDDLE" "$LOW"      # 8 minutes
+python3 $S time drawn even middle                   # 10 to 15 minutes each
+python3 -m tools.plot.vane_row docs/figures/gallery output/vane_row \
+    "drawn-fine=as drawn" "middle-fine=in between" "even-fine=most even" "low-fine=lowest loss"
+```
+
+[↑ back to top](#run-control-health-and-adjoint-readiness)
 
 <a id="settings-search"></a>
 ## 535. A search of the solver settings: the fastest settings with the same answer

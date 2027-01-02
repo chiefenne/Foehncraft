@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 2.4.4 (233c46dc9af8), 2.4.4 (b47ea17f841d)), never typed in. The same as data: [grades.json](grades.json).
 
-**338 features: 51 verified, 286 partial, 1 unverified.**
+**339 features: 51 verified, 287 partial, 1 unverified.**
 
 ## How a grade is computed
 
@@ -234,6 +234,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Runs and results | [Log columns and JSON records for scripts and agents](#run-log-records) | verified |
 | Runs and results | [Iteration budget, diagnosis of steady runs, study budgets](#run-budgets) | verified |
 | Runs and results | [Run time analysis: seconds per phase of every iteration, slow iterations, findings](#run-timing) | partial |
+| Runs and results | [The next designs of a study: Sobol sampling, NSGA-II, kriging with expected improvement, one or several targets](#run-design-proposals) | partial |
 | Runs and results | [Settings search: the fastest solver settings with the same answer, Pareto front, check on a finer mesh](#run-settings-search) | partial |
 | Runs and results | [Grid convergence index of every mesh sweep](#run-gci) | verified |
 | Backends and interfaces | [Flow loop on NVIDIA GPUs](#backend-cuda) | partial |
@@ -4232,6 +4233,27 @@ Gaps:
 - not measured on more than 4 cores
 
 Contracts: `diagnostics`.
+
+<a id="run-design-proposals"></a>
+
+### The next designs of a study: Sobol sampling, NSGA-II, kriging with expected improvement, one or several targets
+
+**partial** (gaps written) · id `run.design-proposals` · switch `tool study.propose` · decisions D208, D210
+
+- exact: [`every_dimension_fills_every_interval_once`](../../crates/foehncraft-opt/src/sobol.rs): the property that defines the Sobol points: every one of 2^m equal intervals of every dimension holds one of the first 2^m points
+- exact: [`the_hartmann_function_is_minimised_in_few_evaluations`](../../crates/foehncraft-opt/src/bayes.rs): the three-dimensional Hartmann function against its published minimum
+- exact: [`two_objectives_spread_over_the_front`](../../crates/foehncraft-opt/src/genetic.rs): two targets with a known trade-off curve: the designs lie near it and spread along it
+- consistency: [`both_searches_beat_the_sampling`](../../crates/foehncraft-tools/src/propose.rs): genetic and Bayesian proposals come closer to a known minimum than sampling with as many evaluations
+- consistency: [`a_table_gives_the_same_proposals_again`](../../crates/foehncraft-tools/src/propose.rs): the tool has no state: the same table and seed give the same designs
+- consistency: [`vane_channel`](../../examples/cases/flow/vane_channel.toml): a row of five vanes in a duct searched for even flow and for low loss with all three strategies (passes in CI (set linux), not yet in the manual) ([results](../gallery/runs.md#vane-row))
+
+Gaps:
+
+- no gradients of the adjoint in the kriging model (the second half of D208)
+- no constraints: a design that breaks one is reported as failed
+- no tool that runs the designs under a budget (the second half of D210): the caller's script does
+- one seed per search in the example: the spread over seeds is not measured
+- the targets of the example are averages over iterations of a steady run: they rank three designs as their runs in time do, but the best one has an unevenness of 0.24 there and 0.68 in time
 
 <a id="run-settings-search"></a>
 

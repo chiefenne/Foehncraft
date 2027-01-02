@@ -131,3 +131,6 @@ examples/studies/skewed_tets/*.msh
 # written by afterburner.py --cells 40, read by afterburner.toml and afterburner_unlit.toml
 !examples/meshes/afterburner.su2
 !examples/meshes/afterburner_unlit.su2
+# the shapes of the particle film, written by its shapes.py
+examples/applications/particle_film/*.stl
+examples/applications/particle_film/path.csv

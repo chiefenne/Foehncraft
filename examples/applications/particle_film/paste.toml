@@ -1,0 +1,68 @@
+# Three lines of thermal paste pressed by a flat plate at 30 mm/s: the fourth
+# scene of the particle film.
+# 57 600 particles. A demonstration, not compared with a measurement.
+#
+#   foehn call sph.run --input examples/cases/tools/particle_film_paste.json
+
+case_format = "sph-0.2"
+
+[sph]
+dimension = 3
+spacing = 0.0003125
+walls = "no-slip"
+start = "lattice"
+gravity = [0.0, 0.0, -9.81]
+domain = [[-0.026, -0.026, -0.003], [0.026, 0.026, 0.01]]
+max_speed = 0.6
+
+[fluid]
+density = 2500.0
+
+[fluid.rheology]
+model = "herschel_bulkley"
+yield_stress = 50.0
+consistency = 20.0
+index = 0.6
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, -0.01, 0.0025]
+axis = [1.0, 0.0, 0.0]
+radius = 0.0025
+length = 0.030
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.0, 0.0025]
+axis = [1.0, 0.0, 0.0]
+radius = 0.0025
+length = 0.030
+
+[[fill]]
+shape = "cylinder"
+center = [0.0, 0.01, 0.0025]
+axis = [1.0, 0.0, 0.0]
+radius = 0.0025
+length = 0.030
+
+[[wall]]
+name = "chip"
+shape = "box"
+lower = [-0.02, -0.02, -0.0024]
+upper = [0.02, 0.02, 0.0]
+
+[[wall]]
+name = "plate"
+shape = "box"
+lower = [-0.022, -0.022, 0.0053125]
+upper = [0.022, 0.022, 0.0090625]
+velocity = [0.0, 0.0, -0.03]
+ramp = 0.005
+
+[time]
+end = 0.1272
+
+[output]
+restart_every = 0.001
+particles_every = 0.000625
+monitor_every = 0.0005
