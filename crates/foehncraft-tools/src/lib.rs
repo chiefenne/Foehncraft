@@ -43,6 +43,7 @@ pub mod motion;
 pub mod mpi;
 pub mod post;
 pub mod pour;
+pub mod propose;
 pub mod radiation;
 pub mod session;
 pub mod settings;
@@ -500,6 +501,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<study::Poisson>(),
         entry::<study::G1>(),
         entry::<settings::Settings>(),
+        entry::<propose::Propose>(),
         entry::<suite::Suite>(),
         entry::<journal::Replay>(),
         entry::<chemistry::Reactor>(),

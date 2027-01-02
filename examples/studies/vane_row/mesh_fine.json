@@ -1,0 +1,16 @@
+{
+  "size": {
+    "level": "medium"
+  },
+  "layers": {
+    "count": 22,
+    "growth": 1.2
+  },
+  "mesh2d": {
+    "y_plus": {
+      "target": 1,
+      "speed": 15,
+      "fluid": "air"
+    }
+  }
+}

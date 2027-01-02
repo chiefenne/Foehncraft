@@ -34,12 +34,36 @@
 //! designs whose parameters take a few levels each (screening one parameter
 //! at a time, offspring by tournament, crossover and mutation), for the
 //! search over solver settings of `study.settings` (D566).
+//!
+//! **Designs with real parameters and expensive evaluations.** [`sobol`]
+//! spreads the first designs, [`genetic`] proposes offspring of the best
+//! (NSGA-II for real numbers) and [`bayes`] the designs where a statistical
+//! model expects the largest improvement, for `study.propose`.
 
 #![allow(clippy::needless_range_loop)] // numerical loops over several parallel arrays
 
+pub mod bayes;
 mod dual;
+pub mod genetic;
 pub mod levels;
 mod mma;
 pub mod pareto;
+pub mod sobol;
 
 pub use mma::{Method, Mma, Options, Outcome, Problem, solve};
+
+#[cfg(test)]
+mod testing {
+    /// A fixed sequence of uniform numbers (the mixing function of
+    /// SplitMix64), for the tests only.
+    pub fn sequence(seed: u64) -> impl FnMut() -> f64 {
+        let mut s = seed;
+        move || {
+            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = s;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+        }
+    }
+}
