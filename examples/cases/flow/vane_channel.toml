@@ -1,0 +1,172 @@
+# Air through a duct that turns by 90 degrees and widens from 100 to 400 mm,
+# with five vanes in the bend: the case of the vane study (step 26, D208,
+# D210). The part is the flue gas channel of KoflCraft
+# (test-fixtures/flue-gas-channel), in 2D.
+#
+#   kofl mesh examples/studies/vane_row/channel.section.json MESH \
+#       --settings examples/studies/vane_row/mesh_search.json
+#   foehn flow examples/cases/flow/vane_channel.toml --set mesh.file='"MESH/foehncraft.vtkhdf"'
+#
+# Air at 20 degrees C, 15 m/s in the mean at the inlet, Re = 99 000 on the
+# inlet width; the inlet takes the developed profile of a periodic channel
+# run (k-omega SST). Steady, k-omega SST with the automatic wall treatment;
+# first order for 200 iterations, then linear upwind. On the search mesh the
+# flow of the drawn vanes settles after about 600 iterations; on meshes that
+# resolve the walls the wakes of the stalled vanes keep swinging.
+#
+# The porous layer that this duct feeds is NOT modelled. Its entry plane lies
+# two thirds down the exit run (y = -0.6333 m): the probes p00 to p39 stand in
+# the middle of 40 strips of 10 mm across it.
+
+case_format = "0.6"
+
+[mesh]
+file = "../../../output/vane_row/drawn/mesh/foehncraft.vtkhdf"
+renumber = "rcm"
+
+[fluid]
+density = 1.204
+viscosity = 1.825e-5
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+potential_flow = true
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[boundary.inlet]
+type = "velocity-inlet"
+profile = "table"
+table = "vane_channel_inlet.csv"
+table_coordinate = "y"
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.walls]
+type = "wall"
+[boundary.vane_1]
+type = "wall"
+[boundary.vane_2]
+type = "wall"
+[boundary.vane_3]
+type = "wall"
+[boundary.vane_4]
+type = "wall"
+[boundary.vane_5]
+type = "wall"
+[boundary.front]
+type = "symmetry"
+[boundary.back]
+type = "symmetry"
+
+[[monitor]]
+name = "inlet_pressure"
+quantity = "mass_average"
+field = "pressure"
+boundaries = ["inlet"]
+
+[solver]
+tolerance = 1e-6
+max_iterations = 800
+
+[solver.momentum]
+scheme = "upwind"
+relaxation = 0.8
+
+[[schedule]]
+at_iteration = 201
+set = { solver.momentum.scheme = "linear-upwind" }
+
+[output]
+vtkhdf = false
+probes = [
+    { name = "p00", point = [0.405, -0.633333, 0.025] },
+    { name = "p01", point = [0.415, -0.633333, 0.025] },
+    { name = "p02", point = [0.425, -0.633333, 0.025] },
+    { name = "p03", point = [0.435, -0.633333, 0.025] },
+    { name = "p04", point = [0.445, -0.633333, 0.025] },
+    { name = "p05", point = [0.455, -0.633333, 0.025] },
+    { name = "p06", point = [0.465, -0.633333, 0.025] },
+    { name = "p07", point = [0.475, -0.633333, 0.025] },
+    { name = "p08", point = [0.485, -0.633333, 0.025] },
+    { name = "p09", point = [0.495, -0.633333, 0.025] },
+    { name = "p10", point = [0.505, -0.633333, 0.025] },
+    { name = "p11", point = [0.515, -0.633333, 0.025] },
+    { name = "p12", point = [0.525, -0.633333, 0.025] },
+    { name = "p13", point = [0.535, -0.633333, 0.025] },
+    { name = "p14", point = [0.545, -0.633333, 0.025] },
+    { name = "p15", point = [0.555, -0.633333, 0.025] },
+    { name = "p16", point = [0.565, -0.633333, 0.025] },
+    { name = "p17", point = [0.575, -0.633333, 0.025] },
+    { name = "p18", point = [0.585, -0.633333, 0.025] },
+    { name = "p19", point = [0.595, -0.633333, 0.025] },
+    { name = "p20", point = [0.605, -0.633333, 0.025] },
+    { name = "p21", point = [0.615, -0.633333, 0.025] },
+    { name = "p22", point = [0.625, -0.633333, 0.025] },
+    { name = "p23", point = [0.635, -0.633333, 0.025] },
+    { name = "p24", point = [0.645, -0.633333, 0.025] },
+    { name = "p25", point = [0.655, -0.633333, 0.025] },
+    { name = "p26", point = [0.665, -0.633333, 0.025] },
+    { name = "p27", point = [0.675, -0.633333, 0.025] },
+    { name = "p28", point = [0.685, -0.633333, 0.025] },
+    { name = "p29", point = [0.695, -0.633333, 0.025] },
+    { name = "p30", point = [0.705, -0.633333, 0.025] },
+    { name = "p31", point = [0.715, -0.633333, 0.025] },
+    { name = "p32", point = [0.725, -0.633333, 0.025] },
+    { name = "p33", point = [0.735, -0.633333, 0.025] },
+    { name = "p34", point = [0.745, -0.633333, 0.025] },
+    { name = "p35", point = [0.755, -0.633333, 0.025] },
+    { name = "p36", point = [0.765, -0.633333, 0.025] },
+    { name = "p37", point = [0.775, -0.633333, 0.025] },
+    { name = "p38", point = [0.785, -0.633333, 0.025] },
+    { name = "p39", point = [0.795, -0.633333, 0.025] },
+]
+
+# the flow through the entry plane every 10 iterations, in `run.jsonl`
+[log]
+columns = [
+    "residual.momentum", "residual.continuity", "residual.turbulence",
+    "probe.p00.velocity_x", "probe.p00.velocity_y", "probe.p00.pressure",
+    "probe.p01.velocity_x", "probe.p01.velocity_y", "probe.p01.pressure",
+    "probe.p02.velocity_x", "probe.p02.velocity_y", "probe.p02.pressure",
+    "probe.p03.velocity_x", "probe.p03.velocity_y", "probe.p03.pressure",
+    "probe.p04.velocity_x", "probe.p04.velocity_y", "probe.p04.pressure",
+    "probe.p05.velocity_x", "probe.p05.velocity_y", "probe.p05.pressure",
+    "probe.p06.velocity_x", "probe.p06.velocity_y", "probe.p06.pressure",
+    "probe.p07.velocity_x", "probe.p07.velocity_y", "probe.p07.pressure",
+    "probe.p08.velocity_x", "probe.p08.velocity_y", "probe.p08.pressure",
+    "probe.p09.velocity_x", "probe.p09.velocity_y", "probe.p09.pressure",
+    "probe.p10.velocity_x", "probe.p10.velocity_y", "probe.p10.pressure",
+    "probe.p11.velocity_x", "probe.p11.velocity_y", "probe.p11.pressure",
+    "probe.p12.velocity_x", "probe.p12.velocity_y", "probe.p12.pressure",
+    "probe.p13.velocity_x", "probe.p13.velocity_y", "probe.p13.pressure",
+    "probe.p14.velocity_x", "probe.p14.velocity_y", "probe.p14.pressure",
+    "probe.p15.velocity_x", "probe.p15.velocity_y", "probe.p15.pressure",
+    "probe.p16.velocity_x", "probe.p16.velocity_y", "probe.p16.pressure",
+    "probe.p17.velocity_x", "probe.p17.velocity_y", "probe.p17.pressure",
+    "probe.p18.velocity_x", "probe.p18.velocity_y", "probe.p18.pressure",
+    "probe.p19.velocity_x", "probe.p19.velocity_y", "probe.p19.pressure",
+    "probe.p20.velocity_x", "probe.p20.velocity_y", "probe.p20.pressure",
+    "probe.p21.velocity_x", "probe.p21.velocity_y", "probe.p21.pressure",
+    "probe.p22.velocity_x", "probe.p22.velocity_y", "probe.p22.pressure",
+    "probe.p23.velocity_x", "probe.p23.velocity_y", "probe.p23.pressure",
+    "probe.p24.velocity_x", "probe.p24.velocity_y", "probe.p24.pressure",
+    "probe.p25.velocity_x", "probe.p25.velocity_y", "probe.p25.pressure",
+    "probe.p26.velocity_x", "probe.p26.velocity_y", "probe.p26.pressure",
+    "probe.p27.velocity_x", "probe.p27.velocity_y", "probe.p27.pressure",
+    "probe.p28.velocity_x", "probe.p28.velocity_y", "probe.p28.pressure",
+    "probe.p29.velocity_x", "probe.p29.velocity_y", "probe.p29.pressure",
+    "probe.p30.velocity_x", "probe.p30.velocity_y", "probe.p30.pressure",
+    "probe.p31.velocity_x", "probe.p31.velocity_y", "probe.p31.pressure",
+    "probe.p32.velocity_x", "probe.p32.velocity_y", "probe.p32.pressure",
+    "probe.p33.velocity_x", "probe.p33.velocity_y", "probe.p33.pressure",
+    "probe.p34.velocity_x", "probe.p34.velocity_y", "probe.p34.pressure",
+    "probe.p35.velocity_x", "probe.p35.velocity_y", "probe.p35.pressure",
+    "probe.p36.velocity_x", "probe.p36.velocity_y", "probe.p36.pressure",
+    "probe.p37.velocity_x", "probe.p37.velocity_y", "probe.p37.pressure",
+    "probe.p38.velocity_x", "probe.p38.velocity_y", "probe.p38.pressure",
+    "probe.p39.velocity_x", "probe.p39.velocity_y", "probe.p39.pressure",
+]

@@ -455,6 +455,7 @@ codes! {
     MCP_DECLINED = "MCP004", Error, "A call that the person declined when the server asked for approval.";
     TOOL_CONTROL = "TOOL007", Error, "A request to the live control port of a run (`run.status`, `run.stop`, `run.set`) that cannot be made or is refused: no run listens in the directory, the token is wrong, or the setting cannot be changed during a run (L19).";
     TOOL_SETTINGS = "TOOL008", Error, "A settings search (`study.settings`, D566) that cannot start: no budget of `evaluations`, a setting that is not a case key or has no other value, objectives without a cost, no quantity to judge the answer by, or a reference or baseline run that does not run to its end.";
+    TOOL_DESIGNS = "TOOL009", Error, "Designs that `study.propose` cannot go on from: no parameter or objective, a name given twice, bounds the wrong way round, too many parameters, or an evaluated design outside the bounds or without a finite objective.";
     MCP_CANNOT_ASK = "MCP005", Error, "A call that needs the person's approval (`ask`), from a host that cannot ask (no MCP elicitation); the person allows it in `foehn-mcp.toml` or uses a host that asks.";
     MCP_POLICY = "MCP006", Error, "The action table `foehn-mcp.toml` cannot be read or written: not TOML, an unknown action kind or setting.";
     // the structural solver (L53, crate foehncraft-structure)

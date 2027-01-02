@@ -59,6 +59,9 @@ pub mod stream {
     /// The search over solver settings: selection, crossover and mutation
     /// of the candidates (`study.settings`, D566).
     pub const SETTINGS_SEARCH: u64 = 10;
+    /// The search over designs: first points, crossover, mutation and the
+    /// search of the model (`study.propose`).
+    pub const DESIGN_SEARCH: u64 = 11;
     /// Every stream with its name, for the documentation and the test that
     /// keeps the numbers distinct.
     pub const ALL: &[(u64, &str)] = &[
@@ -73,6 +76,7 @@ pub mod stream {
         (SPECTRAL_REFERENCE, "spectral-reference"),
         (NUCLEI, "nuclei"),
         (SETTINGS_SEARCH, "settings-search"),
+        (DESIGN_SEARCH, "design-search"),
     ];
 }
 
