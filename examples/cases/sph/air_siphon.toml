@@ -1,0 +1,106 @@
+# A siphon lifts a thick liquid over a wall from a higher into a lower bath
+# (2D; step 40, D613). The tube is 10 mm wide and full at the start; its crest
+# lies 70 mm above the higher level, so the liquid there is about 0.8 kPa below
+# the pressure of the air, which holds it together. Exact in the long tube:
+# the flow between two plates, q = w^3 rho g dh / (12 mu L), with the
+# difference dh of the two levels and the length L = 0.34 m along the middle
+# of the tube (0.24 L/s per metre of depth at the start).
+#
+# The twin with a vent in the top of the crest (tools/check/sph_air.py cuts
+# `crest_top` in two) lets the air in: the legs empty and nothing flows.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.001
+gravity = [0.0, -9.81, 0.0]
+max_speed = 1.5
+walls = "no-slip"
+
+# tension: the pressure of the air, here 5 % of the density times the square
+# of the speed of sound of the run
+[fluid]
+density = 1000.0
+viscosity = 0.2
+tension = 1.125e4
+
+[[fill]]
+shape = "box"
+lower = [0.0, 0.0, 0.0]
+upper = [0.094, 0.08, 0.0]
+
+[[fill]]
+shape = "box"
+lower = [0.106, 0.0, 0.0]
+upper = [0.2, 0.06, 0.0]
+
+[[fill]]
+shape = "box"
+lower = [0.045, 0.08, 0.0]
+upper = [0.055, 0.155, 0.0]
+
+[[fill]]
+shape = "box"
+lower = [0.145, 0.06, 0.0]
+upper = [0.155, 0.155, 0.0]
+
+[[fill]]
+shape = "box"
+lower = [0.055, 0.145, 0.0]
+upper = [0.145, 0.155, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, 0.0, 0.0]
+upper = [0.2, 0.2, 0.0]
+
+[[wall]]
+name = "partition"
+shape = "box"
+lower = [0.094, 0.0, 0.0]
+upper = [0.106, 0.1, 0.0]
+
+[[wall]]
+name = "leg_left_outer"
+shape = "box"
+lower = [0.037, 0.03, 0.0]
+upper = [0.045, 0.163, 0.0]
+
+[[wall]]
+name = "leg_left_inner"
+shape = "box"
+lower = [0.055, 0.03, 0.0]
+upper = [0.063, 0.145, 0.0]
+
+[[wall]]
+name = "leg_right_inner"
+shape = "box"
+lower = [0.137, 0.03, 0.0]
+upper = [0.145, 0.145, 0.0]
+
+[[wall]]
+name = "leg_right_outer"
+shape = "box"
+lower = [0.155, 0.03, 0.0]
+upper = [0.163, 0.163, 0.0]
+
+[[wall]]
+name = "crest_bottom"
+shape = "box"
+lower = [0.063, 0.137, 0.0]
+upper = [0.137, 0.145, 0.0]
+
+[[wall]]
+name = "crest_top"
+shape = "box"
+lower = [0.045, 0.155, 0.0]
+upper = [0.155, 0.163, 0.0]
+
+[time]
+end = 1.0
+
+[output]
+monitor_every = 0.01
+particles_every = 0.05

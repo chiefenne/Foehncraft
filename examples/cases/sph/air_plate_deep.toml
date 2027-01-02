@@ -1,0 +1,51 @@
+# A plate moved square to itself deep under a free surface (2D; step 40,
+# D613). The plate is 10 mm high and 3 mm thick, lies 0.1 m under the surface
+# of a thick liquid (Re = 200) and comes up to 2 m/s within the first half of
+# its height. Behind it the pressure falls below that of the air by more than
+# the head of liquid above can give: a real liquid stays at the plate, because
+# no air reaches it, and bears the pull. `sph_loads.csv` tells the push in
+# front (leading), the suction behind (trailing) and how wet the rear face is.
+# The same tank with its lid at y = 0 and a start pressure is the twin that
+# needs no air pressure (tools/check/sph_air.py).
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.001
+gravity = [0.0, -9.81, 0.0]
+max_speed = 3.0
+walls = "no-slip"
+
+# tension: the pressure of the air that the liquid bears before it lets go
+[fluid]
+density = 1000.0
+viscosity = 0.1
+tension = 4.0e4
+
+[[fill]]
+shape = "box"
+lower = [0.0, -0.16, 0.0]
+upper = [0.24, 0.0, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [0.0, -0.16, 0.0]
+upper = [0.24, 0.04, 0.0]
+
+[[wall]]
+name = "plate"
+shape = "box"
+lower = [0.08, -0.105, 0.0]
+upper = [0.083, -0.095, 0.0]
+velocity = [2.0, 0.0, 0.0]
+ramp = 0.005
+
+# travel: 5 mm at the end of the ramp, 40 mm (four heights) at 0.0225 s
+[time]
+end = 0.0225
+
+[output]
+monitor_every = 0.00025
+particles_every = 0.0025
