@@ -1,0 +1,59 @@
+# One blade on a shaft turns deep under a free surface (2D; step 40, D613).
+# The blade reaches from the shaft (radius 10 mm) to 30 mm, is 4 mm thick and
+# turns at 100 rad/s, 0.1 m under the surface of a thick liquid (Re = 200 with
+# the speed of the tip, 3 m/s, and the 20 mm of the blade). No air reaches it,
+# so a real liquid stays at its rear face. `sph_loads.csv` tells the push in
+# front (leading), the suction behind (trailing) and how wet each face is.
+# The same tank with its lid at y = 0 and a start pressure is the twin that
+# needs no air pressure.
+case_format = "sph-0.1"
+
+[sph]
+dimension = 2
+spacing = 0.001
+gravity = [0.0, -9.81, 0.0]
+max_speed = 4.0
+
+# tension: the pressure of the air that the liquid bears before it lets go
+[fluid]
+density = 1000.0
+viscosity = 0.3
+tension = 4.0e4
+
+[[fill]]
+shape = "box"
+lower = [-0.09, -0.17, 0.0]
+upper = [0.09, 0.0, 0.0]
+
+[[wall]]
+name = "tank"
+shape = "box"
+solid = "outside"
+lower = [-0.09, -0.17, 0.0]
+upper = [0.09, 0.05, 0.0]
+
+[[wall]]
+name = "shaft"
+shape = "cylinder"
+center = [0.0, -0.1, 0.0]
+radius = 0.01
+omega = [0.0, 0.0, 100.0]
+pivot = [0.0, -0.1, 0.0]
+ramp = 0.015
+
+[[wall]]
+name = "blade"
+shape = "box"
+lower = [0.005, -0.102, 0.0]
+upper = [0.03, -0.098, 0.0]
+omega = [0.0, 0.0, 100.0]
+pivot = [0.0, -0.1, 0.0]
+ramp = 0.015
+
+# one turn is 0.0628 s: the mean is taken over the turns 2 to 4
+[time]
+end = 0.26
+
+[output]
+monitor_every = 0.0005
+particles_every = 0.01
