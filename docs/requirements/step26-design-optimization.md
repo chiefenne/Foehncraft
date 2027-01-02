@@ -143,6 +143,24 @@ Acquisition by expected improvement or knowledge gradient, with
 constraints. Above roughly 20 parameters the gradient-based path of 2.1 is
 preferred, because GP cost grows with (n(d+1))^3.
 
+**Built with PR #698 (values only, no gradients yet).** `study.propose`
+proposes the next designs with one of three strategies from the published
+literature: Sobol points (Joe and Kuo 2008), NSGA-II (Deb et al. 2002) and
+kriging with the closed-form expected improvement (Jones, Schonlau and Welch
+1998), several designs at once by the constant liar (Ginsbourger et al. 2010),
+several objectives by one model of a randomly weighted sum and maximum
+(ParEGO, Knowles 2006).
+
+*Patent search of 2027-01-02 (Google Patents; no legal clearance).* US
+8,006,220 B2 is listed as active and covers a multi-objective search with a
+surrogate of its own for every metric, whose candidates are the
+non-dominated points of these surrogates: not used here, there is one model of
+one combined objective. US 9,864,953 B2 (acquisition integrated over the model
+parameters) is listed as expired and not used either: the lengths are those of
+largest likelihood. US 2014/0365180 A1 and US 2018/0349158 A1 are listed as
+abandoned applications. Nothing was found on placing guide vanes by such a
+search; EP 2620208 B1 covers a gas mixer as hardware.
+
 ### 2.5 ML surrogates from our own runs, with uncertainty (D209)
 
 Surrogates are trained only on Foehncraft (and pyaeroflow) runs of the
@@ -337,9 +355,9 @@ What does work from one run:
 | D205 | Differentiable chain of typed tools | 2.1 | approved 2026-11-21 (earlier summary) |
 | D206 | Inexact one-shot steps with warm starts | 2.2 | approved 2026-11-21 |
 | D207 | Multi-fidelity trust region, pyaeroflow as cheap level | 2.3 | approved 2026-11-21 |
-| D208 | Gradient-enhanced Bayesian optimisation | 2.4 | approved 2026-11-21 |
+| D208 | Gradient-enhanced Bayesian optimisation | 2.4 | approved 2026-11-21; kriging from values only built with PR #698, gradients open |
 | D209 | Surrogates from our own runs, with uncertainty | 2.5, replaces P14 | approved 2026-11-21 |
-| D210 | Optimisation as an agent tool with budget and limitations | 2.6 | approved 2026-11-21 |
+| D210 | Optimisation as an agent tool with budget and limitations | 2.6 | approved 2026-11-21; `study.propose` (the next designs) built with PR #698, the tool that runs them under a budget open |
 | L13 (amended) | Immersed boundaries by cut cells as a mesh operation, Brinkman topology pre-stage | 3.2, 3.3 | **decided 2026-11-21** (card 1: cut cells plus penalisation pre-stage) |
 | D211 | Immersed first, body-fitted hand-off rule | 3.4 | **decided 2026-11-21** (card 2: automatic hand-off rule) |
 | L49 | Zonal optimisation with adjoint-corrected boundaries | 4 | **decided 2026-11-21** (card 3: adjoint-corrected) |

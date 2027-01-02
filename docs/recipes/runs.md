@@ -20,6 +20,7 @@ Part of the [Recipes](../recipes.md): restart, stop and steer runs, drive runs f
 | 402 | [Follow quantities of your own while a run goes](#monitors) |
 | 633 | [Measure how long it takes to mix something](#dye-mixing) |
 | 550 | [Find out why a run is slow, and make it faster](#run-timing) |
+| 698 | [Optimise a shape or a position with your own mesher](#vane-row) |
 | 535 | [Search the solver settings of a case](#settings-search) |
 
 ---
@@ -860,6 +861,67 @@ Try it on the gallery example:
 target/release/foehn flow examples/cases/flow/duct_run_timing.toml --out output/duct_run_timing
 target/release/foehn post timing output/duct_run_timing
 ```
+<a id="vane-row"></a>
+## 698. Optimise a shape or a position with your own mesher
+
+`study.propose` is the optimiser without the runs. You ask it for designs,
+run them in any way you like, and tell it the results.
+
+1. Write down the parameters with their bounds and the targets; all targets
+   are minimised (give the negative of one to maximise).
+2. Ask for the first designs, and run them:
+
+   ```
+   foehn call study.propose --input examples/cases/tools/propose_designs.json
+   ```
+
+   ```json
+   {
+     "strategy": "bayesian",
+     "parameters": [{"name": "height", "min": -0.17, "max": -0.05},
+                    {"name": "turn", "min": -45, "max": 45}],
+     "objectives": ["unevenness"],
+     "evaluated": [{"parameters": {"height": -0.08, "turn": 0}, "objectives": {"unevenness": 1.41}},
+                   {"parameters": {"height": -0.05, "turn": 40}}],
+     "count": 4
+   }
+   ```
+
+3. Add each result to `evaluated` and ask again. A design that failed (no
+   mesh, no steady average) goes in without `objectives`: the search keeps
+   away from it.
+4. Stop when the budget is spent. `best` and `front` name the best designs
+   and the trade-off curve.
+
+The tool holds no state: the table is the study. It goes on after a stop, and
+another strategy can take over the same table.
+
+| When | Strategy |
+|---|---|
+| to see what the parameters do, or to run everything at once | `sampling` |
+| few expensive runs, up to about ten parameters, smooth targets | `bayesian` |
+| many cheap runs, many parameters, rough targets | `genetic` |
+| one target with several valleys | give a second target too: the designs stay more varied |
+
+- Look at the best designs: when they press against a bound, widen it and go
+  on with the same table.
+- Do not throw out a design because its residuals stall. Average the targets
+  over the last iterations and reject it only when the averages drift.
+- Run the winners on a finer mesh and, when their wakes swing, in time before
+  you believe the numbers.
+
+The example moves and turns five vanes in a duct, with KoflCraft as the
+mesher ([gallery 698](../gallery/runs.md#vane-row)):
+
+```
+export KOFL=/path/to/kofl
+python3 examples/studies/vane_row/study.py search --strategy bayesian --target both
+```
+
+Check the tool on your machine: `python3 tools/check/design_search.py`.
+
+---
+
 <a id="settings-search"></a>
 ## 535. Search the solver settings of a case
 

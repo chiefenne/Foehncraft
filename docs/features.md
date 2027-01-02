@@ -1005,6 +1005,17 @@ validated range, one mesh only, …) in its report and its JSON result.
   count, and "the settings of the case stay" is a result. Three searches
   with their numbers: [gallery 535](gallery/runs.md#settings-search),
   [recipe 535](recipes/runs.md#settings-search).
+- **The next designs of a study (D208, D210).** The tool `study.propose`
+  takes the parameters of a design with their bounds and the table of the
+  designs evaluated so far, and answers with the designs to run next: Sobol
+  points that fill the box, offspring of the best designs (NSGA-II, Deb et
+  al. 2002), or the places where a kriging model expects the largest
+  improvement (Jones, Schonlau and Welch 1998; for several targets Knowles
+  2006). It works for one target or several, returns the trade-off front,
+  keeps away from designs that failed, and holds no state: how a design
+  becomes a mesh and a run is the caller's. The example moves and turns a
+  row of vanes in a duct, meshed anew by KoflCraft for every design:
+  [gallery 698](gallery/runs.md#vane-row), [recipe 698](recipes/runs.md#vane-row).
 - **An MCP server for assistants.** `foehn mcp` serves every tool to an
   assistant over the Model Context Protocol (L18): only inside the read and
   write roots it is started with, with an action table per project that

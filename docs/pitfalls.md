@@ -106,6 +106,15 @@ instead.
 - **Judge settling by a monitored value** (reattachment length, torque,
   bulk velocity, Nusselt number), read from monitors or intermediate
   results.
+- **A design search must not throw out runs because they swing.** In the
+  vane study (gallery 698) the wakes of stalled vanes kept a steady run from
+  settling, and a limit on the swing of the inlet pressure rejected the most
+  even of the first four designs. Averages over the iterations 400 to 800
+  held within 2 % up to iteration 2500 although the unevenness itself swung
+  by 20 %. Average the targets, reject a design only when the averages of two
+  halves differ, and repeat the winners on a
+  finer mesh and in time: the averages ranked the designs rightly, but the
+  best one had 0.68 in time where its iterations averaged 0.24.
 - **Relaxation ramp for separated SIMPLEC cases:** momentum relaxation 0.5,
   then 0.8 from iteration 100 (`[[schedule]]`). With 0.5 throughout the
   count doubles; 0.9 stalls the residual at 1e-4. The count roughly

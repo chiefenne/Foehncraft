@@ -3088,6 +3088,28 @@ gaps = [
 ]
 
 [[feature]]
+id = "run.design-proposals"
+area = "Runs and results"
+title = "The next designs of a study: Sobol sampling, NSGA-II, kriging with expected improvement, one or several targets"
+switch = "tool study.propose"
+decisions = ["D208", "D210"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-opt/src/sobol.rs::every_dimension_fills_every_interval_once", what = "the property that defines the Sobol points: every one of 2^m equal intervals of every dimension holds one of the first 2^m points" },
+  { kind = "exact", test = "crates/foehncraft-opt/src/bayes.rs::the_hartmann_function_is_minimised_in_few_evaluations", what = "the three-dimensional Hartmann function against its published minimum" },
+  { kind = "exact", test = "crates/foehncraft-opt/src/genetic.rs::two_objectives_spread_over_the_front", what = "two targets with a known trade-off curve: the designs lie near it and spread along it" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/propose.rs::both_searches_beat_the_sampling", what = "genetic and Bayesian proposals come closer to a known minimum than sampling with as many evaluations" },
+  { kind = "consistency", test = "crates/foehncraft-tools/src/propose.rs::a_table_gives_the_same_proposals_again", what = "the tool has no state: the same table and seed give the same designs" },
+  { kind = "consistency", case = "vane_channel", what = "a row of five vanes in a duct searched for even flow and for low loss with all three strategies", doc = "docs/gallery/runs.md#vane-row" },
+]
+gaps = [
+  "no gradients of the adjoint in the kriging model (the second half of D208)",
+  "no constraints: a design that breaks one is reported as failed",
+  "no tool that runs the designs under a budget (the second half of D210): the caller's script does",
+  "one seed per search in the example: the spread over seeds is not measured",
+  "the targets of the example are averages over iterations of a steady run: they rank three designs as their runs in time do, but the best one has an unevenness of 0.24 there and 0.68 in time",
+]
+
+[[feature]]
 id = "run.settings-search"
 area = "Runs and results"
 title = "Settings search: the fastest solver settings with the same answer, Pareto front, check on a finer mesh"

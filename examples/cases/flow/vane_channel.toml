@@ -3,9 +3,11 @@
 # D210). The part is the flue gas channel of KoflCraft
 # (test-fixtures/flue-gas-channel), in 2D.
 #
+# `meshes/vane_channel.vtkhdf` is the mesh of the vanes as drawn that KoflCraft
+# writes (packed afterwards):
+#
 #   kofl mesh examples/studies/vane_row/channel.section.json MESH \
 #       --settings examples/studies/vane_row/mesh_search.json
-#   foehn flow examples/cases/flow/vane_channel.toml --set mesh.file='"MESH/foehncraft.vtkhdf"'
 #
 # Air at 20 degrees C, 15 m/s in the mean at the inlet, Re = 99 000 on the
 # inlet width; the inlet takes the developed profile of a periodic channel
@@ -21,7 +23,7 @@
 case_format = "0.6"
 
 [mesh]
-file = "../../../output/vane_row/drawn/mesh/foehncraft.vtkhdf"
+file = "../../meshes/vane_channel.vtkhdf"
 renumber = "rcm"
 
 [fluid]
@@ -79,6 +81,13 @@ relaxation = 0.8
 [[schedule]]
 at_iteration = 201
 set = { solver.momentum.scheme = "linear-upwind" }
+
+# The equation of k goes down slowly; at 6e-3 the unevenness of the flow and
+# the loss are close to their values 2000 iterations later. The study keeps
+# 1e-6, so that every design runs for 800 iterations.
+[[schedule]]
+at_iteration = 401
+set = { solver.tolerance = 6e-3 }
 
 [output]
 vtkhdf = false

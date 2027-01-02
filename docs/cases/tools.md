@@ -18,6 +18,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `ramp_expression.json` | `expression.eval` | a ramped parabolic inlet profile with constants, at three points |
 | `scalar_mms.json` | `study.scalar` | the manufactured-solution sweep of scalar transport on polygons (observed order about 2) |
 | `settings_cavity.json` | `study.settings` | a small settings search (D566) of the lid-driven cavity at Re = 100 with the cost counted in iterations: 12 candidates over the usual settings of a steady case, into `output/tools/settings-cavity` ([gallery 535](../gallery/runs.md#settings-search)) |
+| `propose_designs.json` | `study.propose` | the next four designs of a search (D208, D210): two parameters of a row of vanes, eight designs with one failed, kriging and expected improvement ([gallery 698](../gallery/runs.md#vane-row)) |
 | `session_open_cavity.json` | `session.open` | opens the cavity of `flow/session_cavity_teacher.toml` as a flow session (D105); the session lives as long as the process, so from the command line it is useful inside a script |
 | `session_cavity_stepping.jsonl` | `journal.replay` | a script of the stepping API (D105): open, advance 100, snapshot, advance 50, restore, advance 50, get, info, close, all in one process with `foehn run --script` |
 | `cavity_session.jsonl` | `journal.replay` | a script of four calls (check, run, derive, read) for `foehn run --script` (D197); not an input of `foehn call` but its `script` |

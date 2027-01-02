@@ -3,7 +3,9 @@
 
     python3 examples/studies/vane_row/study.py drawn            # the vanes as drawn, and none
     python3 examples/studies/vane_row/study.py search           # all strategies and targets
+    python3 examples/studies/vane_row/study.py wide             # goes on with wider bounds
     python3 examples/studies/vane_row/study.py fine NAME ...    # designs on a wall-resolving mesh
+    python3 examples/studies/vane_row/study.py time NAME ...    # designs run with `drawn`, in time
 
 Every design is a section file with the vanes moved (`vanes.py`), meshed
 anew by KoflCraft (`kofl mesh`) and run by FoehnCraft; `study.propose` says
@@ -54,6 +56,8 @@ FROM = 400
 #: largest difference of the unevenness between the two halves of the
 #: averaging for a design that counts
 DRIFT = 0.1
+#: the bounds of `wide`, where the most even designs of the searches pointed to
+WIDE = {"turn": {"min": -90.0, "max": 0.0}, "fan": {"min": -20.0, "max": 20.0}}
 STRATEGIES = ("sampling", "genetic", "bayesian")
 TARGETS = {"even": ["unevenness"], "loss": ["loss"], "both": ["unevenness", "loss"]}
 
@@ -80,14 +84,14 @@ def unevenness(v: list[float]) -> float:
     return (sum((w / mean - 1) ** 2 for w in v) / len(v)) ** 0.5
 
 
-def measure(out: Path) -> dict:
-    """The two targets from the averages over the iterations from `FROM` on.
+def measure(out: Path, start: int = FROM) -> dict:
+    """The two targets from the averages over the iterations from `start` on.
 
     `swing` is the standard deviation of the unevenness over these
     iterations, `drift` how far the averages of their two halves lie apart.
     """
     rows = [r for line in (out / "run.jsonl").open() if '"table_row"' in line for r in [json.loads(line)]]
-    rows = [r["values"] for r in rows if r["table"] == "iteration" and r["index"] >= FROM]
+    rows = [r["values"] for r in rows if r["table"] == "iteration" and r["index"] >= start]
     n = sum(k.startswith("probe.") and k.endswith("pressure") for k in rows[0])
 
     def strips(field):
@@ -103,7 +107,7 @@ def measure(out: Path) -> dict:
     share = [w / (sum(profile) / n) for w in profile]
     each = [unevenness(r) for r in down]
     half = len(rows) // 2
-    inlet = [float(r["inlet_pressure"]) for r in table(out / "monitors.csv") if int(r["iteration"]) >= FROM]
+    inlet = [float(r["inlet_pressure"]) for r in table(out / "monitors.csv") if int(r["iteration"]) >= start]
     inlet = sum(inlet) / len(inlet)
     return {
         "unevenness": unevenness(profile),
@@ -118,6 +122,40 @@ def measure(out: Path) -> dict:
     }
 
 
+def in_time(out: Path, end: float, threads: int) -> dict:
+    """A kept design of `drawn` run on in time; the targets over the last 0.25 s."""
+    text = (out / "case.toml").read_text()
+    text = text[: text.index("[solver]")] + f"""[solver]
+log_every = 500
+[solver.momentum]
+scheme = "linear-upwind"
+
+[time]
+scheme = "bdf2"
+time_step = 1e-4
+end_time = {end}
+adaptive = true
+max_cfl = 2.0
+
+[run]
+restart = "{out / "flow/restart.h5"}"
+
+""" + text[text.index("[output]") : text.index("# the flow through the entry plane")]
+    case = out / "time.toml"
+    case.write_text(text)
+    subprocess.run([FOEHN, "--quiet", "flow", str(case), "--out", str(out / "time"), "--threads", str(threads)], check=False)
+    rows = [r for r in table(out / "time/probes.csv") if float(r["time"]) > end - 0.25]
+    inlet = [float(r["inlet_pressure"]) for r in table(out / "time/monitors.csv") if float(r["time"]) > end - 0.25]
+    n = sum(k.endswith("_p") for k in rows[0])
+    mass, power = [0.0] * n, 0.0
+    for r in rows:
+        for i in range(n):
+            u, v, p = (float(r[f"p{i:02d}_{k}"]) for k in "uvp")
+            mass[i] -= v
+            power -= (p + 0.5 * DENSITY * (u * u + v * v)) * v
+    return {"unevenness": unevenness(mass), "loss": sum(inlet) / len(inlet) + inlet_head() - power / sum(mass)}
+
+
 def without_vanes() -> dict:
     s = json.loads(json.dumps(SECTION))
     s["loops"] = s["loops"][:1]
@@ -126,7 +164,7 @@ def without_vanes() -> dict:
     return s
 
 
-def evaluate(section: dict, out: Path, mesh: str = "mesh_search.json", sets=(), threads: int = 1, keep: bool = False) -> dict:
+def evaluate(section: dict, out: Path, mesh: str = "mesh_search.json", sets=(), threads: int = 1, keep: bool = False, start: int = FROM) -> dict:
     """Meshes a section and runs it: the measures, or `failed` with why."""
     t0 = time.time()
     shutil.rmtree(out, ignore_errors=True)
@@ -140,8 +178,9 @@ def evaluate(section: dict, out: Path, mesh: str = "mesh_search.json", sets=(), 
         return {"failed": "mesh: " + (p.stderr or p.stdout).strip()[-300:]}
     names = {b["name"] for b in section["boundaries"]}
     text = CASE.read_text()
-    text = text.replace("../../../output/vane_row/drawn/mesh/foehncraft.vtkhdf", str((out / "mesh/foehncraft.vtkhdf").resolve()))
+    text = text.replace("../../meshes/vane_channel.vtkhdf", str((out / "mesh/foehncraft.vtkhdf").resolve()))
     text = text.replace('"vane_channel_inlet.csv"', f'"{CASE.parent / "vane_channel_inlet.csv"}"')
+    text = text.replace("solver.tolerance = 6e-3", "solver.tolerance = 1e-6")
     for i in range(1, 6):
         if f"vane_{i}" not in names:
             text = text.replace(f'[boundary.vane_{i}]\ntype = "wall"\n', "")
@@ -158,7 +197,7 @@ def evaluate(section: dict, out: Path, mesh: str = "mesh_search.json", sets=(), 
     # exit 2: the residuals are above the tolerance
     if p.returncode not in (0, 2):
         return {"failed": "flow: " + (p.stderr or p.stdout).strip()[-300:]}
-    m = measure(out / "flow")
+    m = measure(out / "flow", start)
     m["seconds"] = round(time.time() - t0, 1)
     if m["drift"] > DRIFT:
         m["failed"] = f"no steady average: the unevenness drifts by {m['drift']:.2f}"
@@ -177,7 +216,7 @@ def replaced(text: str, key: str, value: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def propose(strategy: str, target: str, done: list[dict], count: int, seed: int) -> dict:
+def propose(strategy: str, target: str, done: list[dict], count: int, seed: int, box: list[dict]) -> dict:
     evaluated = []
     for r in done:
         e = {"parameters": r["parameters"]}
@@ -187,7 +226,7 @@ def propose(strategy: str, target: str, done: list[dict], count: int, seed: int)
     p = subprocess.run(
         [FOEHN, "--quiet", "call", "study.propose", "--input", "-"],
         input=json.dumps({
-            "strategy": strategy, "parameters": ROW, "objectives": TARGETS[target],
+            "strategy": strategy, "parameters": box, "objectives": TARGETS[target],
             "evaluated": evaluated, "count": count, "seed": seed,
         }),
         capture_output=True, text=True, check=False,
@@ -221,12 +260,16 @@ class Runs:
         return r
 
 
-def search(root: Path, strategy: str, target: str, budget: int, jobs: int, seed: int, runs: Runs) -> list[dict]:
-    """One search: `budget` flow runs, `jobs` at once. The list of its designs in order."""
+def search(root: Path, strategy: str, target: str, budget: int, jobs: int, seed: int, runs: Runs, box=ROW, known=(), name="") -> list[dict]:
+    """One search: `budget` flow runs, `jobs` at once. The list of its designs in order.
+
+    `known` are designs the strategy knows beforehand; they cost nothing here.
+    """
+    name = name or f"{strategy}-{target}"
     done: list[dict] = []
     spent = 0
     while spent < budget:
-        todo = propose(strategy, target, done, min(jobs, budget - spent), seed)["designs"]
+        todo = propose(strategy, target, [*known, *done], min(jobs, budget - spent), seed, box)["designs"]
 
         def one(item):
             i, d = item
@@ -236,7 +279,7 @@ def search(root: Path, strategy: str, target: str, budget: int, jobs: int, seed:
             s = place(SECTION, row(d))
             if min(gaps(s)) < ROOM:
                 return d, {"failed": "the vanes do not fit", "no_run": True}, False
-            return d, evaluate(s, root / "work" / f"{strategy}-{target}-{i}"), False
+            return d, evaluate(s, root / "work" / f"{name}-{i}"), False
 
         with ThreadPoolExecutor(jobs) as ex:
             for d, r, old in ex.map(one, enumerate(todo)):
@@ -246,21 +289,22 @@ def search(root: Path, strategy: str, target: str, budget: int, jobs: int, seed:
         good = [r for r in done if "failed" not in r]
         if good:
             print(
-                f"{strategy:9s} {target:5s} {spent:3d} of {budget} runs, {len(done) - len(good)} failed, best: "
+                f"{name:14s} {spent:3d} of {budget} runs, {len(done) - len(good)} failed, best: "
                 f"unevenness {min(r['unevenness'] for r in good):.3f}, loss {min(r['loss'] for r in good):.1f} Pa",
                 flush=True,
             )
-    (root / f"{strategy}-{target}.json").write_text(json.dumps(done, indent=1))
+    (root / f"{name}.json").write_text(json.dumps(done, indent=1))
     return done
 
 
 def main() -> int:
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("what", choices=["drawn", "search", "fine"])
-    a.add_argument("names", nargs="*", help="fine: drawn, none, or NAME=JSON of the five numbers")
+    a.add_argument("what", choices=["drawn", "search", "wide", "fine", "time"])
+    a.add_argument("names", nargs="*", help="drawn, none, or NAME=JSON of the five numbers; time: names run before with `drawn`")
     a.add_argument("--out", type=Path, default=ROOT / "output/vane_row")
     a.add_argument("--budget", type=int, default=40, help="flow runs per search")
     a.add_argument("--jobs", type=int, default=4, help="runs at once, one thread each")
+    a.add_argument("--end", type=float, default=1.2, help="time: simulated seconds")
     a.add_argument("--seed", type=int, default=1)
     a.add_argument("--strategy", action="append", choices=STRATEGIES)
     a.add_argument("--target", action="append", choices=list(TARGETS))
@@ -274,8 +318,20 @@ def main() -> int:
             for t in ["both"] if s == "sampling" else o.target or TARGETS:
                 search(o.out, s, t, o.budget, o.jobs, o.seed, runs)
         return 0
+    if o.what == "wide":
+        # every design of the searches is known; the turn may go on to 90 degrees
+        runs = Runs(o.out / "runs.jsonl")
+        box = [{**p, **WIDE.get(p["name"], {})} for p in ROW]
+        inside = [r for r in runs.known.values() if all(b["min"] <= r["parameters"][b["name"]] <= b["max"] for b in box)]
+        for t in o.target or ["even"]:
+            search(o.out, "bayesian", t, o.budget, o.jobs, o.seed, runs, box, inside, f"wide-{t}")
+        return 0
+    if o.what == "time":
+        for name in o.names:
+            print(name, in_time(o.out / name, o.end, o.jobs), flush=True)
+        return 0
     fine = o.what == "fine"
-    sets = ["wall_treatment=\"low-re\"", "max_iterations=2500", "vtkhdf=true"] if fine else ["vtkhdf=true"]
+    sets = ["wall_treatment=\"low-re\"", "max_iterations=2000", "vtkhdf=true"] if fine else ["vtkhdf=true"]
     mesh = "mesh_fine.json" if fine else "mesh_search.json"
     designs = {}
     for n in o.names or ["drawn", "none"]:
@@ -284,7 +340,7 @@ def main() -> int:
 
     def run(item):
         name, s = item
-        return name, evaluate(s, o.out / (name + "-fine" * fine), mesh, sets, keep=True)
+        return name, evaluate(s, o.out / (name + "-fine" * fine), mesh, sets, keep=True, start=1000 if fine else FROM)
 
     with ThreadPoolExecutor(o.jobs) as ex:
         for name, m in ex.map(run, designs.items()):

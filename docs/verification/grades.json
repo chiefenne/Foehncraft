@@ -2373,6 +2373,22 @@
    "range": {}
   },
   {
+   "id": "run.design-proposals",
+   "title": "The next designs of a study: Sobol sampling, NSGA-II, kriging with expected improvement, one or several targets",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no gradients of the adjoint in the kriging model (the second half of D208)",
+    "no constraints: a design that breaks one is reported as failed",
+    "no tool that runs the designs under a budget (the second half of D210): the caller's script does",
+    "one seed per search in the example: the spread over seeds is not measured",
+    "the targets of the example are averages over iterations of a steady run: they rank three designs as their runs in time do, but the best one has an unevenness of 0.24 there and 0.68 in time"
+   ],
+   "range": {}
+  },
+  {
    "id": "run.settings-search",
    "title": "Settings search: the fastest solver settings with the same answer, Pareto front, check on a finer mesh",
    "grade": "partial",
