@@ -4,8 +4,10 @@
     python3 examples/studies/vane_row/study.py drawn            # the vanes as drawn, and none
     python3 examples/studies/vane_row/study.py search           # all strategies and targets
     python3 examples/studies/vane_row/study.py wide             # goes on with wider bounds
+    python3 examples/studies/vane_row/study.py each             # every vane free, from the rows on
     python3 examples/studies/vane_row/study.py fine NAME ...    # designs on a wall-resolving mesh
     python3 examples/studies/vane_row/study.py time NAME ...    # designs run with `drawn`, in time
+    python3 examples/studies/vane_row/study.py settle NAME ...  # steady again from there: one flow or two
 
 Every design is a section file with the vanes moved (`vanes.py`), meshed
 anew by KoflCraft (`kofl mesh`) and run by FoehnCraft; `study.propose` says
@@ -44,7 +46,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 
-from vanes import DRAWN, ROOM, ROW, gaps, place, row
+from vanes import DRAWN, EACH, ROOM, ROW, as_each, each, gaps, place, row
 
 CASE = ROOT / "examples/cases/flow/vane_channel.toml"
 SECTION = json.loads((HERE / "channel.section.json").read_text())
@@ -153,7 +155,57 @@ restart = "{out / "flow/restart.h5"}"
             u, v, p = (float(r[f"p{i:02d}_{k}"]) for k in "uvp")
             mass[i] -= v
             power -= (p + 0.5 * DENSITY * (u * u + v * v)) * v
-    return {"unevenness": unevenness(mass), "loss": sum(inlet) / len(inlet) + inlet_head() - power / sum(mass)}
+    share = [m * n / sum(mass) for m in mass]
+    each_row = [unevenness([-float(r[f"p{i:02d}_v"]) for i in range(n)]) for r in rows]
+    return {
+        "unevenness": unevenness(mass),
+        "loss": sum(inlet) / len(inlet) + inlet_head() - power / sum(mass),
+        "peak": max(share),
+        "back_flow": sum(s < 0 for s in share) / n,
+        "within_15_percent": sum(abs(s - 1) < 0.15 for s in share) / n,
+        "swing": max(each_row) - min(each_row),
+        "share": [round(s, 4) for s in share],
+    }
+
+
+def settle(out: Path) -> dict:
+    """The steady run of a design started from the end of its run in time.
+
+    Where it stays there and its residuals fall, the flow in time is a steady
+    solution; where the quick run gave another flow, the design has two.
+    """
+    mesh, text = out / "mesh/foehncraft.vtkhdf", (out / "case.toml").read_text()
+    subprocess.run([KOFL, "motion", "transfer", str(mesh), str(mesh), str(out / "same")], capture_output=True, check=True)
+    text = text[: text.index("[[schedule]]")] + text[text.index("[output]") :]
+    text = text.replace('scheme = "upwind"', 'scheme = "linear-upwind"').replace("potential_flow = true\n", "")
+    text = text.replace("max_iterations = 800", "max_iterations = 1600")
+    text = text.replace("[boundary.inlet]", f"""[initial.from]
+mesh = "{mesh}"
+fields = "{out / "time/fields.vtkhdf"}"
+transfer = "{out / "same/transfer.h5"}"
+
+[boundary.inlet]""", 1)
+    (out / "settle.toml").write_text(text)
+    subprocess.run([FOEHN, "--quiet", "flow", str(out / "settle.toml"), "--out", str(out / "settle"), "--threads", "1"], check=False)
+    return measure(out / "settle", 1000)
+
+
+def around(best: dict) -> list[dict]:
+    """The bounds of `EACH` narrowed around a design.
+
+    Fifteen numbers are too many for a kriging model of the whole box: nearly
+    every place it has not seen is one where the vanes touch.
+    """
+    reach = {"x": 0.015, "y": 0.025, "turn": 25.0}
+    box = []
+    for b in EACH:
+        middle, half = best[b["name"]], reach[b["name"].split("_")[0]]
+        box.append({"name": b["name"], "min": max(b["min"], middle - half), "max": min(b["max"], middle + half)})
+    return box
+
+
+def designed(d: dict) -> dict:
+    return place(SECTION, each(d) if "x_1" in d else row(d))
 
 
 def without_vanes() -> dict:
@@ -260,7 +312,7 @@ class Runs:
         return r
 
 
-def search(root: Path, strategy: str, target: str, budget: int, jobs: int, seed: int, runs: Runs, box=ROW, known=(), name="") -> list[dict]:
+def search(root: Path, strategy: str, target: str, budget: int, jobs: int, seed: int, runs: Runs, box=ROW, known=(), name="", poses=row) -> list[dict]:
     """One search: `budget` flow runs, `jobs` at once. The list of its designs in order.
 
     `known` are designs the strategy knows beforehand; they cost nothing here.
@@ -276,7 +328,7 @@ def search(root: Path, strategy: str, target: str, budget: int, jobs: int, seed:
             old = runs.known.get(runs.key(d))
             if old:
                 return d, old, True
-            s = place(SECTION, row(d))
+            s = place(SECTION, poses(d))
             if min(gaps(s)) < ROOM:
                 return d, {"failed": "the vanes do not fit", "no_run": True}, False
             return d, evaluate(s, root / "work" / f"{name}-{i}"), False
@@ -299,8 +351,8 @@ def search(root: Path, strategy: str, target: str, budget: int, jobs: int, seed:
 
 def main() -> int:
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("what", choices=["drawn", "search", "wide", "fine", "time"])
-    a.add_argument("names", nargs="*", help="drawn, none, or NAME=JSON of the five numbers; time: names run before with `drawn`")
+    a.add_argument("what", choices=["drawn", "search", "wide", "each", "fine", "time", "settle"])
+    a.add_argument("names", nargs="*", help="drawn, none, or NAME=JSON of the five numbers; time, settle: names run before with `drawn`, `time`")
     a.add_argument("--out", type=Path, default=ROOT / "output/vane_row")
     a.add_argument("--budget", type=int, default=40, help="flow runs per search")
     a.add_argument("--jobs", type=int, default=4, help="runs at once, one thread each")
@@ -326,9 +378,28 @@ def main() -> int:
         for t in o.target or ["even"]:
             search(o.out, "bayesian", t, o.budget, o.jobs, o.seed, runs, box, inside, f"wide-{t}")
         return 0
+    if o.what == "each":
+        # every vane free, starting from the rows
+        runs = Runs(o.out / "runs_each.jsonl")
+        rows = [{**r, "parameters": as_each(r["parameters"])} for r in Runs(o.out / "runs.jsonl").known.values()]
+        best = min((r for r in rows if "failed" not in r), key=lambda r: r["unevenness"])["parameters"]
+        for s in o.strategy or STRATEGIES[1:]:
+            box = EACH if s == "genetic" else around(best)
+            inside = [r for r in rows if all(b["min"] <= r["parameters"][b["name"]] <= b["max"] for b in box)]
+            print(f"{s}: {len(inside)} of {len(rows)} rows lie inside the bounds", flush=True)
+            for t in o.target or ["both"]:
+                search(o.out, s, t, o.budget, o.jobs, o.seed, runs, box, inside, f"each-{s}-{t}", each)
+        return 0
+    if o.what == "settle":
+        with ThreadPoolExecutor(o.jobs) as ex:
+            for name, m in zip(o.names, ex.map(lambda n: settle(o.out / n), o.names)):
+                print(name, {k: v for k, v in m.items() if k != "share"}, flush=True)
+        return 0
     if o.what == "time":
-        for name in o.names:
-            print(name, in_time(o.out / name, o.end, o.jobs), flush=True)
+        with ThreadPoolExecutor(o.jobs) as ex:
+            for name, m in zip(o.names, ex.map(lambda n: in_time(o.out / n, o.end, 1), o.names)):
+                (o.out / f"{name}-time.json").write_text(json.dumps(m, indent=1))
+                print(name, {k: v for k, v in m.items() if k != "share"}, flush=True)
         return 0
     fine = o.what == "fine"
     sets = ["wall_treatment=\"low-re\"", "max_iterations=2000", "vtkhdf=true"] if fine else ["vtkhdf=true"]
@@ -336,7 +407,7 @@ def main() -> int:
     designs = {}
     for n in o.names or ["drawn", "none"]:
         name, _, numbers = n.partition("=")
-        designs[name] = without_vanes() if name == "none" else place(SECTION, row(json.loads(numbers) if numbers else DRAWN))
+        designs[name] = without_vanes() if name == "none" else designed(json.loads(numbers) if numbers else DRAWN)
 
     def run(item):
         name, s = item
