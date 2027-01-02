@@ -1567,14 +1567,20 @@ the first runs with them showed (CPU threads, 2027-01-01; check
   are counted by runs of cells (0.26 to 0.09 s per count on a box of 3.3
   million cells, 4 cores), once for a row and its particle file, and two
   sums of the card are arranged for its threads. None of this changes a
-  number. A card has not measured it.
+  number. On 2027-01-02 the same run on that card takes 21.21 s with the
+  tables and 19.25 s without: +10.2 %, still **not met**. Of the difference
+  1.2 s is in the steps, about 1 s of it the shares of every fourth step
+  (from the timed passes, which are estimates), and 0.7 s in the rows and
+  files.
 - **A GPU card** (RTX 2080, 2027-01-01): the shares add up to the loads of
   the card, and the restart file is the same bytes with the tables on and
   off. The first row of the monitor differed from the CPU threads by 41 % of
   the largest share: the device solver summed its first loads from positions
   without pressures. Release 2.5.0 has this fault in the first row of
   `sph.csv` on a GPU; every later row was right. Fixed; the test of the two
-  back ends holds the first row now. The fix has not run on a card.
+  back ends holds the first row now. On 2027-01-02 the card and the CPU
+  threads agree in the first three rows to 4.5 · 10⁻¹⁶ of the largest
+  share.
 - Limits: particles inside a finite-volume flow write none of the three
   tables. In a run with several fluids every fluid counts as liquid in the
   spaces, air as particles included. The first row of the budget after a
