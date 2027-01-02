@@ -102,3 +102,23 @@ def row(d):
     return [(d["x_first"] + i * (d["x_last"] - d["x_first"]) / 4, d["height"], d["turn"] + (i - 2) * d["fan"]) for i in range(5)]
 
 DRAWN = dict(x_first=0.468082, x_last=0.668082, height=-0.075998, turn=0.0, fan=0.0)
+
+#: every vane on its own: its place, its height and its turn
+EACH = [
+    p
+    for i in range(5)
+    for p in (
+        dict(name=f"x_{i + 1}", min=0.42 + 0.0475 * i, max=0.55 + 0.0475 * i),
+        dict(name=f"y_{i + 1}", min=-0.170, max=-0.050),
+        dict(name=f"turn_{i + 1}", min=-90.0, max=45.0),
+    )
+]
+
+
+def each(d):
+    return [(d[f"x_{i}"], d[f"y_{i}"], d[f"turn_{i}"]) for i in range(1, 6)]
+
+
+def as_each(d):
+    """A row written in the numbers of `EACH`."""
+    return {f"{k}_{i}": v for i, pose in enumerate(row(d), 1) for k, v in zip(("x", "y", "turn"), pose)}

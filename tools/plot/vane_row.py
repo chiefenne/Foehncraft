@@ -54,14 +54,15 @@ def polygons(path):
         return [points[i] for i in faces], cells["velocity"][:][g["CellData/OwnerCell"][:]]
 
 
-def fields(out, study, named):
+def fields(out, study, named, run="flow", end=""):
+    """The picture of named designs: fields of the folder `run`, numbers of `NAME<end>.json`."""
     fig, axes = plt.subplots(
         2, len(named), figsize=(4.1 * len(named), 9.4), squeeze=False,
         gridspec_kw={"height_ratios": [3.2, 1]}, constrained_layout=True,
     )
     for (name, label), top, low in zip(named, *axes):
-        m = json.loads(need(study / f"{name}.json").read_text())
-        polys, velocity = polygons(need(study / name / "flow/fields.vtkhdf"))
+        m = json.loads(need(study / f"{name}{end}.json").read_text())
+        polys, velocity = polygons(need(study / name / run / "fields.vtkhdf"))
         speed = np.hypot(velocity[:, 0], velocity[:, 1])
         c = PolyCollection(polys, array=speed, cmap=RAINBOW, edgecolors="face", linewidths=0.2, rasterized=True)
         c.set_clim(0, 20)
@@ -80,7 +81,7 @@ def fields(out, study, named):
         low.grid(alpha=0.3)
     axes[1][0].set_ylabel("flow / even flow (-)")
     fig.colorbar(c, ax=axes[0].tolist(), shrink=0.75, label="speed (m/s)", pad=0.01)
-    fig.savefig(out / "vane_row_fields.png", dpi=110)
+    fig.savefig(out, dpi=110)
 
 
 def best_so_far(designs, key):
@@ -154,7 +155,7 @@ def main():
     register()
     out, study = Path(sys.argv[1]), Path(sys.argv[2])
     named = [tuple(a.partition("=")[::2]) for a in sys.argv[3:]]
-    fields(out, study, named)
+    fields(out / "vane_row_fields.png", study, named)
     search(out, study, named)
 
 

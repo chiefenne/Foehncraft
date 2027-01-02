@@ -21,6 +21,7 @@ Part of the [Example gallery](../gallery.md): adjoint-ready kernels, runs that a
 | 633 | [How long until a dye is mixed: the standard deviation of a scalar](#dye-mixing) | 7 | `volume_deviation`, `volume_min`, `volume_max` and `phase` of `[[monitor]]`; a dye stirred in a cavity whose lid and floor move in turns falls below 5 % after 46 s (D425) |
 | 550 | [Where the time goes: a run that says why it is slow](#run-timing) | 5 | seconds per phase of every iteration in `timing.csv`, a message for each slow iteration with its reason, findings with the settings that help, `foehn post timing` during and after the run |
 | 698 | [Where should the vanes stand: even flow against pressure loss](#vane-row) | 26 | `study.propose`: a row of five vanes in a duct, searched with Sobol sampling, NSGA-II and kriging for even flow and for low loss; KoflCraft meshes every design anew (D208, D210) |
+| 700 | [Every vane free: a better design, or a flow that only looks better](#vane-each) | 26 | the row of gallery 698 with fifteen numbers; five designs in time show that the most even quick runs average a second, swinging flow (D208, D210) |
 | 535 | [A search of the solver settings: the fastest settings with the same answer](#settings-search) | 7 | `foehn study settings`: candidates over case keys against a tight reference run, the Pareto front of wall time against deviation, the effect of every setting, the gain at the same stopping test, the check on a finer mesh; three searches, one confirmed, two that leave the settings as they are (D566) |
 
 ---
@@ -1245,8 +1246,9 @@ The order of the designs is the same in all three columns, and the loss agrees
 within 20 %. The gain in evenness does not carry over in full. The jets
 behind the vanes merge into other patterns when the same design runs in time,
 so the flow of the most even row is two to six times more even than that of the
-drawn one, not six times for certain. The steady averages are good for
-ranking designs; the chosen design needs its run in time.
+drawn one, not six times for certain. The steady averages tell good
+designs from poor ones, but below an unevenness of about 0.7 they do not rank
+them ([gallery 700](#vane-each)); the chosen design needs its run in time.
 
 **Limits.** One seed per search, so the ranking of the strategies is that of
 one draw. In 2D the wakes swing more than in a real duct. The duct is
@@ -1280,6 +1282,74 @@ python3 $S fine drawn "$EVEN" "$MIDDLE" "$LOW"      # 8 minutes
 python3 $S time drawn even middle                   # 10 to 15 minutes each
 python3 -m tools.plot.vane_row docs/figures/gallery output/vane_row \
     "drawn-fine=as drawn" "middle-fine=in between" "even-fine=most even" "low-fine=lowest loss"
+```
+
+[↑ back to top](#run-control-health-and-adjoint-readiness)
+
+<a id="vane-each"></a>
+## 700. Every vane free: a better design, or a flow that only looks better
+
+<img src="../figures/gallery/vane_each_fields.png" alt="The speed in the duct for four designs at the end of their runs in time, 0 to 20 m/s. As drawn the jet runs down the right wall. The most even row and the most even design with free vanes look nearly the same: a broad stream fills the left half, a dead strip follows, a thin jet runs down the right wall. Design E splits the jet into a strong stream at the left and a thin one at the right wall." width="800" height="459">
+
+*Four designs at the end of their runs in time.* Freeing every vane changes
+the jets behind the row, but not how even the flow arrives at the dashed line.
+
+The [row of gallery 698](#vane-row) had five numbers. Here every vane has its
+own place, height and turn, fifteen numbers in all. The search starts from
+the rows already computed: 40 runs of NSGA-II over the whole range, and 40 of
+the kriging model in a box around the most even row (in the whole range nearly
+every place the model has not seen is one where the vanes touch). Then five
+designs run on in time.
+
+<img src="../figures/gallery/vane_each_search.png" alt="Left: the quick runs of the row and of the free vanes in the plane of unevenness and pressure loss, with arrows from the quick value of seven designs to their value in time; the most even designs move from 0.13 to 0.24 up to 0.66 to 0.73. Right: unevenness of these designs against time; they swing at first and settle after 0.4 to 1 s." width="800" height="309">
+
+| Design | Quick run | Run in time |
+|---|---|---|
+| as drawn | 1.41 at 59 Pa | 1.39 at 60 Pa |
+| row, most even | 0.24 at 111 Pa | 0.68 at 99 Pa |
+| every vane free, A (genetic) | **0.13** at 113 Pa | 0.66 at 98 Pa |
+| every vane free, B (Bayesian) | 0.22 at 108 Pa | 0.73 at 94 Pa |
+| every vane free, C (Bayesian) | 0.22 at 105 Pa | 0.68 at 91 Pa, still moving a little |
+| every vane free, D (Bayesian) | 0.50 at 83 Pa | 1.03 at 86 Pa |
+| every vane free, E (genetic) | 0.54 at 86 Pa | 1.12 at 66 Pa |
+
+**In the quick runs the freedom pays, in time it does not.** The quick runs
+halve the unevenness of the best row once more. In time all the most even
+designs end near 0.7, with the row among them.
+
+**The reason is a second flow.** A quick run averages a steady solver whose
+wakes never settle. Started again from the end of the run in time, the same
+steady solver stays there for B and C and its residuals fall: the uneven flow
+is a steady solution (0.73 and 0.75). Started from the potential flow it never
+finds that solution and swings around a more even one (0.22). Both designs
+have two flows, and which one a run shows depends on its start. For A the steady
+solver leaves the flow in time again and swings back to about 0.2.
+
+What follows for a search:
+
+- The quick runs are good for the loss and for throwing out bad designs. Below
+  an unevenness of about 0.7 their ranking means nothing.
+- The next search has to judge its designs in time, from a start that is the
+  same for all.
+- The resistance of the porous layer, left out here on purpose, evens the
+  flow and may take the choice between two flows away.
+
+**Limits.** One mesh (9 700 cells) for the runs in time, one start for each, one
+outer iteration per time step at a Courant number of 2, 2D.
+
+| | |
+|---|---|
+| Study | `examples/studies/vane_row/study.py` (`each`, `time`, `settle`), `vanes.py` |
+| Chart | `tools/plot/vane_each.py` |
+| Check | `python3 tools/check/design_search.py --vanes` |
+| Case file | `flow/vane_channel.toml` |
+
+```
+S=examples/studies/vane_row/study.py
+python3 $S each                                     # after `search` and `wide`; 30 minutes
+python3 $S drawn 'A={"x_1": 0.53, ...}'              # the numbers are in runs_each.jsonl
+python3 $S time A                                    # 15 to 20 minutes
+python3 $S settle A                                  # one flow or two
 ```
 
 [↑ back to top](#run-control-health-and-adjoint-readiness)

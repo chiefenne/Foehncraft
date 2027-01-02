@@ -21,6 +21,7 @@ Part of the [Recipes](../recipes.md): restart, stop and steer runs, drive runs f
 | 633 | [Measure how long it takes to mix something](#dye-mixing) |
 | 550 | [Find out why a run is slow, and make it faster](#run-timing) |
 | 698 | [Optimise a shape or a position with your own mesher](#vane-row) |
+| 700 | [Find out whether a design has two flows](#vane-each) |
 | 535 | [Search the solver settings of a case](#settings-search) |
 
 ---
@@ -919,6 +920,37 @@ python3 examples/studies/vane_row/study.py search --strategy bayesian --target b
 ```
 
 Check the tool on your machine: `python3 tools/check/design_search.py`.
+
+---
+
+<a id="vane-each"></a>
+## 700. Find out whether a design has two flows
+
+A design whose steady run keeps swinging can have a second, settled flow that
+the run never shows ([gallery 700](../gallery/runs.md#vane-each)). Check the
+winners of a search before you trust them:
+
+1. Run the design on in time from the restart file of the steady run:
+   `[run] restart = ".../restart.h5"`, `[time]` with `adaptive = true` and
+   `max_cfl = 2.0`. Watch the target, not the residuals, until it stays.
+2. Start the steady case again from the end of the run in time. Use
+   `[initial.from]` with the same mesh as the old and the new one, and the
+   overlaps from `kofl motion transfer MESH MESH OUT` (a steady case does not
+   take the restart file of a transient run).
+3. Compare. When the steady run stays where the run in time ended and its
+   residuals fall, that flow is a steady solution. When the first steady run
+   averaged something else, the design has two flows.
+
+For the vanes the script does all three:
+
+```
+S=examples/studies/vane_row/study.py
+python3 $S drawn 'mine={"x_first": 0.53, "x_last": 0.73, "height": -0.10178, "turn": -49.914, "fan": 8.905}'
+python3 $S time mine
+python3 $S settle mine
+```
+
+Rank designs by the run in time when the two disagree.
 
 ---
 
