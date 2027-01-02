@@ -261,6 +261,10 @@ impl Frame {
         self.wall.truncate(n);
         self.volume.truncate(n);
         self.fluid.truncate(n);
+        self.nozzle.truncate(n);
+        self.viscosity.truncate(n);
+        self.shear_rate.truncate(n);
+        self.temperature.truncate(n);
         if let Some(f) = &mut self.fields {
             // (fields of the walls)
             f.wetted.clear();
