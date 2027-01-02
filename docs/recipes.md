@@ -39,7 +39,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
 | [Post-processing](recipes/post-processing.md) | derived fields with the output and from restart files (`foehn post derive`) | 30, 108, 110 |
 | [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 203, 396e |
-| [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 535 |
+| [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 698, 535 |
 
 ## All recipes by number
 
@@ -456,6 +456,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="paste-slip"></a>685 | [Let a paste slide along a wall](recipes/plastics.md#paste-slip) | [Plastics: melts and moulding](recipes/plastics.md) |
 | <a id="sph-wall-slip"></a>687 | [Let a thick liquid slide along a wall](recipes/particles.md#sph-wall-slip) | [Particles without a mesh](recipes/particles.md) |
 | <a id="particle-film"></a>695 | [Choose the settings of a particle run for a film](recipes/particles.md#particle-film) | [Particles without a mesh](recipes/particles.md) |
+| <a id="vane-row"></a>698 | [Optimise a shape or a position with your own mesher](recipes/runs.md#vane-row) | [Run control and health](recipes/runs.md) |
 
 ## Adding a feature
 

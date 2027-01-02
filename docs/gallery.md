@@ -39,7 +39,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Adjoint](gallery/adjoint.md) | derivatives of a result by the numbers of its case, and maps of what a force, an obstacle or a wall flow at each point changes: the pressure drop of a laminar bend | 537 |
 | [Verification](gallery/verification.md) | the discretisation uncertainty of mesh sweeps (grid convergence index) and the generated verification manual | 25, 170, 271 |
 | [Post-processing](gallery/post-processing.md) | derived fields: vorticity, Q, λ₂, wall shear stress, y⁺, from the run or a restart file | 22, 108, 110 |
-| [Run control, health and adjoint readiness](gallery/runs.md) | adjoint-ready kernels, runs that a program drives, balances and the divergence report, the log, the table columns, scheduled changes, iteration budgets, the tool registry and journal, the MCP server, the control port and an assistant's study | 17, 18, 19, 27, 28, 29, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 535 |
+| [Run control, health and adjoint readiness](gallery/runs.md) | adjoint-ready kernels, runs that a program drives, balances and the divergence report, the log, the table columns, scheduled changes, iteration budgets, the tool registry and journal, the MCP server, the control port and an assistant's study | 17, 18, 19, 27, 28, 29, 166, 171, 172, 175, 177, 181, 316, 402, 633, 550, 698, 535 |
 
 ## All examples by number
 
@@ -446,6 +446,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="paste-slip"></a>685 | [Does the paste stick or slide?](gallery/plastics.md#paste-slip) | [Plastics: melts and moulding](gallery/plastics.md) |
 | <a id="sph-wall-slip"></a>687 | [Thick liquids slide along walls: oil between two cylinders, and a block of paste on a slope](gallery/particles.md#sph-wall-slip) | [Particles without a mesh](gallery/particles.md) |
 | <a id="particle-film"></a>695 | [Four liquids in one film: gear oil, honey, molten plastic, thermal paste](gallery/particles.md#particle-film) | [Particles without a mesh](gallery/particles.md) |
+| <a id="vane-row"></a>698 | [Where should the vanes stand: even flow against pressure loss](gallery/runs.md#vane-row) | [Run control, health and adjoint readiness](gallery/runs.md) |
 
 ## Adding a feature
 
