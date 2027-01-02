@@ -76,4 +76,3 @@ courant = 0.25
 restart_every = 0.02
 particles_every = 0.015625
 monitor_every = 0.005
-walls = false

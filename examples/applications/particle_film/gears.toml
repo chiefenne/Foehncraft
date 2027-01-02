@@ -75,4 +75,3 @@ end = 0.1515
 restart_every = 0.002
 particles_every = 0.0005
 monitor_every = 0.0005
-walls = false
