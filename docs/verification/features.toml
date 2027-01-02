@@ -3120,6 +3120,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-tools/src/propose.rs::both_searches_beat_the_sampling", what = "genetic and Bayesian proposals come closer to a known minimum than sampling with as many evaluations" },
   { kind = "consistency", test = "crates/foehncraft-tools/src/propose.rs::a_table_gives_the_same_proposals_again", what = "the tool has no state: the same table and seed give the same designs" },
   { kind = "consistency", case = "vane_channel", what = "a row of five vanes in a duct searched for even flow and for low loss with all three strategies", doc = "docs/gallery/runs.md#vane-row" },
+  { kind = "consistency", case = "vane_channel", what = "the same five vanes moved one by one (fifteen numbers) and five of these designs run in time", doc = "docs/gallery/runs.md#vane-each" },
 ]
 gaps = [
   "no gradients of the adjoint in the kriging model (the second half of D208)",

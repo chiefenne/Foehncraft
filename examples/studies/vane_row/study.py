@@ -175,6 +175,7 @@ def settle(out: Path) -> dict:
     solution; where the quick run gave another flow, the design has two.
     """
     mesh, text = out / "mesh/foehncraft.vtkhdf", (out / "case.toml").read_text()
+    shutil.rmtree(out / "same", ignore_errors=True)
     subprocess.run([KOFL, "motion", "transfer", str(mesh), str(mesh), str(out / "same")], capture_output=True, check=True)
     text = text[: text.index("[[schedule]]")] + text[text.index("[output]") :]
     text = text.replace('scheme = "upwind"', 'scheme = "linear-upwind"').replace("potential_flow = true\n", "")

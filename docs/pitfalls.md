@@ -115,6 +115,11 @@ instead.
   halves differ, and repeat the winners on a
   finer mesh and in time: the averages ranked the designs rightly, but the
   best one had 0.68 in time where its iterations averaged 0.24.
+- **A swinging steady run can hide a settled flow.** Two vane designs of
+  gallery 700 averaged an unevenness of 0.22 from the potential-flow start.
+  Started from the end of a run in time, the same solver converged to 0.73
+  and 0.75. Before a design is called good, run it in time and start the
+  steady case again from there (recipe 700).
 - **Relaxation ramp for separated SIMPLEC cases:** momentum relaxation 0.5,
   then 0.8 from iteration 100 (`[[schedule]]`). With 0.5 throughout the
   count doubles; 0.9 stalls the residual at 1e-4. The count roughly
